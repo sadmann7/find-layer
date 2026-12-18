@@ -1,0 +1,400 @@
+import type { RowText, TextLayer } from "../text-layer"
+import { engine, type EngineMessage, type EngineReply } from "./engine"
+import { workerSource } from "./worker-source"
+
+export interface SearchMatch {
+  row: number
+  cell: number
+  /** Offset of the match in the cell's text. */
+  start: number
+  end: number
+}
+
+export interface SearchOptions {
+  matchCase?: boolean
+}
+
+export interface CountProgress {
+  count: number
+  /** Rows searched so far. */
+  scanned: number
+  /** Rows the source holds. */
+  total: number
+  done: boolean
+}
+
+/** Where app search looks: rows in a worker, on the main thread, or on a server. */
+export interface SearchSource {
+  count(query: string, options: SearchOptions, onProgress: (p: CountProgress) => void, signal: AbortSignal): Promise<number>
+  /** The nth match, counting from 0 in reading order. */
+  at(query: string, options: SearchOptions, n: number, signal: AbortSignal): Promise<SearchMatch | undefined>
+  /** How many matches come before `row`. */
+  indexAtRow(query: string, options: SearchOptions, row: number, signal: AbortSignal): Promise<number>
+  destroy?(): void
+}
+
+/** A source that keeps every row's text and can be told about edits. */
+export interface LocalSource extends SearchSource {
+  update(index: number): void
+  insert(index: number, count?: number): void
+  remove(index: number, count?: number): void
+  reset(count: number): void
+}
+
+export interface LocalSourceOptions {
+  count: number
+  getText: (index: number) => RowText
+  /** Run the search on the main thread instead of in a worker. */
+  mainThread?: boolean
+  /**
+   * A worker script that runs `find-layer/search/worker`, for pages whose CSP
+   * blocks blob workers. If the worker fails, pending searches reject and
+   * later ones run on the main thread.
+   */
+  workerUrl?: string | URL
+}
+
+const lineOf = (text: RowText) =>
+  (typeof text === "string" ? [text] : text).map((cell) => cell.replace(/[\t\n\r]/g, " ")).join("\t")
+
+/** Searches rows held on the client, in a worker by default. */
+export function createLocalSource(options: LocalSourceOptions): LocalSource {
+  const { getText } = options
+  let count = options.count
+  let nextId = 1
+  const waiting = new Map<number, { onReply: (reply: EngineReply) => void; reject: (error: unknown) => void }>()
+  const receiveReply = (reply: EngineReply) => waiting.get(reply.id)?.onReply(reply)
+  let send: (msg: EngineMessage) => void
+  let worker: Worker | undefined
+  let blobUrl: string | undefined
+
+  function useMainThread() {
+    const receive = engine((reply) => queueMicrotask(() => receiveReply(reply)))
+    send = (msg) => receive(msg)
+  }
+
+  function failWorker(reason: string) {
+    if (!worker) return
+    worker.terminate()
+    worker = undefined
+    useMainThread()
+    const error = new Error(`find-layer: the search worker failed (${reason}); searching on the main thread from now on`)
+    for (const entry of [...waiting.values()]) entry.reject(error)
+    if (loading) restart = true
+    else load()
+  }
+
+  if (!options.mainThread && typeof Worker !== "undefined") {
+    try {
+      let url = options.workerUrl
+      if (!url) {
+        if (!workerSource) throw new Error("find-layer: built without its worker")
+        blobUrl = URL.createObjectURL(new Blob([workerSource], { type: "text/javascript" }))
+        url = blobUrl
+      }
+      worker = new Worker(url)
+      worker.onmessage = (event: MessageEvent<EngineReply>) => receiveReply(event.data)
+      worker.onerror = (event) => {
+        event.preventDefault()
+        failWorker(event.message || "error")
+      }
+      worker.onmessageerror = () => failWorker("messageerror")
+      send = (msg) => worker!.postMessage(msg)
+    } catch {
+      worker = undefined
+      useMainThread()
+    }
+  } else {
+    useMainThread()
+  }
+
+  const lines = (from: number, n: number) => {
+    const out: string[] = new Array(n)
+    for (let i = 0; i < n; i++) out[i] = lineOf(getText(from + i))
+    return out
+  }
+
+  // Reading a million rows takes the main thread a second or two, so they
+  // go over in slices, one task each. Requests wait for the load; an edit
+  // during the load restarts it from the current data instead.
+  const SLICE = 25000
+  let loading = false
+  let restart = false
+  let ready: Promise<void> = Promise.resolve()
+  const yieldTask = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
+  function load() {
+    if (loading) {
+      restart = true
+      return
+    }
+    loading = true
+    ready = (async () => {
+      do {
+        restart = false
+        send({ type: "load", lines: lines(0, Math.min(count, SLICE)) })
+        for (let from = SLICE; from < count && !restart; from += SLICE) {
+          await yieldTask()
+          if (restart) break
+          send({ type: "splice", start: from, removed: 0, lines: lines(from, Math.min(SLICE, count - from)) })
+        }
+      } while (restart)
+      loading = false
+    })()
+  }
+  load()
+  async function settled() {
+    let current: Promise<void>
+    do {
+      current = ready
+      await current
+    } while (current !== ready)
+  }
+  const edit = (msg: EngineMessage) => {
+    if (loading) restart = true
+    else send(msg)
+  }
+
+  function request<T>(msg: EngineMessage, signal: AbortSignal, onReply: (reply: EngineReply, resolve: (value: T) => void) => void): Promise<T> {
+    const id = nextId++
+    return new Promise<T>((resolve, reject) => {
+      const finish = () => {
+        waiting.delete(id)
+        signal.removeEventListener("abort", abort)
+      }
+      const abort = () => {
+        finish()
+        send({ type: "cancel", id })
+        reject(signal.reason ?? new DOMException("Aborted", "AbortError"))
+      }
+      if (signal.aborted) return abort()
+      signal.addEventListener("abort", abort)
+      waiting.set(id, {
+        onReply: (reply) => onReply(reply, (value) => {
+          finish()
+          resolve(value)
+        }),
+        reject: (error) => {
+          finish()
+          reject(error)
+        },
+      })
+      void settled().then(() => {
+        if (waiting.has(id)) send({ ...msg, id })
+      })
+    })
+  }
+
+  return {
+    count(query, opts, onProgress, signal) {
+      return request<number>({ type: "count", query, matchCase: opts.matchCase }, signal, (reply, resolve) => {
+        const p = { count: reply.count ?? 0, scanned: reply.scanned ?? 0, total: reply.total ?? count, done: reply.type === "done" }
+        onProgress(p)
+        if (p.done) resolve(p.count)
+      })
+    },
+    at(query, opts, n, signal) {
+      return request<SearchMatch | undefined>({ type: "at", query, matchCase: opts.matchCase, n }, signal, (reply, resolve) =>
+        resolve(reply.row === undefined ? undefined : { row: reply.row, cell: reply.cell!, start: reply.start!, end: reply.end! }),
+      )
+    },
+    indexAtRow(query, opts, row, signal) {
+      return request<number>({ type: "atRow", query, matchCase: opts.matchCase, row }, signal, (reply, resolve) => resolve(reply.index ?? 0))
+    },
+    update(index) {
+      edit({ type: "splice", start: index, removed: 1, lines: lines(index, 1) })
+    },
+    insert(index, n = 1) {
+      count += n
+      edit({ type: "splice", start: index, removed: 0, lines: lines(index, n) })
+    },
+    remove(index, n = 1) {
+      count -= n
+      edit({ type: "splice", start: index, removed: n, lines: [] })
+    },
+    reset(next) {
+      count = next
+      load()
+    },
+    destroy() {
+      worker?.terminate()
+      if (blobUrl) URL.revokeObjectURL(blobUrl)
+    },
+  }
+}
+
+export interface AppSearchState {
+  query: string
+  /** Matches counted so far. */
+  count: number
+  /** Whether counting finished. */
+  done: boolean
+  /** Rows searched so far, and rows in the source. */
+  scanned: number
+  total: number
+  /** The current match, from 0, or -1 before the first step. */
+  index: number
+  match: SearchMatch | undefined
+  /** The data changed since the count; a recount is on its way. */
+  stale: boolean
+}
+
+export interface AppSearchOptions {
+  source: SearchSource
+  /** Brings a row into view, for example a virtualizer's scrollToIndex. */
+  scrollToRow: (index: number) => void | Promise<void>
+  /** Selects the match in the text layer, so the browser's find continues from it. */
+  layer?: TextLayer
+  onChange?: (state: AppSearchState) => void
+  matchCase?: boolean
+  /** How long to wait after a data change before recounting. */
+  recountDelay?: number
+}
+
+export interface AppSearch {
+  readonly state: AppSearchState
+  search(query: string): Promise<void>
+  next(): Promise<SearchMatch | undefined>
+  prev(): Promise<SearchMatch | undefined>
+  /** Goes to the nth match, as when restoring a deep link. */
+  goTo(index: number): Promise<SearchMatch | undefined>
+  /** Tells the search the data changed, so the count is recounted. */
+  invalidate(): void
+  /** The query and current match, for a deep link. */
+  toParams(): URLSearchParams
+  clear(): void
+  destroy(): void
+}
+
+/**
+ * App search over all of the app's rows, for data the browser's find can't
+ * reach. Its count and steps are its own; landing on a match selects it in
+ * the text layer, so Cmd+G or Ctrl+G in the browser's find bar continues
+ * from there.
+ */
+export function createAppSearch(options: AppSearchOptions): AppSearch {
+  const { source, scrollToRow, layer, onChange, recountDelay = 300 } = options
+  const opts: SearchOptions = { matchCase: options.matchCase }
+  let controller = new AbortController()
+  let recountTimer: ReturnType<typeof setTimeout> | undefined
+  const state: AppSearchState = { query: "", count: 0, done: true, scanned: 0, total: 0, index: -1, match: undefined, stale: false }
+  const emit = () => onChange?.({ ...state })
+  // When the find bar is about to open on an app match, the match is
+  // selected and focused so the bar starts from it.
+  const stopHint = layer
+    ? onFindHint(layer.element.ownerDocument, (reason) => {
+        const m = state.match
+        if (reason !== "shortcut" || !m) return
+        layer.select(m.row, m.cell, m.start, m.end)
+        layer.focusRow(m.row)
+      })
+    : undefined
+
+  async function search(query: string) {
+    controller.abort()
+    controller = new AbortController()
+    const signal = controller.signal
+    Object.assign(state, { query, count: 0, done: !query, scanned: 0, index: -1, match: undefined, stale: false })
+    emit()
+    if (!query) return
+    try {
+      await source.count(query, opts, (p) => {
+        Object.assign(state, { count: p.count, scanned: p.scanned, total: p.total, done: p.done })
+        emit()
+      }, signal)
+    } catch (error) {
+      if (!signal.aborted) throw error
+    }
+  }
+
+  async function goTo(index: number) {
+    if (!state.query || !state.count) return undefined
+    const n = ((index % state.count) + state.count) % state.count
+    const signal = controller.signal
+    const match = await source.at(state.query, opts, n, signal)
+    if (signal.aborted) return undefined
+    state.index = n
+    state.match = match
+    emit()
+    if (match) {
+      await scrollToRow(match.row)
+      layer?.select(match.row, match.cell, match.start, match.end)
+    }
+    return match
+  }
+
+  async function step(forward: boolean) {
+    if (state.index < 0) {
+      const row = layer?.rowOfSelection()
+      if (row !== undefined) {
+        const before = await source.indexAtRow(state.query, opts, row + (forward ? 1 : 0), controller.signal)
+        return goTo(forward ? before : before - 1)
+      }
+      return goTo(forward ? 0 : -1)
+    }
+    return goTo(state.index + (forward ? 1 : -1))
+  }
+
+  async function recount() {
+    const { query, match } = state
+    if (!query) return
+    await search(query)
+    if (match) {
+      const index = await source.indexAtRow(query, opts, match.row, controller.signal)
+      state.index = Math.min(index, state.count - 1)
+      state.match = state.index >= 0 ? await source.at(query, opts, state.index, controller.signal) : undefined
+      emit()
+    }
+  }
+
+  return {
+    get state() {
+      return { ...state }
+    },
+    search,
+    next: () => step(true),
+    prev: () => step(false),
+    goTo,
+    invalidate() {
+      if (!state.query) return
+      state.stale = true
+      emit()
+      clearTimeout(recountTimer)
+      recountTimer = setTimeout(() => void recount().catch(() => {}), recountDelay)
+    },
+    toParams() {
+      const p = new URLSearchParams()
+      if (state.query) p.set("find", state.query)
+      if (state.index >= 0) p.set("match", String(state.index + 1))
+      return p
+    },
+    clear() {
+      controller.abort()
+      Object.assign(state, { query: "", count: 0, done: true, scanned: 0, index: -1, match: undefined, stale: false })
+      emit()
+    },
+    destroy() {
+      controller.abort()
+      clearTimeout(recountTimer)
+      stopHint?.()
+      source.destroy?.()
+    },
+  }
+}
+
+/**
+ * Calls back when the person seems to start using the browser's find: a
+ * Cmd+F or Ctrl+F keydown, or find revealing hidden text. The page never sees
+ * the query. Menu and mobile find send no keydown, so this is a hint only.
+ */
+export function onFindHint(target: Document, callback: (reason: "shortcut" | "reveal") => void): () => void {
+  const key = (e: KeyboardEvent) => {
+    if ((e.metaKey || e.ctrlKey) && !e.altKey && (e.key === "f" || e.key === "F")) callback("shortcut")
+  }
+  const reveal = () => callback("reveal")
+  target.addEventListener("keydown", key, true)
+  target.addEventListener("beforematch", reveal, true)
+  return () => {
+    target.removeEventListener("keydown", key, true)
+    target.removeEventListener("beforematch", reveal, true)
+  }
+}

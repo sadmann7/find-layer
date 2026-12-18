@@ -1,0 +1,268 @@
+[
+ {
+  "label": "Chromium 160 (harness)",
+  "results": {
+   "10000": {
+    "deep": {
+     "verdict": "pass",
+     "date": "2026-12-18T00:10:42.548Z"
+    },
+    "order": {
+     "verdict": "pass",
+     "date": "2026-12-18T00:10:42.548Z"
+    },
+    "drawn": {
+     "verdict": "pass",
+     "date": "2026-12-18T00:10:42.548Z"
+    },
+    "edges": {
+     "verdict": "pass",
+     "date": "2026-12-18T00:10:42.548Z"
+    },
+    "many": {
+     "verdict": "pass",
+     "date": "2026-12-18T00:10:42.548Z"
+    },
+    "handoff": {
+     "verdict": "pass",
+     "date": "2026-12-18T00:10:42.548Z"
+    }
+   },
+   "100000": {
+    "order": {
+     "verdict": "pass",
+     "date": "2026-12-18T00:17:31.553Z"
+    },
+    "drawn": {
+     "verdict": "pass",
+     "date": "2026-12-18T00:17:31.553Z"
+    },
+    "edges": {
+     "verdict": "pass",
+     "date": "2026-12-18T00:17:31.553Z"
+    },
+    "mutate": {
+     "verdict": "pass",
+     "date": "2026-12-18T00:17:31.553Z"
+    },
+    "scrollaway": {
+     "verdict": "pass",
+     "date": "2026-12-18T00:17:31.553Z"
+    },
+    "cellstart": {
+     "verdict": "pass",
+     "date": "2026-12-18T00:17:31.553Z"
+    },
+    "many": {
+     "verdict": "pass",
+     "date": "2026-12-18T00:17:31.553Z"
+    },
+    "handoff": {
+     "verdict": "pass",
+     "date": "2026-12-18T00:17:31.553Z"
+    },
+    "deep": {
+     "verdict": "pass",
+     "date": "2026-12-18T00:17:31.553Z"
+    }
+   },
+   "1000000": {
+    "order": {
+     "verdict": "pass",
+     "date": "2026-12-18T00:12:34.450Z"
+    },
+    "many": {
+     "verdict": "fail",
+     "date": "2026-12-18T00:12:34.450Z"
+    },
+    "deep": {
+     "verdict": "pass",
+     "date": "2026-12-18T00:12:34.450Z"
+    },
+    "handoff": {
+     "verdict": "fail",
+     "date": "2026-12-18T00:12:34.450Z"
+    }
+   },
+   "100000:react-window": {
+    "order": {
+     "verdict": "pass",
+     "date": "2026-12-17T21:49:53.184Z"
+    },
+    "mutate": {
+     "verdict": "pass",
+     "date": "2026-12-17T21:49:53.184Z"
+    },
+    "deep": {
+     "verdict": "pass",
+     "date": "2026-12-17T21:49:53.184Z"
+    }
+   },
+   "100000:tanstack": {
+    "order": {
+     "verdict": "pass",
+     "date": "2026-12-18T00:17:07.082Z"
+    },
+    "mutate": {
+     "verdict": "pass",
+     "date": "2026-12-18T00:17:07.082Z"
+    },
+    "deep": {
+     "verdict": "pass",
+     "date": "2026-12-18T00:17:07.082Z"
+    },
+    "handoff": {
+     "verdict": "pass",
+     "date": "2026-12-18T00:17:07.082Z"
+    }
+   },
+   "100000:virtua": {
+    "order": {
+     "verdict": "pass",
+     "date": "2026-12-17T21:48:22.219Z"
+    },
+    "mutate": {
+     "verdict": "pass",
+     "date": "2026-12-17T21:48:22.219Z"
+    },
+    "deep": {
+     "verdict": "pass",
+     "date": "2026-12-17T21:48:22.219Z"
+    }
+   }
+  }
+ },
+ {
+  "label": "Firefox 162 (harness)",
+  "results": {
+   "10000": {
+    "deep": {
+     "verdict": "pass",
+     "date": "2026-12-18T15:09:27.553Z"
+    },
+    "handoff": {
+     "verdict": "pass",
+     "date": "2026-12-18T00:11:43.800Z"
+    },
+    "order": {
+     "verdict": "pass",
+     "date": "2026-12-18T00:11:43.800Z"
+    },
+    "drawn": {
+     "verdict": "pass",
+     "date": "2026-12-18T00:11:43.800Z"
+    },
+    "edges": {
+     "verdict": "pass",
+     "date": "2026-12-18T00:11:43.800Z"
+    },
+    "many": {
+     "verdict": "pass",
+     "date": "2026-12-18T00:11:43.800Z"
+    }
+   },
+   "100000": {
+    "many": {
+     "verdict": "fail",
+     "date": "2026-12-18T00:17:51.564Z"
+    },
+    "order": {
+     "verdict": "pass",
+     "date": "2026-12-18T00:17:51.564Z"
+    },
+    "drawn": {
+     "verdict": "pass",
+     "date": "2026-12-18T00:17:51.564Z"
+    },
+    "edges": {
+     "verdict": "pass",
+     "date": "2026-12-18T00:17:51.564Z"
+    },
+    "mutate": {
+     "verdict": "pass",
+     "date": "2026-12-18T00:17:51.564Z"
+    },
+    "scrollaway": {
+     "verdict": "pass",
+     "date": "2026-12-18T00:17:51.564Z"
+    },
+    "cellstart": {
+     "verdict": "pass",
+     "date": "2026-12-18T00:17:51.564Z"
+    },
+    "handoff": {
+     "verdict": "pass",
+     "date": "2026-12-18T00:17:51.564Z"
+    },
+    "deep": {
+     "verdict": "pass",
+     "date": "2026-12-18T14:59:22.594Z"
+    }
+   },
+   "1000000": {
+    "deep": {
+     "verdict": "pass",
+     "date": "2026-12-18T15:10:56.957Z"
+    },
+    "order": {
+     "verdict": "pass",
+     "date": "2026-12-18T00:13:28.875Z"
+    },
+    "many": {
+     "verdict": "fail",
+     "date": "2026-12-18T00:13:28.875Z"
+    },
+    "handoff": {
+     "verdict": "pass",
+     "date": "2026-12-18T00:13:28.875Z"
+    }
+   },
+   "100000:react-window": {
+    "order": {
+     "verdict": "pass",
+     "date": "2026-12-18T00:17:19.315Z"
+    },
+    "mutate": {
+     "verdict": "pass",
+     "date": "2026-12-18T00:17:19.315Z"
+    },
+    "deep": {
+     "verdict": "fail",
+     "date": "2026-12-18T00:17:19.315Z"
+    },
+    "handoff": {
+     "verdict": "pass",
+     "date": "2026-12-18T00:17:19.315Z"
+    }
+   },
+   "100000:tanstack": {
+    "order": {
+     "verdict": "pass",
+     "date": "2026-12-18T00:20:56.222Z"
+    },
+    "mutate": {
+     "verdict": "pass",
+     "date": "2026-12-18T00:20:56.222Z"
+    },
+    "deep": {
+     "verdict": "pass",
+     "date": "2026-12-18T15:10:48.472Z"
+    }
+   },
+   "100000:virtua": {
+    "deep": {
+     "verdict": "fail",
+     "date": "2026-12-18T00:16:34.077Z"
+    },
+    "order": {
+     "verdict": "pass",
+     "date": "2026-12-18T00:16:34.077Z"
+    },
+    "mutate": {
+     "verdict": "pass",
+     "date": "2026-12-18T00:16:34.077Z"
+    }
+   }
+  }
+ }
+]

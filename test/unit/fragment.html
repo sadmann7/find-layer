@@ -1,0 +1,18 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>
+  #scroller { height: 300px; overflow: auto; }
+  #track { position: relative; height: 6000px; }
+</style>
+<div id="scroller"><div id="track"></div></div>
+<script type="module">
+  import { createTextLayer } from "/site/lib/find-layer.js"
+
+  createTextLayer({
+    container: document.getElementById("track"),
+    scrollElement: document.getElementById("scroller"),
+    count: 300,
+    rowHeight: 20,
+    getText: (i) => [String(i), i === 137 ? "zebracrossing" : "ordinary"],
+  })
+</script>

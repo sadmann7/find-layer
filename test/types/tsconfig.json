@@ -1,0 +1,13 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "rootDir": "../..",
+    "skipLibCheck": false,
+    "paths": {
+      "find-layer": ["../../dist/index.d.ts"],
+      "find-layer/*": ["../../dist/adapters/*.d.ts", "../../dist/*/index.d.ts"]
+    }
+  },
+  "include": ["*.tsx"]
+}
