@@ -231,7 +231,7 @@ The fallback now requires a noncollapsed selection. The [regression page](../tes
 
 ## 14. WebKit: the find bar's index should follow the found match
 
-**Status: pending.** File this only if the next Mac run shows the index off with `cells=1`, where find-layer makes no text changes at all ([second Mac run](safari.md#second-mac-run)).
+**Status: not reproduced.** The third Mac run showed the right index in every variant, with and without cuts ([third Mac run](safari.md#third-mac-run)). The draft stays in case it comes back; don't file it.
 
 **Problem.** In Safari 27.0.1, the "n of m" index on a 100,000-row page was often one off after the find bar revealed `hidden="until-found"` content, while the selection, and so the page, went to the right match. WebKit keeps the index as a counter that each step moves by one, and recomputes it from the selection only when the selection's bounds are empty.
 

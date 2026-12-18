@@ -174,7 +174,7 @@ With TanStack Virtual and no React, `createTanstackTextLayer(virtualizer, { cont
 | `reset(n?)` | Rebuilds every row, after a sort or filter. The find bar loses its place, as it would on any page whose text was replaced. |
 | `rowOf(node, offset?)`, `rowOfSelection()` | The row a DOM position belongs to. |
 | `select(i, cell, start, end)` | Selects text in a cell. App search uses it so the find bar continues from the app's match. |
-| `focusRow(i)` | Moves focus to the block holding a row and keeps the selection. Firefox starts a newly typed find query at the focused element, not at the selection. In Safari the selection is kept as a caret at its start, because WebKit's find skips past a selection that equals the typed query. |
+| `focusRow(i)` | Moves focus to the block holding a row and keeps the selection. Firefox starts a newly typed find query at the focused element, not at the selection. In Safari the selection moves to the zero-width tab or line break before it, because WebKit's find skips a selection that equals the query and counts from 1 after a caret. |
 | `setColumns(columns)` | Changes where cells sit. |
 | `stats()` | Groups, shown groups, rows cut into cells, DOM nodes. |
 | `reachesHiddenRows` | `false` where `hidden="until-found"` isn't supported, see [Browser support](#browser-support). |
@@ -235,7 +235,7 @@ A server can implement the same `SearchSource` contract (`count`, `at`, `indexAt
 | `hidden="until-found"` | yes | yes | yes | no |
 | Find reaches rows not in view | yes | yes | yes, with [caveats](docs/safari.md) | no: only the rows in view are findable |
 | Scrolls to the match | browser | browser (148+); layer before 148 | layer, from the selection | — |
-| Highlight of the current match | yes | yes | yes; a stray second box on rows drawn before the search, [under investigation](docs/safari.md#second-mac-run) | — |
+| Highlight of the current match | yes | yes | yes; 0.1.0 fixes a stray second box on cut rows, [pending the next Mac run](docs/safari.md#third-mac-run) | — |
 | Count | exact | capped at 1,000 | capped at 1,000; the "n of m" index is often one off after reveals ([details](docs/safari.md#second-mac-run)) | — |
 | Text fragment links | yes | yes for [layers built before load](#known-limits) | yes: lands on the row with the word highlighted | — |
 
@@ -243,7 +243,7 @@ A server can implement the same `SearchSource` contract (`count`, `at`, `indexAt
 
 Where `until-found` is missing, the layer hides groups with plain `hidden`, so find behaves as on any virtual list: it finds the rows in view and nothing else. Nothing breaks and nothing is double-counted. `layer.reachesHiddenRows` is `false` there, so you can offer app search instead.
 
-Tested on Linux: Chromium 160 and Firefox 162 with their real find bars, driven by real keystrokes. Safari 27.0.1 on a Mac, second run (`safari-fixes`, before 0.1.0): one press per match, edits, scrolling away, matches at a row's start, thousands of matches (jumps of 16–34 ms with the bar open), the deep link and all three adapters pass, with columns aligned. Three issues remain open: a stray yellow box on a row drawn before the search, an "n of m" index that is often one off after reveals while the page lands on the right row, and the handoff from app search starting one match late. 0.1.0 includes a fix for the handoff; the [next Mac run](safari-checklist.md) checks it and narrows down the other two ([details](docs/safari.md#second-mac-run)). iOS remains untested.
+Tested on Linux: Chromium 160 and Firefox 162 with their real find bars, driven by real keystrokes. Safari 27.0.1 on a Mac, second run (`safari-fixes`, before 0.1.0): one press per match, edits, scrolling away, matches at a row's start, thousands of matches (jumps of 16–34 ms with the bar open), the deep link and all three adapters pass, with columns aligned. A third run against 0.1.0 passed order and the deep link and showed the right "n of m" everywhere. It traced the stray yellow box to the zero-size spacers before cut cells, which are now plain inlines, and found the handoff landing on the right match but counting it as "1 of 3"; the handoff now selects the empty tab before the match so the count starts there. The [next Mac run](safari-checklist.md) checks both ([details](docs/safari.md#third-mac-run)). iOS remains untested.
 
 ## Performance
 
@@ -360,7 +360,7 @@ What the platform would need for find in page to just work, with a draft report 
 | [11](docs/platform-asks.md#11-firefox-revealed-until-found-content-with-full-containment-isnt-laid-out) | Revealed `until-found` content with `contain: strict` isn't laid out | Gecko |
 | [12](docs/platform-asks.md#12-text-fragment-scrolling-fixed-in-find-layer) | Text fragment scrolling (fixed in find-layer) | No browser change needed |
 | [13](docs/platform-asks.md#13-firefox-text-fragments-added-after-load-are-never-matched) | Text fragments should match content added after load | Gecko |
-| [14](docs/platform-asks.md#14-webkit-the-find-bars-index-should-follow-the-found-match) | The find bar's index should follow the found match (pending the next Mac run) | WebKit |
+| [14](docs/platform-asks.md#14-webkit-the-find-bars-index-should-follow-the-found-match) | The find bar's index should follow the found match (not reproduced in the third Mac run) | WebKit |
 
 ## Test page and tests
 

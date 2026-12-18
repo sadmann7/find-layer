@@ -93,8 +93,8 @@ export interface TextLayer {
   select(index: number, cell: number, start: number, end: number): Range | undefined
   /**
    * Moves focus to the block holding a row, keeping the selection, so a newly
-   * typed find query starts there. In Safari the selection becomes a caret at
-   * its start, because WebKit's find skips a match equal to the selection.
+   * typed find query starts there. In Safari the selection moves to the
+   * empty tab or line break before it, so the find bar counts from it.
    */
   focusRow(index: number): void
   /** Changes where cells sit. */
@@ -144,7 +144,7 @@ const STYLE_ID = "find-layer-styles"
 export const textLayerCss = `
 .fl-layer{position:absolute;top:0;left:0;right:0;z-index:1;contain:strict;pointer-events:none}
 .fl-group{position:absolute;left:0;right:0;contain:size layout paint;white-space:pre;tab-size:0;-moz-tab-size:0}
-.fl-sp{display:inline-block;width:0;height:0}
+.fl-sp{display:inline}
 .fl-st{display:inline-block;width:0;vertical-align:middle}
 .fl-ruler{display:grid!important;visibility:hidden;height:0;top:0}
 .fl-group:focus{outline:none}
@@ -176,6 +176,24 @@ function textNodes(el: HTMLElement): Text[] {
   const out: Text[] = []
   for (let n = el.firstChild; n; n = n.nextSibling) if (n.nodeType === 3) out.push(n as Text)
   return out
+}
+
+function selectBreakBefore(el: HTMLElement, range: Range) {
+  const texts = textNodes(el)
+  let ti = texts.indexOf(range.startContainer as Text)
+  let offset = range.startOffset
+  for (; ti >= 0; ti--, offset = Infinity) {
+    const data = texts[ti].data
+    for (let i = Math.min(offset, data.length) - 1; i >= 0; i--) {
+      const c = data.charCodeAt(i)
+      if (c === TAB || c === NEWLINE) {
+        range.setStart(texts[ti], i)
+        range.setEnd(texts[ti], i + 1)
+        return
+      }
+    }
+  }
+  range.collapse(true)
 }
 
 function commonEnds(a: string, b: string): [number, number] {
@@ -1000,10 +1018,10 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     return range
   }
 
-  // Firefox starts a newly typed query at the focused element, not at the
-  // selection, so focus goes to the row's block and the selection is put back.
-  // WebKit searches past a selection that equals the typed query, so there the
-  // selection goes back as a caret at its start.
+  // Firefox starts a new query at the focused element, so the row's block gets
+  // focus and the selection is put back. WebKit skips a match equal to the
+  // selection, so there the selection becomes the zero-width tab or line break
+  // before the match, which WebKit counts from.
   function focusRow(index: number) {
     if (index < 0 || index >= count) return
     const g = groups[groupIndexOfRow(index)]
@@ -1017,7 +1035,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     if (!g.el.hasAttribute("tabindex")) g.el.tabIndex = -1
     g.el.focus({ preventScroll: true })
     if (range) {
-      if (isWebKit) range.collapse(true)
+      if (isWebKit) selectBreakBefore(g.el, range)
       sel!.removeAllRanges()
       sel!.addRange(range)
     }
