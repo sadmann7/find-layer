@@ -1,0 +1,42 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript", "unicorn", "oxc", "react", "import"],
+  "jsPlugins": ["./lint/plugin.ts"],
+  "categories": {
+    "correctness": "error",
+    "suspicious": "warn"
+  },
+  "ignorePatterns": [
+    "dist/**",
+    "pages/lib/**",
+    "pages/vendor/**",
+    "site/lib/**",
+    "site/dist/**",
+    "results/**",
+    "bench/tmp/**",
+    "pnpm-lock.yaml"
+  ],
+  "rules": {
+    "no-unused-vars": [
+      "error",
+      {
+        "args": "all",
+        "argsIgnorePattern": "^_"
+      }
+    ],
+    "typescript/no-unused-vars": [
+      "error",
+      {
+        "args": "all",
+        "argsIgnorePattern": "^_"
+      }
+    ],
+    "typescript/consistent-type-definitions": ["error", "interface"],
+    "no-shadow": "off",
+    "no-new": "off",
+    "find-layer/comment-style": "error",
+    "find-layer/no-low-value-comments": "error",
+    "no-underscore-dangle": "off",
+    "no-useless-concat": "off"
+  }
+}
