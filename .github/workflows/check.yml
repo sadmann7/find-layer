@@ -60,7 +60,7 @@ jobs:
     continue-on-error: true
     runs-on: ubuntu-latest
     name: Find bar (${{ matrix.browser }})
-    timeout-minutes: 20
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -82,6 +82,16 @@ jobs:
           xvfb-run -a -s "-screen 0 1400x1000x24"
           node packages/find-layer/test/find/run.mjs ${{ matrix.browser }} 10000
           order,drawn,edges,deep,handoff
+
+      - name: Run the framework lists
+        run: |
+          status=0
+          for list in {vue,svelte,solid,angular}-{tanstack,virtua}; do
+            xvfb-run -a -s "-screen 0 1400x1000x24" \
+              node packages/find-layer/test/find/run.mjs ${{ matrix.browser }} 100000 \
+              order,drawn,edges,deep,handoff "$list" || status=1
+          done
+          exit "$status"
 
       - name: Upload captures
         if: failure()
