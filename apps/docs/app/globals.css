@@ -1,0 +1,30 @@
+@import "tailwindcss";
+@import "fumadocs-ui/css/neutral.css";
+@import "fumadocs-ui/css/preset.css";
+
+@theme inline {
+  --font-sans: var(--font-geist-sans), sans-serif;
+  --font-mono: var(--font-geist-mono), monospace;
+}
+
+:root {
+  --color-fd-background: #fff;
+  --color-fd-foreground: #1a1a1c;
+  --color-fd-muted-foreground: #606067;
+  --color-fd-card: #fafafa;
+}
+
+.dark {
+  --color-fd-background: #141415;
+  --color-fd-foreground: #f6f6f6;
+  --color-fd-muted-foreground: #adadb4;
+  --color-fd-card: #1b1b1d;
+}
+
+button:not(:disabled) {
+  cursor: pointer;
+}
+
+.shiki > .fd-scroll-container {
+  margin-inline-end: 2.5rem;
+}

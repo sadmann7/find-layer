@@ -7,13 +7,17 @@
     "suspicious": "warn"
   },
   "ignorePatterns": [
-    "dist/**",
-    "pages/lib/**",
-    "pages/vendor/**",
-    "site/lib/**",
-    "site/dist/**",
-    "results/**",
-    "bench/tmp/**",
+    "packages/find-layer/dist/**",
+    "packages/find-layer/pages/lib/**",
+    "packages/find-layer/pages/vendor/**",
+    "packages/find-layer/site/lib/**",
+    "packages/find-layer/site/dist/**",
+    "packages/find-layer/results/**",
+    "packages/find-layer/bench/tmp/**",
+    "**/.turbo/**",
+    "apps/docs/.next/**",
+    "apps/docs/.source/**",
+    "apps/docs/next-env.d.ts",
     "pnpm-lock.yaml"
   ],
   "rules": {
@@ -31,6 +35,7 @@
         "argsIgnorePattern": "^_"
       }
     ],
+    "import/no-unassigned-import": ["warn", { "allow": ["**/*.css"] }],
     "typescript/consistent-type-definitions": ["error", "interface"],
     "no-shadow": "off",
     "no-new": "off",

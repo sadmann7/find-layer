@@ -1,0 +1,77 @@
+---
+title: Getting started
+description: Let the browser find text in rows that your virtualizer hasn’t drawn yet.
+---
+
+## Install
+
+```sh
+pnpm add find-layer
+```
+
+The core has no runtime dependencies. You can use it with a list, a grid, or a canvas.
+If you already use a virtualizer, start with its adapter.
+
+- [TanStack Virtual](/docs/tanstack-virtual) reads the virtualizer’s measurements.
+- [virtua](/docs/virtua) reads item offsets and sizes from a handle.
+- [react-window](/docs/react-window) uses the list element for scrolling and layout.
+- [React](/docs/react) includes hooks for all three and for custom lists.
+
+## Make a list searchable
+
+Give the list a scrolling viewport and a track as tall as all its rows.
+The top of the track is the top of the first row.
+
+```html
+<div id="viewport" style="height: 360px; overflow: auto">
+  <div id="track" style="position: relative"></div>
+</div>
+```
+
+Set the track height before you create the layer. Each row in this example is 32 pixels tall.
+
+```js
+import { createTextLayer } from "find-layer"
+
+const rows = Array.from({ length: 100_000 }, (_, i) => `Invoice ${i + 1}`)
+const track = document.querySelector("#track")
+const rowHeight = 32
+track.style.height = `${rows.length * rowHeight}px`
+
+const layer = createTextLayer({
+  container: track,
+  scrollElement: document.querySelector("#viewport"),
+  count: rows.length,
+  rowHeight,
+  getText: (i) => rows[i],
+})
+```
+
+Open the browser’s Find bar with **Cmd+F** or **Ctrl+F** and search for
+`Invoice 82543`. The browser can reach the text even when that row starts
+outside the viewport. Try the [live comparison](/) with the same shortcut.
+
+## Draw each value once
+
+Keep drawing row backgrounds, borders, and controls in your virtualizer.
+Let the layer draw the text. If you also render it in the rows, the browser
+can count each visible match twice.
+
+For an accessible grid, label each visible cell with `aria-label` and set
+`ariaHidden: true` on the layer. See the [React example](/docs/react).
+
+## Keep the layer in sync
+
+Change your data first. Then tell the layer what changed.
+
+```js
+rows[5] = "Invoice 6 paid"
+layer.update(5)
+
+rows.push("Invoice 100001")
+track.style.height = `${rows.length * rowHeight}px`
+layer.setCount(rows.length)
+```
+
+Call `layer.destroy()` when the list unmounts. The [core API](/docs/core)
+covers variable heights, multiple columns, and edits in the middle of a list.

@@ -1,0 +1,47 @@
+{
+  "$schema": "https://turbo.build/schema.json",
+  "ui": "tui",
+  "tasks": {
+    "build": {
+      "dependsOn": ["^build"],
+      "outputs": ["dist/**"]
+    },
+    "find-layer#build": {
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/README.md",
+        "$TURBO_ROOT$/LICENSE"
+      ],
+      "outputs": [
+        "dist/**",
+        "site/lib/**",
+        "pages/lib/**",
+        "README.md",
+        "LICENSE"
+      ]
+    },
+    "generate:content": {
+      "outputs": [".source/**"]
+    },
+    "docs#build": {
+      "dependsOn": ["^build", "generate:content"],
+      "inputs": ["$TURBO_DEFAULT$", ".env*"],
+      "outputs": [".next/**", "!.next/cache/**"]
+    },
+    "dev": {
+      "dependsOn": ["^build", "generate:content"],
+      "cache": false,
+      "persistent": true
+    },
+    "typecheck": {
+      "dependsOn": ["^build"]
+    },
+    "docs#typecheck": {
+      "dependsOn": ["^build", "generate:content"]
+    },
+    "find-layer#test": {
+      "dependsOn": ["build"]
+    },
+    "//#lint": {}
+  }
+}

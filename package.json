@@ -1,71 +1,19 @@
 {
-  "name": "find-layer",
-  "version": "0.2.0",
-  "description": "Make the browser's own find in page work on virtual lists, grids, chat logs and canvas apps.",
-  "keywords": [
-    "find-in-page",
-    "ctrl-f",
-    "virtual-list",
-    "virtualization",
-    "until-found",
-    "beforematch",
-    "tanstack-virtual",
-    "react"
-  ],
-  "homepage": "https://github.com/sadmann7/find-layer#readme",
-  "bugs": {
-    "url": "https://github.com/sadmann7/find-layer/issues"
-  },
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/sadmann7/find-layer.git"
-  },
-  "author": "sadmann7",
+  "name": "find-layer-workspace",
+  "private": true,
   "type": "module",
-  "license": "MIT",
-  "engines": {
-    "node": ">=20.19"
-  },
-  "sideEffects": false,
-  "exports": {
-    ".": {
-      "types": "./dist/index.d.ts",
-      "default": "./dist/index.js"
-    },
-    "./search": {
-      "types": "./dist/search/index.d.ts",
-      "default": "./dist/search/index.js"
-    },
-    "./search/worker": {
-      "types": "./dist/search/worker.d.ts",
-      "default": "./dist/search/worker.js"
-    },
-    "./tanstack-virtual": {
-      "types": "./dist/adapters/tanstack-virtual.d.ts",
-      "default": "./dist/adapters/tanstack-virtual.js"
-    },
-    "./virtua": {
-      "types": "./dist/adapters/virtua.d.ts",
-      "default": "./dist/adapters/virtua.js"
-    },
-    "./react-window": {
-      "types": "./dist/adapters/react-window.d.ts",
-      "default": "./dist/adapters/react-window.js"
-    },
-    "./react": {
-      "types": "./dist/adapters/react.d.ts",
-      "default": "./dist/adapters/react.js"
-    }
-  },
-  "files": [
-    "dist"
+  "packageManager": "pnpm@12.28.0",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
   ],
   "scripts": {
-    "build": "node scripts/build.mjs",
-    "typecheck": "tsc --noEmit",
-    "test": "tsc -p test/types && node --test \"test/unit/*.test.mjs\"",
-    "test:find": "node test/find/run.mjs",
-    "bench": "bash bench/run-bench-all.sh",
+    "build": "turbo build",
+    "dev": "turbo dev --filter=docs",
+    "test": "turbo test",
+    "test:find": "pnpm --filter=find-layer test:find",
+    "bench": "pnpm --filter=find-layer bench",
+    "typecheck": "turbo typecheck",
     "lint": "oxlint .",
     "lint:fix": "oxlint --fix .",
     "format": "oxfmt --write",
@@ -73,32 +21,11 @@
     "changeset": "changeset",
     "release": "changeset publish"
   },
-  "peerDependencies": {
-    "react": ">=18"
-  },
-  "peerDependenciesMeta": {
-    "react": {
-      "optional": true
-    }
-  },
   "devDependencies": {
     "@changesets/cli": "^3.2.0",
-    "@guidepup/virtual-screen-reader": "0.33.0",
-    "@tanstack/react-virtual": "^3.15.3",
-    "@tanstack/virtual-core": "^3.22.0",
-    "@types/react": "^19.3.4",
-    "@types/react-dom": "^19.3.0",
-    "esbuild": "^0.28.2",
-    "happy-dom": "^21.0.4",
     "oxfmt": "^0.80.0",
     "oxlint": "^1.98.0",
     "playwright": "1.66.0",
-    "pngjs": "^7.0.0",
-    "react": "^19.3.1",
-    "react-dom": "^19.3.1",
-    "react-window": "^2.5.6",
-    "typescript": "^5.9.3",
-    "virtua": "^0.56.0"
-  },
-  "packageManager": "pnpm@12.28.0"
+    "turbo": "^2.11.8"
+  }
 }

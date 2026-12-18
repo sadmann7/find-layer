@@ -1,0 +1,118 @@
+---
+title: Core API
+description: Add a text layer to a scrollable element with createTextLayer.
+---
+
+## Create a layer
+
+```ts
+import { createTextLayer } from "find-layer"
+
+const layer = createTextLayer({
+  container: track,
+  scrollElement: viewport,
+  count: orders.length,
+  rowHeight: 32,
+  getText: (i) => [orders[i].id, orders[i].customer],
+  columns: "140px minmax(0, 1fr)",
+})
+```
+
+Use a positioned `container` that starts at row zero and spans the list.
+The `scrollElement` can be that same element, a parent, or `window`.
+`count` includes offscreen rows. Every index is zero-based.
+
+`getText(index)` returns a string or an array of cell strings. Tabs and line
+breaks inside a cell become spaces. The layer joins cells with tabs and rows
+with line breaks. Each block of rows starts as a single text node inside
+`hidden="until-found"`. The layer splits that text into cells as rows come into view.
+
+## Size rows and columns
+
+For equal heights, set `rowHeight` in pixels. The default is 24.
+For variable heights, pass both of these functions instead.
+
+```ts
+const layout = {
+  getRowStart: (i: number) => offsets[i],
+  getRowSize: (i: number) => heights[i],
+}
+```
+
+Measure offsets from the top of the container. Call `layer.measure()` when
+heights change. Use `layer.sync()` to read the scroll position immediately.
+Scrolling already triggers a sync.
+
+Give `columns` a CSS grid template or the left edge of each cell in pixels,
+such as `[0, 140, 320]`. Match the column widths in your grid. Change them
+with `layer.setColumns(columns)`.
+
+## Choose searchable columns
+
+The `searchable` option requires find-layer 0.2.0 or later.
+By default the layer includes every cell. For a large grid, leave out
+columns that readers don’t need to search. Give `searchable` one boolean
+per cell, in the same order as `getText`.
+
+```ts
+const layer = createTextLayer({
+  container: track,
+  scrollElement: viewport,
+  count: orders.length,
+  rowHeight: 32,
+  getText: (i) => [orders[i].id, orders[i].customer, orders[i].note],
+  columns: "120px 160px 1fr",
+  searchable: [false, true, true],
+})
+```
+
+Here the virtualizer draws the ID. The layer draws the customer and note in
+their original columns. Find can reach those two values even offscreen. An
+ID rendered as regular text can still match while its row is on screen.
+
+Keep the original column numbers when calling `layer.select`. The customer
+is still cell `1`. The mask only affects the text layer. [App search](/docs/app-search)
+uses the values you return from its own source.
+
+## Update the data
+
+Change the underlying rows first. Keep the track height in sync with the data.
+
+| Method         | When to call it                                                                         |
+| -------------- | --------------------------------------------------------------------------------------- |
+| `update(i)`    | Text changed in row `i`. The layer edits the changed text in place.                     |
+| `insert(i, n)` | You inserted `n` rows before `i`.                                                       |
+| `remove(i, n)` | You removed `n` rows starting at `i`.                                                   |
+| `setCount(n)`  | You added or dropped rows at the end.                                                   |
+| `reset(n?)`    | You sorted or filtered the data. This rebuilds the text and loses the find bar’s place. |
+| `destroy()`    | The list unmounted. This removes the layer and its listeners.                           |
+
+## Handle a match
+
+`onReveal({ row, groupStart, groupCount })` runs when Find or a text fragment
+reveals a block. Chromium can scroll there without exposing the selected row.
+In that case `row` is undefined. The browser keeps the query private.
+
+Pass `scrollToRow(index)` to use your own scroll method if a revealed match
+stays offscreen. The default centers the row.
+
+- `rowOf(node, offset?)` and `rowOfSelection()` return a row index or `undefined`.
+- `select(row, cell, start, end)` selects a range of characters in a cell.
+- `focusRow(row)` focuses the block so the next search can start there. [App search](/docs/app-search) handles this for you.
+
+## Tune the layer
+
+| Option         | Default  | What it controls                                                                                |
+| -------------- | -------- | ----------------------------------------------------------------------------------------------- |
+| `groupSize`    | `100`    | Rows per hidden block.                                                                          |
+| `overscan`     | `3`      | Extra rows to lay out beyond the viewport.                                                      |
+| `split`        | `"view"` | Use `"all"` to split every row up front. This uses more memory and avoids cuts while scrolling. |
+| `merge`        | `"lazy"` | Join hidden blocks at idle time. Use `"eager"` to join sooner or `"never"` to keep the cuts.    |
+| `maxSplitRows` | `1500`   | Rows to keep split before lazy merging starts.                                                  |
+| `injectStyles` | `true`   | Add base styles to the document. With `false`, include the exported `textLayerCss` yourself.    |
+| `ariaHidden`   | `false`  | Hide the layer from assistive technology when your rows already provide accessible labels.      |
+
+`layer.element` is the layer’s root. `layer.count` is the current row count.
+`layer.stats()` reports groups, shown groups, split rows, and nodes.
+Use `layer.reachesHiddenRows` or the exported `supportsUntilFound()` to check
+[browser support](/docs/browser-support).

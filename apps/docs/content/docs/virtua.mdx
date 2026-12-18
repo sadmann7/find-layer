@@ -1,0 +1,74 @@
+---
+title: virtua
+description: Read item offsets and heights from a virtua handle.
+---
+
+## Connect a handle
+
+Install `find-layer` alongside `virtua`. The adapter accepts a
+`VirtualizerHandle` or `VListHandle`. Pass a container whose top lines up
+with the first item and the element that scrolls it.
+
+```ts
+import { createVirtuaTextLayer } from "find-layer/virtua"
+
+const adapter = createVirtuaTextLayer(handle, {
+  container: track,
+  scrollElement: viewport,
+  count: rows.length,
+  getText: (i) => rows[i].name,
+})
+```
+
+The adapter reads `getItemOffset` and `getItemSize`. If content sits above
+the list in the same scroller, pass the same `startMargin` you gave virtua.
+For equal heights, pass `rowHeight` in pixels.
+
+## Follow resizes
+
+Call `adapter.refresh()` from virtua’s `onResize`. Pass the new count to
+`adapter.refresh(count)` when rows are appended or dropped. Call
+`adapter.destroy()` when the list unmounts.
+
+## Use the React hook
+
+Wrap `Virtualizer` in a positioned element. Give the hook the same scroll
+ref as the virtualizer. The hook returns the layer, so call
+`layer?.measure()` on resize.
+
+```tsx
+import { useRef } from "react"
+import { Virtualizer, type VirtualizerHandle } from "virtua"
+import { useVirtuaTextLayer } from "find-layer/react"
+
+export function Names({ rows }: { rows: string[] }) {
+  const handleRef = useRef<VirtualizerHandle>(null)
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const containerRef = useRef<HTMLDivElement>(null)
+  const layer = useVirtuaTextLayer({
+    handleRef,
+    scrollRef,
+    containerRef,
+    count: rows.length,
+    getText: (i) => rows[i],
+  })
+
+  return (
+    <div ref={scrollRef} style={{ height: 360, overflow: "auto" }}>
+      <div ref={containerRef} style={{ position: "relative" }}>
+        <Virtualizer
+          ref={handleRef}
+          scrollRef={scrollRef}
+          data={rows}
+          itemSize={32}
+          onResize={() => layer?.measure()}
+        >
+          {(_, i) => <div key={i} style={{ height: 32 }} />}
+        </Virtualizer>
+      </div>
+    </div>
+  )
+}
+```
+
+The empty rows give virtua something to measure. The layer draws the names.

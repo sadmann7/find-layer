@@ -1,0 +1,42 @@
+import * as React from "react"
+import { notFound } from "next/navigation"
+import {
+  DocsBody,
+  DocsDescription,
+  DocsPage,
+  DocsTitle,
+} from "fumadocs-ui/page"
+import mdxComponents from "fumadocs-ui/mdx"
+import { source } from "@/lib/source"
+
+export function generateStaticParams() {
+  return source.generateParams()
+}
+
+async function getPage({ params }: PageProps<"/docs/[[...slug]]">) {
+  const page = source.getPage((await params).slug)
+  if (!page) notFound()
+  return page.data
+}
+
+export async function generateMetadata(props: PageProps<"/docs/[[...slug]]">) {
+  const { title, description } = await getPage(props)
+  return { title, description }
+}
+
+export default async function DocPage(props: PageProps<"/docs/[[...slug]]">) {
+  const { body: Body, title, description, toc } = await getPage(props)
+  return (
+    <DocsPage
+      toc={toc}
+      tableOfContent={{ style: "clerk" }}
+      breadcrumb={{ enabled: false }}
+    >
+      <DocsTitle>{title}</DocsTitle>
+      <DocsDescription>{description}</DocsDescription>
+      <DocsBody>
+        <Body components={mdxComponents} />
+      </DocsBody>
+    </DocsPage>
+  )
+}

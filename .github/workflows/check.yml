@@ -37,10 +37,10 @@ jobs:
       - uses: ./.github/setup
 
       - name: Install browsers
-        run: pnpm exec playwright install --with-deps chromium firefox
+        run: pnpm --filter=find-layer exec playwright install --with-deps chromium firefox
 
       - name: Build
-        run: pnpm build
+        run: pnpm turbo build --filter=find-layer
 
       - run: pnpm test
 
@@ -72,15 +72,15 @@ jobs:
 
       - name: Install browser and X tools
         run: |
-          pnpm exec playwright install --with-deps ${{ matrix.browser }}
+          pnpm --filter=find-layer exec playwright install --with-deps ${{ matrix.browser }}
           sudo apt-get install -y --no-install-recommends xvfb libxtst6 ffmpeg
 
-      - run: pnpm build
+      - run: pnpm turbo build --filter=find-layer
 
       - name: Run the find bar scenarios
         run: >-
           xvfb-run -a -s "-screen 0 1400x1000x24"
-          node test/find/run.mjs ${{ matrix.browser }} 10000
+          node packages/find-layer/test/find/run.mjs ${{ matrix.browser }} 10000
           order,drawn,edges,deep,handoff
 
       - name: Upload captures
@@ -88,5 +88,5 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: find-bar-${{ matrix.browser }}
-          path: results/find
+          path: packages/find-layer/results/find
           retention-days: 7

@@ -1,0 +1,90 @@
+---
+title: React
+description: Mount a layer with a hook in React 18 or later.
+---
+
+## Choose a hook
+
+Import the hooks from `find-layer/react`. Use a client component if your
+framework renders on the server.
+
+| Hook                                           | List                        |
+| ---------------------------------------------- | --------------------------- |
+| `useTextLayer(options)`                        | A custom list or grid       |
+| [useTanstackTextLayer](/docs/tanstack-virtual) | A TanStack Virtual instance |
+| [useVirtuaTextLayer](/docs/virtua)             | A virtua handle             |
+| [useReactWindowTextLayer](/docs/react-window)  | A react-window 2 list       |
+
+Each hook returns `null` until the refs are ready, then a [text layer](/docs/core).
+The hook removes the layer on unmount.
+
+## Connect a custom list
+
+Give `useTextLayer` a ref to the scrolling element and a ref to the inner
+track. Use `scrollRef: "window"` when the page itself scrolls.
+
+```tsx
+import { useRef } from "react"
+import { useTextLayer } from "find-layer/react"
+
+export function Names({ rows }: { rows: string[] }) {
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const containerRef = useRef<HTMLDivElement>(null)
+
+  useTextLayer({
+    scrollRef,
+    containerRef,
+    count: rows.length,
+    rowHeight: 32,
+    getText: (i) => rows[i],
+  })
+
+  return (
+    <div ref={scrollRef} style={{ height: 360, overflow: "auto" }}>
+      <div
+        ref={containerRef}
+        style={{ position: "relative", height: rows.length * 32 }}
+      />
+    </div>
+  )
+}
+```
+
+## Label a grid
+
+If your virtualizer already renders accessible rows, pass `ariaHidden: true`
+to the hook. The browser can still find the layer’s text. Use `aria-label`
+for the visible cells so a screen reader reads each value once.
+
+Give the outer grid an accessible name and `aria-rowcount`. Use a one-based
+`aria-rowindex` on each visible row. Keep the virtualizer’s styles.
+
+```tsx
+<div
+  role="row"
+  aria-rowindex={index + 1}
+  aria-label={`Order ${index + 1}`}
+  style={style}
+>
+  <div role="gridcell" aria-label={order.id} />
+  <div role="gridcell" aria-label={order.customer} />
+</div>
+```
+
+Return those two values from `getText` in the same order and give the layer
+the same `columns` as the grid.
+
+## Update rows
+
+The hooks track the count and keep the latest `getText` callback.
+A new callback alone won’t rewrite existing text. After React commits an
+edit, call `layer?.update(index)`. Use `insert` or `remove` for changes
+in the middle, before the hook applies a new count. Use `reset` after sorting.
+
+For variable heights in [react-window](/docs/react-window#use-variable-heights),
+use the imperative adapter for middle edits. Call `adapter.layer.insert` or
+`adapter.layer.remove`, then `adapter.refresh(rows.length)` to recalculate
+the offsets even when the layer already has the new count.
+
+Use `layer?.setColumns(columns)` for a new column layout. Remount the list
+to change the other options.

@@ -1,0 +1,91 @@
+---
+title: App search
+description: Count matches, step through results, and link to a match from your own search field.
+---
+
+## Create a search
+
+Use app search when you need an exact count, your own controls, or access
+to data outside the page. The browser keeps its own Find bar and query.
+
+```ts
+import { createAppSearch, createLocalSource } from "find-layer/search"
+
+const source = createLocalSource({
+  count: rows.length,
+  getText: (i) => [rows[i].id, rows[i].customer],
+})
+
+const search = createAppSearch({
+  source,
+  layer,
+  scrollToRow: (i) => virtualizer.scrollToIndex(i, { align: "center" }),
+  onChange: ({ count, scanned, total, done }) => {
+    counter.textContent = done
+      ? `${count} matches`
+      : `${count} matches in ${scanned} of ${total} rows`
+  },
+})
+```
+
+The local source searches in a [worker](/docs/worker) by default.
+Pass `matchCase: true` to `createAppSearch` for case-sensitive matching.
+The optional `layer` selects the match after scrolling. Omit it for a canvas
+and draw the result yourself.
+
+## Step through matches
+
+```ts
+await search.search("tyrell")
+const first = await search.next()
+await search.prev()
+await search.goTo(2)
+```
+
+A new query cancels the old one. Counting reports progress through
+`onChange`. Each step returns a match with `row`, `cell`, `start`, and
+`end`, or `undefined` if there are no matches. Steps wrap at either end.
+
+`search.state` includes the query, count, progress, current match, and
+zero-based `index`. The index starts at `-1`. Use `search.clear()` to cancel
+the query and `search.destroy()` to release the source and its worker.
+
+## Restore a link
+
+`search.toParams()` returns URL parameters named `find` and `match`.
+The URL counts from one. `goTo` counts from zero.
+
+```ts
+const params = new URLSearchParams(location.search)
+const query = params.get("find")
+if (query) {
+  await search.search(query)
+  const match = Number(params.get("match"))
+  await search.goTo(Number.isSafeInteger(match) && match > 0 ? match - 1 : 0)
+}
+```
+
+## Refresh after edits
+
+Change the data, update both copies of the text, and invalidate the count.
+
+```ts
+rows[7].customer = "Globex"
+layer.update(7)
+source.update(7)
+search.invalidate()
+```
+
+The state becomes `stale` until the recount starts. Set `recountDelay`
+in milliseconds to group rapid edits. The source also has `insert(index, n)`,
+`remove(index, n)`, and `reset(count)`.
+
+## Continue in the browser
+
+With a layer, the app selects and focuses the current match when you press
+**Cmd+F** or **Ctrl+F**. Search for the same text to continue from there.
+See the [Safari handoff notes](/docs/browser-support#safari-on-mac).
+
+`onFindHint(document, callback)` from `find-layer/search` reports a shortcut
+or a reveal. It returns a cleanup function. A menu command can open Find
+without a key event. The hint never includes the browser’s query.

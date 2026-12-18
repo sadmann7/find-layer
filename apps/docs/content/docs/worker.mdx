@@ -1,0 +1,66 @@
+---
+title: Search worker
+description: Run app search off the main thread or supply your own source.
+---
+
+## Use the bundled worker
+
+`createLocalSource` reads your rows in chunks. It sends their text to a
+worker bundled inside `find-layer/search`. The worker starts from a blob URL.
+No separate worker entry is needed for the default setup.
+
+```ts
+import { createLocalSource } from "find-layer/search"
+
+const source = createLocalSource({
+  count: rows.length,
+  getText: (i) => rows[i].name,
+})
+```
+
+The worker searches the data you pass to it. It can’t load missing rows or
+change which rows the browser’s Find bar can reach.
+
+## Serve a worker file
+
+If your Content Security Policy blocks blob workers, bundle
+`find-layer/search/worker` into a single classic script. The package entry
+imports a shared chunk, so copying just the entry file won’t work.
+
+With esbuild installed, run this in your app’s build.
+
+```sh
+pnpm exec esbuild find-layer/search/worker \
+  --bundle --format=iife \
+  --outfile=public/find-worker.js
+```
+
+Serve that file from your own origin and pass its public URL.
+
+```ts
+const source = createLocalSource({
+  count: rows.length,
+  getText: (i) => rows[i].name,
+  workerUrl: "/find-worker.js",
+})
+```
+
+If the worker throws, pending queries reject. Catch the error and retry.
+Later searches run on the main thread. Set `mainThread: true` to run there
+from the start.
+
+## Search data on a server
+
+For rows that haven’t loaded, implement `SearchSource` from
+`find-layer/search` and pass it to [createAppSearch](/docs/app-search).
+Keep matches in reading order across all three methods.
+
+| Method                                      | Result                                                                                             |
+| ------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `count(query, options, onProgress, signal)` | Report `count`, `scanned`, `total`, and `done` through the callback. Resolve with the final count. |
+| `at(query, options, n, signal)`             | Resolve with match `n` or `undefined`. The first match is zero.                                    |
+| `indexAtRow(query, options, row, signal)`   | Resolve with the number of matches before the row.                                                 |
+
+Forward the abort signal to your requests. Use an async `scrollToRow` to
+load the target row before the layer selects its text. Implement `destroy()`
+if your source needs cleanup.
