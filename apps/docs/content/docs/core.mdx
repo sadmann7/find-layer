@@ -47,6 +47,33 @@ Give `columns` a CSS grid template or the left edge of each cell in pixels,
 such as `[0, 140, 320]`. Match the column widths in your grid. Change them
 with `layer.setColumns(columns)`.
 
+## Choose searchable columns
+
+The `searchable` option requires find-layer 0.2.0 or later.
+By default the layer includes every cell. For a large grid, leave out
+columns that readers don’t need to search. Give `searchable` one boolean
+per cell, in the same order as `getText`.
+
+```ts
+const layer = createTextLayer({
+  container: track,
+  scrollElement: viewport,
+  count: orders.length,
+  rowHeight: 32,
+  getText: (i) => [orders[i].id, orders[i].customer, orders[i].note],
+  columns: "120px 160px 1fr",
+  searchable: [false, true, true],
+})
+```
+
+Here the virtualizer draws the ID. The layer draws the customer and note in
+their original columns. Find can reach those two values even offscreen. An
+ID rendered as regular text can still match while its row is on screen.
+
+Keep the original column numbers when calling `layer.select`. The customer
+is still cell `1`. The mask only affects the text layer. [App search](/docs/app-search)
+uses the values you return from its own source.
+
 ## Update the data
 
 Change the underlying rows first. Keep the track height in sync with the data.
