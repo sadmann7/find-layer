@@ -593,9 +593,11 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
           incomplete.delete(g)
           continue
         }
+        // A few rows per step: with a dense query open each cut walks every
+        // match range, so larger steps overrun the idle deadline.
         while (g.splitFrom < g.count) {
-          splitRows(g, g.splitFrom, g.splitFrom + 24, spacers)
-          g.splitFrom += 25
+          splitRows(g, g.splitFrom, g.splitFrom + 4, spacers)
+          g.splitFrom += 5
           if (deadline && deadline.timeRemaining() < 3) break
         }
         if (g.splitFrom >= g.count) incomplete.delete(g)
