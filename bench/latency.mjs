@@ -38,13 +38,15 @@ for (const c of cases) {
   let lastChange = 0
   const start = Date.now()
   let i = 0
-  while (Date.now() - start < +(process.env.LAT_MAX_MS || 45000)) {
+  let inked = false
+  while (Date.now() - start < +(process.env.LAT_MAX_MS || 90000)) {
     const full = path.join(outDir, `tmp-${browserName}.png`)
     capture(full)
     const crop = path.join(outDir, `${browserName}-${label}-count-${String(i).padStart(3, "0")}.png`)
     execFileSync(ffmpeg, ["-loglevel", "error", "-y", "-i", full, "-vf", `crop=${countCrop}`, crop])
     const hash = crypto.createHash("sha1").update(fs.readFileSync(crop)).digest("hex")
     const at = Date.now() - typedAt
+    if (!inked) inked = hasInk(crop)
     if (hash !== last) {
       seen.push({ at, file: path.basename(crop) })
       last = hash
@@ -53,7 +55,8 @@ for (const c of cases) {
     } else {
       fs.unlinkSync(crop)
     }
-    if (Date.now() - lastChange > +(process.env.LAT_STABLE_MS || 6000)) break
+    // A blank count area means the renderer hasn't answered yet, not a settled count.
+    if (inked && Date.now() - lastChange > +(process.env.LAT_STABLE_MS || 6000)) break
     await sleep(150)
   }
   fs.copyFileSync(path.join(outDir, `tmp-${browserName}.png`), path.join(outDir, `${browserName}-${label}-final.png`))
@@ -68,13 +71,20 @@ for (const c of cases) {
     firstBeforematchMs: firstMatch ? firstMatch.wall - typedAt : null,
     beforematchCount: after.log.filter((e) => e.kind === "beforematch").length,
     countChanges: seen,
-    countSettledMs: seen.length ? seen[seen.length - 1].at : null,
+    countSettledMs: inked && seen.length ? seen[seen.length - 1].at : null,
+    countShown: inked,
     longTasks: { count: blocked.length, totalMs: blocked.reduce((a, t) => a + t.ms, 0), maxMs: Math.max(0, ...blocked.map((t) => t.ms)) },
   }
   results.cases.push(entry)
   console.log(JSON.stringify({ label, loadMs, timings, firstBeforematchMs: entry.firstBeforematchMs, countSettledMs: entry.countSettledMs, changes: seen.length, longTasks: entry.longTasks }))
   x("key:Escape", "sleep:300")
   await browser.close()
+}
+function hasInk(file) {
+  const raw = execFileSync(ffmpeg, ["-loglevel", "error", "-i", file, "-f", "rawvideo", "-pix_fmt", "gray", "-"])
+  let dark = 0
+  for (const v of raw) if (v < 128) dark++
+  return dark > 10
 }
 fs.rmSync(path.join(outDir, `tmp-${browserName}.png`), { force: true })
 // Merge with earlier runs into the same file, newest result per label.
