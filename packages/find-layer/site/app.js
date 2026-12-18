@@ -225,8 +225,10 @@ if (LIST === "own") {
   }
 } else {
   host.replaceChildren()
-  const { mountList } = await import("./lib/lists.js")
-  list = await mountList(LIST, host, { count: rows.length, getText, ROW, columns, onReveal, scrollToRow, split: SPLIT })
+  const [framework, adapter] = LIST.split("-")
+  const entry = { vue: "vue", svelte: "svelte", solid: adapter === "virtua" ? "solid-virtua" : "solid-tanstack", angular: "angular" }[framework]
+  const { mountList } = await import(`./lib/${entry || "lists"}.js`)
+  list = await mountList(entry ? adapter : LIST, host, { count: rows.length, getText, ROW, columns, onReveal, scrollToRow, split: SPLIT })
 }
 const layer = list.layer
 const scroller = list.scroller

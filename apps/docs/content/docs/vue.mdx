@@ -1,0 +1,113 @@
+---
+title: Vue
+description: Connect template refs and a reactive row count to the browser’s Find bar.
+---
+
+## Install
+
+In a Vue 3.3 or later app, install the package for your list.
+
+```sh
+pnpm add find-layer @tanstack/vue-virtual
+# or
+pnpm add find-layer virtua
+```
+
+Each composable returns a shallow ref. Its value is `null` until the elements
+are ready. The component owns one layer and removes it on unmount.
+
+## TanStack Virtual
+
+Pass the ref from `useVirtualizer` directly. The layer reads the count from it.
+The track holds the text, so the list doesn’t need to draw the names again.
+
+```vue
+<script setup lang="ts">
+import { computed, ref } from "vue"
+import { useVirtualizer } from "@tanstack/vue-virtual"
+import { useTanstackTextLayer } from "find-layer/vue"
+const props = defineProps<{ rows: string[] }>()
+const viewport = ref<HTMLDivElement>()
+const track = ref<HTMLDivElement>()
+const list = useVirtualizer(
+  computed(() => ({
+    count: props.rows.length,
+    getScrollElement: () => viewport.value ?? null,
+    estimateSize: () => 32,
+  })),
+)
+
+useTanstackTextLayer(list, {
+  container: track,
+  getText: (i) => props.rows[i],
+  rowHeight: 32,
+})
+</script>
+
+<template>
+  <div ref="viewport" style="height: 360px; overflow: auto">
+    <div
+      ref="track"
+      style="position: relative"
+      :style="{ height: list.getTotalSize() + 'px' }"
+    />
+  </div>
+</template>
+```
+
+## virtua
+
+Use a ref for the handle and a getter for the row count. The empty rows
+let virtua measure the list.
+
+```vue
+<script setup lang="ts">
+import { ref, shallowRef } from "vue"
+import { Virtualizer, type VirtualizerHandle } from "virtua/vue"
+import { useVirtuaTextLayer } from "find-layer/vue"
+const props = defineProps<{ rows: string[] }>()
+const viewport = ref<HTMLDivElement>()
+const track = ref<HTMLDivElement>()
+const handle = shallowRef<VirtualizerHandle>()
+const layer = useVirtuaTextLayer({
+  handle,
+  container: track,
+  scrollElement: viewport,
+  count: () => props.rows.length,
+  getText: (i) => props.rows[i],
+})
+</script>
+
+<template>
+  <div ref="viewport" style="height: 360px; overflow: auto">
+    <div ref="track" style="position: relative">
+      <Virtualizer
+        ref="handle"
+        :scroll-ref="viewport"
+        :data="props.rows"
+        @resize="layer?.measure()"
+      >
+        <div style="height: 32px" />
+      </Virtualizer>
+    </div>
+  </div>
+</template>
+```
+
+## Update rows
+
+For a custom list, call `useTextLayer` with the same options as the virtua
+example, omit `handle`, and add `rowHeight: 32`. Size the track yourself.
+
+The layer follows the count and reads the latest `getText`. After editing a
+row, call `layer.value?.update(i)`. For middle edits, call `insert` or
+`remove` before Vue flushes the new count. See the [core API](/docs/core).
+
+## What was tested
+
+Vue 3.5.47 with `@tanstack/vue-virtual` 3.14.3 and virtua 0.56.0.
+
+On Linux, Chromium 160 and Firefox 162 ran both lists with 100,000 rows.
+The checks covered match order and wrap, a visible match, first and last
+rows, a text fragment, and handoff from app search. Separate tests covered
+mount, edits, inserts, removals, and cleanup. Safari and iOS weren’t tested.

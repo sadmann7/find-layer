@@ -7,7 +7,8 @@ If you have any questions, feel free to reach out to [@sadmann17](https://x.com/
 ## Project Structure
 
 - `apps/docs`: the Next.js and Fumadocs site.
-- `packages/find-layer/src`: the library. `text-layer.ts` is the core, `search` is app search and its worker, and `adapters` holds the TanStack Virtual, virtua, react-window and React adapters.
+- `packages/find-layer/src`: the library. `core` holds the text layer, `search` holds app search and its worker, and `adapters` connects virtualizers. Each framework has its own folder.
+- `packages/config`: shared TypeScript settings for the library and docs.
 - `packages/find-layer/test/unit`: unit tests that run in headless Chromium and Firefox.
 - `packages/find-layer/test/types`: type tests for the README's examples.
 - `packages/find-layer/test/find`: the harness that drives the browser's real find bar.

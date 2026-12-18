@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react"
 import { createRoot } from "react-dom/client"
 import { useVirtualizer } from "@tanstack/react-virtual"
-import { useTanstackTextLayer } from "../../src/adapters/react"
+import { useTanstackTextLayer } from "../../src/react"
 
 const ROW = 20
 

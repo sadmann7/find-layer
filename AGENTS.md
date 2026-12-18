@@ -18,7 +18,7 @@ find-layer makes the browser's own Cmd/Ctrl+F find text in virtual lists, grids,
 
 The library, tests, and benchmarks live in `packages/find-layer`. Paths below are relative to that package.
 
-- `src/text-layer.ts`: the core. `src/search`: app search and its worker. `src/adapters`: TanStack Virtual, virtua, react-window and React.
+- `src/core`: the text layer. `src/search`: app search and its worker. `src/adapters`: TanStack Virtual, virtua and react-window. React, Vue, Svelte, Solid and Angular each have a folder under `src`.
 - `test/unit`: unit tests in headless Chromium and Firefox (`pnpm test`). `test/types`: type tests for the README's examples.
 - `test/find/run.mjs`: drives the real find bar through XTEST on an X server. `bench`: benchmarks and capture scripts.
 - `site`: the test page. `pages`: the bench pages, with a vendored vercel-labs/ui build under its own Apache-2.0 `LICENSE` in `pages/vendor`.

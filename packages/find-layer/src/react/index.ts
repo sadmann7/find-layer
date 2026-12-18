@@ -1,8 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react"
-import { createTextLayer, type RowText, type TextLayer, type TextLayerOptions } from "../text-layer"
-import { createTanstackTextLayer, type TanstackTextLayerOptions, type TanstackVirtualizer } from "./tanstack-virtual"
-import { createVirtuaTextLayer, type VirtuaHandle, type VirtuaTextLayerOptions } from "./virtua"
-import { createReactWindowTextLayer, type ReactWindowListApi, type ReactWindowTextLayerOptions } from "./react-window"
+import { createTextLayer, type RowText, type TextLayer, type TextLayerOptions } from "../core/text-layer"
+import { createTanstackTextLayer, type TanstackTextLayerOptions, type TanstackVirtualizer } from "../adapters/tanstack-virtual"
+import { createVirtuaTextLayer, type VirtuaHandle, type VirtuaTextLayerOptions } from "../adapters/virtua"
+import { createReactWindowTextLayer, type ReactWindowListApi, type ReactWindowTextLayerOptions } from "../adapters/react-window"
 
 const useIsomorphicLayoutEffect = typeof document === "undefined" ? useEffect : useLayoutEffect
 

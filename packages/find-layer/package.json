@@ -10,7 +10,11 @@
     "until-found",
     "beforematch",
     "tanstack-virtual",
-    "react"
+    "react",
+    "vue",
+    "svelte",
+    "solid",
+    "angular"
   ],
   "homepage": "https://github.com/sadmann7/find-layer#readme",
   "bugs": {
@@ -55,6 +59,22 @@
     "./react": {
       "types": "./dist/adapters/react.d.ts",
       "default": "./dist/adapters/react.js"
+    },
+    "./vue": {
+      "types": "./dist/vue/index.d.ts",
+      "default": "./dist/vue/index.js"
+    },
+    "./svelte": {
+      "types": "./dist/svelte/index.d.ts",
+      "default": "./dist/svelte/index.js"
+    },
+    "./solid": {
+      "types": "./dist/solid/index.d.ts",
+      "default": "./dist/solid/index.js"
+    },
+    "./angular": {
+      "types": "./dist/angular/index.d.ts",
+      "default": "./dist/angular/index.js"
     }
   },
   "files": [
@@ -68,17 +88,42 @@
     "bench": "bash bench/run-bench-all.sh"
   },
   "peerDependencies": {
-    "react": ">=18"
+    "react": ">=18",
+    "vue": ">=3.3",
+    "svelte": ">=5",
+    "solid-js": "^1.9 || ^2",
+    "@angular/core": ">=20"
   },
   "peerDependenciesMeta": {
     "react": {
       "optional": true
+    },
+    "vue": {
+      "optional": true
+    },
+    "svelte": {
+      "optional": true
+    },
+    "solid-js": {
+      "optional": true
+    },
+    "@angular/core": {
+      "optional": true
     }
   },
   "devDependencies": {
+    "@angular/common": "^22.3.4",
+    "@angular/compiler": "^22.3.4",
+    "@angular/core": "^22.3.4",
+    "@angular/platform-browser": "^22.3.4",
+    "@find-layer/config": "workspace:*",
     "@guidepup/virtual-screen-reader": "0.33.0",
+    "@solidjs/web": "^2.0.5",
+    "@tanstack/angular-virtual": "^6.2.3",
     "@tanstack/react-virtual": "^3.15.3",
+    "@tanstack/svelte-virtual": "^3.14.3",
     "@tanstack/virtual-core": "^3.22.0",
+    "@tanstack/vue-virtual": "^3.14.3",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "esbuild": "^0.28.2",
@@ -88,8 +133,12 @@
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-window": "^2.5.6",
+    "rxjs": "^7.8.2",
+    "solid-js": "^2.0.5",
+    "svelte": "^5.61.1",
     "typescript": "^5.9.3",
-    "virtua": "^0.56.0"
+    "virtua": "^0.56.0",
+    "vue": "^3.5.47"
   },
   "packageManager": "pnpm@12.28.0"
 }

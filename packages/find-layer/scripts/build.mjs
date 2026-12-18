@@ -1,4 +1,5 @@
 // Builds the package into dist/ and a browser bundle for the test pages.
+import { buildLists } from "./lists.mjs"
 import { build } from "esbuild"
 import { execFileSync } from "node:child_process"
 import fs from "node:fs"
@@ -11,15 +12,18 @@ for (const file of ["README.md", "LICENSE"]) {
 }
 
 const entries = {
-  index: "src/index.ts",
+  index: "src/core/index.ts",
   "search/index": "src/search/index.ts",
   "search/worker": "src/search/worker.ts",
   "adapters/tanstack-virtual": "src/adapters/tanstack-virtual.ts",
   "adapters/virtua": "src/adapters/virtua.ts",
   "adapters/react-window": "src/adapters/react-window.ts",
-  "adapters/react": "src/adapters/react.ts",
+  "adapters/react": "src/react/index.ts",
+  "vue/index": "src/vue/index.ts",
+  "svelte/index": "src/svelte/index.ts",
+  "solid/index": "src/solid/index.ts",
+  "angular/index": "src/angular/index.ts",
 }
-const present = Object.fromEntries(Object.entries(entries).filter(([, file]) => fs.existsSync(file)).map(([k, f]) => [k, "./" + f]))
 
 // App search's worker ships as one bundled script inside search/index.js, so
 // a consumer's bundler never transforms or splits it.
@@ -37,20 +41,31 @@ const inlineWorker = {
 fs.rmSync("dist", { recursive: true, force: true })
 await build({
   plugins: [inlineWorker],
-  entryPoints: present,
+  entryPoints: entries,
   outdir: "dist",
   bundle: true,
   format: "esm",
   target: "es2022",
   splitting: true,
-  external: ["react", "react-dom", "@tanstack/virtual-core", "virtua", "react-window"],
+  external: ["vue", "svelte", "solid-js", "@angular/core", "react", "react-dom", "@tanstack/virtual-core", "virtua", "react-window"],
   logLevel: "warning",
 })
 execFileSync("npx", ["tsc", "--emitDeclarationOnly", "--outDir", "dist"], { stdio: "inherit" })
 
+// Keep the original declaration paths for the root entry and React.
+for (const file of ["index", "text-layer", "support"]) {
+  fs.renameSync(`dist/core/${file}.d.ts`, `dist/${file}.d.ts`)
+}
+fs.renameSync("dist/react/index.d.ts", "dist/adapters/react.d.ts")
+for (const file of fs.readdirSync("dist", { recursive: true })) {
+  if (!file.endsWith(".d.ts")) continue
+  const declaration = fs.readFileSync(`dist/${file}`, "utf8").replaceAll("../core/text-layer", "../text-layer")
+  fs.writeFileSync(`dist/${file}`, file === path.join("adapters", "react.d.ts") ? declaration.replaceAll("../adapters/", "./") : declaration)
+}
+
 for (const outdir of ["pages/lib", "site/lib"]) {
   await build({
-    entryPoints: { "find-layer": "./src/index.ts", ...(present["search/index"] ? { "find-layer-search": "./src/search/index.ts" } : {}) },
+    entryPoints: { "find-layer": "./src/core/index.ts", "find-layer-search": "./src/search/index.ts" },
     outdir,
     plugins: [inlineWorker],
     bundle: true,
@@ -60,15 +75,5 @@ for (const outdir of ["pages/lib", "site/lib"]) {
     logLevel: "warning",
   })
 }
-await build({
-  entryPoints: { lists: "./site/src/lists.jsx" },
-  outdir: "site/lib",
-  bundle: true,
-  format: "esm",
-  target: "es2022",
-  jsx: "automatic",
-  define: { "process.env.NODE_ENV": '"production"' },
-  minify: true,
-  logLevel: "warning",
-})
-console.log("built", Object.keys(present).join(", "))
+await buildLists()
+console.log("built", Object.keys(entries).join(", "))
