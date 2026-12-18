@@ -25,10 +25,6 @@ export default function Home() {
       </header>
       <main className="wrap">
         <h1>Find across 100,000 rows</h1>
-        <p className="intro">
-          Both virtual lists show the same invoices. With find-layer, your
-          browser can find rows offscreen.
-        </p>
         <Comparison>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-3 text-[13px] font-medium sm:gap-x-6 sm:text-sm">
             <Link

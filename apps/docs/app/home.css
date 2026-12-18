@@ -42,6 +42,7 @@
   line-height: 1.55;
   margin-top: 14px;
   text-wrap: pretty;
+  margin-bottom: 32px;
 }
 
 .instructions {
@@ -51,7 +52,7 @@
   gap: 8px 14px;
   font-size: 15px;
   line-height: 2;
-  margin-block: 32px 18px;
+  margin-bottom: 18px;
 }
 
 .instructions kbd {
@@ -270,10 +271,10 @@
     height: calc(var(--row) * 4);
   }
   .instructions {
-    margin-top: 22px;
     font-size: 14px;
   }
   .intro {
+    margin-bottom: 22px;
     font-size: 16px;
   }
   .home nav {

@@ -110,12 +110,13 @@ export function Comparison({ children }: { children: React.ReactNode }) {
 
   return (
     <>
-      {isUnsupported ? (
-        <p role="status">
-          This browser can only search visible rows. Try a browser that supports{" "}
-          <code>hidden="until-found"</code>.
-        </p>
-      ) : (
+      <p className="intro" role="status">
+        Both virtual lists show the same invoices.{" "}
+        {isUnsupported
+          ? "This browser can only search visible rows in either list."
+          : "With find-layer, your browser can find rows offscreen."}
+      </p>
+      {!isUnsupported && (
         <div className="instructions">
           <span>
             Press <kbd>⌘</kbd> <kbd>F</kbd> or <kbd>Ctrl</kbd> <kbd>F</kbd> and
