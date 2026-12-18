@@ -1,0 +1,41 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>
+  .fl-layer{position:absolute;top:0;left:0;right:0;contain:strict;font:13px ui-monospace, Menlo, monospace;line-height:28px;width:760px}
+  .fl-group{position:absolute;left:0;right:0;contain:size layout paint;white-space:pre;tab-size:0;padding-left:22px}
+</style>
+<div id="host" style="position:relative;height:500px;overflow:auto"></div>
+<script type="module">
+import { makeRows } from "./data.js"
+const p = new URLSearchParams(location.search)
+const n = +(p.get("n") || 100000)
+const rows = makeRows(n)
+const sep = p.get("sep") ?? "\t"
+const style = document.createElement("style")
+style.textContent = p.get("css") || ""
+document.head.append(style)
+const layer = document.createElement("div")
+layer.className = "fl-layer"
+layer.style.height = n * 28 + "px"
+const blocks = []
+for (let f = 0; f < n; f += 100) {
+  const el = document.createElement("div")
+  el.className = "fl-group"
+  el.style.top = f * 28 + "px"
+  el.style.height = 2800 + "px"
+  const lines = []
+  for (let i = f; i < Math.min(n, f + 100); i++) lines.push(rows[i].id + sep + rows[i].customer + sep + rows[i].note)
+  el.append(lines.join("\n"))
+  el.hidden = true
+  blocks.push(el)
+  layer.append(el)
+}
+document.getElementById("host").append(layer)
+document.body.offsetHeight
+await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+const t = performance.now()
+for (const b of blocks) b.hidden = false
+document.body.offsetHeight
+window.result = Math.round(performance.now() - t)
+document.documentElement.dataset.done = "1"
+</script>

@@ -132,8 +132,19 @@ window.__page = {
   layer,
   rowEl: (i) => drawn.get(i),
 }
-requestAnimationFrame(() => requestAnimationFrame(() => {
+// search=1 also loads app search's source, so memory includes its copy of the text.
+const searchReady = params.get("search") === "1"
+  ? import("./lib/find-layer-search.js").then(async ({ createLocalSource }) => {
+      const t = performance.now()
+      const source = createLocalSource({ count: rows.length, getText: (i) => [rows[i].id, rows[i].customer, rows[i].note] })
+      window.__page.source = source
+      await source.count("zzzz", {}, () => {}, new AbortController().signal)
+      timings.searchLoadMs = Math.round(performance.now() - t)
+    })
+  : Promise.resolve()
+requestAnimationFrame(() => requestAnimationFrame(async () => {
   timings.firstFrameMs = Math.round(performance.now())
+  await searchReady
   document.documentElement.dataset.ready = "1"
 }))
 </script>
