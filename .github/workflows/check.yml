@@ -1,0 +1,89 @@
+name: Check
+
+on:
+  pull_request:
+    branches: ["*"]
+  push:
+    branches: ["main"]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  FORCE_COLOR: 3
+
+jobs:
+  typecheck:
+    runs-on: ubuntu-latest
+    name: Typecheck
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v7
+      - uses: ./.github/setup
+
+      - run: pnpm typecheck
+
+  test:
+    runs-on: ubuntu-latest
+    name: Test
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v7
+      - uses: ./.github/setup
+
+      - name: Install browsers
+        run: pnpm exec playwright install --with-deps chromium firefox
+
+      - run: pnpm test
+
+  build:
+    runs-on: ubuntu-latest
+    name: Build
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v7
+      - uses: ./.github/setup
+
+      - run: pnpm build
+
+  find-bar:
+    # The real find bar needs a headed browser on an X server with keys sent
+    # through XTEST, and its timing checks are sensitive to a busy runner.
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    name: Find bar (${{ matrix.browser }})
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox]
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v7
+      - uses: ./.github/setup
+
+      - name: Install browser and X tools
+        run: |
+          pnpm exec playwright install --with-deps ${{ matrix.browser }}
+          sudo apt-get install -y --no-install-recommends xvfb libxtst6 ffmpeg
+
+      - run: pnpm build
+
+      - name: Run the find bar scenarios
+        run: >-
+          xvfb-run -a -s "-screen 0 1400x1000x24"
+          node test/find/run.mjs ${{ matrix.browser }} 10000
+          order,drawn,edges,deep,handoff
+
+      - name: Upload captures
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: find-bar-${{ matrix.browser }}
+          path: results/find
+          retention-days: 7
