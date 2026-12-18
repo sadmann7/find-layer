@@ -1,0 +1,52 @@
+---
+title: Browser support
+description: Check whether the browser can find text outside the viewport.
+---
+
+## Detect support
+
+The layer uses `hidden="until-found"` and the `beforematch` event.
+Older browsers can search the rows in view. Offer [app search](/docs/app-search)
+when readers need to search the rest.
+
+```ts
+import { supportsUntilFound } from "find-layer"
+
+if (!supportsUntilFound()) {
+  showAppSearch()
+}
+```
+
+Once you have a layer, read `layer.reachesHiddenRows` for the same check.
+
+| Browser         | Hidden rows    | Scrolling                                        |
+| --------------- | -------------- | ------------------------------------------------ |
+| Chrome and Edge | 102 and later  | The browser scrolls to the match.                |
+| Firefox         | 139 and later  | The layer helps before Firefox 148.              |
+| Safari          | 26.2 and later | The layer reads the selection and scrolls to it. |
+
+## Chromium and Firefox
+
+The project tested the real find bars in Chromium 160 and Firefox 162 on Linux.
+
+- **Chromium** counts all matches but can keep the old count after an edit.
+  Its first search lays out hidden text. For very large lists, consider app search.
+- **Firefox** caps the displayed count at 1,000. You can still step through
+  more matches. Frequent words can slow down scrolling while Find is open.
+- **Text fragments** such as `#:~:text=invoice` can open a page at a hidden
+  match. In Firefox, build the layer before the load event. A late React
+  mount can miss the link.
+
+## Safari on Mac
+
+The project tested Safari 27.0.1 by hand on a Mac with 100,000 rows.
+Forward and backward steps, wrapping, edits, deep links, and all three
+virtualizer adapters reached the expected rows. Safari caps the count at 1,000.
+
+An earlier run showed an incorrect match number after some reveals.
+A later run showed the right number in those scenarios. It also found an
+extra highlight on a split row and a count that started at one after
+switching from app search. The fixes for those two cases need another Mac run.
+
+See the [Safari run notes](https://github.com/sadmann7/find-layer/blob/main/docs/safari.md)
+for the individual cases. The project hasn’t tested iOS.

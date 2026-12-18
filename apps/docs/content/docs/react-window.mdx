@@ -1,0 +1,70 @@
+---
+title: react-window
+description: Use a react-window 2 List as both the scroller and the text container.
+---
+
+## Connect a list
+
+Install `find-layer` alongside `react-window`. Pass the mounted list API to
+the adapter. It reads `list.element` and uses `list.scrollToRow` to center
+matches. You don’t need a separate track.
+
+```ts
+import { createReactWindowTextLayer } from "find-layer/react-window"
+
+const adapter = createReactWindowTextLayer(list, {
+  count: rows.length,
+  rowHeight: 32,
+  getText: (i) => rows[i].name,
+})
+```
+
+Call `adapter.refresh(newCount)` after appending or dropping rows and
+`adapter.destroy()` on unmount.
+
+## Use the React hook
+
+Give `List` and the hook the same ref, count, and height. Keep each row’s
+positioning styles and let the layer draw the text.
+
+```tsx
+import { useRef } from "react"
+import {
+  List,
+  type ListImperativeAPI,
+  type RowComponentProps,
+} from "react-window"
+import { useReactWindowTextLayer } from "find-layer/react"
+
+function Row({ ariaAttributes, style }: RowComponentProps) {
+  return <div {...ariaAttributes} style={style} />
+}
+
+export function Names({ rows }: { rows: string[] }) {
+  const listRef = useRef<ListImperativeAPI>(null)
+  useReactWindowTextLayer({
+    listRef,
+    count: rows.length,
+    rowHeight: 32,
+    getText: (i) => rows[i],
+  })
+
+  return (
+    <List
+      listRef={listRef}
+      rowComponent={Row}
+      rowProps={{}}
+      rowCount={rows.length}
+      rowHeight={32}
+      style={{ height: 360, overflowAnchor: "none" }}
+    />
+  )
+}
+```
+
+## Use variable heights
+
+The adapter accepts a number or a function of the row index. For known
+variable heights, pass `rowHeight: (i) => heights[i]` and call
+`adapter.refresh()` when the heights change. This rebuilds the offsets.
+Use the imperative adapter for changing heights at a fixed count.
