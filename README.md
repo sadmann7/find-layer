@@ -157,6 +157,7 @@ With TanStack Virtual and no React, `createTanstackTextLayer(virtualizer, { cont
 | `scrollToRow` | `(i) => void` | Scrolls a row into view, such as `virtualizer.scrollToIndex`. Used when a revealed selection stays off screen. Defaults to centering the row in `scrollElement`. Adapters use the virtualizer's scroll method unless you override it. |
 | `onReveal` | `({ row, groupStart, groupCount }) => void` | Find or a text fragment revealed a row. `row` is `undefined` in Chrome, which doesn't say which row matched (it scrolls there itself). |
 | `groupSize` | `number` | Rows per hidden block. Default 100. Appends fill the last block and then start new ones; a large insert inside a block is rebuilt into blocks of this size once the block is hidden and holds neither the find bar's current match nor the selection. |
+| `searchable` | `boolean[]` | Which cells go in the layer, by position, such as `[false, true, true]` to leave an ID column out. All by default. Cells left out can't be found with the browser's find, and the remaining cells keep their columns. `select()` still takes the full cell index. Less text makes Chrome's first search and count faster, see [Performance](#performance). |
 | `overscan` | `number` | Rows beyond the view to cut into cells. Default 3. |
 | `split` | `"view" \| "all"` | Which rows are cut into cells: only the rows in view (default), or every row once, when the layer is built. `"all"` costs more memory and build time but makes no text changes while scrolling. See [Performance](#performance). |
 | `merge` | `"lazy" \| "eager" \| "never"` | When rows cut into cells are joined back into one text node, with `split: "view"`. Default `"lazy"`. |
@@ -184,7 +185,7 @@ With TanStack Virtual and no React, `createTanstackTextLayer(virtualizer, { cont
 
 ### How the layout works
 
-Each block of 100 rows is one text node: the rows joined by newlines, cells joined by tabs, inside `<div hidden="until-found">` with `white-space: pre` and `line-height` equal to the row height. Blocks in view are shown. In the rows in view, each tab is cut off into its own text node and a zero-size inline-block spacer is placed before it, with `margin-left` set so the next cell starts at its column's edge. A list with one column needs no cuts at all. Rows of different heights get a strut per row instead of a shared line height.
+Each block of 100 rows is one text node: the rows joined by newlines, cells joined by tabs, inside `<div hidden="until-found">` with `white-space: pre` and `line-height` equal to the row height. Blocks in view are shown. In the rows in view, each tab is cut off into its own text node and an empty inline spacer is placed before it, with `margin-left` set so the next cell starts at its column's edge. A list with one column needs no cuts at all. Rows of different heights get a strut per row instead of a shared line height.
 
 Hidden blocks keep their cuts until idle time merges the oldest back, so a jump costs few DOM changes. See [Performance](#performance).
 

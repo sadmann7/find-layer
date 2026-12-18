@@ -400,6 +400,24 @@ for (const [name, type] of [["chromium", chromium], ["firefox", firefox]]) {
       }
     })
 
+    await t.test("searchable leaves cells out and keeps the rest in their columns", async () => {
+      for (const columns of [[0, 120, 240], "120px 120px 1fr"]) {
+        await page.goto("about:blank")
+        await open(page, "", { columns, searchable: [false, true, true] })
+        const out = await page.evaluate(async () => {
+          await t.frame()
+          const base = document.getElementById("track").getBoundingClientRect().left
+          const left = (w) => Math.round(t.rangeOn(w).getBoundingClientRect().left - base)
+          const text = t.layer.element.textContent
+          const sel = t.layer.select(3, 2, 0, 4)?.toString()
+          t.rows[3] = ["ID-3", "renamed", "note 3 word3"]
+          t.layer.update(3)
+          return { hasIds: text.includes("ID-3"), name: left("name4"), note: left("note\\s4"), sel, renamed: left("renamed"), noId: t.layer.select(3, 0, 0, 2) === undefined }
+        })
+        assert.deepEqual(out, { hasIds: false, name: 120, note: 240, sel: "note", renamed: 120, noId: true }, String(columns))
+      }
+    })
+
     await t.test("appends and large inserts keep blocks near groupSize", async () => {
       await page.goto("about:blank")
       await open(page)

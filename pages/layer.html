@@ -59,6 +59,7 @@ const layer = createTextLayer({
   merge: MERGE,
   split: params.get("split") || "view",
   maxSplitRows: +(params.get("cap") || 1500),
+  searchable: params.get("searchable")?.split(",").map((c) => c === "1"),
   onReveal: (d) => { lastFound = d.row ?? lastFound },
 })
 timings.buildMs = Math.round(performance.now() - t)
