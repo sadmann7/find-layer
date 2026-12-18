@@ -26,7 +26,8 @@ export interface TextLayerOptions {
   groupSize?: number
   /**
    * Which cells go in the layer, by position; all by default. Cells left out
-   * can't be found with the browser's find, and the layer gets lighter.
+   * aren't drawn or found by the layer, so the rows draw them, and the layer
+   * gets lighter.
    */
   searchable?: readonly boolean[]
   /** Rows beyond the visible ones to lay out in cells. */
