@@ -58,3 +58,24 @@ The yellow indicator is drawn from the selection's geometry (`FindIndicator` and
 ### The handoff
 
 `Page::findString` always searches from the selection's start, but `Editor::rangeOfString` searches again from the selection's end when the found range exactly equals the selection. App search selected exactly the match, so a query that arrives whole, pasted or restored by the find bar from the last search, finds the selected match, sees it equal the selection, and moves on to the next. Typed letter by letter, each shorter prefix differs from the selection, so this is the likely cause rather than a proven one. 0.1.0 collapses the selection to a caret at the match's start when Cmd+F is pressed, in WebKit only. With a caret, WebKit's index recompute has no range selection and starts at 0, so the bar may show "1 of 3" on the second match. The next run records it.
+
+## Third Mac run
+
+Safari on macOS, 100,000 rows, against `release-fixes` (b6ac5bc).
+
+**Passing:** order, wrap and Shift+Enter (6/6, index 1, 2, 3, 1, 3, 2 of 3) and the deep link.
+
+**"n of m" after reveals: not reproduced.** The index was right in all three variants (default, `split=all` and `cells=1`) of the drawn, edges and row-start scenarios. The release-fixes changes most likely fixed it, probably by keeping blocks near their target size instead of letting them grow without limit; which change did it wasn't isolated. Ask 14 is marked not reproduced.
+
+**The stray box is the layer's.** It shows by default and with `split=all`, and not with `cells=1`, where rows aren't cut. Before each cut cell sits a spacer, which was a zero-size `inline-block`. The likely cause: an atomic inline box with no height splits the text run, and WebKit's selection geometry for the text around it adds a rect at the box's own position, a line up from the match. That can't be confirmed without Safari. The spacer is now a plain empty inline, whose margin moves the cell as before but which adds no box of its own. The text nodes don't move. Chromium and Firefox give one rect either way. `spacer=box` on the test page brings back the old spacer for comparison.
+
+**The handoff lands right, but the count starts at 1.** With the caret from 0.1.0, typed, pasted and prefilled queries all landed on 61,000, shown as "1 of 3"; the next Cmd+G went to 30,500 and the one after read "3 of 3". A caret is not a range selection, so `indexForSelection` returned 0, and from there the running counter and the cached match finder stepped from match 1.
+
+The handoff now selects the character before the match's cell, the tab before it or the line break before the row, which `tab-size: 0` renders with no width. That is a range selection with empty bounds, so on opening the bar:
+
+- `findString` sees empty bounds and recomputes the index with `indexForSelection`: the first match after the selection's end is the target, so "2 of 3".
+- The search starts at the selection's start, the tab, and the first match after it is the target.
+- The found range differs from the old selection, so WebKit doesn't skip it, and the next Cmd+G continues from the target's end to 91,500, "3 of 3".
+
+A match in row 0's first cell has no break before it and keeps the caret. If the line break before a row gets a selection rect in Safari, first-cell matches count from the old index. `handoff=caret` and `handoff=full` on the test page bring back the v3 and v2 behavior for comparison. If the break selection doesn't count right either, the remaining ask is for WebKit to start a newly opened find bar's index at the selection rather than at 0.
+
