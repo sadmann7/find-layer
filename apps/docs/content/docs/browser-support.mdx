@@ -27,7 +27,9 @@ Once you have a layer, read `layer.reachesHiddenRows` for the same check.
 
 ## Chromium and Firefox
 
-The project tested the real find bars in Chromium 160 and Firefox 162 on Linux.
+CI drives the real find bars in Chromium and Firefox on Linux for every change:
+match order, rows already on screen, the first and last rows, deep links, and
+the handoff from app search.
 
 - **Chromium** counts all matches but can keep the old count after an edit.
   Its first search lays out hidden text. For very large lists, consider app search.
@@ -39,14 +41,16 @@ The project tested the real find bars in Chromium 160 and Firefox 162 on Linux.
 
 ## Safari on Mac
 
-The project tested Safari 27.0.1 by hand on a Mac with 100,000 rows.
-Forward and backward steps, wrapping, edits, deep links, and all three
-virtualizer adapters reached the expected rows. Safari caps the count at 1,000.
+Safari 27.0.1 was tested by hand on a Mac with 100,000 rows. Every run so far
+predates 0.2.0, which changed how shown rows are cut, so the current version
+hasn't been checked in Safari yet.
 
-An earlier run showed an incorrect match number after some reveals.
-A later run showed the right number in those scenarios. It also found an
-extra highlight on a split row and a count that started at one after
-switching from app search. The fixes for those two cases need another Mac run.
+- **Before 0.1.0:** forward and backward steps, wrapping, edits, deep links,
+  and all three virtualizer adapters reached the expected rows. Safari caps the
+  count at 1,000.
+- **0.1.0:** match order and deep links passed. The run found an extra
+  highlight on a split row and a count that started at one after switching
+  from app search. 0.1.1 fixes both, but no Mac run has confirmed the fixes.
 
 See the [Safari run notes](https://github.com/sadmann7/find-layer/blob/main/docs/safari.md)
 for the individual cases. The project hasn’t tested iOS.

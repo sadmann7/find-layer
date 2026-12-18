@@ -261,9 +261,6 @@ importers:
 
   packages/find-layer:
     devDependencies:
-      '@changesets/cli':
-        specifier: ^3.2.0
-        version: 3.2.0
       '@guidepup/virtual-screen-reader':
         specifier: 0.33.0
         version: 0.33.0
@@ -285,12 +282,6 @@ importers:
       happy-dom:
         specifier: ^21.0.4
         version: 21.0.4
-      oxfmt:
-        specifier: ^0.80.0
-        version: 0.80.0
-      oxlint:
-        specifier: ^1.98.0
-        version: 1.98.0
       playwright:
         specifier: 1.66.0
         version: 1.66.0
