@@ -12,16 +12,19 @@ const SELF_SCROLL = params.get("selfscroll") !== "0"
 const TRACE = params.get("safari") === "1"
 const SPLIT = params.get("split") === "all" ? "all" : "view"
 const SCENARIO = params.get("scenario")
+const HANDOFF = params.get("handoff") || "break"
+// spacer=box brings back the zero-size inline-block spacer from before v4.
+if (params.get("spacer") === "box") document.head.append(Object.assign(document.createElement("style"), { textContent: ".fl-sp{display:inline-block!important;width:0;height:0}" }))
 let appRange
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)
 const MOD = isMac ? "Cmd" : "Ctrl"
 function storeKey(selfScroll) {
-  return `find-layer-test:${N}:${LIST}:${ROW}:${SPLIT}:${TRACE ? "safari-v2" : "normal"}:${selfScroll}`
+  return `find-layer-test:${N}:${LIST}:${ROW}:${SPLIT}:${HANDOFF}:${params.get("spacer") || ""}:${params.get("cells") || ""}:${TRACE ? "safari-v2" : "normal"}:${selfScroll}`
 }
 function pageUrl(scenario, { n = N, trace = TRACE, selfScroll = SELF_SCROLL } = {}) {
   const query = new URLSearchParams({ n })
   if (scenario) query.set("scenario", scenario)
-  for (const key of ["list", "row", "split", "ariahidden", "noua", "cells"]) if (params.has(key)) query.set(key, params.get(key))
+  for (const key of ["list", "row", "split", "ariahidden", "noua", "cells", "handoff", "spacer"]) if (params.has(key)) query.set(key, params.get(key))
   if (!selfScroll) query.set("selfscroll", "0")
   if (trace) query.set("safari", "1")
   return "?" + query
@@ -688,6 +691,15 @@ function appSearch() {
       renderAppSearch(st)
     },
   })
+  // handoff=caret and handoff=full bring back what Safari got in the v3 and v2 runs.
+  if (HANDOFF === "caret" || HANDOFF === "full")
+    document.addEventListener("keydown", (e) => {
+      const m = search.state.match
+      if (!m || !(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== "f") return
+      const range = layer.select(m.row, m.cell, m.start, m.end)
+      if (range && HANDOFF === "caret") getSelection().collapse(range.startContainer, range.startOffset)
+      log("handoff", { variant: HANDOFF })
+    }, true)
   return search
 }
 // The page's own selection isn't a find match, so the observer skips it.

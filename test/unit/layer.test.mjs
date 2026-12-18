@@ -298,20 +298,26 @@ for (const [name, type] of [["chromium", chromium], ["firefox", firefox]]) {
       assert.deepEqual(result, { stayed: true, left: 240, resized: 300, row: 1237, text: "word1237" })
     })
 
-    await t.test("focusRow keeps the selection, as a caret at its start on the WebKit path", async () => {
-      const handoff = () => page.evaluate(() => {
-        t.layer.select(1234, 2, 10, 18)
-        t.layer.focusRow(1234)
+    await t.test("focusRow keeps the selection, or on the WebKit path selects the break before it", async () => {
+      const handoff = (row, cell, from, to) => page.evaluate(([row, cell, from, to]) => {
+        t.layer.select(row, cell, from, to)
+        t.layer.focusRow(row)
         const sel = getSelection()
         const range = sel.getRangeAt(0)
-        return { text: sel.toString(), collapsed: sel.isCollapsed, row: t.layer.rowOfSelection(), next: range.startContainer.data.slice(range.startOffset, range.startOffset + 8) }
-      })
+        const rect = range.getBoundingClientRect()
+        return { text: sel.toString(), collapsed: sel.isCollapsed, row: t.layer.rowOfSelection(), width: rect.width }
+      }, [row, cell, from, to])
       await page.goto("about:blank")
       await open(page)
-      assert.deepEqual(await handoff(), { text: "word1234", collapsed: false, row: 1234, next: "word1234" })
+      const kept = await handoff(1234, 2, 10, 18)
+      assert.deepEqual([kept.text, kept.collapsed, kept.row], ["word1234", false, 1234])
       await page.goto("about:blank")
       await open(page, "?apple")
-      assert.deepEqual(await handoff(), { text: "", collapsed: true, row: 1234, next: "word1234" })
+      assert.deepEqual(await handoff(1234, 2, 10, 18), { text: "\t", collapsed: false, row: 1234, width: 0 })
+      const first = await handoff(1234, 0, 0, 4)
+      assert.equal(first.text, "\n")
+      assert.equal(first.collapsed, false)
+      assert.deepEqual(await handoff(0, 0, 0, 4), { text: "", collapsed: true, row: 0, width: 0 })
     })
 
     await t.test("select puts the selection on a cell's text", async () => {
