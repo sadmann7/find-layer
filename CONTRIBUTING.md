@@ -6,12 +6,13 @@ If you have any questions, feel free to reach out to [@sadmann17](https://x.com/
 
 ## Project Structure
 
-- `src`: the library. `text-layer.ts` is the core, `search` is app search and its worker, and `adapters` holds the TanStack Virtual, virtua, react-window and React adapters.
-- `test/unit`: unit tests that run in headless Chromium and Firefox.
-- `test/types`: type tests for the README's examples.
-- `test/find`: the harness that drives the browser's real find bar.
-- `site`: the test page.
-- `pages` and `bench`: the benchmark pages and scripts.
+- `apps/docs`: the Next.js and Fumadocs site.
+- `packages/find-layer/src`: the library. `text-layer.ts` is the core, `search` is app search and its worker, and `adapters` holds the TanStack Virtual, virtua, react-window and React adapters.
+- `packages/find-layer/test/unit`: unit tests that run in headless Chromium and Firefox.
+- `packages/find-layer/test/types`: type tests for the README's examples.
+- `packages/find-layer/test/find`: the harness that drives the browser's real find bar.
+- `packages/find-layer/site`: the test page.
+- `packages/find-layer/pages` and `packages/find-layer/bench`: the benchmark pages and scripts.
 - `docs`: Safari notes and the platform asks.
 - `lint`: the repo's oxlint rules.
 
@@ -36,20 +37,33 @@ git checkout -b sadman/grid-columns
 
 ```shell
 pnpm install
-pnpm exec playwright install chromium firefox
+pnpm --filter=find-layer exec playwright install chromium firefox
 ```
+
+### Run the docs
+
+```shell
+pnpm dev
+```
+
+Turbo builds the library and generates the Fumadocs index before starting Next.js.
+Edit the guides in `apps/docs/content/docs`.
 
 ### Build and open the test page
 
+The test and benchmark paths in the package README are relative to `packages/find-layer`.
+From the workspace root, run the following commands.
+
 ```shell
-pnpm build
-npx serve site
+pnpm turbo build --filter=find-layer
+npx serve packages/find-layer/site
 ```
 
 ### Check your changes
 
 ```shell
 pnpm typecheck
+pnpm lint
 pnpm test
 pnpm build
 ```
@@ -57,8 +71,8 @@ pnpm build
 Changes to how text is cut, hidden or revealed should also pass the real find bar harness, which needs an X server such as Xvfb:
 
 ```shell
-xvfb-run -a -s "-screen 0 1400x1000x24" node test/find/run.mjs chromium 10000
-xvfb-run -a -s "-screen 0 1400x1000x24" node test/find/run.mjs firefox 10000
+xvfb-run -a -s "-screen 0 1400x1000x24" pnpm test:find chromium 10000
+xvfb-run -a -s "-screen 0 1400x1000x24" pnpm test:find firefox 10000
 ```
 
 ### Commit your changes

@@ -6,6 +6,10 @@ import path from "node:path"
 
 process.chdir(path.resolve(path.dirname(new URL(import.meta.url).pathname), ".."))
 
+for (const file of ["README.md", "LICENSE"]) {
+  fs.copyFileSync(`../../${file}`, file)
+}
+
 const entries = {
   index: "src/index.ts",
   "search/index": "src/search/index.ts",

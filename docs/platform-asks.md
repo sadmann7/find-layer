@@ -207,7 +207,7 @@ A broader fix would help every page with many live ranges, such as editors: inde
 
 ## 11. Firefox: revealed until-found content with full containment isn't laid out
 
-**Problem.** Give an element `contain: strict` (or `size layout paint style`) and `hidden="until-found"`, let a layout pass, then remove `hidden`. Firefox 162 shows the element at its size, but its text has no layout: ranges inside report an empty rect and nothing paints, until something inside the element changes. Any three of the four containment types work; all four don't. Chromium lays it out. `bench/firefox-contain-repro.mjs` prints the text width per containment value.
+**Problem.** Give an element `contain: strict` (or `size layout paint style`) and `hidden="until-found"`, let a layout pass, then remove `hidden`. Firefox 162 shows the element at its size, but its text has no layout: ranges inside report an empty rect and nothing paints, until something inside the element changes. Any three of the four containment types work; all four don't. Chromium lays it out. `packages/find-layer/bench/firefox-contain-repro.mjs` prints the text width per containment value.
 
 **Workaround in find-layer.** Blocks use `contain: size layout paint`.
 
@@ -221,7 +221,7 @@ A broader fix would help every page with many live ranges, such as editors: inde
 
 Firefox 162 centers the matched text and leaves a collapsed selection at the start of the revealed block. On the next frame find-layer treated that caret as a find match and scrolled a second time. At 100k rows the second scroll moved the center from row 87,437 to row 87,400. With the fallback disabled, the text stayed in view.
 
-The fallback now requires a noncollapsed selection. The [regression page](../test/unit/fragment.html) uses a match 37 lines into a hidden block. Open it with `#:~:text=zebracrossing` after building the library. No browser change is needed.
+The fallback now requires a noncollapsed selection. The [regression page](../packages/find-layer/test/unit/fragment.html) uses a match 37 lines into a hidden block. Open it with `#:~:text=zebracrossing` after building the library. No browser change is needed.
 
 ## 13. Firefox: text fragments added after load are never matched
 
