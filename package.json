@@ -82,7 +82,7 @@
     }
   },
   "devDependencies": {
-    "@changesets/cli": "^2.31.1",
+    "@changesets/cli": "^3.2.0",
     "@guidepup/virtual-screen-reader": "0.33.0",
     "@tanstack/react-virtual": "^3.15.3",
     "@tanstack/virtual-core": "^3.22.0",
