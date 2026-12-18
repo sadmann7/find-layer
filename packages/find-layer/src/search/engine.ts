@@ -35,8 +35,10 @@ export function engine(post: (reply: EngineReply) => void) {
     rows: number
   }
   const CHUNK = 20000
+  // The rows are kept only as chunk text; an edit splits the chunks it
+  // touches back into lines.
   let chunks: Chunk[] = []
-  let lines: string[] = []
+  let total = 0
   let revision = 0
   let cacheKey = ""
   let counts: number[] = []
@@ -52,10 +54,32 @@ export function engine(post: (reply: EngineReply) => void) {
     return { text: part.join("\n"), lower: undefined, starts, rows: part.length }
   }
 
-  function rebuild() {
-    chunks = []
+  function linesFrom(c: number, end = chunks.length): string[] {
+    const out: string[] = []
+    for (let k = c; k < end; k++) if (chunks[k].rows) for (const line of chunks[k].text.split("\n")) out.push(line)
+    return out
+  }
+
+  function rechunk(from: number, lines: string[]) {
+    chunks.length = from
     for (let i = 0; i < lines.length; i += CHUNK) chunks.push(makeChunk(lines.slice(i, i + CHUNK)))
+    total = from * CHUNK + lines.length
     cacheKey = ""
+  }
+
+  function splice(start: number, removed: number, added: string[]) {
+    const from = Math.floor(start / CHUNK)
+    if (removed === added.length) {
+      const end = Math.min(chunks.length, Math.floor((start + removed) / CHUNK) + 1)
+      const part = linesFrom(from, end)
+      part.splice(start - from * CHUNK, removed, ...added)
+      for (let c = from; c < end; c++) chunks[c] = makeChunk(part.slice((c - from) * CHUNK, (c - from + 1) * CHUNK))
+      cacheKey = ""
+      return
+    }
+    const tail = linesFrom(from)
+    tail.splice(start - from * CHUNK, removed, ...added)
+    rechunk(from, tail)
   }
 
   function fold(text: string): string {
@@ -112,30 +136,30 @@ export function engine(post: (reply: EngineReply) => void) {
     const needle = needleOf(query, matchCase)
     const key = needle + "\u0000" + matchCase + "\u0000" + revision
     if (!needle) {
-      post({ id, type: "done", count: 0, scanned: lines.length, total: lines.length, revision })
+      post({ id, type: "done", count: 0, scanned: total, total, revision })
       return
     }
     if (key === cacheKey) {
-      post({ id, type: "done", count: counts.reduce((a, b) => a + b, 0), scanned: lines.length, total: lines.length, revision })
+      post({ id, type: "done", count: counts.reduce((a, b) => a + b, 0), scanned: total, total, revision })
       return
     }
     const next: number[] = []
-    let total = 0
+    let found = 0
     let last = Date.now()
     for (let c = 0; c < chunks.length; c++) {
       if (cancelled.has(id)) return
       const n = countIn(chunks[c], needle, matchCase)
       next.push(n)
-      total += n
+      found += n
       if (Date.now() - last > 16) {
-        post({ id, type: "progress", count: total, scanned: Math.min(lines.length, (c + 1) * CHUNK), total: lines.length, revision })
+        post({ id, type: "progress", count: found, scanned: Math.min(total, (c + 1) * CHUNK), total, revision })
         await new Promise((r) => setTimeout(r, 0))
         last = Date.now()
       }
     }
     counts = next
     cacheKey = key
-    post({ id, type: "done", count: total, scanned: lines.length, total: lines.length, revision })
+    post({ id, type: "done", count: found, scanned: total, total, revision })
   }
 
   function ensureCounts(query: string, matchCase: boolean) {
@@ -177,25 +201,13 @@ export function engine(post: (reply: EngineReply) => void) {
   return function receive(msg: EngineMessage) {
     switch (msg.type) {
       case "load":
-        lines = msg.lines ?? []
         revision = msg.revision ?? revision + 1
-        rebuild()
+        rechunk(0, msg.lines ?? [])
         break
-      case "splice": {
-        lines.splice(msg.start ?? 0, msg.removed ?? 0, ...(msg.lines ?? []))
+      case "splice":
         revision = msg.revision ?? revision + 1
-        const from = Math.floor((msg.start ?? 0) / CHUNK)
-        if ((msg.removed ?? 0) === (msg.lines?.length ?? 0)) {
-          const end = Math.floor(((msg.start ?? 0) + (msg.removed ?? 0)) / CHUNK)
-          for (let c = from; c <= end && c < chunks.length; c++) chunks[c] = makeChunk(lines.slice(c * CHUNK, (c + 1) * CHUNK))
-          cacheKey = ""
-        } else {
-          chunks.length = from
-          for (let i = from * CHUNK; i < lines.length; i += CHUNK) chunks.push(makeChunk(lines.slice(i, i + CHUNK)))
-          cacheKey = ""
-        }
+        splice(msg.start ?? 0, msg.removed ?? 0, msg.lines ?? [])
         break
-      }
       case "count":
         void count(msg.id!, msg.query ?? "", !!msg.matchCase)
         break

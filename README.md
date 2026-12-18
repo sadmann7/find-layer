@@ -157,6 +157,7 @@ With TanStack Virtual and no React, `createTanstackTextLayer(virtualizer, { cont
 | `scrollToRow` | `(i) => void` | Scrolls a row into view, such as `virtualizer.scrollToIndex`. Used when a revealed selection stays off screen. Defaults to centering the row in `scrollElement`. Adapters use the virtualizer's scroll method unless you override it. |
 | `onReveal` | `({ row, groupStart, groupCount }) => void` | Find or a text fragment revealed a row. `row` is `undefined` in Chrome, which doesn't say which row matched (it scrolls there itself). |
 | `groupSize` | `number` | Rows per hidden block. Default 100. Appends fill the last block and then start new ones; a large insert inside a block is rebuilt into blocks of this size once the block is hidden and holds neither the find bar's current match nor the selection. |
+| `searchable` | `boolean[]` | Which cells go in the layer, by position, such as `[false, true, true]` to leave an ID column out. All by default. Cells left out aren't in the layer at all: the rows must draw them, and the browser's find can't find them. The remaining cells keep their columns. `select()` still takes the full cell index. Less text makes Chrome's first search and count faster, see [Performance](#performance). |
 | `overscan` | `number` | Rows beyond the view to cut into cells. Default 3. |
 | `split` | `"view" \| "all"` | Which rows are cut into cells: only the rows in view (default), or every row once, when the layer is built. `"all"` costs more memory and build time but makes no text changes while scrolling. See [Performance](#performance). |
 | `merge` | `"lazy" \| "eager" \| "never"` | When rows cut into cells are joined back into one text node, with `split: "view"`. Default `"lazy"`. |
@@ -184,7 +185,7 @@ With TanStack Virtual and no React, `createTanstackTextLayer(virtualizer, { cont
 
 ### How the layout works
 
-Each block of 100 rows is one text node: the rows joined by newlines, cells joined by tabs, inside `<div hidden="until-found">` with `white-space: pre` and `line-height` equal to the row height. Blocks in view are shown. In the rows in view, each tab is cut off into its own text node and a zero-size inline-block spacer is placed before it, with `margin-left` set so the next cell starts at its column's edge. A list with one column needs no cuts at all. Rows of different heights get a strut per row instead of a shared line height.
+Each block of 100 rows is one text node: the rows joined by newlines, cells joined by tabs, inside `<div hidden="until-found">` with `white-space: pre` and `line-height` equal to the row height. Blocks in view are shown. In the rows in view, each tab is cut off into its own text node and an empty inline spacer is placed before it, with `margin-left` set so the next cell starts at its column's edge. A list with one column needs no cuts at all. Rows of different heights get a strut per row instead of a shared line height.
 
 Hidden blocks keep their cuts until idle time merges the oldest back, so a jump costs few DOM changes. See [Performance](#performance).
 
@@ -270,12 +271,13 @@ What made the difference, in order:
 1. **Cut only the rows in view**, not whole blocks: from 1.7–3.0 s to about 100 ms in Chrome.
 2. **Merge lazily**: cut rows are joined back only past `maxSplitRows`, in idle time, and never within 3 s of a find step or 1 s of a scroll. In Chrome, merging eagerly costs 5–10× more, and never merging costs up to 2–3× more, because the cut rows pile up. In Firefox the three are within about 1.5× of each other.
 3. **Edit in place**: `update()` replaces only the changed characters.
+4. **Cut in small idle steps**: in Chrome, the rest of a shown block is cut in idle time so find's highlights survive, five rows per step. With a dense query open each cut walks every match range, and the earlier 25-row steps overran the idle deadline. In an interleaved run (three rounds each), Chrome's median jump with the bar open went from 91–100 ms to 74–75 ms at 100k rows, and the 95th-percentile frame while scrolling from 33 ms to 17 ms, so no frames drop.
 
 `split: "all"` cuts every row once at build, so scrolling changes no text. Showing blocks and positioning spacers still change attributes, which can be expensive in Firefox with many matches (113–447 ms in this run, 90–110 ms in the review's). It costs 5–20× the build time and 94–245 MB more memory at 100k rows, so it's opt-in.
 
 **Chrome stays slow after the find bar closes.** After Esc, jumps with the default took 87–258 ms, and 69–140 ms with the selection cleared too, against 30–35 ms before searching. Chrome keeps the closed query's match ranges registered until a garbage collection ([ask 8](docs/platform-asks.md#8-find-matches-shouldnt-slow-every-dom-change)), so the cost goes away once one runs. `merge: "eager"` recovers at once (28–37 ms) but costs 493–958 ms per jump while the bar is open. Firefox after Esc: 64–79 ms.
 
-Firefox is slower right after find steps. On the test page, after four Enter presses with `tyrell`, jumps took 0.49–0.59 s (the `many` scenario's limit is 250 ms), and in earlier runs 0.27–0.31 s fifteen seconds later (`split: "all"`: 0.5–0.56 s and 0.20–0.22 s). At 1M rows (125,000 matches), jumps took 1.0–1.8 s in Chrome and 13–14 s in Firefox in either mode. Use app search for dense queries at that size.
+Firefox is slower right after find steps. On the test page, after four Enter presses with `tyrell`, jumps took 0.49–0.59 s (the `many` scenario's limit is 250 ms), and in earlier runs 0.27–0.31 s fifteen seconds later (`split: "all"`: 0.5–0.56 s and 0.20–0.22 s). At 1M rows with `tyrell` (125,000 matches), jumps took 0.4–0.6 s in Chrome and 2.5–3.5 s in Firefox. Most of Firefox's time isn't the layer's: once such a query has been counted, every DOM change anywhere in the page costs time, about 6 ms per attribute change and 17 ms per `splitText`, still 30 s after Esc. The bench page's own row chrome took about 1 s of each jump. Making fewer changes per cut didn't measurably help ([ask 8](docs/platform-asks.md#8-find-matches-shouldnt-slow-every-dom-change)). Use app search for dense queries at that size.
 
 ### Build, memory and find latency
 
@@ -290,20 +292,22 @@ At 1M rows find-layer builds in 491 ms (Chrome) and 588 ms (Firefox), with 20,52
 
 Typing a 3-match query into the find bar at 100k rows:
 
-- **Chrome** revealed the first match 0.82 s after the last key, with no long tasks, against 3.0 s and 3.3 s of long tasks (the longest 1.2 s) with UI SDK. **Its match count took 2.1 s to settle** (2.4 s in the review's run), against 0.19 s with UI SDK, so the count in the bar keeps changing for about two seconds after typing stops.
-- **Firefox** settled its count in 0.87 s, against 2.26 s with UI SDK.
+- **Chrome** revealed the first match 0.82–0.90 s after the last key, with no long tasks, against 2.7–2.9 s and 3.3 s of long tasks with UI SDK. **Its match count settled after 2.2 s**, against 15.9–16.2 s with UI SDK. (An earlier version of the script stopped watching while the bar was still blank and reported 0.19 s for UI SDK.)
+- **Firefox** settled its count in 0.82–0.87 s, against 1.5 s with UI SDK.
 
-At 1M rows Chrome took 9.7 s to reveal the first match, because it lays out all hidden text first ([ask 3](docs/platform-asks.md#3-chrome-searching-hidden-text-shouldnt-need-all-of-it-laid-out)); Firefox settled its count in 4.4 s (earlier run).
+At 1M rows Chrome took 10–12 s to reveal the first match and about 20 s to settle the count; Firefox settled its count in 4.6–6.9 s.
+
+**Why Chrome's count takes two seconds.** Chrome lays out every hidden block before it searches ([ask 3](docs/platform-asks.md#3-chrome-searching-hidden-text-shouldnt-need-all-of-it-laid-out)), then walks the text once to the first match and once to count. In a trace at 100k rows the main thread was busy for the whole time: 0.89 s of forced layout (0.39 s of it shaping text) and about 1 s inside find itself; the page's script took almost none. Both grow with the amount of text. CSS doesn't change it: `contain: strict`, kerning and ligatures off, `text-rendering: optimizeSpeed`, other fonts and `nowrap` were all within noise in a layout micro-benchmark (`pages/layout-micro.html`). The tabs between cells are half of Chrome's layout cost, but every invisible replacement tried (zero-width space, U+001F) is ignored by Chrome's find, so a query like `0000003Initech` would match across two cells; tabs stay. What helps is less text: leaving the ID column out with `searchable: [false, true, true]` took Chrome's first match to 0.52 s and its count to 1.5 s at 100k rows, and to 6.9 s and 16.8 s at 1M (Firefox: 0.52 s and 3.7 s).
 
 ### App search
 
-At 1M rows, the worker had all rows and the first count 0.87–0.96 s after `createLocalSource`, with the main thread never blocked for more than 36 ms (rows go over in 25,000-row slices). After that, counting `tyrell` (125,000 matches) took 11–43 ms, and going to the 62,500th match 2–16 ms. At 100k rows a first count took 75–165 ms including the load.
+The worker keeps the rows once, as joined chunks plus a lowercased copy for case-insensitive search; at 1M rows that's 50–90 MB less content-process memory than keeping a separate array of lines as well (592–601 MB against 676–682 MB in Chrome, 560–580 MB against 629–641 MB in Firefox, with the page's own rows included). At 1M rows, the worker had all rows and the first count 0.87–0.96 s after `createLocalSource`, with the main thread never blocked for more than 36 ms (rows go over in 25,000-row slices). After that, counting `tyrell` (125,000 matches) took 11–43 ms, and going to the 62,500th match 2–16 ms. At 100k rows a first count took 75–165 ms including the load.
 
 ## Known limits
 
 - **One row, one line.** A row's text is one line and isn't wrapped. Nothing clips a cell: a cell wider than its column runs under the next one, so make columns wide enough for their text. Cells can't hold rich text. The text is plain, so links and buttons stay in the chrome.
 - **The count isn't live.** Chrome doesn't recount after DOM changes; Firefox and Safari cache counts and cap them at 1,000 ([ask 5](#platform-asks)).
-- **Chrome's first search at 1M rows** lays out all hidden text first: about 11 s once, then under 1.5 s ([ask 3](#platform-asks)). Keep the text layer under about 200k rows in Chrome, and use app search beyond that.
+- **Large lists.** Chrome's first search at 1M rows lays out all hidden text first: 10–12 s to the first match and about 20 s until the count settles, then under 1.5 s for later queries ([ask 3](#platform-asks)). Keep the text layer under about 200k rows in Chrome, or leave columns out with `searchable`, and offer app search beyond that. The layer doesn't switch to app search by itself: whether a list is "large" depends on its text and its users' browsers, so it's the app's call.
 - **Sorting or filtering** replaces the text, so the find bar loses its place, as on any page.
 - **Text fragments in Firefox** (`#:~:text=`). Firefox 162 centers the matched text. Create the layer before the load event because Firefox only checks for a match around load. A layer built in a React effect after a lazy import missed the link in Firefox and worked in Chrome ([ask 13](#platform-asks)).
 - **Safari text fragments.** The second Mac run at 100k rows landed on row 87,437 with the word highlighted. WebKit keeps static offsets, so an uncut fragment target now retains its text node, with even tab stops and the group's average line height. Unequal columns or row heights can differ from the surrounding grid until the target changes. Use `split: "all"` for exact geometry in those lists. Other WebKit groups are cut in full when they enter the view.
@@ -378,14 +382,16 @@ npm test                                               # unit tests, headless Ch
 
 ## Test results
 
-Real find bars driven by real keystrokes on Linux, Chromium 160.0.8195.19 and Firefox 162.0 (Playwright 1.66 builds). The first five rows ran on 2026-12-18 at version 0.1.0; the rest are from earlier runs, before the 0.1.0 fixes. `site/recorded.json` holds the earlier verdicts; the test page shows them next to the visitor's own runs.
+Real find bars driven by real keystrokes on Linux, Chromium 160.0.8195.19 and Firefox 162.0 (Playwright 1.66 builds). The first seven rows ran on 2026-12-18 after the perf pass; the rest are from earlier runs. `site/recorded.json` holds the earlier verdicts; the test page shows them next to the visitor's own runs.
 
 | Run | Chromium 160 | Firefox 162 |
 |---|---|---|
-| 100k rows, all 9 scenarios | **9/9 pass** | **8/9 pass**. All five steps in `many` reached the right rows, but jumps took 492–585 ms (limit 250 ms). |
-| 100k rows without `navigator.userAgentData`, as on a plain-http origin (`noua=1`): many, order | 2/2 pass, current-match highlight shown | — |
-| 100k rows with `ariaHidden` (`ariahidden=1`): order, many | 2/2 pass | order passes |
-| TanStack Virtual at 100k: order, edits, deep | 3/3 pass | 3/3 pass |
+| 100k rows, all 9 scenarios | **9/9 pass** | **8/9 pass**. All five steps in `many` reached the right rows, but jumps took 570–646 ms (limit 250 ms; 492–585 ms in the 0.1.0 run). |
+| 100k rows without `navigator.userAgentData`, as on a plain-http origin (`noua=1`): order, drawn, handoff, deep | 4/4 pass | 4/4 pass |
+| 100k rows with `ariaHidden` (`ariahidden=1`): order, drawn, handoff, deep | 4/4 pass | 4/4 pass |
+| 100k rows with the ID column left out (`searchable=0,1,1`): order, drawn, handoff, deep | 4/4 pass | 4/4 pass |
+| TanStack Virtual, virtua and react-window at 100k: order, edits, deep | 3/3 pass each | TanStack 3/3; virtua and react-window: order and edits pass, deep fails ([ask 13](docs/platform-asks.md#13-firefox-text-fragments-added-after-load-are-never-matched)) |
+| Columns on screen while scrolling and jumping with 12,500 matches open (`bench/align.mjs`, 157 frames checked for an uncut cell boundary) | no uncut cell on screen in any frame | same |
 | README Quick start (React 19, TanStack, rows after 300 ms), 10 loads, no find bar | text complete in 10/10, cells within 0 px of their columns | same |
 | 10k rows: order, drawn, edges, many, handoff, deep | 6/6 pass | 6/6 pass |
 | 1M rows: order, many, handoff, deep | order and deep pass; many fails (1.0–1.8 s jumps with 125,000 matches); handoff steps right, but the wrap failed while Chrome was still counting | order, handoff and deep pass. The `many` scenario fails with 11–14 s jumps. |
@@ -394,7 +400,7 @@ Real find bars driven by real keystrokes on Linux, Chromium 160.0.8195.19 and Fi
 | react-window (React): order, edits, deep, handoff | pass | order, edits and handoff pass; deep link fails, same cause |
 | `split: "all"`: order, many, edits, handoff | 4/4 pass | order, edits and handoff pass; many passes 15 s after stepping (0.20–0.22 s), fails right after (0.51–0.56 s) |
 
-Unit tests (`npm test`): 67 pass. In each browser through Playwright they cover range survival, text fragments, scrolling selected matches into view, column alignment (also when rows arrive after an empty start), block sizes after bulk appends and large inserts, Blink detection without `userAgentData`, `split: "all"` and degradation without `until-found`. They also exercise the WebKit branch using simulated event ordering and static ranges. Other files check app search's worker under a `keepNames` bundle and when it fails, the React hook with rows that arrive after mount and striped rows, and the screen reader transcript of the recommended grid. Five more cover app search in Node, and `test/types` typechecks the README's React code against `@tanstack/react-virtual`.
+Unit tests (`npm test`): 70 pass. In each browser through Playwright they cover range survival, text fragments, scrolling selected matches into view, column alignment (also when rows arrive after an empty start, and with `searchable` leaving cells out), block sizes after bulk appends and large inserts, Blink detection without `userAgentData`, `split: "all"` and degradation without `until-found`. They also exercise the WebKit branch using simulated event ordering and static ranges. Other files check app search's worker under a `keepNames` bundle and when it fails, the React hook with rows that arrive after mount and striped rows, and the screen reader transcript of the recommended grid. Six more cover app search in Node, including random edits across chunk edges, and `test/types` typechecks the README's React code against `@tanstack/react-virtual`.
 
 **Untested:** The current changes in Safari and iOS, Edge and other Chromium browsers, Windows and macOS find bars, real screen readers (VoiceOver, NVDA, JAWS; only Guidepup's Virtual Screen Reader ran), a real plain-http origin (simulated by removing `userAgentData`), find on rows of really different heights (the variable-height path ran with equal heights), right-to-left text, and find opened from a menu or on mobile.
 

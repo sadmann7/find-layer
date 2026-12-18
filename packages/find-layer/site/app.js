@@ -19,12 +19,12 @@ let appRange
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)
 const MOD = isMac ? "Cmd" : "Ctrl"
 function storeKey(selfScroll) {
-  return `find-layer-test:${N}:${LIST}:${ROW}:${SPLIT}:${HANDOFF}:${params.get("spacer") || ""}:${params.get("cells") || ""}:${TRACE ? "safari-v2" : "normal"}:${selfScroll}`
+  return `find-layer-test:${N}:${LIST}:${ROW}:${SPLIT}:${HANDOFF}:${params.get("spacer") || ""}:${params.get("cells") || ""}:${params.get("searchable") || ""}:${TRACE ? "safari-v2" : "normal"}:${selfScroll}`
 }
 function pageUrl(scenario, { n = N, trace = TRACE, selfScroll = SELF_SCROLL } = {}) {
   const query = new URLSearchParams({ n })
   if (scenario) query.set("scenario", scenario)
-  for (const key of ["list", "row", "split", "ariahidden", "noua", "cells", "handoff", "spacer"]) if (params.has(key)) query.set(key, params.get(key))
+  for (const key of ["list", "row", "split", "ariahidden", "noua", "cells", "handoff", "spacer", "searchable"]) if (params.has(key)) query.set(key, params.get(key))
   if (!selfScroll) query.set("selfscroll", "0")
   if (trace) query.set("safari", "1")
   return "?" + query
@@ -192,6 +192,7 @@ if (LIST === "own") {
     split: SPLIT,
     onReveal,
     ariaHidden: params.get("ariahidden") === "1",
+    searchable: params.get("searchable")?.split(",").map((c) => c === "1"),
   })
   const DOTS = ["#3b82f6", "#10b981", "#f59e0b", "#ef4444", "#8b5cf6", "#14b8a6", "#64748b", "#ec4899"]
   const pool = []

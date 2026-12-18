@@ -12,3 +12,5 @@ results
 next-env.d.ts
 packages/find-layer/README.md
 packages/find-layer/LICENSE
+**/pages/lib-base
+**/pages/layer-base.html

@@ -24,6 +24,12 @@ export interface TextLayerOptions {
   columns?: string | readonly number[]
   /** Rows per hidden group. */
   groupSize?: number
+  /**
+   * Which cells go in the layer, by position; all by default. Cells left out
+   * aren't drawn or found by the layer, so the rows draw them, and the layer
+   * gets lighter.
+   */
+  searchable?: readonly boolean[]
   /** Rows beyond the visible ones to lay out in cells. */
   overscan?: number
   /** How many rows may stay cut into cells before idle time merges the oldest back. */
@@ -228,6 +234,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   let count = options.count
   let columns = options.columns
   let cellCount = 1
+  let allCells = 1
+  let kept: number[] | undefined
   let columnEdges: number[] = []
   let groups: Group[] = []
   const shown = new Set<Group>()
@@ -305,12 +313,15 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     pendingMatch = undefined
     oversized.clear()
     incomplete.clear()
-    cellCount = count ? cellsOf(getText(0)).length : 1
+    const sample = count ? getText(0) : ""
+    allCells = typeof sample === "string" ? 1 : sample.length
+    kept = options.searchable && allCells > 1 ? Array.from({ length: allCells }, (_, c) => c).filter((c) => options.searchable![c] !== false) : undefined
+    cellCount = kept ? kept.length : allCells
     const fragment = doc.createDocumentFragment()
     for (let first = 0; first < count; first += groupSize) {
       const n = Math.min(groupSize, count - first)
       const lines = new Array<string>(n)
-      for (let j = 0; j < n; j++) lines[j] = lineOf(getText(first + j))
+      for (let j = 0; j < n; j++) lines[j] = lineOf(textOf(first + j))
       const g = makeGroup(first, lines)
       groups.push(g)
       fragment.append(g.el)
@@ -339,22 +350,30 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     return undefined
   }
 
+  function textOf(i: number): RowText {
+    const text = getText(i)
+    return kept && typeof text !== "string" ? kept.map((c) => text[c] ?? "") : text
+  }
+
   function readColumns() {
-    if (cellCount < 2) {
-      columnEdges = []
-      return
-    }
-    if (columns !== undefined && typeof columns !== "string") {
+    let edges: number[]
+    if (allCells < 2) edges = []
+    else if (columns !== undefined && typeof columns !== "string") {
       const base = columns[0] ?? 0
-      columnEdges = columns.map((x) => x - base)
-      return
+      edges = columns.map((x) => x - base)
+    } else {
+      ruler.style.gridTemplateColumns = columns ?? `repeat(${allCells}, minmax(0, 1fr))`
+      while (ruler.childElementCount < allCells) ruler.append(doc.createElement("i"))
+      while (ruler.childElementCount > allCells) ruler.lastElementChild!.remove()
+      const kids = Array.from(ruler.children) as HTMLElement[]
+      const base = kids[0].offsetLeft
+      edges = kids.map((k) => k.offsetLeft - base)
     }
-    ruler.style.gridTemplateColumns = columns ?? `repeat(${cellCount}, minmax(0, 1fr))`
-    while (ruler.childElementCount < cellCount) ruler.append(doc.createElement("i"))
-    while (ruler.childElementCount > cellCount) ruler.lastElementChild!.remove()
-    const kids = Array.from(ruler.children) as HTMLElement[]
-    const base = kids[0].offsetLeft
-    columnEdges = kids.map((k) => k.offsetLeft - base)
+    // Left-out leading cells move the whole layer to the first kept column.
+    const offset = kept?.length ? (edges[kept[0]] ?? 0) : 0
+    if (offset || layer.style.transform) layer.style.transform = offset ? `translateX(${offset}px)` : ""
+    if (kept) edges = kept.map((c) => (edges[c] ?? 0) - offset)
+    columnEdges = cellCount < 2 ? [] : edges
   }
 
   // The cells of row j, as spans of text nodes, plus where the row starts
@@ -593,9 +612,11 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
           incomplete.delete(g)
           continue
         }
+        // A few rows per step: with a dense query open each cut walks every
+        // match range, so larger steps overrun the idle deadline.
         while (g.splitFrom < g.count) {
-          splitRows(g, g.splitFrom, g.splitFrom + 24, spacers)
-          g.splitFrom += 25
+          splitRows(g, g.splitFrom, g.splitFrom + 4, spacers)
+          g.splitFrom += 5
           if (deadline && deadline.timeRemaining() < 3) break
         }
         if (g.splitFrom >= g.count) incomplete.delete(g)
@@ -809,7 +830,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     const g = groups[groupIndexOfRow(index)]
     const span = rowSpan(g, index - g.first)
     if (!span) return
-    const next = cellsOf(getText(index))
+    const next = cellsOf(textOf(index))
     const remeasure: Spacer[] = []
     for (let c = span.cells.length - 1; c >= 0; c--) {
       const cell = span.cells[c]
@@ -852,7 +873,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     const k = groups.indexOf(g)
     if (k < 0) return
     const lines = new Array<string>(g.count)
-    for (let j = 0; j < g.count; j++) lines[j] = lineOf(getText(g.first + j))
+    for (let j = 0; j < g.count; j++) lines[j] = lineOf(textOf(g.first + j))
     groups.splice(k, 1)
     addGroups(g.first, lines, k)
     g.el.remove()
@@ -870,7 +891,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     if (n <= 0) return
     index = Math.max(0, Math.min(index, count))
     const lines: string[] = []
-    for (let i = 0; i < n; i++) lines.push(lineOf(getText(index + i)))
+    for (let i = 0; i < n; i++) lines.push(lineOf(textOf(index + i)))
     if (!groups.length) {
       count += n
       build()
@@ -1007,7 +1028,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     ensureMeasured(g, spacers)
     layoutRows(g, index - g.first, index - g.first, spacers)
     measureSpacers(spacers)
-    const target = rowSpan(g, index - g.first)?.cells[cell]
+    const target = rowSpan(g, index - g.first)?.cells[kept ? kept.indexOf(cell) : cell]
     if (!target) return undefined
     const range = doc.createRange()
     range.setStart(target.node, Math.min(target.end, target.start + start))
