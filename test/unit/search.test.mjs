@@ -73,3 +73,33 @@ test("loads in slices, and an edit during the load still counts", async () => {
   assert.equal(search.state.total, 120001)
   assert.equal((await search.goTo(11999)).row, 120000)
 })
+
+test("inserts, removes and updates across chunk edges keep counts and places right", async () => {
+  const data = Array.from({ length: 45000 }, (_, i) => [`ID-${i}`, i % 7 === 0 ? "Tyrell" : "acme", `n${i}`])
+  const source = createLocalSource({ count: data.length, getText: (i) => data[i], mainThread: true })
+  const search = createAppSearch({ source, scrollToRow() {} })
+  let seed = 3
+  const rnd = (n) => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) % n
+  const fresh = (k) => [`NEW-${k}`, k % 2 ? "Tyrell" : "x", "fresh"]
+  for (let step = 0; step < 40; step++) {
+    const kind = step % 3
+    const at = kind === 0 && step % 2 ? data.length : step % 5 === 0 ? 20000 * (1 + rnd(2)) - rnd(3) : rnd(data.length)
+    const n = 1 + rnd(step % 4 === 0 ? 30000 : 50)
+    if (kind === 0) {
+      data.splice(at, 0, ...Array.from({ length: n }, (_, k) => fresh(step * 100000 + k)))
+      source.insert(at, n)
+    } else if (kind === 1) {
+      const m = Math.min(n, data.length - at)
+      data.splice(at, m)
+      source.remove(at, m)
+    } else {
+      data[at] = fresh(step)
+      source.update(at)
+    }
+  }
+  const expected = []
+  data.forEach((r, i) => r[1] === "Tyrell" && expected.push(i))
+  await search.search("tyrell")
+  assert.equal(search.state.count, expected.length)
+  for (const k of [0, 1, Math.floor(expected.length / 2), expected.length - 1]) assert.equal((await search.goTo(k)).row, expected[k])
+})

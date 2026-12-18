@@ -6,3 +6,5 @@ results
 site/lib
 pages/lib
 bench/tmp
+pages/lib-base
+pages/layer-base.html
