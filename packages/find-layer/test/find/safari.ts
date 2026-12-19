@@ -262,12 +262,12 @@ function chromeText() {
             return out
           end try
           if r is "AXWebArea" then return out
-          try
-            if r is in {"AXStaticText", "AXTextField", "AXSearchField"} then
-              set v to value of el
-              if v is not missing value and v is not "" then set end of out to (r & ": " & (v as text))
-            end if
-          end try
+          repeat with a in {"AXValue", "AXDescription", "AXTitle", "AXHelp", "AXPlaceholderValue"}
+            try
+              set v to value of attribute a of el
+              if v is not missing value and (class of v is text) and v is not "" then set end of out to (r & " " & a & ": " & v)
+            end try
+          end repeat
           try
             set kids to UI elements of el
           on error
