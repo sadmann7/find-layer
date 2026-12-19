@@ -4,6 +4,8 @@ import { ArrowUpRight, ArrowRight } from "lucide-react"
 import { Brand, repository } from "@/components/brand"
 import { Comparison, ThemeToggle } from "@/components/comparison"
 import { InstallPrompt } from "@/components/install-prompt"
+import { buttonVariants } from "@/components/ui/button"
+import { cn } from "@/lib/utils"
 import "./home.css"
 
 export default function Home() {
@@ -30,7 +32,10 @@ export default function Home() {
           <div className="flex flex-wrap items-center gap-x-3 gap-y-3 text-[13px] font-medium sm:gap-x-6 sm:text-sm">
             <Link
               href="/docs"
-              className="inline-flex items-center gap-3 rounded-lg bg-fd-primary px-3 py-2.5 sm:px-4 text-fd-primary-foreground hover:opacity-85"
+              className={cn(
+                buttonVariants({ size: "lg" }),
+                "h-10 gap-3 px-3 text-[13px] sm:px-4 sm:text-sm",
+              )}
             >
               Get started <ArrowRight size={16} aria-hidden />
             </Link>

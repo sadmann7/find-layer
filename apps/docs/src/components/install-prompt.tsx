@@ -1,8 +1,21 @@
 "use client"
 
 import * as React from "react"
-import { Check, ChevronDown, Copy } from "lucide-react"
+import { Check, Copy } from "lucide-react"
+import { Button } from "@/components/ui/button"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
 import { installPrompts } from "@/lib/install-prompts.mjs"
+
+const frameworks = installPrompts.map(({ name }, index) => ({
+  label: name,
+  value: index,
+}))
 
 export function InstallPrompt() {
   const [index, setIndex] = React.useState(0)
@@ -11,25 +24,27 @@ export function InstallPrompt() {
   return (
     <div className="not-prose my-5 rounded-xl border bg-fd-card text-fd-foreground">
       <div className="flex items-center justify-between gap-2 border-b p-2 text-sm font-medium">
-        <div className="relative">
-          <select
+        <Select
+          items={frameworks}
+          value={index}
+          onValueChange={(value) => {
+            if (value !== null) setIndex(value)
+          }}
+        >
+          <SelectTrigger
             aria-label="Framework"
-            value={index}
-            onChange={(event) => setIndex(event.target.selectedIndex)}
-            className="h-9 cursor-pointer appearance-none rounded-md bg-fd-card ps-2 pe-8 hover:bg-fd-muted"
+            className="min-w-28 data-[size=default]:h-9"
           >
-            {installPrompts.map(({ name }, i) => (
-              <option key={name} value={i}>
-                {name}
-              </option>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {frameworks.map(({ label, value }) => (
+              <SelectItem key={value} value={value}>
+                {label}
+              </SelectItem>
             ))}
-          </select>
-          <ChevronDown
-            size={14}
-            aria-hidden
-            className="pointer-events-none absolute end-2 top-1/2 -translate-y-1/2"
-          />
-        </div>
+          </SelectContent>
+        </Select>
         <CopyPrompt key={prompt.name} text={prompt.text} />
       </div>
       <p className="p-4 text-sm leading-6 whitespace-pre-wrap wrap-anywhere">
@@ -58,11 +73,12 @@ function CopyPrompt({ text }: { text: string }) {
   }
 
   return (
-    <button
+    <Button
       type="button"
       aria-live="polite"
       onClick={onCopy}
-      className="inline-flex h-9 min-w-32 items-center justify-center gap-2 rounded-md bg-fd-primary px-3 text-fd-primary-foreground hover:opacity-85"
+      size="lg"
+      className="min-w-32"
     >
       {status === "Copied" ? (
         <Check size={15} aria-hidden />
@@ -70,6 +86,6 @@ function CopyPrompt({ text }: { text: string }) {
         <Copy size={15} aria-hidden />
       )}
       {status || "Copy Prompt"}
-    </button>
+    </Button>
   )
 }
