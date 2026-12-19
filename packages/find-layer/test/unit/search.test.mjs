@@ -111,3 +111,16 @@ test("inserts, removes and updates across chunk edges keep counts and places rig
   assert.equal(search.state.count, expected.length)
   for (const k of [0, 1, Math.floor(expected.length / 2), expected.length - 1]) assert.equal((await search.goTo(k)).row, expected[k])
 })
+
+test("an empty query finishes instead of hanging", async () => {
+  const source = createLocalSource({ count: 3, getText: () => "hello", mainThread: true })
+  const { signal } = new AbortController()
+  const timeout = new Promise((_, reject) => setTimeout(() => reject(new Error("an empty query never finished")), 2000).unref())
+  await Promise.race([
+    (async () => {
+      assert.equal(await source.at("", {}, 0, signal), undefined)
+      assert.equal(await source.indexAtRow("", {}, 1, signal), 0)
+    })(),
+    timeout,
+  ])
+})
