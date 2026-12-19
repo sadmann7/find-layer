@@ -9,5 +9,11 @@
     "noEmit": true
   },
   "include": ["test", "bench", "site"],
-  "exclude": ["bench/tmp", "bench/fixtures/vendor", "bench/fixtures/lib", "bench/fixtures/lib-base", "site/lib"]
+  "exclude": [
+    "bench/tmp",
+    "bench/fixtures/vendor",
+    "bench/fixtures/lib",
+    "bench/fixtures/lib-base",
+    "site/lib"
+  ]
 }

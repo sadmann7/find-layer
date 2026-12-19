@@ -2,56 +2,64 @@ import { createTextLayer, supportsUntilFound } from "../src/core/index.ts"
 import { createAppSearch, createLocalSource } from "../src/search/index.ts"
 import { makeRows, plantedTokens } from "./data.ts"
 import { traceSafari } from "./safari.ts"
-import type {RevealDetail} from "find-layer"
-import type {AppSearch,AppSearchState,LocalSource} from "find-layer/search"
-import type {MountedList,MountList} from "./src/shared.ts"
+import type { RevealDetail } from "find-layer"
+import type { AppSearch, AppSearchState, LocalSource } from "find-layer/search"
+import type { MountedList, MountList } from "./src/shared.ts"
 
 interface Scenario {
- title:string
- desc:string
- query:string
- count:string
- steps:[string,string?][]
- expected:number[]
- note?:string
- jumps?:boolean
- setup?:()=>unknown
- actions?:Record<number,()=>void>
+  title: string
+  desc: string
+  query: string
+  count: string
+  steps: [string, string?][]
+  expected: number[]
+  note?: string
+  jumps?: boolean
+  setup?: () => unknown
+  actions?: Record<number, () => void>
 }
 interface Observation {
- row:number|undefined
- via:string
- inView:boolean
- ms:number
+  row: number | undefined
+  via: string
+  inView: boolean
+  ms: number
 }
 interface TraceEvent {
- kind:string
- t:number
- hidden?:string|null
+  kind: string
+  t: number
+  hidden?: string | null
 }
-interface PlatformResult {name:string;outcome:string;spec:string}
+interface PlatformResult {
+  name: string
+  outcome: string
+  spec: string
+}
 type JumpResult = Awaited<ReturnType<typeof jumpTest>>
 type Verdict = ReturnType<typeof verdictOf>
 interface Run {
- verdict: Verdict
- expected:number[]
- obs:Observation[]
- jumps?: JumpResult
- baselineJumps?: JumpResult
- browser:string
- selfScroll:boolean
- events?: TraceEvent[]
- at:string
+  verdict: Verdict
+  expected: number[]
+  obs: Observation[]
+  jumps?: JumpResult
+  baselineJumps?: JumpResult
+  browser: string
+  selfScroll: boolean
+  events?: TraceEvent[]
+  at: string
 }
-interface RecordedBrowser {label:string;results:Record<string,Record<string,Pick<Run,"verdict">>>}
+interface RecordedBrowser {
+  label: string
+  results: Record<string, Record<string, Pick<Run, "verdict">>>
+}
 declare global {
- interface Window {
-  __test:typeof testPage
-  __recorded?:RecordedBrowser[]
- }
- interface Navigator {userAgentData?:unknown}
+  interface Window {
+    __test: typeof testPage
+    __recorded?: RecordedBrowser[]
+  }
+  interface Navigator {
+    userAgentData?: unknown
+  }
 }
-
 
 const params = new URLSearchParams(location.search)
 // Plain-http origins have no navigator.userAgentData; noua=1 stands in for one.
@@ -64,50 +72,95 @@ const SPLIT = params.get("split") === "all" ? "all" : "view"
 const SCENARIO = params.get("scenario")
 const HANDOFF = params.get("handoff") || "break"
 // spacer=box brings back the zero-size inline-block spacer from before v4.
-if (params.get("spacer") === "box") document.head.append(Object.assign(document.createElement("style"), { textContent: ".fl-sp{display:inline-block!important;width:0;height:0}" }))
-let appRange:Range|undefined
+if (params.get("spacer") === "box")
+  document.head.append(
+    Object.assign(document.createElement("style"), {
+      textContent: ".fl-sp{display:inline-block!important;width:0;height:0}",
+    }),
+  )
+let appRange: Range | undefined
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)
 const MOD = isMac ? "Cmd" : "Ctrl"
-function storeKey(selfScroll:boolean) {
+function storeKey(selfScroll: boolean) {
   return `find-layer-test:${N}:${LIST}:${ROW}:${SPLIT}:${HANDOFF}:${params.get("spacer") || ""}:${params.get("cells") || ""}:${params.get("searchable") || ""}:${TRACE ? "safari-v2" : "normal"}:${selfScroll}`
 }
-function pageUrl(scenario?:string|null, { n = N, trace = TRACE, selfScroll = SELF_SCROLL } = {}) {
-  const query = new URLSearchParams({ n:String(n) })
+function pageUrl(
+  scenario?: string | null,
+  { n = N, trace = TRACE, selfScroll = SELF_SCROLL } = {},
+) {
+  const query = new URLSearchParams({ n: String(n) })
   if (scenario) query.set("scenario", scenario)
-  for (const key of ["list", "row", "split", "ariahidden", "noua", "cells", "handoff", "spacer", "searchable"]) if (params.has(key)) query.set(key, params.get(key)!)
+  for (const key of [
+    "list",
+    "row",
+    "split",
+    "ariahidden",
+    "noua",
+    "cells",
+    "handoff",
+    "spacer",
+    "searchable",
+  ])
+    if (params.has(key)) query.set(key, params.get(key)!)
   if (!selfScroll) query.set("selfscroll", "0")
   if (trace) query.set("safari", "1")
   return "?" + query
 }
 document.documentElement.style.setProperty("--row", ROW + "px")
-if (ROW < 20) document.documentElement.style.setProperty("--font", Math.max(9, ROW - 5) + "px")
+if (ROW < 20)
+  document.documentElement.style.setProperty(
+    "--font",
+    Math.max(9, ROW - 5) + "px",
+  )
 
 interface Controls {
- "as-q": HTMLInputElement
- report: HTMLTextAreaElement
- trace:HTMLAnchorElement
- "toggle-scroll":HTMLAnchorElement
- back:HTMLAnchorElement
+  "as-q": HTMLInputElement
+  report: HTMLTextAreaElement
+  trace: HTMLAnchorElement
+  "toggle-scroll": HTMLAnchorElement
+  back: HTMLAnchorElement
 }
-function $<K extends string>(id:K){
- return document.getElementById(id) as K extends keyof Controls ? Controls[K] : HTMLElement
+function $<K extends string>(id: K) {
+  return document.getElementById(id) as K extends keyof Controls
+    ? Controls[K]
+    : HTMLElement
 }
-const fmt = (n?:number|null) => (n === undefined || n === null ? "—" : n.toLocaleString("en-US"))
-const frame = () => new Promise<number>((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+const fmt = (n?: number | null) =>
+  n === undefined || n === null ? "—" : n.toLocaleString("en-US")
+const frame = () =>
+  new Promise<number>((r) =>
+    requestAnimationFrame(() => requestAnimationFrame(r)),
+  )
 
 function browserName() {
   const ua = navigator.userAgent
-  const m = ua.match(/Firefox\/([\d.]+)/) || ua.match(/Edg\/([\d.]+)/) || ua.match(/Chrome\/([\d.]+)/) || ua.match(/Version\/([\d.]+).*Safari/)
-  const name = /Firefox/.test(ua) ? "Firefox" : /Edg\//.test(ua) ? "Edge" : /Chrome\//.test(ua) ? "Chrome" : /Safari/.test(ua) ? "Safari" : "Unknown"
+  const m =
+    ua.match(/Firefox\/([\d.]+)/) ||
+    ua.match(/Edg\/([\d.]+)/) ||
+    ua.match(/Chrome\/([\d.]+)/) ||
+    ua.match(/Version\/([\d.]+).*Safari/)
+  const name = /Firefox/.test(ua)
+    ? "Firefox"
+    : /Edg\//.test(ua)
+      ? "Edge"
+      : /Chrome\//.test(ua)
+        ? "Chrome"
+        : /Safari/.test(ua)
+          ? "Safari"
+          : "Unknown"
   return `${name} ${m ? m[1] : ""}`.trim()
 }
 
 // Data and planted words. Every word sits in rows the scenarios know.
 const rows = makeRows(N)
-const tokens = Object.fromEntries(plantedTokens(N).map((t) => [t.token, t.rows]))
-const cellStartId = String(Math.floor(N * 0.6101)).padStart(7, "0").slice(0, 6)
+const tokens = Object.fromEntries(
+  plantedTokens(N).map((t) => [t.token, t.rows]),
+)
+const cellStartId = String(Math.floor(N * 0.6101))
+  .padStart(7, "0")
+  .slice(0, 6)
 const Q = {
- cellstart:"inv-"+cellStartId,
+  cellstart: "inv-" + cellStartId,
   order: "mango" + "trio",
   drawn: "kiwi" + "fruit",
   deep: "zebra" + "crossing",
@@ -117,13 +170,20 @@ const Q = {
 const cellStartRow = Number(cellStartId + "0") - 1
 const [m1, m2, m3] = tokens[Q.order]
 
-const SCENARIOS:Record<string,Scenario> = {
+const SCENARIOS: Record<string, Scenario> = {
   order: {
     title: "Order, wrap and Shift+Enter",
     desc: "Three matches far apart, none drawn at load.",
     query: Q.order,
     count: "3",
-    steps: [["open"], ["next"], ["next"], ["next", "wraps to the first"], ["prev"], ["prev"]],
+    steps: [
+      ["open"],
+      ["next"],
+      ["next"],
+      ["next", "wraps to the first"],
+      ["prev"],
+      ["prev"],
+    ],
     expected: [m1, m2, m3, m1, m3, m2],
   },
   drawn: {
@@ -149,7 +209,14 @@ const SCENARIOS:Record<string,Scenario> = {
     desc: "With the bar open, the page removes the second match, then inserts a new first row with the word.",
     query: Q.order,
     count: "3, then 2, then 3. Chrome doesn't recount after edits on any page.",
-    steps: [["open"], ["wait", "the page removes the word from row " + fmt(m2)], ["next", "skips the removed match"], ["wait", "the page inserts a new row 0 with the word"], ["next", "goes to the new row"], ["next"]],
+    steps: [
+      ["open"],
+      ["wait", "the page removes the word from row " + fmt(m2)],
+      ["next", "skips the removed match"],
+      ["wait", "the page inserts a new row 0 with the word"],
+      ["next", "goes to the new row"],
+      ["next"],
+    ],
     expected: [m1, m3, 0, m1 + 1],
     actions: {
       1: () => {
@@ -158,7 +225,11 @@ const SCENARIOS:Record<string,Scenario> = {
         banner(`Removed the word from row ${fmt(m2)}. Press Enter.`)
       },
       2: () => {
-        insertTop({ id: "NEW-0000001", customer: "Fresh", note: Q.order + " fresh row" })
+        insertTop({
+          id: "NEW-0000001",
+          customer: "Fresh",
+          note: Q.order + " fresh row",
+        })
         banner("Inserted a new row 0 with the word. Press Enter twice.")
       },
     },
@@ -179,18 +250,32 @@ const SCENARIOS:Record<string,Scenario> = {
   },
   cellstart: {
     title: "Matches at the start of a row",
-    desc: "Ten matches, each the first characters of a row. Firefox's index once read \"10 of 10\" here.",
+    desc: 'Ten matches, each the first characters of a row. Firefox\'s index once read "10 of 10" here.',
     query: Q.cellstart,
     count: "10, and the index starts at 1",
     steps: [["open"], ["next"], ["next"], ["prev"]],
-    expected: [cellStartRow, cellStartRow + 1, cellStartRow + 2, cellStartRow + 1],
+    expected: [
+      cellStartRow,
+      cellStartRow + 1,
+      cellStartRow + 2,
+      cellStartRow + 1,
+    ],
   },
   many: {
     title: "Thousands of matches",
     desc: "One row in eight matches. Stepping should work, and jumping around the list with the bar open should stay fast.",
     query: Q.many,
-    count: fmt(Math.ceil((N - 7) / 8)) + " in Chrome; Firefox and Safari cap the count at 1,000",
-    steps: [["open"], ["next"], ["next"], ["prev"], ["prev"], ["jump", "With the find bar still open, press Jump test below"]],
+    count:
+      fmt(Math.ceil((N - 7) / 8)) +
+      " in Chrome; Firefox and Safari cap the count at 1,000",
+    steps: [
+      ["open"],
+      ["next"],
+      ["next"],
+      ["prev"],
+      ["prev"],
+      ["jump", "With the find bar still open, press Jump test below"],
+    ],
     expected: [7, 15, 23, 15, 7],
     jumps: true,
   },
@@ -205,7 +290,11 @@ const SCENARIOS:Record<string,Scenario> = {
       await search.goTo(1)
       noteAppSelection()
     },
-    steps: [["open", "the bar starts at the selected match"], ["next"], ["next", "wraps"]],
+    steps: [
+      ["open", "the bar starts at the selected match"],
+      ["next"],
+      ["next", "wraps"],
+    ],
     expected: [m2, m3, m1],
   },
   deep: {
@@ -224,24 +313,36 @@ const ORDER = Object.keys(SCENARIOS)
 const LIST = params.get("list") || "own"
 const host = $("scroller")
 // Native tab stops in a WebKit text fragment must match the measured cells.
-const columns = navigator.vendor === "Apple Computer, Inc." ? "113px 113px minmax(0, 1fr)" : "130px 96px minmax(0, 1fr)"
+const columns =
+  navigator.vendor === "Apple Computer, Inc."
+    ? "113px 113px minmax(0, 1fr)"
+    : "130px 96px minmax(0, 1fr)"
 // cells=1 puts each row in one cell, so the layer makes no cuts at all.
 const ONE_CELL = params.get("cells") === "1"
-const getText: (i:number)=>string|string[] = ONE_CELL ? (i) => `${rows[i].id}  ${rows[i].customer}  ${rows[i].note}` : (i) => [rows[i].id, rows[i].customer, rows[i].note]
+const getText: (i: number) => string | string[] = ONE_CELL
+  ? (i) => `${rows[i].id}  ${rows[i].customer}  ${rows[i].note}`
+  : (i) => [rows[i].id, rows[i].customer, rows[i].note]
 const events: TraceEvent[] = []
 const tStart = performance.now()
-const onReveal = (d:RevealDetail) => log("onReveal", { row: d.row, group: d.groupStart })
-const scrollToRow = SELF_SCROLL ? undefined : (row:number) => log("self-scroll-skipped", { row })
+const onReveal = (d: RevealDetail) =>
+  log("onReveal", { row: d.row, group: d.groupStart })
+const scrollToRow = SELF_SCROLL
+  ? undefined
+  : (row: number) => log("self-scroll-skipped", { row })
 const t0 = performance.now()
-let list:MountedList
+let list: MountedList
 if (LIST === "shadow" || LIST === "lit") {
   const wrapper = document.createElement("div")
   host.before(wrapper)
   const root = wrapper.attachShadow({ mode: "open" })
   // The scroller needs its height before the layer reads the viewport.
   const style = document.createElement("style")
-  const sheet = document.querySelector<HTMLLinkElement>('link[rel="stylesheet"]')!.sheet!
-  style.textContent = Array.from(sheet.cssRules, (rule) => rule.cssText).join("\n")
+  const sheet = document.querySelector<HTMLLinkElement>(
+    'link[rel="stylesheet"]',
+  )!.sheet!
+  style.textContent = Array.from(sheet.cssRules, (rule) => rule.cssText).join(
+    "\n",
+  )
   root.append(style, host)
 }
 if (LIST === "own" || LIST === "shadow") {
@@ -259,18 +360,42 @@ if (LIST === "own" || LIST === "shadow") {
     split: SPLIT,
     onReveal,
     ariaHidden: params.get("ariahidden") === "1",
-    searchable: params.get("searchable")?.split(",").map((c) => c === "1"),
+    searchable: params
+      .get("searchable")
+      ?.split(",")
+      .map((c) => c === "1"),
   })
-  const DOTS = ["#3b82f6", "#10b981", "#f59e0b", "#ef4444", "#8b5cf6", "#14b8a6", "#64748b", "#ec4899"]
+  const DOTS = [
+    "#3b82f6",
+    "#10b981",
+    "#f59e0b",
+    "#ef4444",
+    "#8b5cf6",
+    "#14b8a6",
+    "#64748b",
+    "#ec4899",
+  ]
   const pool: HTMLElement[] = []
   const drawn = new Map<number, HTMLElement>()
   const render = () => {
     const a = Math.max(0, Math.floor(host.scrollTop / ROW) - 4)
-    const b = Math.min(rows.length - 1, Math.ceil((host.scrollTop + host.clientHeight) / ROW) + 4)
-    for (const [i, el] of drawn) if (i < a || i > b) { drawn.delete(i); pool.push(el); el.hidden = true }
+    const b = Math.min(
+      rows.length - 1,
+      Math.ceil((host.scrollTop + host.clientHeight) / ROW) + 4,
+    )
+    for (const [i, el] of drawn)
+      if (i < a || i > b) {
+        drawn.delete(i)
+        pool.push(el)
+        el.hidden = true
+      }
     for (let i = a; i <= b; i++) {
       if (drawn.has(i)) continue
-      const el = pool.pop() || deco.appendChild(Object.assign(document.createElement("div"), { className: "d" }))
+      const el =
+        pool.pop() ||
+        deco.appendChild(
+          Object.assign(document.createElement("div"), { className: "d" }),
+        )
       el.hidden = false
       el.style.top = i * ROW + "px"
       el.classList.toggle("odd", i % 2 === 1)
@@ -285,7 +410,10 @@ if (LIST === "own" || LIST === "shadow") {
     layer,
     setCount() {
       track.style.height = rows.length * ROW + "px"
-      for (const el of drawn.values()) { el.hidden = true; pool.push(el) }
+      for (const el of drawn.values()) {
+        el.hidden = true
+        pool.push(el)
+      }
       drawn.clear()
       render()
     },
@@ -293,17 +421,31 @@ if (LIST === "own" || LIST === "shadow") {
 } else {
   host.replaceChildren()
   const [framework, adapter] = LIST.split("-")
-  const entries: Record<string,string> = { lit: "lit", vue: "vue", svelte: "svelte", solid: adapter === "virtua" ? "solid-virtua" : "solid-tanstack", angular: "angular" }
+  const entries: Record<string, string> = {
+    lit: "lit",
+    vue: "vue",
+    svelte: "svelte",
+    solid: adapter === "virtua" ? "solid-virtua" : "solid-tanstack",
+    angular: "angular",
+  }
   const entry = entries[framework]
   const bundle = `./${entry || "lists"}.js`
-  const { mountList }: {mountList:MountList} = await import(bundle)
-  list = await mountList(entry ? adapter : LIST, host, { count: rows.length, getText, ROW, columns, onReveal, scrollToRow, split: SPLIT })
+  const { mountList }: { mountList: MountList } = await import(bundle)
+  list = await mountList(entry ? adapter : LIST, host, {
+    count: rows.length,
+    getText,
+    ROW,
+    columns,
+    onReveal,
+    scrollToRow,
+    split: SPLIT,
+  })
 }
 const layer = list.layer
 const scroller = list.scroller
 const buildMs = Math.round(performance.now() - t0)
 
-function insertTop(row:typeof rows[number]) {
+function insertTop(row: (typeof rows)[number]) {
   rows.unshift(row)
   list.setCount(rows.length)
   layer.insert(0, 1)
@@ -311,66 +453,105 @@ function insertTop(row:typeof rows[number]) {
 }
 
 // Event log, for the report.
-function log(kind:string, data:object = {}) {
-  events.push({ t: Math.round((performance.now() - tStart) * 10) / 10, kind, ...data })
+function log(kind: string, data: object = {}) {
+  events.push({
+    t: Math.round((performance.now() - tStart) * 10) / 10,
+    kind,
+    ...data,
+  })
   if (events.length > 400) events.shift()
 }
 let findStarted = false
 let findStartedAt = 0
-const startFind = (why:string) => {
-  if (!findStarted) { findStarted = true; findStartedAt = performance.now(); log("find-start", { why }) }
+const startFind = (why: string) => {
+  if (!findStarted) {
+    findStarted = true
+    findStartedAt = performance.now()
+    log("find-start", { why })
+  }
 }
-addEventListener("keydown", (e) => { if ((e.metaKey || e.ctrlKey) && (e.key === "f" || e.key === "g")) startFind("key") }, true)
+addEventListener(
+  "keydown",
+  (e) => {
+    if ((e.metaKey || e.ctrlKey) && (e.key === "f" || e.key === "g"))
+      startFind("key")
+  },
+  true,
+)
 addEventListener("blur", () => startFind("blur"))
-layer.element.addEventListener("beforematch", (event) => {
-  log("beforematch", { hidden: (event.target as Element).getAttribute("hidden"), composed: event.composed })
-  startFind("beforematch")
-}, true)
-document.addEventListener("selectionchange", () => { if (layer.rowOfSelection() !== undefined && !isAppSelection(getSelection()!)) startFind("selection") })
-if (TRACE) traceSafari({ layer, scroller, rowHeight: ROW, log, selfScroll: SELF_SCROLL })
+layer.element.addEventListener(
+  "beforematch",
+  (event) => {
+    log("beforematch", {
+      hidden: (event.target as Element).getAttribute("hidden"),
+      composed: event.composed,
+    })
+    startFind("beforematch")
+  },
+  true,
+)
+document.addEventListener("selectionchange", () => {
+  if (layer.rowOfSelection() !== undefined && !isAppSelection(getSelection()!))
+    startFind("selection")
+})
+if (TRACE)
+  traceSafari({ layer, scroller, rowHeight: ROW, log, selfScroll: SELF_SCROLL })
 
 // What the page can see of the browser's current match.
 function visibleRows() {
-  return [Math.ceil(scroller.scrollTop / ROW), Math.floor((scroller.scrollTop + scroller.clientHeight) / ROW) - 1]
+  return [
+    Math.ceil(scroller.scrollTop / ROW),
+    Math.floor((scroller.scrollTop + scroller.clientHeight) / ROW) - 1,
+  ]
 }
-function rowInView(i:number) {
+function rowInView(i: number) {
   const [a, b] = visibleRows()
-  if (LIST === "lit" && !scroller.querySelector(`[data-row="${i}"]`)) return false
+  if (LIST === "lit" && !scroller.querySelector(`[data-row="${i}"]`))
+    return false
   return i >= a && i <= b
 }
-function lineOf(i:number) {
+function lineOf(i: number) {
   const r = rows[i]
   return (r.id + "\t" + r.customer + "\t" + r.note).toLowerCase()
 }
-function isAppSelection(sel:Selection) {
+function isAppSelection(sel: Selection) {
   if (!appRange || !sel.rangeCount) return false
   const r = sel.getRangeAt(0)
-  return r.startContainer === appRange.startContainer && r.startOffset === appRange.startOffset && r.endOffset === appRange.endOffset
+  return (
+    r.startContainer === appRange.startContainer &&
+    r.startOffset === appRange.startOffset &&
+    r.endOffset === appRange.endOffset
+  )
 }
-function currentMatch(query:string) {
+function currentMatch(query: string) {
   const sel = getSelection()!
-  if (sel.rangeCount && sel.toString().toLowerCase() === query && !isAppSelection(sel)) {
+  if (
+    sel.rangeCount &&
+    sel.toString().toLowerCase() === query &&
+    !isAppSelection(sel)
+  ) {
     const row = layer.rowOfSelection()
     if (row !== undefined) return { row, via: "selection" }
   }
   const [a, b] = visibleRows()
   const hits = []
-  for (let i = Math.max(0, a); i <= Math.min(rows.length - 1, b); i++) if (lineOf(i).includes(query)) hits.push(i)
+  for (let i = Math.max(0, a); i <= Math.min(rows.length - 1, b); i++)
+    if (lineOf(i).includes(query)) hits.push(i)
   if (hits.length === 1) return { row: hits[0], via: "view" }
   return { row: undefined, via: hits.length ? "ambiguous" : "none" }
 }
 
 const observer = {
   obs: [] as Observation[],
-  candidate: undefined as number|undefined,
+  candidate: undefined as number | undefined,
   candidateAt: 0,
-  last: undefined as number|undefined,
+  last: undefined as number | undefined,
   ambiguousSeen: false,
-  shift(d:number) {
+  shift(d: number) {
     if (this.last !== undefined) this.last += d
     if (this.candidate !== undefined) this.candidate += d
   },
-  tick(scenario:Scenario) {
+  tick(scenario: Scenario) {
     if (!findStarted) return
     const cur = currentMatch(scenario.query)
     if (cur.via === "ambiguous") this.ambiguousSeen = true
@@ -384,11 +565,21 @@ const observer = {
     if (t - this.candidateAt < 250 || cur.row === this.last) return
     this.record(cur.row, cur.via)
   },
-  record(row:number|undefined, via:string, index:number = this.obs.length) {
+  record(
+    row: number | undefined,
+    via: string,
+    index: number = this.obs.length,
+  ) {
     this.last = row
     this.candidate = row
-    while (this.obs.length < index) this.obs.push({ row: undefined, via: "missed", inView: false, ms: 0 })
-    this.obs[index] = { row, via, inView: row !== undefined && rowInView(row), ms: Math.round(performance.now() - (findStartedAt || tStart)) }
+    while (this.obs.length < index)
+      this.obs.push({ row: undefined, via: "missed", inView: false, ms: 0 })
+    this.obs[index] = {
+      row,
+      via,
+      inView: row !== undefined && rowInView(row),
+      ms: Math.round(performance.now() - (findStartedAt || tStart)),
+    }
     log("observed", { row, via })
     onObservation()
   },
@@ -397,21 +588,26 @@ const observer = {
 // Scenario runner.
 const scenario = SCENARIOS[SCENARIO ?? ""]
 let finished = false
-let jumpResult:JumpResult|undefined
-let baselineJumps:JumpResult|undefined
+let jumpResult: JumpResult | undefined
+let baselineJumps: JumpResult | undefined
 const pendingActions = new Set<number>()
 
-function stepVerdicts(s:Scenario, obs:Observation[]) {
+function stepVerdicts(s: Scenario, obs: Observation[]) {
   return s.expected.map((want, i) => {
     const o = obs[i]
-    if (!o) return finished ? (observer.ambiguousSeen && !hasSelectionFind() ? "eye" : "fail") : "wait"
+    if (!o)
+      return finished
+        ? observer.ambiguousSeen && !hasSelectionFind()
+          ? "eye"
+          : "fail"
+        : "wait"
     return o.row === want && o.inView ? "pass" : "fail"
   })
 }
 function hasSelectionFind() {
   return observer.obs.some((o) => o.via === "selection")
 }
-function verdictOf(s:Scenario, obs:Observation[], jumps?:JumpResult) {
+function verdictOf(s: Scenario, obs: Observation[], jumps?: JumpResult) {
   const steps = stepVerdicts(s, obs)
   if (steps.includes("fail")) return "fail"
   if (s.jumps && jumps && jumps.median > 250) return "fail"
@@ -419,14 +615,24 @@ function verdictOf(s:Scenario, obs:Observation[], jumps?:JumpResult) {
   if (steps.includes("eye")) return "eye"
   return "pass"
 }
-const LABEL = { pass: "Pass", fail: "Fail", wait: "Waiting", eye: "Check by eye", none: "Not run" }
+const LABEL = {
+  pass: "Pass",
+  fail: "Fail",
+  wait: "Waiting",
+  eye: "Check by eye",
+  none: "Not run",
+}
 
 function onObservation() {
   const k = observer.obs.length
   const action = scenario.actions?.[k]
   if (action) {
     pendingActions.add(k)
-    setTimeout(() => { action(); pendingActions.delete(k); renderCurrent() }, 1500)
+    setTimeout(() => {
+      action()
+      pendingActions.delete(k)
+      renderCurrent()
+    }, 1500)
   }
   if (k >= scenario.expected.length && (!scenario.jumps || jumpResult)) finish()
   renderCurrent()
@@ -453,10 +659,16 @@ function save() {
     events: TRACE ? events.slice() : undefined,
     at: new Date().toISOString(),
   }
-  try { localStorage.setItem(storeKey(SELF_SCROLL), JSON.stringify(all)) } catch {}
+  try {
+    localStorage.setItem(storeKey(SELF_SCROLL), JSON.stringify(all))
+  } catch {}
 }
-function load(selfScroll = SELF_SCROLL): Record<string,Run> {
-  try { return JSON.parse(localStorage.getItem(storeKey(selfScroll)) || "{}") } catch { return {} }
+function load(selfScroll = SELF_SCROLL): Record<string, Run> {
+  try {
+    return JSON.parse(localStorage.getItem(storeKey(selfScroll)) || "{}")
+  } catch {
+    return {}
+  }
 }
 
 async function jumpTest(shift = 0) {
@@ -471,7 +683,7 @@ async function jumpTest(shift = 0) {
   return { jumps: out, median: sorted[2], max: sorted[4] }
 }
 
-function tokenCanvas(text:string) {
+function tokenCanvas(text: string) {
   const c = document.createElement("canvas")
   c.className = "tok"
   c.dataset.t = text
@@ -484,7 +696,10 @@ function tokenCanvas(text:string) {
   c.height = 20 * ratio
   c.style.width = w + "px"
   c.style.height = "20px"
-  c.setAttribute("aria-label", "the word to type, letter by letter: " + text.split("").join(" "))
+  c.setAttribute(
+    "aria-label",
+    "the word to type, letter by letter: " + text.split("").join(" "),
+  )
   const dark = matchMedia("(prefers-color-scheme: dark)").matches
   ctx.scale(ratio, ratio)
   ctx.fillStyle = dark ? "#2d2c29" : "#ebeae4"
@@ -495,24 +710,33 @@ function tokenCanvas(text:string) {
   ctx.fillText(text, 6, 10.5)
   return c
 }
-const kbd = (k:string) => Object.assign(document.createElement("kbd"), { textContent: k })
+const kbd = (k: string) =>
+  Object.assign(document.createElement("kbd"), { textContent: k })
 
-function stepItem(kind:string, note:string|undefined, s:Scenario) {
+function stepItem(kind: string, note: string | undefined, s: Scenario) {
   const li = document.createElement("li")
-  const add = (...parts:(string|Node)[]) => li.append(...parts)
-  if (kind === "open") add("Press ", kbd(MOD + "+F"), " and type ", tokenCanvas(s.query), ".")
+  const add = (...parts: (string | Node)[]) => li.append(...parts)
+  if (kind === "open")
+    add("Press ", kbd(MOD + "+F"), " and type ", tokenCanvas(s.query), ".")
   else if (kind === "type") return null
-  else if (kind === "next") add("Press ", kbd("Enter"), " (or ", kbd(MOD + "+G"), ")")
-  else if (kind === "prev") add("Press ", kbd("Shift+Enter"), " (or ", kbd(MOD + "+Shift+G"), ")")
+  else if (kind === "next")
+    add("Press ", kbd("Enter"), " (or ", kbd(MOD + "+G"), ")")
+  else if (kind === "prev")
+    add("Press ", kbd("Shift+Enter"), " (or ", kbd(MOD + "+Shift+G"), ")")
   else if (kind === "wait") add("Wait 2 seconds: ")
   else if (kind === "jump") add("")
   else if (kind === "link") {
     const a = document.createElement("a")
-    a.href = pageUrl("deep") + (params.has("open") ? "" : "&open=1") + "#:~:text=" + s.query
+    a.href =
+      pageUrl("deep") +
+      (params.has("open") ? "" : "&open=1") +
+      "#:~:text=" +
+      s.query
     a.textContent = "Open this page with a deep link"
     add(a, " to the row's word, then wait.")
   }
-  if (note && kind !== "link") add(kind === "wait" || kind === "jump" ? note + "." : " — " + note + ".")
+  if (note && kind !== "link")
+    add(kind === "wait" || kind === "jump" ? note + "." : " — " + note + ".")
   return li
 }
 
@@ -547,7 +771,10 @@ function renderCurrent() {
   })
   const extra = $("cur-extra")
   if (scenario.jumps && !extra.childElementCount) {
-    const btn = Object.assign(document.createElement("button"), { type: "button", textContent: "Jump test" })
+    const btn = Object.assign(document.createElement("button"), {
+      type: "button",
+      textContent: "Jump test",
+    })
     const out = document.createElement("p")
     out.className = "small jumps"
     out.id = "jump-out"
@@ -570,8 +797,14 @@ function renderCurrent() {
 function renderResults() {
   const mine = load()
   const recorded = window.__recorded || []
-  const cols = [...recorded.map((r) => r.label), browserName() + " (this browser)"]
-  $("res-head").innerHTML = "<tr><th>Scenario</th>" + cols.map((c) => `<th>${c}</th>`).join("") + "</tr>"
+  const cols = [
+    ...recorded.map((r) => r.label),
+    browserName() + " (this browser)",
+  ]
+  $("res-head").innerHTML =
+    "<tr><th>Scenario</th>" +
+    cols.map((c) => `<th>${c}</th>`).join("") +
+    "</tr>"
   const body = $("res-body")
   body.textContent = ""
   for (const id of ORDER) {
@@ -586,12 +819,15 @@ function renderResults() {
     d.textContent = s.desc
     name.append(a, d)
     tr.append(name)
-    for (const r of recorded) tr.append(cell(r.results?.[LIST === "own" ? N : `${N}:${LIST}`]?.[id]?.verdict))
+    for (const r of recorded)
+      tr.append(
+        cell(r.results?.[LIST === "own" ? N : `${N}:${LIST}`]?.[id]?.verdict),
+      )
     tr.append(cell(mine[id]?.verdict))
     body.append(tr)
   }
 }
-function cell(v?:Verdict) {
+function cell(v?: Verdict) {
   const td = document.createElement("td")
   const b = document.createElement("span")
   b.className = "badge " + (v || "none")
@@ -600,8 +836,8 @@ function cell(v?:Verdict) {
   return td
 }
 
-let bannerTimer: ReturnType<typeof setTimeout>|undefined
-function banner(text:string) {
+let bannerTimer: ReturnType<typeof setTimeout> | undefined
+function banner(text: string) {
   const el = $("banner")
   el.textContent = text
   el.hidden = false
@@ -611,11 +847,19 @@ function banner(text:string) {
 
 // Platform checks: what each DOM change does to a live range on a selected word.
 function platformChecks() {
-  const results:PlatformResult[] = []
+  const results: PlatformResult[] = []
   const host = document.createElement("div")
   host.style.cssText = "position:absolute;left:-9999px;top:0"
   document.body.append(host)
-  const trial = (name:string, change:(args:{a:HTMLParagraphElement;b:HTMLParagraphElement;text:Text})=>void, spec:string) => {
+  const trial = (
+    name: string,
+    change: (args: {
+      a: HTMLParagraphElement
+      b: HTMLParagraphElement
+      text: Text
+    }) => void,
+    spec: string,
+  ) => {
     const a = document.createElement("p")
     const b = document.createElement("p")
     host.replaceChildren(a, b)
@@ -627,33 +871,76 @@ function platformChecks() {
     let outcome
     try {
       change({ a, b, text })
-      outcome = !range.collapsed && range.toString() === "sample" ? "kept" : "collapsed"
+      outcome =
+        !range.collapsed && range.toString() === "sample" ? "kept" : "collapsed"
     } catch {
       outcome = "unsupported"
     }
     results.push({ name, outcome, spec })
   }
-  results.push({ name: 'hidden="until-found" and beforematch', outcome: supportsUntilFound() ? "supported" : "missing", spec: "supported" })
+  results.push({
+    name: 'hidden="until-found" and beforematch',
+    outcome: supportsUntilFound() ? "supported" : "missing",
+    spec: "supported",
+  })
   const searchText = CSS.supports?.("selector(::search-text)")
-  results.push({ name: "::search-text", outcome: searchText ? "supported" : "missing", spec: "supported" })
-  trial("moveBefore() the text node", ({ b, text }) => (b as HTMLElement & {moveBefore(node:Node,before:Node|null):void}).moveBefore(text, null), "collapsed")
-  trial("append() the text node elsewhere", ({ b, text }) => b.append(text), "collapsed")
+  results.push({
+    name: "::search-text",
+    outcome: searchText ? "supported" : "missing",
+    spec: "supported",
+  })
+  trial(
+    "moveBefore() the text node",
+    ({ b, text }) =>
+      (
+        b as HTMLElement & { moveBefore(node: Node, before: Node | null): void }
+      ).moveBefore(text, null),
+    "collapsed",
+  )
+  trial(
+    "append() the text node elsewhere",
+    ({ b, text }) => b.append(text),
+    "collapsed",
+  )
   trial("splitText() before the word", ({ text }) => text.splitText(2), "kept")
-  trial("splitText() at the word, element between", ({ a, text }) => a.insertBefore(document.createElement("b"), text.splitText(4)), "kept")
-  trial("split, then normalize()", ({ a, text }) => { text.splitText(4); a.normalize() }, "kept")
-  trial("replaceData() before the word", ({ text }) => text.replaceData(0, 3, "ONE"), "kept")
-  trial("textContent = the same text", ({ a, text }) => (a.textContent = text.data), "collapsed")
+  trial(
+    "splitText() at the word, element between",
+    ({ a, text }) =>
+      a.insertBefore(document.createElement("b"), text.splitText(4)),
+    "kept",
+  )
+  trial(
+    "split, then normalize()",
+    ({ a, text }) => {
+      text.splitText(4)
+      a.normalize()
+    },
+    "kept",
+  )
+  trial(
+    "replaceData() before the word",
+    ({ text }) => text.replaceData(0, 3, "ONE"),
+    "kept",
+  )
+  trial(
+    "textContent = the same text",
+    ({ a, text }) => (a.textContent = text.data),
+    "collapsed",
+  )
   host.remove()
   return results
 }
 
-function renderPlatform(results:PlatformResult[]) {
+function renderPlatform(results: PlatformResult[]) {
   const body = $("platform")
   body.textContent = ""
   for (const r of results) {
     const tr = document.createElement("tr")
     const good = r.outcome === "supported" || r.outcome === "kept"
-    const note = r.spec && r.outcome !== r.spec && r.outcome !== "unsupported" ? " (spec: " + r.spec + ")" : ""
+    const note =
+      r.spec && r.outcome !== r.spec && r.outcome !== "unsupported"
+        ? " (spec: " + r.spec + ")"
+        : ""
     tr.innerHTML = `<td>${r.name}</td><td><span class="badge ${good ? "pass" : r.outcome === "collapsed" ? "eye" : "fail"}">${r.outcome}</span>${note}</td>`
     body.append(tr)
   }
@@ -675,32 +962,70 @@ function report() {
   for (const id of ORDER) {
     const r = mine[id]
     const s = SCENARIOS[id]
-    const reached = r ? r.obs.map((o) => fmt(o.row) + (o.inView ? "" : " (off screen)") + (o.via === "view" ? "*" : "")).join(" → ") : ""
-    lines.push(`| ${s.title} | ${r ? LABEL[r.verdict] : "Not run"} | ${s.expected.map(fmt).join(" → ")} | ${reached} |`)
+    const reached = r
+      ? r.obs
+          .map(
+            (o) =>
+              fmt(o.row) +
+              (o.inView ? "" : " (off screen)") +
+              (o.via === "view" ? "*" : ""),
+          )
+          .join(" → ")
+      : ""
+    lines.push(
+      `| ${s.title} | ${r ? LABEL[r.verdict] : "Not run"} | ${s.expected.map(fmt).join(" → ")} | ${reached} |`,
+    )
   }
-  lines.push("", "\\* read from the only on-screen row with the query; others read from the selection.")
+  lines.push(
+    "",
+    "\\* read from the only on-screen row with the query; others read from the selection.",
+  )
   const many = mine.many
-  if (many?.jumps) lines.push("", `Jumps with ${SCENARIOS.many.count.split(" ")[0]} matches open: ${many.jumps.jumps.join(", ")} ms; before the search: ${many.baselineJumps?.jumps.join(", ") ?? "?"} ms.`)
+  if (many?.jumps)
+    lines.push(
+      "",
+      `Jumps with ${SCENARIOS.many.count.split(" ")[0]} matches open: ${many.jumps.jumps.join(", ")} ms; before the search: ${many.baselineJumps?.jumps.join(", ") ?? "?"} ms.`,
+    )
   lines.push("", "### Platform checks", "", "| Check | Result |", "|---|---|")
   for (const r of platform) lines.push(`| ${r.name} | ${r.outcome} |`)
-  const raw = { results: mine, events: TRACE ? events : events.slice(-120), otherSelfScroll: TRACE ? load(!SELF_SCROLL) : undefined }
+  const raw = {
+    results: mine,
+    events: TRACE ? events : events.slice(-120),
+    otherSelfScroll: TRACE ? load(!SELF_SCROLL) : undefined,
+  }
   if (TRACE) {
-    lines.push("", "### Safari diagnostics", "", "Times are milliseconds from list setup. Each saved run includes its own events. Native find keys and bar counts may be invisible to the page.")
+    lines.push(
+      "",
+      "### Safari diagnostics",
+      "",
+      "Times are milliseconds from list setup. Each saved run includes its own events. Native find keys and bar counts may be invisible to the page.",
+    )
     for (const selfScroll of [true, false]) {
       const run = load(selfScroll).order
-      lines.push(`- Order with self-scroll ${selfScroll ? "on" : "off"} — ${run ? LABEL[run.verdict] + " · " + run.obs.map(o => fmt(o.row) + (o.inView ? "" : " off screen")).join(" → ") : "Not run"}`)
+      lines.push(
+        `- Order with self-scroll ${selfScroll ? "on" : "off"} — ${run ? LABEL[run.verdict] + " · " + run.obs.map((o) => fmt(o.row) + (o.inView ? "" : " off screen")).join(" → ") : "Not run"}`,
+      )
     }
   }
-  lines.push("", "<details><summary>Raw results</summary>", "", "```json", JSON.stringify(raw, null, 1), "```", "</details>")
+  lines.push(
+    "",
+    "<details><summary>Raw results</summary>",
+    "",
+    "```json",
+    JSON.stringify(raw, null, 1),
+    "```",
+    "</details>",
+  )
   return lines.join("\n")
 }
 
 // Page chrome.
 $("ua").textContent = browserName()
-$("rows").textContent = `${fmt(N)} rows, ${LIST === "own" ? "built" : LIST + " list built"} in ${buildMs} ms`
+$("rows").textContent =
+  `${fmt(N)} rows, ${LIST === "own" ? "built" : LIST + " list built"} in ${buildMs} ms`
 $("support").textContent = supportsUntilFound()
   ? "find reaches undrawn rows here"
-  : "this browser lacks hidden=\"until-found\", so find sees only drawn rows"
+  : 'this browser lacks hidden="until-found", so find sees only drawn rows'
 for (const a of document.querySelectorAll<HTMLAnchorElement>(".sizes a")) {
   if (Number(a.dataset.n) === N) a.setAttribute("aria-current", "page")
   a.href = pageUrl(SCENARIO, { n: Number(a.dataset.n ?? N) })
@@ -709,11 +1034,13 @@ $("trace").href = pageUrl(SCENARIO, { trace: !TRACE })
 if (TRACE) {
   $("trace").textContent = "Stop diagnostics"
   $("trace-info").hidden = false
-  $("trace-info").textContent = `Safari diagnostics on · Self-scroll ${SELF_SCROLL ? "on" : "off"} · Split ${SPLIT}. Finish each scenario to save its event log, then use Show report.`
+  $("trace-info").textContent =
+    `Safari diagnostics on · Self-scroll ${SELF_SCROLL ? "on" : "off"} · Split ${SPLIT}. Finish each scenario to save its event log, then use Show report.`
 }
 if (TRACE || !SELF_SCROLL) {
   $("toggle-scroll").hidden = false
-  $("toggle-scroll").textContent = `Turn self-scroll ${SELF_SCROLL ? "off" : "on"}`
+  $("toggle-scroll").textContent =
+    `Turn self-scroll ${SELF_SCROLL ? "off" : "on"}`
   $("toggle-scroll").href = pageUrl(SCENARIO, { selfScroll: !SELF_SCROLL })
 }
 $("show-report").addEventListener("click", () => {
@@ -744,9 +1071,9 @@ try {
 renderResults()
 
 // App search: the page's own search over every row, in a worker.
-let search:AppSearch|undefined
-let source:LocalSource
-let sourceMs:number|undefined
+let search: AppSearch | undefined
+let source: LocalSource
+let sourceMs: number | undefined
 function appSearch() {
   if (search) return search
   const t = performance.now()
@@ -762,19 +1089,26 @@ function appSearch() {
     },
     onChange: (st) => {
       if (!st.done && st.scanned === 0) countStart = performance.now()
-      if (st.done && st.query && !st.stale) lastCountMs = Math.round(performance.now() - countStart)
+      if (st.done && st.query && !st.stale)
+        lastCountMs = Math.round(performance.now() - countStart)
       renderAppSearch(st)
     },
   })
   // handoff=caret and handoff=full bring back what Safari got in the v3 and v2 runs.
   if (HANDOFF === "caret" || HANDOFF === "full")
-    document.addEventListener("keydown", (e) => {
-      const m = search!.state.match
-      if (!m || !(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== "f") return
-      const range = layer.select(m.row, m.cell, m.start, m.end)
-      if (range && HANDOFF === "caret") getSelection()!.collapse(range.startContainer, range.startOffset)
-      log("handoff", { variant: HANDOFF })
-    }, true)
+    document.addEventListener(
+      "keydown",
+      (e) => {
+        const m = search!.state.match
+        if (!m || !(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== "f")
+          return
+        const range = layer.select(m.row, m.cell, m.start, m.end)
+        if (range && HANDOFF === "caret")
+          getSelection()!.collapse(range.startContainer, range.startOffset)
+        log("handoff", { variant: HANDOFF })
+      },
+      true,
+    )
   return search
 }
 // The page's own selection isn't a find match, so the observer skips it.
@@ -788,15 +1122,24 @@ function noteAppSelection() {
   if (match.right > right) scroller.scrollLeft += match.right - right + 8
   else if (match.left < left) scroller.scrollLeft += match.left - left - 8
 }
-let lastCountMs:number|undefined
-function renderAppSearch(st?:AppSearchState) {
+let lastCountMs: number | undefined
+function renderAppSearch(st?: AppSearchState) {
   let text
-  if (!st?.query) text = "Searches every row in a worker. Typing here never shows up in the find bar's count: the field is the only place the words are."
+  if (!st?.query)
+    text =
+      "Searches every row in a worker. Typing here never shows up in the find bar's count: the field is the only place the words are."
   else if (st.stale) text = "The data changed. Recounting…"
-  else if (!st.done) text = `Counting… ${fmt(st.count)} so far, ${Math.round((100 * st.scanned) / Math.max(1, st.total))}% of rows`
-  else text = `${fmt(st.count)} matches, counted in ${lastCountMs} ms` + (st.index >= 0 ? ` · match ${fmt(st.index + 1)} of ${fmt(st.count)} in row ${fmt(st.match?.row)}` : "")
+  else if (!st.done)
+    text = `Counting… ${fmt(st.count)} so far, ${Math.round((100 * st.scanned) / Math.max(1, st.total))}% of rows`
+  else
+    text =
+      `${fmt(st.count)} matches, counted in ${lastCountMs} ms` +
+      (st.index >= 0
+        ? ` · match ${fmt(st.index + 1)} of ${fmt(st.count)} in row ${fmt(st.match?.row)}`
+        : "")
   $("as-status").textContent = text
-  $("as-time").textContent = sourceMs === undefined ? "" : `Rows sent to the worker in ${sourceMs} ms.`
+  $("as-time").textContent =
+    sourceMs === undefined ? "" : `Rows sent to the worker in ${sourceMs} ms.`
 }
 $("as-form").addEventListener("submit", async (e) => {
   e.preventDefault()
@@ -806,13 +1149,25 @@ $("as-form").addEventListener("submit", async (e) => {
   noteAppSelection()
 })
 $("as-q").addEventListener("input", () => appSearch().find($("as-q").value))
-$("as-prev").addEventListener("click", () => appSearch().prev().then(noteAppSelection))
-$("as-next").addEventListener("click", () => appSearch().next().then(noteAppSelection))
+$("as-prev").addEventListener("click", () =>
+  appSearch().prev().then(noteAppSelection),
+)
+$("as-next").addEventListener("click", () =>
+  appSearch().next().then(noteAppSelection),
+)
 $("as-edit").addEventListener("click", () => {
   const s = appSearch()
   const row = s.state.match?.row
   if (row === undefined) return
-  rows[row] = { ...rows[row], note: "edited " + rows[row].note.split(" ").filter((w) => !w.toLowerCase().includes(s.state.query.toLowerCase())).join(" ") }
+  rows[row] = {
+    ...rows[row],
+    note:
+      "edited " +
+      rows[row].note
+        .split(" ")
+        .filter((w) => !w.toLowerCase().includes(s.state.query.toLowerCase()))
+        .join(" "),
+  }
   layer.update(row)
   source.update(row)
   s.invalidate()
@@ -822,7 +1177,9 @@ $("as-link").addEventListener("click", async () => {
   for (const [k, v] of appSearch().toParams()) p.set(k, v)
   const url = location.pathname + "?" + p
   history.replaceState(null, "", url)
-  try { await navigator.clipboard.writeText(location.href) } catch {}
+  try {
+    await navigator.clipboard.writeText(location.href)
+  } catch {}
   $("as-status").textContent += " · Link copied"
 })
 renderAppSearch()
@@ -843,7 +1200,9 @@ if (scenario) {
     await frame()
   }
   renderCurrent()
-  setInterval(() => { if (!finished) observer.tick(scenario) }, 100)
+  setInterval(() => {
+    if (!finished) observer.tick(scenario)
+  }, 100)
 }
 
 const testPage = {
@@ -859,7 +1218,9 @@ const testPage = {
   state: () => ({
     obs: observer.obs,
     expected: scenario?.expected,
-    verdict: scenario ? verdictOf(scenario, observer.obs, jumpResult) : undefined,
+    verdict: scenario
+      ? verdictOf(scenario, observer.obs, jumpResult)
+      : undefined,
     pending: pendingActions.size,
     finished,
     findStarted,
@@ -868,11 +1229,17 @@ const testPage = {
     selection: getSelection()!.toString().slice(0, 40),
     scrollTop: scroller.scrollTop,
   }),
-  observe: (row:number|undefined, via:string, index:number) => observer.record(row, via, index),
+  observe: (row: number | undefined, via: string, index: number) =>
+    observer.record(row, via, index),
   appSearch,
   appSearchStats: () => ({ sourceMs }),
   finish,
-  jumpTest: async () => { jumpResult = await jumpTest(0.02); renderCurrent(); if (observer.obs.length >= scenario.expected.length) finish(); return jumpResult },
+  jumpTest: async () => {
+    jumpResult = await jumpTest(0.02)
+    renderCurrent()
+    if (observer.obs.length >= scenario.expected.length) finish()
+    return jumpResult
+  },
   report,
   platform,
   results: load,

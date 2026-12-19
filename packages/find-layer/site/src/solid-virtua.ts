@@ -1,11 +1,19 @@
-import type {ListOptions} from "./shared.ts"
+import type { ListOptions } from "./shared.ts"
 import { createEffect, createMemo, createSignal } from "solid-js"
 import { createComponent, insert, render } from "@solidjs/web"
-import { Virtualizer, type VirtualizerHandle, type VirtualizerProps } from "virtua/solid"
+import {
+  Virtualizer,
+  type VirtualizerHandle,
+  type VirtualizerProps,
+} from "virtua/solid"
 import { createVirtuaTextLayer } from "../../src/solid/index.ts"
 import { dot, layerOptions, mountListApp } from "./shared.ts"
 
-export function mountList(_kind:string, host:HTMLElement, options:ListOptions) {
+export function mountList(
+  _kind: string,
+  host: HTMLElement,
+  options: ListOptions,
+) {
   return mountListApp(host, (ready) =>
     render(() => {
       const [count, setCount] = createSignal(options.count)
@@ -28,7 +36,7 @@ export function mountList(_kind:string, host:HTMLElement, options:ListOptions) {
         track,
         createComponent<VirtualizerProps<number>>(Virtualizer, {
           // Solid compiles a ref binding into a callback before it reaches the component.
-          ref: ((value:VirtualizerHandle) => {
+          ref: ((value: VirtualizerHandle) => {
             handle = value
           }) as unknown as VirtualizerHandle,
           scrollRef: host,

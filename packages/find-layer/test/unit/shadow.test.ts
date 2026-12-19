@@ -133,10 +133,12 @@ for (const engine of [chromium, firefox]) {
       async () => {
         const result = await page.evaluate(async () => {
           const { createAppSearch, createLocalSource, onFindHint } =
-            await import("/site/lib/find-layer-search.js" as string) as typeof import("find-layer/search")
+            (await import(
+              "/site/lib/find-layer-search.js" as string
+            )) as typeof import("find-layer/search")
           const root = makeRoot()
           const layer = mount(root)
-          const hints:string[] = []
+          const hints: string[] = []
           const stop = onFindHint(root, (reason) => hints.push(reason))
           const search = createAppSearch({
             layer,

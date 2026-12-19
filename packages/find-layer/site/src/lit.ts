@@ -1,15 +1,19 @@
-import type {ListOptions} from "./shared.ts"
+import type { ListOptions } from "./shared.ts"
 import { LitVirtualizer } from "@lit-labs/virtualizer"
 import { grid } from "@lit-labs/virtualizer/layouts/grid.js"
 import { html } from "lit"
 import { createLitTextLayer } from "../../src/adapters/lit-virtualizer.ts"
 import { dot, layerOptions } from "./shared.ts"
 
-function items(count:number) {
+function items(count: number) {
   return Array.from({ length: count }, (_, i) => i)
 }
 
-export function mountList(_kind:string, host:HTMLElement, options:ListOptions) {
+export function mountList(
+  _kind: string,
+  host: HTMLElement,
+  options: ListOptions,
+) {
   const track = document.createElement("div")
   track.id = "track"
   const list = new LitVirtualizer<number>()
@@ -19,7 +23,7 @@ export function mountList(_kind:string, host:HTMLElement, options:ListOptions) {
     gap: "0",
     flex: { preserve: "height" },
   })
-  function setItems(count:number) {
+  function setItems(count: number) {
     track.style.height = count * options.ROW + "px"
     list.items = items(count)
   }
@@ -40,7 +44,7 @@ export function mountList(_kind:string, host:HTMLElement, options:ListOptions) {
   return {
     layer: adapter.layer,
     scroller: host,
-    setCount(count:number) {
+    setCount(count: number) {
       setItems(count)
       list.updateComplete.then(adapter.refresh)
     },

@@ -5,13 +5,18 @@ import { execFileSync } from "node:child_process"
 import fs from "node:fs"
 import path from "node:path"
 
-process.chdir(path.resolve(path.dirname(new URL(import.meta.url).pathname), ".."))
+process.chdir(
+  path.resolve(path.dirname(new URL(import.meta.url).pathname), ".."),
+)
 
 for (const file of ["README.md", "LICENSE"]) {
   fs.copyFileSync(`../../${file}`, file)
 }
 
-execFileSync(process.execPath, ["scripts/package-docs.mjs"], { cwd: "../../apps/docs", stdio: "inherit" })
+execFileSync(process.execPath, ["scripts/package-docs.mjs"], {
+  cwd: "../../apps/docs",
+  stdio: "inherit",
+})
 
 const entries = {
   index: "src/core/index.ts",
@@ -31,13 +36,26 @@ const entries = {
 // App search's worker ships as one bundled script inside search/index.js, so
 // a consumer's bundler never transforms or splits it.
 const workerCode = (
-  await build({ entryPoints: ["src/search/worker.ts"], bundle: true, format: "iife", target: "es2022", minify: true, write: false })
+  await build({
+    entryPoints: ["src/search/worker.ts"],
+    bundle: true,
+    format: "iife",
+    target: "es2022",
+    minify: true,
+    write: false,
+  })
 ).outputFiles[0].text
 const inlineWorker = {
   name: "inline-worker",
   setup(b) {
-    b.onResolve({ filter: /\/worker-source$/ }, (args) => ({ path: args.path, namespace: "inline-worker" }))
-    b.onLoad({ filter: /.*/, namespace: "inline-worker" }, () => ({ contents: `export const workerSource = ${JSON.stringify(workerCode)}`, loader: "js" }))
+    b.onResolve({ filter: /\/worker-source$/ }, (args) => ({
+      path: args.path,
+      namespace: "inline-worker",
+    }))
+    b.onLoad({ filter: /.*/, namespace: "inline-worker" }, () => ({
+      contents: `export const workerSource = ${JSON.stringify(workerCode)}`,
+      loader: "js",
+    }))
   },
 }
 
@@ -50,10 +68,22 @@ await build({
   format: "esm",
   target: "es2022",
   splitting: true,
-  external: ["vue", "svelte", "solid-js", "@angular/core", "react", "react-dom", "@tanstack/virtual-core", "virtua", "react-window"],
+  external: [
+    "vue",
+    "svelte",
+    "solid-js",
+    "@angular/core",
+    "react",
+    "react-dom",
+    "@tanstack/virtual-core",
+    "virtua",
+    "react-window",
+  ],
   logLevel: "warning",
 })
-execFileSync("npx", ["tsc", "--emitDeclarationOnly", "--outDir", "dist"], { stdio: "inherit" })
+execFileSync("npx", ["tsc", "--emitDeclarationOnly", "--outDir", "dist"], {
+  stdio: "inherit",
+})
 
 // Keep the original declaration paths for the root entry and React.
 for (const file of ["index", "text-layer", "support"]) {
@@ -62,16 +92,30 @@ for (const file of ["index", "text-layer", "support"]) {
 fs.renameSync("dist/react/index.d.ts", "dist/adapters/react.d.ts")
 for (const file of fs.readdirSync("dist", { recursive: true })) {
   if (!file.endsWith(".d.ts")) continue
-  const declaration = fs.readFileSync(`dist/${file}`, "utf8").replaceAll("../core/text-layer", "../text-layer")
-  fs.writeFileSync(`dist/${file}`, file === path.join("adapters", "react.d.ts") ? declaration.replaceAll("../adapters/", "./") : declaration)
+  const declaration = fs
+    .readFileSync(`dist/${file}`, "utf8")
+    .replaceAll("../core/text-layer", "../text-layer")
+  fs.writeFileSync(
+    `dist/${file}`,
+    file === path.join("adapters", "react.d.ts")
+      ? declaration.replaceAll("../adapters/", "./")
+      : declaration,
+  )
 }
 
 for (const [outdir, entries] of Object.entries({
-  "bench/fixtures/lib": { data: "bench/fixtures/data.ts", probe: "bench/fixtures/probe.ts" },
+  "bench/fixtures/lib": {
+    data: "bench/fixtures/data.ts",
+    probe: "bench/fixtures/probe.ts",
+  },
   "site/lib": { app: "site/app.ts" },
 })) {
   await build({
-    entryPoints: { ...entries, "find-layer": "./src/core/index.ts", "find-layer-search": "./src/search/index.ts" },
+    entryPoints: {
+      ...entries,
+      "find-layer": "./src/core/index.ts",
+      "find-layer-search": "./src/search/index.ts",
+    },
     outdir,
     plugins: [inlineWorker],
     bundle: true,

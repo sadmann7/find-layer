@@ -1,4 +1,4 @@
-import type {ListOptions} from "./shared.ts"
+import type { ListOptions } from "./shared.ts"
 import { computed, createApp, h, ref, shallowRef, watch } from "vue"
 import { useVirtualizer } from "@tanstack/vue-virtual"
 import { Virtualizer } from "virtua/vue"
@@ -9,12 +9,16 @@ import {
 } from "../../src/vue/index.ts"
 import { dot, layerOptions, mountListApp } from "./shared.ts"
 
-export function mountList(kind:string, host:HTMLElement, options:ListOptions) {
+export function mountList(
+  kind: string,
+  host: HTMLElement,
+  options: ListOptions,
+) {
   return mountListApp(host, (ready) => {
     const app = createApp({
       setup() {
         const count = ref(options.count)
-        const track = ref<HTMLElement|null>(null)
+        const track = ref<HTMLElement | null>(null)
         const common = layerOptions(options, track)
         const props = { ...common, count, scrollElement: host }
         const handle = shallowRef(null)
@@ -39,7 +43,7 @@ export function mountList(kind:string, host:HTMLElement, options:ListOptions) {
               count.value = n
             })
         })
-        function row(index:number, top?:number) {
+        function row(index: number, top?: number) {
           return h("div", {
             class: [top == null ? "dv" : "d", { odd: index % 2 }],
             key: index,
@@ -76,7 +80,7 @@ export function mountList(kind:string, host:HTMLElement, options:ListOptions) {
                       itemSize: options.ROW,
                       onResize: () => layer.value?.measure(),
                     },
-                    { default: ({ index }: {index:number}) => row(index) },
+                    { default: ({ index }: { index: number }) => row(index) },
                   )
                 : undefined,
           )

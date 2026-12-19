@@ -12,23 +12,23 @@ import path from "node:path"
 const [browserName, outFile, ...cases] = process.argv.slice(2)
 const { server, base } = await serve()
 interface Sample {
- label:string
- url:string
- readyMs?:number
- timings?:Record<string,number>
- jsHeapMB?:number
- domNodes?:number
- elements?:number
- textNodes?:number
- rssTotalMB?:number
- rssContentMB?:number
- scroll?: Awaited<ReturnType<Window["__probe"]["scrollTest"]>>
- jump?:number[]
- error?:string
+  label: string
+  url: string
+  readyMs?: number
+  timings?: Record<string, number>
+  jsHeapMB?: number
+  domNodes?: number
+  elements?: number
+  textNodes?: number
+  rssTotalMB?: number
+  rssContentMB?: number
+  scroll?: Awaited<ReturnType<Window["__probe"]["scrollTest"]>>
+  jump?: number[]
+  error?: string
 }
 const results = { browser: browserName, cases: [] as Sample[] }
 
-function treeRoot(dir:string) {
+function treeRoot(dir: string) {
   for (const pid of fs.readdirSync("/proc").filter((d) => /^\d+$/.test(d))) {
     try {
       const cmd = fs.readFileSync(`/proc/${pid}/cmdline`, "utf8")
@@ -45,7 +45,10 @@ for (const c of cases) {
   const url = c.slice(c.indexOf("=") + 1)
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "findable-mem-"))
   const type = browserName === "firefox" ? firefox : chromium
-  const context = await type.launchPersistentContext(dir, { headless: false, viewport: { width: 1200, height: 900 } })
+  const context = await type.launchPersistentContext(dir, {
+    headless: false,
+    viewport: { width: 1200, height: 900 },
+  })
   const page = context.pages()[0] || (await context.newPage())
   const t0 = Date.now()
   const entry: Sample = { label, url }
@@ -64,7 +67,9 @@ for (const c of cases) {
       entry.jsHeapMB = +(heap.usedSize / 1048576).toFixed(1)
       entry.domNodes = dom.nodes
     }
-    entry.elements = await page.evaluate(() => document.getElementsByTagName("*").length)
+    entry.elements = await page.evaluate(
+      () => document.getElementsByTagName("*").length,
+    )
     entry.textNodes = await page.evaluate(() => {
       const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
       let n = 0
@@ -73,16 +78,26 @@ for (const c of cases) {
     })
     const procs = rssOfTree(treeRoot(dir))
     entry.rssTotalMB = Math.round(procs.reduce((a, p) => a + p.rssKB, 0) / 1024)
-    const content = procs.filter((p) => /--type=renderer|-isForBrowser|tab/.test(p.cmd) && !/extension/.test(p.cmd))
-    entry.rssContentMB = Math.round(Math.max(0, ...content.map((p) => p.rssKB)) / 1024)
-    entry.scroll = await page.evaluate(() => window.__probe.scrollTest(2000, 80))
+    const content = procs.filter(
+      (p) =>
+        /--type=renderer|-isForBrowser|tab/.test(p.cmd) &&
+        !/extension/.test(p.cmd),
+    )
+    entry.rssContentMB = Math.round(
+      Math.max(0, ...content.map((p) => p.rssKB)) / 1024,
+    )
+    entry.scroll = await page.evaluate(() =>
+      window.__probe.scrollTest(2000, 80),
+    )
     entry.jump = await page.evaluate(async () => {
       const s = document.getElementById("scroller")!
       const out = []
       for (const f of [0.25, 0.75, 0.5, 0.9, 0.1]) {
         const t = performance.now()
         s.scrollTop = s.scrollHeight * f
-        await new Promise<number>((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+        await new Promise<number>((r) =>
+          requestAnimationFrame(() => requestAnimationFrame(r)),
+        )
         out.push(Math.round(performance.now() - t))
       }
       return out

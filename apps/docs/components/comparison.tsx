@@ -4,10 +4,7 @@ import * as React from "react"
 import { useTheme } from "next-themes"
 import { Check, Copy, Moon, RotateCcw, Sun } from "lucide-react"
 import { createTextLayer } from "find-layer"
-import {
-  makeRows,
-  plantedTokens,
-} from "../../../packages/find-layer/site/data"
+import { makeRows, plantedTokens } from "../../../packages/find-layer/site/data"
 
 const count = 100_000
 const rowHeight = 38

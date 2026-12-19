@@ -1,11 +1,18 @@
-import type {ListOptions} from "./shared.ts"
+import type { ListOptions } from "./shared.ts"
 import { createEffect, createSignal, For } from "solid-js-1"
 import { createComponent, insert, render } from "solid-js-1/web"
 import { createVirtualizer } from "@tanstack/solid-virtual"
-import { createTanstackTextLayer, createTextLayer } from "../../src/solid/index.ts"
+import {
+  createTanstackTextLayer,
+  createTextLayer,
+} from "../../src/solid/index.ts"
 import { dot, layerOptions, mountListApp } from "./shared.ts"
 
-export function mountList(kind:string, host:HTMLElement, options:ListOptions) {
+export function mountList(
+  kind: string,
+  host: HTMLElement,
+  options: ListOptions,
+) {
   return mountListApp(host, (ready) =>
     render(() => {
       const [count, setCount] = createSignal(options.count)
@@ -38,20 +45,23 @@ export function mountList(kind:string, host:HTMLElement, options:ListOptions) {
         rows.id = "deco"
         insert(
           rows,
-          createComponent(For<ReturnType<typeof v.getVirtualItems>, HTMLDivElement>, {
-            get each() {
-              return v.getVirtualItems()
+          createComponent(
+            For<ReturnType<typeof v.getVirtualItems>, HTMLDivElement>,
+            {
+              get each() {
+                return v.getVirtualItems()
+              },
+              children(item) {
+                const row = document.createElement("div")
+                row.className = item.index % 2 ? "d odd" : "d"
+                row.style.setProperty("--dot", dot(item.index))
+                createEffect(() => {
+                  row.style.top = item.start + "px"
+                })
+                return row
+              },
             },
-            children(item) {
-              const row = document.createElement("div")
-              row.className = item.index % 2 ? "d odd" : "d"
-              row.style.setProperty("--dot", dot(item.index))
-              createEffect(() => {
-                row.style.top = item.start + "px"
-              })
-              return row
-            },
-          }),
+          ),
         )
       }
       return track

@@ -6,12 +6,17 @@
 import { firefox } from "playwright"
 const b = await firefox.launch()
 const p = await b.newPage({ viewport: { width: 800, height: 600 } })
-await p.setContent(`<!doctype html><style>.g{position:absolute;left:0;right:0;white-space:pre;height:200px}</style><div id=host style="position:relative;height:4000px"></div>`)
+await p.setContent(
+  `<!doctype html><style>.g{position:absolute;left:0;right:0;white-space:pre;height:200px}</style><div id=host style="position:relative;height:4000px"></div>`,
+)
 const out = await p.evaluate(async () => {
-  const frame = () => new Promise<number>((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+  const frame = () =>
+    new Promise<number>((r) =>
+      requestAnimationFrame(() => requestAnimationFrame(r)),
+    )
   const host = document.getElementById("host")!
   const cases = {
-    "strict": { contain: "strict" },
+    strict: { contain: "strict" },
     "size layout paint style": { contain: "size layout paint style" },
     "size layout paint": { contain: "size layout paint" },
     "size paint": { contain: "size paint" },
@@ -20,7 +25,7 @@ const out = await p.evaluate(async () => {
     "size style": { contain: "size style" },
     "layout paint style": { contain: "layout paint style" },
   }
-  const els: Record<string,HTMLDivElement> = {}
+  const els: Record<string, HTMLDivElement> = {}
   let top = 0
   for (const [k, o] of Object.entries(cases)) {
     const g = document.createElement("div")
@@ -38,7 +43,8 @@ const out = await p.evaluate(async () => {
   await frame()
   const res: Record<string, number> = {}
   for (const [k, g] of Object.entries(els)) {
-    const r = document.createRange(); r.selectNodeContents(g.firstChild!)
+    const r = document.createRange()
+    r.selectNodeContents(g.firstChild!)
     res[k] = Math.round(r.getBoundingClientRect().width)
   }
   return res

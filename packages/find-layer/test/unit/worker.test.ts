@@ -15,10 +15,17 @@ let server: import("node:http").Server, base: string
 
 before(async () => {
   fs.mkdirSync(out, { recursive: true })
-  fs.writeFileSync(path.join(out, "index.html"), '<!doctype html><meta charset="utf-8"><script type="module">window.workerLib = await import("./app.js"); window.ready = true</script>')
+  fs.writeFileSync(
+    path.join(out, "index.html"),
+    '<!doctype html><meta charset="utf-8"><script type="module">window.workerLib = await import("./app.js"); window.ready = true</script>',
+  )
   // Storybook, tsup and some Vite setups bundle with keepNames.
   await build({
-    stdin: { contents: 'export * from "../../../dist/search/index.js"', resolveDir: out, loader: "js" },
+    stdin: {
+      contents: 'export * from "../../../dist/search/index.js"',
+      resolveDir: out,
+      loader: "js",
+    },
     outfile: path.join(out, "app.js"),
     bundle: true,
     format: "esm",
@@ -30,9 +37,15 @@ before(async () => {
 })
 after(() => server?.close())
 
-const rows = Array.from({ length: 1000 }, (_, i) => [`ID-${i}`, i % 10 === 3 ? "Tyrell corp" : "acme"])
+const rows = Array.from({ length: 1000 }, (_, i) => [
+  `ID-${i}`,
+  i % 10 === 3 ? "Tyrell corp" : "acme",
+])
 
-for (const [name, type] of [["chromium", chromium], ["firefox", firefox]] as const) {
+for (const [name, type] of [
+  ["chromium", chromium],
+  ["firefox", firefox],
+] as const) {
   test(name, async (t) => {
     const browser = await type.launch()
     const page = await browser.newPage()
@@ -42,28 +55,65 @@ for (const [name, type] of [["chromium", chromium], ["firefox", firefox]] as con
 
     await t.test("counts in a worker when bundled with keepNames", async () => {
       const result = await page.evaluate(async (data) => {
-        const source = window.workerLib.createLocalSource({ count: data.length, getText: (i) => data[i] })
-        const search = window.workerLib.createAppSearch({ source, scrollToRow() {} })
+        const source = window.workerLib.createLocalSource({
+          count: data.length,
+          getText: (i) => data[i],
+        })
+        const search = window.workerLib.createAppSearch({
+          source,
+          scrollToRow() {},
+        })
         const timeout = new Promise((r) => setTimeout(() => r("timeout"), 5000))
-        const outcome = await Promise.race([search.find("tyrell").then(() => search.state.count, (e) => "rejected: " + e.message), timeout])
+        const outcome = await Promise.race([
+          search.find("tyrell").then(
+            () => search.state.count,
+            (e) => "rejected: " + e.message,
+          ),
+          timeout,
+        ])
         search.destroy()
         return outcome
       }, rows)
       assert.equal(result, 100)
     })
 
-    await t.test("a failing worker rejects search, then search falls back to the main thread", async () => {
-      const result = await page.evaluate(async (data) => {
-        const workerUrl = URL.createObjectURL(new Blob(['throw new Error("boom")'], { type: "text/javascript" }))
-        const source = window.workerLib.createLocalSource({ count: data.length, getText: (i) => data[i], workerUrl })
-        const search = window.workerLib.createAppSearch({ source, scrollToRow() {} })
-        const timeout = (ms:number) => new Promise((r) => setTimeout(() => r("timeout"), ms))
-        const first = await Promise.race([search.find("tyrell").then(() => "resolved", () => "rejected"), timeout(5000)])
-        const second = await Promise.race([search.find("tyrell").then(() => search.state.count, () => "rejected"), timeout(5000)])
-        search.destroy()
-        return { first, second }
-      }, rows)
-      assert.deepEqual(result, { first: "rejected", second: 100 })
-    })
+    await t.test(
+      "a failing worker rejects search, then search falls back to the main thread",
+      async () => {
+        const result = await page.evaluate(async (data) => {
+          const workerUrl = URL.createObjectURL(
+            new Blob(['throw new Error("boom")'], { type: "text/javascript" }),
+          )
+          const source = window.workerLib.createLocalSource({
+            count: data.length,
+            getText: (i) => data[i],
+            workerUrl,
+          })
+          const search = window.workerLib.createAppSearch({
+            source,
+            scrollToRow() {},
+          })
+          const timeout = (ms: number) =>
+            new Promise((r) => setTimeout(() => r("timeout"), ms))
+          const first = await Promise.race([
+            search.find("tyrell").then(
+              () => "resolved",
+              () => "rejected",
+            ),
+            timeout(5000),
+          ])
+          const second = await Promise.race([
+            search.find("tyrell").then(
+              () => search.state.count,
+              () => "rejected",
+            ),
+            timeout(5000),
+          ])
+          search.destroy()
+          return { first, second }
+        }, rows)
+        assert.deepEqual(result, { first: "rejected", second: 100 })
+      },
+    )
   })
 }

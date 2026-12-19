@@ -1,4 +1,4 @@
-import type {ListOptions} from "./shared.ts"
+import type { ListOptions } from "./shared.ts"
 // oxlint-disable-next-line import/no-unassigned-import -- Angular needs the JIT compiler before loading virtua.
 import "@angular/compiler"
 import {
@@ -18,9 +18,13 @@ import {
 } from "../../src/angular/index.ts"
 import { dot, layerOptions } from "./shared.ts"
 
-export async function mountList(kind:string, host:HTMLElement, options:ListOptions) {
+export async function mountList(
+  kind: string,
+  host: HTMLElement,
+  options: ListOptions,
+) {
   const count = signal(options.count)
-  let resolveLayer!: (layer: import("find-layer").TextLayer)=>void
+  let resolveLayer!: (layer: import("find-layer").TextLayer) => void
   const mounted = new Promise<import("find-layer").TextLayer>((resolve) => {
     resolveLayer = resolve
   })

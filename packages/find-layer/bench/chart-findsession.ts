@@ -22,15 +22,21 @@ const browsers = [
   ["chromium", "Chrome 160"],
   ["firefox", "Firefox 162"],
 ]
-const range = (runs: {label:string;jumps:number[]}[], label:string) => {
+const range = (runs: { label: string; jumps: number[] }[], label: string) => {
   const run = runs.find((r) => r.label === label)!
   return [Math.min(...run.jumps), Math.max(...run.jumps)]
 }
 const facets = browsers.map(([b, name]) => ({
   name,
   rows: designs.map(([file, label]) => {
-    const { runs } = JSON.parse(fs.readFileSync(path.join(dir, `${b}-${file}.json`), "utf8"))
-    return { label, idle: range(runs, "no search"), busy: range(runs, "bar open on tyrell") }
+    const { runs } = JSON.parse(
+      fs.readFileSync(path.join(dir, `${b}-${file}.json`), "utf8"),
+    )
+    return {
+      label,
+      idle: range(runs, "no search"),
+      busy: range(runs, "bar open on tyrell"),
+    }
   }),
 }))
 
@@ -44,15 +50,25 @@ const top = 112
 const H = top + facets.length * facetH + 56
 const lo = 10
 const hi = 100000
-const x = (ms:number) => left + (Math.log10(ms) - Math.log10(lo)) / (Math.log10(hi) - Math.log10(lo)) * plotW
-const fmt = (ms:number) => (ms < 1000 ? `${Math.round(ms)}` : ms < 10000 ? (ms / 1000).toFixed(1) : `${Math.round(ms / 1000)}`)
+const x = (ms: number) =>
+  left +
+  ((Math.log10(ms) - Math.log10(lo)) / (Math.log10(hi) - Math.log10(lo))) *
+    plotW
+const fmt = (ms: number) =>
+  ms < 1000
+    ? `${Math.round(ms)}`
+    : ms < 10000
+      ? (ms / 1000).toFixed(1)
+      : `${Math.round(ms / 1000)}`
 const fmtRange = ([a, b]: number[]) => {
-  const unit = (v:number) => (v < 1000 ? "ms" : "s")
-  return unit(a) === unit(b) ? `${fmt(a)}–${fmt(b)} ${unit(b)}` : `${fmt(a)} ms–${fmt(b)} s`
+  const unit = (v: number) => (v < 1000 ? "ms" : "s")
+  return unit(a) === unit(b)
+    ? `${fmt(a)}–${fmt(b)} ${unit(b)}`
+    : `${fmt(a)} ms–${fmt(b)} s`
 }
 const ticks = [10, 100, 1000, 10000, 100000]
-const tickLabel = (t:number) => (t < 1000 ? `${t} ms` : `${t / 1000} s`)
-const esc = (s:string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;")
+const tickLabel = (t: number) => (t < 1000 ? `${t} ms` : `${t / 1000} s`)
+const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;")
 
 let svg = ""
 for (const t of ticks) {
@@ -61,7 +77,7 @@ for (const t of ticks) {
 }
 svg += `<line x1="${x(100)}" x2="${x(100)}" y1="${top - 8}" y2="${H - 48}" class="ref"/>`
 svg += `<text x="${x(100) + 6}" y="${top - 12}" class="note">Feels instant, 100 ms</text>`
-const bar = (r:number[], cls:string, y:number, title:string) => {
+const bar = (r: number[], cls: string, y: number, title: string) => {
   const x0 = x(r[0]) - 4
   const w = Math.max(8, x(r[1]) - x(r[0]) + 8)
   return `<rect x="${x0}" y="${y - 4}" width="${w}" height="8" rx="4" class="${cls}"><title>${esc(title)}</title></rect>`
@@ -72,8 +88,18 @@ facets.forEach((f, i) => {
   f.rows.forEach((row, j) => {
     const y = fy + 34 + j * rowH + rowH / 2 - 6
     svg += `<text x="16" y="${y + 4}" class="row">${esc(row.label)}</text>`
-    svg += bar(row.idle, "idle", y - 5, `${f.name}, ${row.label}, no search: ${fmtRange(row.idle)}`)
-    svg += bar(row.busy, "busy", y + 5, `${f.name}, ${row.label}, find bar open on tyrell: ${fmtRange(row.busy)}`)
+    svg += bar(
+      row.idle,
+      "idle",
+      y - 5,
+      `${f.name}, ${row.label}, no search: ${fmtRange(row.idle)}`,
+    )
+    svg += bar(
+      row.busy,
+      "busy",
+      y + 5,
+      `${f.name}, ${row.label}, find bar open on tyrell: ${fmtRange(row.busy)}`,
+    )
     const label = fmtRange(row.busy)
     const lx = Math.max(x(row.busy[1]), x(row.idle[1])) + 10
     svg += `<rect x="${lx - 3}" y="${y - 3}" width="${label.length * 7 + 6}" height="16" class="halo"/>`
@@ -112,8 +138,13 @@ const html = `<!doctype html>
 
 fs.writeFileSync(path.join(dir, "jumps-chart.html"), html)
 const browser = await chromium.launch()
-const page = await browser.newPage({ viewport: { width: W, height: 800 }, deviceScaleFactor: 2 })
+const page = await browser.newPage({
+  viewport: { width: W, height: 800 },
+  deviceScaleFactor: 2,
+})
 await page.setContent(html)
-await page.locator("#chart").screenshot({ path: path.join(dir, "jumps-chart.png") })
+await page
+  .locator("#chart")
+  .screenshot({ path: path.join(dir, "jumps-chart.png") })
 await browser.close()
 console.log("wrote", path.join(dir, "jumps-chart.png"))

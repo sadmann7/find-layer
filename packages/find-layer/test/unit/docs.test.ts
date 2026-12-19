@@ -11,7 +11,7 @@ test("the installed index links to a Markdown guide for every docs page", () => 
     import.meta.url,
   )
   const index = readFileSync(new URL("llms.txt", docs), "utf8")
-  const pages = readdirSync(content, { recursive: true, encoding:"utf8" })
+  const pages = readdirSync(content, { recursive: true, encoding: "utf8" })
     .filter((file) => file.endsWith(".mdx"))
     .map((file) => file.replace(/\.mdx$/, ".md"))
   const links = Array.from(index.matchAll(/\]\(([^)]+\.md)\)/g), (m) => m[1])

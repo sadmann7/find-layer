@@ -3,7 +3,7 @@ import assert from "node:assert/strict"
 import path from "node:path"
 import { build } from "esbuild"
 import { chromium, firefox } from "playwright"
-import type {ListOptions} from "../../site/src/shared.ts"
+import type { ListOptions } from "../../site/src/shared.ts"
 import { serve } from "../../bench/lib.ts"
 
 let server: import("node:http").Server, base: string
@@ -22,12 +22,18 @@ before(async () => {
 })
 after(() => server?.close())
 
-async function exercise({ bundle, kind }: {bundle:string;kind:string}) {
-  const { mountList }: typeof import("../../site/src/vue.ts") = await import(`/site/lib/${bundle}.js`)
+async function exercise({ bundle, kind }: { bundle: string; kind: string }) {
+  const { mountList }: typeof import("../../site/src/vue.ts") = await import(
+    `/site/lib/${bundle}.js`
+  )
   const host = document.getElementById("scroller")!
   host.replaceChildren()
   const rows: string[] = []
-  const options:ListOptions = { ROW: 28, count: rows.length, getText: () => "stale" }
+  const options: ListOptions = {
+    ROW: 28,
+    count: rows.length,
+    getText: () => "stale",
+  }
   if (bundle === "solid-tanstack" && kind === "tanstack") {
     options.measured = true
     options.paddingEnd = (count) => (3 - count) * options.ROW
@@ -35,7 +41,7 @@ async function exercise({ bundle, kind }: {bundle:string;kind:string}) {
   const list = await mountList(kind, host, options)
   const { layer } = list
   const track = layer.element.parentNode!
-  const snapshots: {count:number;text:string;same:boolean}[] = []
+  const snapshots: { count: number; text: string; same: boolean }[] = []
   async function snapshot() {
     await new Promise<number>((resolve) =>
       requestAnimationFrame(() => requestAnimationFrame(resolve)),
@@ -86,8 +92,10 @@ async function exercise({ bundle, kind }: {bundle:string;kind:string}) {
   }
 }
 
-async function measureInsert(bundle:string) {
-  const { mountList }: typeof import("../../site/src/vue.ts") = await import(`/site/lib/${bundle}.js`)
+async function measureInsert(bundle: string) {
+  const { mountList }: typeof import("../../site/src/vue.ts") = await import(
+    `/site/lib/${bundle}.js`
+  )
   const host = document.getElementById("scroller")!
   host.replaceChildren()
   const list = await mountList("virtua", host, {

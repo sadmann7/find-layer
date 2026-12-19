@@ -3,13 +3,26 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import { createAppSearch, createLocalSource } from "../../dist/search/index.js"
 
-const rows = Array.from({ length: 50000 }, (_, i) => [`ID-${i}`, i % 10 === 3 ? "Tyrell corp" : "acme", `note ${i}`])
-const getText = (i:number) => rows[i]
+const rows = Array.from({ length: 50000 }, (_, i) => [
+  `ID-${i}`,
+  i % 10 === 3 ? "Tyrell corp" : "acme",
+  `note ${i}`,
+])
+const getText = (i: number) => rows[i]
 
 test("counts, steps, wraps and finds the cell offset", async () => {
-  const source = createLocalSource({ count: rows.length, getText, mainThread: true })
+  const source = createLocalSource({
+    count: rows.length,
+    getText,
+    mainThread: true,
+  })
   const landed: number[] = []
-  const search = createAppSearch({ source, scrollToRow: (i) => {landed.push(i)} })
+  const search = createAppSearch({
+    source,
+    scrollToRow: (i) => {
+      landed.push(i)
+    },
+  })
   await search.find("tyrell")
   assert.equal(search.state.count, 5000)
   assert.equal(search.state.done, true)
@@ -30,7 +43,11 @@ test("the deprecated search method still counts and steps through matches", asyn
 })
 
 test("match case", async () => {
-  const source = createLocalSource({ count: rows.length, getText, mainThread: true })
+  const source = createLocalSource({
+    count: rows.length,
+    getText,
+    mainThread: true,
+  })
   const search = createAppSearch({ source, scrollToRow() {}, matchCase: true })
   await search.find("tyrell")
   assert.equal(search.state.count, 0)
@@ -40,9 +57,18 @@ test("match case", async () => {
 
 test("edits mark the count stale, then recount and keep the place", async () => {
   const data = rows.map((r) => [...r])
-  const source = createLocalSource({ count: data.length, getText: (i) => data[i], mainThread: true })
+  const source = createLocalSource({
+    count: data.length,
+    getText: (i) => data[i],
+    mainThread: true,
+  })
   const states: import("find-layer/search").AppSearchState[] = []
-  const search = createAppSearch({ source, scrollToRow() {}, recountDelay: 10, onChange: (s) => states.push(s) })
+  const search = createAppSearch({
+    source,
+    scrollToRow() {},
+    recountDelay: 10,
+    onChange: (s) => states.push(s),
+  })
   await search.find("tyrell")
   await search.goTo(2)
   assert.equal(search.state.match!.row, 23)
@@ -59,7 +85,11 @@ test("edits mark the count stale, then recount and keep the place", async () => 
 })
 
 test("a new search cancels the running count", async () => {
-  const source = createLocalSource({ count: rows.length, getText, mainThread: true })
+  const source = createLocalSource({
+    count: rows.length,
+    getText,
+    mainThread: true,
+  })
   const search = createAppSearch({ source, scrollToRow() {} })
   const first = search.find("note")
   await search.find("tyrell")
@@ -69,8 +99,15 @@ test("a new search cancels the running count", async () => {
 })
 
 test("loads in slices, and an edit during the load still counts", async () => {
-  const data = Array.from({ length: 120000 }, (_, i) => [`ID-${i}`, i % 10 === 3 ? "Tyrell" : "acme"])
-  const source = createLocalSource({ count: data.length, getText: (i) => data[i], mainThread: true })
+  const data = Array.from({ length: 120000 }, (_, i) => [
+    `ID-${i}`,
+    i % 10 === 3 ? "Tyrell" : "acme",
+  ])
+  const source = createLocalSource({
+    count: data.length,
+    getText: (i) => data[i],
+    mainThread: true,
+  })
   data[3] = ["ID-3", "acme"]
   source.update(3)
   data.push(["ID-new", "Tyrell"])
@@ -83,18 +120,36 @@ test("loads in slices, and an edit during the load still counts", async () => {
 })
 
 test("inserts, removes and updates across chunk edges keep counts and places right", async () => {
-  const data = Array.from({ length: 45000 }, (_, i) => [`ID-${i}`, i % 7 === 0 ? "Tyrell" : "acme", `n${i}`])
-  const source = createLocalSource({ count: data.length, getText: (i) => data[i], mainThread: true })
+  const data = Array.from({ length: 45000 }, (_, i) => [
+    `ID-${i}`,
+    i % 7 === 0 ? "Tyrell" : "acme",
+    `n${i}`,
+  ])
+  const source = createLocalSource({
+    count: data.length,
+    getText: (i) => data[i],
+    mainThread: true,
+  })
   const search = createAppSearch({ source, scrollToRow() {} })
   let seed = 3
-  const rnd = (n:number) => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) % n
-  const fresh = (k:number) => [`NEW-${k}`, k % 2 ? "Tyrell" : "x", "fresh"]
+  const rnd = (n: number) =>
+    (seed = (seed * 1103515245 + 12345) & 0x7fffffff) % n
+  const fresh = (k: number) => [`NEW-${k}`, k % 2 ? "Tyrell" : "x", "fresh"]
   for (let step = 0; step < 40; step++) {
     const kind = step % 3
-    const at = kind === 0 && step % 2 ? data.length : step % 5 === 0 ? 20000 * (1 + rnd(2)) - rnd(3) : rnd(data.length)
+    const at =
+      kind === 0 && step % 2
+        ? data.length
+        : step % 5 === 0
+          ? 20000 * (1 + rnd(2)) - rnd(3)
+          : rnd(data.length)
     const n = 1 + rnd(step % 4 === 0 ? 30000 : 50)
     if (kind === 0) {
-      data.splice(at, 0, ...Array.from({ length: n }, (_, k) => fresh(step * 100000 + k)))
+      data.splice(
+        at,
+        0,
+        ...Array.from({ length: n }, (_, k) => fresh(step * 100000 + k)),
+      )
       source.insert(at, n)
     } else if (kind === 1) {
       const m = Math.min(n, data.length - at)
@@ -109,5 +164,6 @@ test("inserts, removes and updates across chunk edges keep counts and places rig
   data.forEach((r, i) => r[1] === "Tyrell" && expected.push(i))
   await search.find("tyrell")
   assert.equal(search.state.count, expected.length)
-  for (const k of [0, 1, Math.floor(expected.length / 2), expected.length - 1]) assert.equal((await search.goTo(k))!.row, expected[k])
+  for (const k of [0, 1, Math.floor(expected.length / 2), expected.length - 1])
+    assert.equal((await search.goTo(k))!.row, expected[k])
 })

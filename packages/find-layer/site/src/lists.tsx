@@ -1,28 +1,45 @@
 // The test page's list, drawn by a real virtualizer through find-layer's adapters.
-import type {TextLayer} from "find-layer"
-import type {ListOptions,MountedList} from "./shared.ts"
-import type {CSSProperties} from "react"
+import type { TextLayer } from "find-layer"
+import type { ListOptions, MountedList } from "./shared.ts"
+import type { CSSProperties } from "react"
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { createRoot } from "react-dom/client"
 import { flushSync } from "react-dom"
-import { Virtualizer, elementScroll, observeElementOffset, observeElementRect } from "@tanstack/virtual-core"
+import {
+  Virtualizer,
+  elementScroll,
+  observeElementOffset,
+  observeElementRect,
+} from "@tanstack/virtual-core"
 import { Virtualizer as VirtuaVirtualizer } from "virtua"
 import { List, type RowComponentProps } from "react-window"
 import { createTanstackTextLayer } from "../../src/adapters/tanstack-virtual.ts"
-import { useReactWindowTextLayer, useVirtuaTextLayer } from "../../src/react/index.ts"
+import {
+  useReactWindowTextLayer,
+  useVirtuaTextLayer,
+} from "../../src/react/index.ts"
 
-const DOTS = ["#3b82f6", "#10b981", "#f59e0b", "#ef4444", "#8b5cf6", "#14b8a6", "#64748b", "#ec4899"]
+const DOTS = [
+  "#3b82f6",
+  "#10b981",
+  "#f59e0b",
+  "#ef4444",
+  "#8b5cf6",
+  "#14b8a6",
+  "#64748b",
+  "#ec4899",
+]
 
 interface ListProps {
-  o:ListOptions
-  onReady:(layer:TextLayer)=>void
-  countRef:{current:MountedList["setCount"]|null}
+  o: ListOptions
+  onReady: (layer: TextLayer) => void
+  countRef: { current: MountedList["setCount"] | null }
 }
-function decoStyle(i:number, row:number) {
+function decoStyle(i: number, row: number) {
   return { height: row, "--dot": DOTS[i % DOTS.length] }
 }
 
-function mountTanstack(host:HTMLElement, o:ListOptions): MountedList {
+function mountTanstack(host: HTMLElement, o: ListOptions): MountedList {
   const track = document.createElement("div")
   track.id = "track"
   const deco = document.createElement("div")
@@ -56,7 +73,11 @@ function mountTanstack(host:HTMLElement, o:ListOptions): MountedList {
       el.classList.toggle("odd", item.index % 2 === 1)
       el.style.setProperty("--dot", DOTS[item.index % DOTS.length])
     }
-    for (const [i, el] of els) if (!keep.has(i)) { el.remove(); els.delete(i) }
+    for (const [i, el] of els)
+      if (!keep.has(i)) {
+        el.remove()
+        els.delete(i)
+      }
   }
   v._didMount()
   v._willUpdate()
@@ -82,11 +103,18 @@ function mountTanstack(host:HTMLElement, o:ListOptions): MountedList {
   }
 }
 
-function VirtuaList({ o, scrollRef, onReady, countRef }:ListProps & {scrollRef:{current:HTMLElement}}) {
+function VirtuaList({
+  o,
+  scrollRef,
+  onReady,
+  countRef,
+}: ListProps & { scrollRef: { current: HTMLElement } }) {
   const [count, setCount] = useState(o.count)
   const handleRef = useRef(null)
   const containerRef = useRef(null)
-  useLayoutEffect(()=>{countRef.current = setCount},[countRef])
+  useLayoutEffect(() => {
+    countRef.current = setCount
+  }, [countRef])
   const layer = useVirtuaTextLayer({
     handleRef,
     containerRef,
@@ -103,21 +131,40 @@ function VirtuaList({ o, scrollRef, onReady, countRef }:ListProps & {scrollRef:{
   }, [layer, onReady])
   return (
     <div ref={containerRef} style={{ position: "relative" }}>
-      <VirtuaVirtualizer ref={handleRef} scrollRef={scrollRef} itemSize={o.ROW} data={Array.from({ length: count })} onResize={() => layer?.measure()}>
-        {(_, i) => <div key={i} className={"dv" + (i % 2 ? " odd" : "")} style={decoStyle(i, o.ROW)} />}
+      <VirtuaVirtualizer
+        ref={handleRef}
+        scrollRef={scrollRef}
+        itemSize={o.ROW}
+        data={Array.from({ length: count })}
+        onResize={() => layer?.measure()}
+      >
+        {(_, i) => (
+          <div
+            key={i}
+            className={"dv" + (i % 2 ? " odd" : "")}
+            style={decoStyle(i, o.ROW)}
+          />
+        )}
       </VirtuaVirtualizer>
     </div>
   )
 }
 
 function Row({ index, style }: RowComponentProps) {
-  return <div className={"dv" + (index % 2 ? " odd" : "")} style={{ ...style, "--dot": DOTS[index % DOTS.length] } as CSSProperties} />
+  return (
+    <div
+      className={"dv" + (index % 2 ? " odd" : "")}
+      style={{ ...style, "--dot": DOTS[index % DOTS.length] } as CSSProperties}
+    />
+  )
 }
 
-function ReactWindowList({ o, onReady, countRef }:ListProps) {
+function ReactWindowList({ o, onReady, countRef }: ListProps) {
   const [count, setCount] = useState(o.count)
   const listRef = useRef(null)
-  useLayoutEffect(()=>{countRef.current = setCount},[countRef])
+  useLayoutEffect(() => {
+    countRef.current = setCount
+  }, [countRef])
   const layer = useReactWindowTextLayer({
     listRef,
     count,
@@ -131,16 +178,26 @@ function ReactWindowList({ o, onReady, countRef }:ListProps) {
   useEffect(() => {
     if (layer) onReady(layer)
   }, [layer, onReady])
-  return <List<object> listRef={listRef} rowComponent={Row} rowCount={count} rowHeight={o.ROW} rowProps={{}} overscanCount={4} style={{ height: "100%", overflowAnchor: "none" }} />
+  return (
+    <List<object>
+      listRef={listRef}
+      rowComponent={Row}
+      rowCount={count}
+      rowHeight={o.ROW}
+      rowProps={{}}
+      overscanCount={4}
+      style={{ height: "100%", overflowAnchor: "none" }}
+    />
+  )
 }
 
-function mountReact(kind:string, host:HTMLElement,o:ListOptions) {
+function mountReact(kind: string, host: HTMLElement, o: ListOptions) {
   return new Promise<MountedList>((resolve) => {
-    const countRef:ListProps["countRef"] = { current: null }
+    const countRef: ListProps["countRef"] = { current: null }
     const root = createRoot(host)
     let scroller = host
     const scrollRef = { current: host }
-    const onReady = (layer:TextLayer) => {
+    const onReady = (layer: TextLayer) => {
       if (kind === "react-window") scroller = layer.element.parentElement!
       resolve({
         get scroller() {
@@ -153,11 +210,26 @@ function mountReact(kind:string, host:HTMLElement,o:ListOptions) {
       })
     }
     if (kind === "react-window") host.classList.add("rw")
-    root.render(kind === "virtua" ? <VirtuaList o={o} scrollRef={scrollRef} onReady={onReady} countRef={countRef} /> : <ReactWindowList o={o} onReady={onReady} countRef={countRef} />)
+    root.render(
+      kind === "virtua" ? (
+        <VirtuaList
+          o={o}
+          scrollRef={scrollRef}
+          onReady={onReady}
+          countRef={countRef}
+        />
+      ) : (
+        <ReactWindowList o={o} onReady={onReady} countRef={countRef} />
+      ),
+    )
   })
 }
 
-export function mountList(kind:string, host:HTMLElement, options:ListOptions) {
+export function mountList(
+  kind: string,
+  host: HTMLElement,
+  options: ListOptions,
+) {
   if (kind === "tanstack") return Promise.resolve(mountTanstack(host, options))
   return mountReact(kind, host, options)
 }

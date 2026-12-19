@@ -16,7 +16,10 @@ let server: import("node:http").Server, base: string
 
 before(async () => {
   fs.mkdirSync(out, { recursive: true })
-  fs.writeFileSync(path.join(out, "index.html"), '<!doctype html><meta charset="utf-8"><body style="margin:0"><div id="root"></div><script type="module" src="app.js"></script>')
+  fs.writeFileSync(
+    path.join(out, "index.html"),
+    '<!doctype html><meta charset="utf-8"><body style="margin:0"><div id="root"></div><script type="module" src="app.js"></script>',
+  )
   await build({
     entryPoints: [path.join(root, "test/unit/react-app.tsx")],
     outfile: path.join(out, "app.js"),
@@ -32,18 +35,27 @@ after(() => server?.close())
 
 function slowScheduler() {
   const Native = window.MessageChannel
-  window.MessageChannel = new Proxy(Native, {construct() {
-    const channel = new Native()
-    const post = channel.port2.postMessage.bind(channel.port2)
-    channel.port2.postMessage = (message: unknown) => { setTimeout(() => post(message), 40) }
-    return channel
-  }})
+  window.MessageChannel = new Proxy(Native, {
+    construct() {
+      const channel = new Native()
+      const post = channel.port2.postMessage.bind(channel.port2)
+      channel.port2.postMessage = (message: unknown) => {
+        setTimeout(() => post(message), 40)
+      }
+      return channel
+    },
+  })
 }
 
-for (const [name, type] of [["chromium", chromium], ["firefox", firefox]] as const) {
+for (const [name, type] of [
+  ["chromium", chromium],
+  ["firefox", firefox],
+] as const) {
   test(name, async (t) => {
     const browser = await type.launch()
-    const page = await browser.newPage({ viewport: { width: 600, height: 400 } })
+    const page = await browser.newPage({
+      viewport: { width: 600, height: 400 },
+    })
     const errors: string[] = []
     page.on("pageerror", (e) => errors.push(e.message))
     t.after(() => browser.close())
@@ -52,21 +64,37 @@ for (const [name, type] of [["chromium", chromium], ["firefox", firefox]] as con
       await page.addInitScript(slowScheduler)
       for (let load = 0; load < 3; load++) {
         await page.goto(`${base}bench/tmp/react-test/index.html`)
-        await page.waitForFunction(() => window.app?.rows === 5000 && window.app.layer)
+        await page.waitForFunction(
+          () => window.app?.rows === 5000 && window.app.layer,
+        )
         await page.waitForTimeout(300)
         const text = await page.evaluate(() => {
           const content = window.app.layer!.element.textContent
-          return { count: window.app.layer!.count, has: content.includes("ID-4999\tname4999"), length: content.length }
+          return {
+            count: window.app.layer!.count,
+            has: content.includes("ID-4999\tname4999"),
+            length: content.length,
+          }
         })
         assert.equal(text.count, 5000)
-        assert.equal(text.has, true, `load ${load}: layer text is ${text.length} characters`)
+        assert.equal(
+          text.has,
+          true,
+          `load ${load}: layer text is ${text.length} characters`,
+        )
       }
     })
 
     await t.test("text paints over a striped row background", async () => {
-      const png = PNG.sync.read(await page.screenshot({ clip: { x: 0, y: 20, width: 120, height: 20 } }))
+      const png = PNG.sync.read(
+        await page.screenshot({
+          clip: { x: 0, y: 20, width: 120, height: 20 },
+        }),
+      )
       let dark = 0
-      for (let i = 0; i < png.data.length; i += 4) if (png.data[i] < 100 && png.data[i + 1] < 100 && png.data[i + 2] < 100) dark++
+      for (let i = 0; i < png.data.length; i += 4)
+        if (png.data[i] < 100 && png.data[i + 1] < 100 && png.data[i + 2] < 100)
+          dark++
       assert.ok(dark > 20, `row 1 shows ${dark} dark pixels`)
     })
 

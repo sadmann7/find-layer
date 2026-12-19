@@ -17,15 +17,29 @@ interface ProbeEvent {
 declare global {
   interface Window {
     __probe: ReturnType<typeof installProbe>
-    __page: { timings: Record<string, number>; layer?: import("find-layer").TextLayer }
+    __page: {
+      timings: Record<string, number>
+      layer?: import("find-layer").TextLayer
+    }
   }
 }
 
-export function installProbe({ scroller, rowOfStandIn, drawnRange, foundRow, label }: ProbeOptions) {
+export function installProbe({
+  scroller,
+  rowOfStandIn,
+  drawnRange,
+  foundRow,
+  label,
+}: ProbeOptions) {
   const log: ProbeEvent[] = []
   const t0 = performance.now()
   const push = (kind: string, data = {}) => {
-    const entry = { t: Math.round(performance.now() - t0), wall: Date.now(), kind, ...data }
+    const entry = {
+      t: Math.round(performance.now() - t0),
+      wall: Date.now(),
+      kind,
+      ...data,
+    }
     log.push(entry)
     const el = document.querySelector<HTMLTextAreaElement>("#log")
     if (el) {
@@ -50,11 +64,11 @@ export function installProbe({ scroller, rowOfStandIn, drawnRange, foundRow, lab
             windowY: Math.round(scrollY),
             found: foundRow ? foundRow() : undefined,
             drawn: drawnRange ? drawnRange() : undefined,
-          })
-        )
+          }),
+        ),
       )
     },
-    true
+    true,
   )
 
   let lastSel = ""
@@ -93,7 +107,7 @@ export function installProbe({ scroller, rowOfStandIn, drawnRange, foundRow, lab
           push("scroll", { scrollTop: Math.round(scroller.scrollTop) })
         })
       },
-      { passive: true }
+      { passive: true },
     )
   }
   addEventListener("focus", () => push("window-focus"))
@@ -101,17 +115,23 @@ export function installProbe({ scroller, rowOfStandIn, drawnRange, foundRow, lab
   addEventListener(
     "keydown",
     (e) => {
-      if (e.metaKey || e.ctrlKey) push("keydown", { key: e.key, ctrl: e.ctrlKey, meta: e.metaKey })
+      if (e.metaKey || e.ctrlKey)
+        push("keydown", { key: e.key, ctrl: e.ctrlKey, meta: e.metaKey })
     },
-    true
+    true,
   )
 
   // Long main-thread tasks (over 50 ms), which include the browser's own find
   // work: counting matches and laying out what it reveals.
-  const longTasks: {start:number; ms:number; wall:number}[] = []
+  const longTasks: { start: number; ms: number; wall: number }[] = []
   try {
     new PerformanceObserver((list) => {
-      for (const e of list.getEntries()) longTasks.push({ start: Math.round(e.startTime), ms: Math.round(e.duration), wall: Math.round(performance.timeOrigin + e.startTime) })
+      for (const e of list.getEntries())
+        longTasks.push({
+          start: Math.round(e.startTime),
+          ms: Math.round(e.duration),
+          wall: Math.round(performance.timeOrigin + e.startTime),
+        })
     }).observe({ type: "longtask", buffered: true })
   } catch {}
 
@@ -141,7 +161,12 @@ export function installProbe({ scroller, rowOfStandIn, drawnRange, foundRow, lab
     })
     out.shift()
     const s = [...out].sort((a, b) => a - b)
-    return { frames: out.length, median: s[s.length >> 1], p95: s[Math.floor(s.length * 0.95)], max: s[s.length - 1] }
+    return {
+      frames: out.length,
+      median: s[s.length >> 1],
+      p95: s[Math.floor(s.length * 0.95)],
+      max: s[s.length - 1],
+    }
   }
 
   const probe = {

@@ -6,7 +6,11 @@ import { serve } from "../bench/lib.ts"
 import path from "node:path"
 
 const root = path.resolve(import.meta.dirname, "..")
-const [name = "chromium", n = "100000", lists = "own,tanstack,virtua,react-window"] = process.argv.slice(2)
+const [
+  name = "chromium",
+  n = "100000",
+  lists = "own,tanstack,virtua,react-window",
+] = process.argv.slice(2)
 const { server, base } = await serve(path.join(root, "site"))
 const browser = await (name === "firefox" ? firefox : chromium).launch()
 const page = await browser.newPage({ viewport: { width: 1400, height: 1000 } })
@@ -19,15 +23,22 @@ for (const list of lists.split(",")) {
   await page.waitForSelector('html[data-ready="1"]', { timeout: 120000 })
   const out = await page.evaluate(async () => {
     const t = window.__test
-    const frame = () => new Promise<number>((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+    const frame = () =>
+      new Promise<number>((r) =>
+        requestAnimationFrame(() => requestAnimationFrame(r)),
+      )
     const s = t.scroller
     s.scrollTop = s.scrollHeight * 0.5
     await frame()
     await new Promise((r) => setTimeout(r, 300))
     const stats = t.layer.stats()
-    const groupTop = t.layer.element.querySelector<HTMLElement>(".fl-group:not([hidden])")?.offsetTop
+    const groupTop = t.layer.element.querySelector<HTMLElement>(
+      ".fl-group:not([hidden])",
+    )?.offsetTop
     const firstRow = Math.ceil(s.scrollTop / t.ROW)
-    const text = t.layer.element.querySelector(".fl-group:not([hidden])") ? true : false
+    const text = t.layer.element.querySelector(".fl-group:not([hidden])")
+      ? true
+      : false
     let maxGap = 0
     let last = performance.now()
     let watching = true
@@ -57,11 +68,36 @@ for (const list of lists.split(",")) {
     await search.goTo(Math.floor(dense / 2))
     const goToMs = Math.round(performance.now() - t2)
     const { sourceMs } = t.appSearchStats()
-    return { stats, groupTop, firstRow, text, scrollHeight: s.scrollHeight, count: rareCount, countMs, m, sel, selRow, sourceMs, loadGap, dense, denseMs, goToMs }
+    return {
+      stats,
+      groupTop,
+      firstRow,
+      text,
+      scrollHeight: s.scrollHeight,
+      count: rareCount,
+      countMs,
+      m,
+      sel,
+      selRow,
+      sourceMs,
+      loadGap,
+      dense,
+      denseMs,
+      goToMs,
+    }
   })
-  const ok = !errors.length && out.text && out.count === 3 && out.sel.toLowerCase() === "mango" + "trio" && out.selRow === out.m?.row
+  const ok =
+    !errors.length &&
+    out.text &&
+    out.count === 3 &&
+    out.sel.toLowerCase() === "mango" + "trio" &&
+    out.selRow === out.m?.row
   if (!ok) failed++
-  console.log(`${name} ${list}: ${ok ? "ok" : "FAIL"}`, JSON.stringify(out), errors.join(" | "))
+  console.log(
+    `${name} ${list}: ${ok ? "ok" : "FAIL"}`,
+    JSON.stringify(out),
+    errors.join(" | "),
+  )
 }
 await browser.close()
 server.close()
