@@ -17,27 +17,35 @@ interface Handle {
 function useLayer(count: number, getText: (index: number) => RowText, create: (getText: (index: number) => RowText) => Handle | undefined): TextLayer | null {
   const [handle, setHandle] = useState<Handle | null>(null)
   const textRef = useRef(getText)
-  const createRef = useRef(create)
+  const handleRef = useRef<Handle | null>(null)
   // A layout effect, so the layer reads the new rows when a virtualizer's
   // ResizeObserver reports the new count before passive effects run.
   useIsomorphicLayoutEffect(() => {
     textRef.current = getText
-    createRef.current = create
   })
-  const [attempt, setAttempt] = useState(0)
   useEffect(() => {
-    const next = createRef.current((i) => textRef.current(i))
-    if (!next) {
-      // Some virtualizers, such as react-window, fill their refs a render later.
-      const frame = requestAnimationFrame(() => setAttempt((n) => n + 1))
-      return () => cancelAnimationFrame(frame)
+    if (handleRef.current) return
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let delay = 32
+    function attach() {
+      const next = create((i) => textRef.current(i))
+      if (!next) {
+        // A child can fill an object ref without rendering its owner or changing the DOM.
+        timer = setTimeout(attach, delay)
+        delay = Math.min(1000, delay * 2)
+        return
+      }
+      handleRef.current = next
+      setHandle(next)
     }
-    setHandle(next)
-    return () => {
-      next.destroy()
-      setHandle(null)
-    }
-  }, [attempt])
+    attach()
+    return () => clearTimeout(timer)
+  })
+  useEffect(() => () => {
+    handleRef.current?.destroy()
+    handleRef.current = null
+    setHandle(null)
+  }, [])
   useEffect(() => {
     if (!handle || handle.layer.count === count) return
     if (handle.refresh) handle.refresh(count)
