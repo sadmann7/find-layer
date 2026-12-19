@@ -41,9 +41,20 @@ Frequent words can slow down scrolling while Find is open.
 
 ## Safari on Mac
 
-Safari shows up to 1,000 matches. The project hasn’t tested iOS.
+Safari shows up to 1,000 matches.
 
 **Last checked** — not yet checked on 0.3.0. See the [Safari run notes](https://github.com/sadmann7/find-layer/blob/main/docs/safari.md).
+
+## Safari on iOS
+
+Find counts every match, steps through them in order, wraps from the last
+match to the first, and opens text-fragment links at a hidden row. iOS
+scrolls to each match itself.
+
+At phone width, Find scrolls a wide list sideways to reach a match at the
+end of a row.
+
+**Last checked** after 0.3.0 in the iOS 27.2 Simulator (iPhone 18 Pro), with 100,000 rows. Not yet on a real iPhone.
 
 ## Text fragments
 
