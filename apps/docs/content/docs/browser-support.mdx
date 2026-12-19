@@ -48,7 +48,18 @@ Safari shows up to 1,000 matches. The current match number can be off
 after a reveal or when you continue from [app search](/docs/app-search#continue-in-the-browser).
 
 **Last checked** on Safari 27.0.1 for Mac with find-layer 0.1.0.
-The project hasn’t verified the latest changes on Safari or tested iOS.
+The latest changes haven’t been verified on Safari for Mac.
+
+## Safari on iOS
+
+Find counts every match, steps through them in order, wraps from the last
+match to the first, and opens text-fragment links at a hidden row. iOS
+scrolls to each match itself.
+
+At phone width, Find scrolls a wide list sideways to reach a match at the
+end of a row.
+
+**Last checked** after 0.3.0 in the iOS 27.2 Simulator (iPhone 18 Pro), with 100,000 rows. Not yet on a real iPhone.
 
 ## Text fragments
 
@@ -56,7 +67,7 @@ A link such as `#:~:text=invoice` can open the page at a hidden match.
 In Firefox, build the layer before the `load` event. A late React mount
 can miss the link.
 
-In Safari, the linked row can look misaligned when columns have different
+In Safari on Mac, the linked row can look misaligned when columns have different
 widths or rows have different heights. Use `split: "all"` for exact spacing
 if the list fits in memory.
 

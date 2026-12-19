@@ -116,6 +116,7 @@ interface Group {
   splitFrom: number
   splitRows: number
   hasStruts: boolean
+  holdsFind: boolean
   lastShown: number
   measured: boolean
 }
@@ -141,6 +142,7 @@ const NEWLINE = 10
 const SPACER = "fl-sp"
 const STRUT = "fl-st"
 const STYLE_ID = "find-layer-styles"
+const STEP_SETTLE_MS = 1000
 const sheets = new WeakMap<Document, CSSStyleSheet>()
 
 // The layer sits above the list's rows (z-index 1), so row backgrounds never
@@ -263,6 +265,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   const rowHeight = options.rowHeight ?? 24
   const reaches = supportsUntilFound()
   const isWebKit = reaches && win.navigator.vendor === "Apple Computer, Inc."
+  // iPadOS reports a Mac user agent, so touch points tell iOS Safari apart.
+  const isIOS = isWebKit && win.navigator.maxTouchPoints > 0
   let count = options.count
   let columns = options.columns
   let cellCount = 1
@@ -277,6 +281,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   let lastRevealAt = -Infinity
   let lastScrollAt = -Infinity
   let mergeQueued = false
+  let settleQueued = false
   let completeQueued = false
   const incomplete = new Set<Group>()
   const oversized = new Set<Group>()
@@ -311,6 +316,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
 
   function hideGroup(g: Group) {
     g.el.setAttribute("hidden", reaches ? "until-found" : "")
+    g.holdsFind = false
     shown.delete(g)
     if (pendingMatch === g) pendingMatch = undefined
   }
@@ -324,7 +330,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     const el = doc.createElement("div")
     el.className = "fl-group"
     el.append(lines.join("\n"))
-    const g: Group = { el, first, count: lines.length, splitFrom: 0, splitRows: 0, hasStruts: false, lastShown: 0, measured: true }
+    const g: Group = { el, first, count: lines.length, splitFrom: 0, splitRows: 0, hasStruts: false, holdsFind: false, lastShown: 0, measured: true }
     el.setAttribute("hidden", reaches ? "until-found" : "")
     placeGroup(g)
     if (cutAll) cutWhole(g)
@@ -605,6 +611,10 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     incomplete.delete(g)
   }
 
+  function keepsWhole(g: Group): boolean {
+    return g.holdsFind || g.el.matches(":target")
+  }
+
   function layoutUncutGroup(g: Group) {
     if (!g.splitRows && columnEdges.length > 1) {
       g.el.style.tabSize = columnEdges[columnEdges.length - 1] / (columnEdges.length - 1) + "px"
@@ -612,11 +622,28 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     if (!fixed && !g.hasStruts) g.el.style.lineHeight = parseFloat(g.el.style.height) / g.count + "px"
   }
 
+  // A find step in iOS Safari scrolls smoothly. Cutting the blocks it passes
+  // makes a later step skip revealing a match found while its row was drawn,
+  // so blocks shown during a step are cut once it settles.
+  function deferCut(g: Group, t: number): boolean {
+    if (!isIOS || t - lastRevealAt >= STEP_SETTLE_MS || !needsSplit(g)) return false
+    layoutUncutGroup(g)
+    if (!settleQueued) {
+      settleQueued = true
+      setTimeout(() => {
+        settleQueued = false
+        sync()
+      }, STEP_SETTLE_MS)
+    }
+    return true
+  }
+
   function layoutRows(g: Group, a: number, b: number, spacers: Spacer[]) {
     if (!isWebKit) return splitRows(g, a, b, spacers)
-    // WebKit's fragment is a StaticRange. Keep its original node intact,
-    // and finish other groups before they can become partially cut targets.
-    if (g.el.matches(":target")) return layoutUncutGroup(g)
+    // WebKit's fragment is a StaticRange, and iOS find marks its match on the
+    // text node it found. Keep both original nodes intact, and finish other
+    // groups before they can become partially cut targets.
+    if (keepsWhole(g)) return layoutUncutGroup(g)
     if (g.el.style.tabSize) g.el.style.removeProperty("tab-size")
     if (g.el.style.lineHeight) g.el.style.removeProperty("line-height")
     splitAll(g, spacers)
@@ -728,7 +755,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       showGroup(g)
       g.lastShown = t
       ensureMeasured(g, spacers)
-      layoutRows(g, a - g.first, b - g.first, spacers)
+      if (!deferCut(g, t)) layoutRows(g, a - g.first, b - g.first, spacers)
     }
     const selected = selectionGroupEl()
     for (const g of [...shown]) {
@@ -827,6 +854,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     // through dispatch and measure cells on scroll, once hidden is gone.
     if (isWebKit) {
       pendingMatch = g
+      g.holdsFind = isIOS
       layoutUncutGroup(g)
       onReveal?.({ row, groupStart: g.first, groupCount: g.count })
       win.requestAnimationFrame(() => scrollToMatch(g))
@@ -1093,7 +1121,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     columns = next
     readColumns()
     for (const spacer of spacersIn(layer)) placeSpacer(spacer)
-    if (isWebKit) for (const g of shown) if (g.el.matches(":target")) layoutUncutGroup(g)
+    if (isWebKit) for (const g of shown) if (keepsWhole(g)) layoutUncutGroup(g)
   }
 
   function stats(): TextLayerStats {
