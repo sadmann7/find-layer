@@ -8,7 +8,7 @@
     "lib": ["DOM", "DOM.Iterable", "ES2023"],
     "noEmit": true
   },
-  "include": ["test", "bench", "site"],
+  "include": ["test", "bench", "site", "scripts", "tsdown.config.ts"],
   "exclude": [
     "bench/tmp",
     "bench/fixtures/vendor",

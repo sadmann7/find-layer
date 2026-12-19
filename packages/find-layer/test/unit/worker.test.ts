@@ -54,6 +54,8 @@ for (const [name, type] of [
     await page.waitForFunction(() => window.ready)
 
     await t.test("counts in a worker when bundled with keepNames", async () => {
+      const workers: string[] = []
+      page.on("worker", (worker) => workers.push(worker.url()))
       const result = await page.evaluate(async (data) => {
         const source = window.workerLib.createLocalSource({
           count: data.length,
@@ -74,6 +76,8 @@ for (const [name, type] of [
         search.destroy()
         return outcome
       }, rows)
+      assert.equal(workers.length, 1)
+      assert.match(workers[0], /^blob:/)
       assert.equal(result, 100)
     })
 
