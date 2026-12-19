@@ -1,7 +1,7 @@
 import { after, before, test } from "node:test"
 import assert from "node:assert/strict"
 import path from "node:path"
-import { chromium, firefox } from "playwright"
+import { engines } from "./engines.ts"
 import { serve } from "../../bench/lib.ts"
 
 let server: import("node:http").Server, base: string
@@ -10,7 +10,7 @@ before(async () => {
 })
 after(() => server.close())
 
-for (const engine of [chromium, firefox]) {
+for (const [, engine] of engines) {
   test(engine.name() + " shadow roots", async (t) => {
     const browser = await engine.launch()
     t.after(() => browser.close())

@@ -4,7 +4,7 @@
 import { test, before, after } from "node:test"
 import assert from "node:assert/strict"
 import path from "node:path"
-import { chromium, firefox } from "playwright"
+import { engines } from "./engines.ts"
 import type { Page } from "playwright"
 import type { TextLayerOptions } from "find-layer"
 import { serve } from "../../bench/lib.ts"
@@ -74,10 +74,7 @@ async function open(
   }, extra)
 }
 
-for (const [name, type] of [
-  ["chromium", chromium],
-  ["firefox", firefox],
-] as const) {
+for (const [name, type] of engines) {
   test(name, async (context) => {
     const browser = await type.launch()
     const page = await browser.newPage({

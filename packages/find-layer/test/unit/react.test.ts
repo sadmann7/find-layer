@@ -6,7 +6,7 @@ import assert from "node:assert/strict"
 import fs from "node:fs"
 import path from "node:path"
 import { build } from "esbuild"
-import { chromium, firefox } from "playwright"
+import { engines } from "./engines.ts"
 import { PNG } from "pngjs"
 import { serve } from "../../bench/lib.ts"
 
@@ -47,10 +47,7 @@ function slowScheduler() {
   })
 }
 
-for (const [name, type] of [
-  ["chromium", chromium],
-  ["firefox", firefox],
-] as const) {
+for (const [name, type] of engines) {
   test(name, async (t) => {
     const browser = await type.launch()
     const page = await browser.newPage({
