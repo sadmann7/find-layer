@@ -169,7 +169,10 @@ function PromptPreview({
           ) : (
             <CopyPrompt
               text={prompt.text}
-              onError={() => field.current?.select()}
+              onError={() => {
+                field.current?.focus()
+                field.current?.select()
+              }}
             />
           )}
         </Dialog.Popup>
