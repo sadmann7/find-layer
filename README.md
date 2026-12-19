@@ -42,7 +42,7 @@ Set up find-layer in this plain JavaScript project. No framework is required.
 
 Or install it yourself: `npm install find-layer`
 
-No runtime dependencies. The adapters import nothing from the virtualizers, not even types; they read the instance you pass in. React, Vue, Svelte, Solid, and Angular are optional peers. Each framework entry imports only its own framework. The package is ESM only and needs Node 20.19+ wherever it's imported on the server.
+No runtime dependencies. The adapters import nothing from the virtualizers, not even types; they read the instance you pass in. React, Vue, Svelte, Solid, Angular, and `@lit-labs/virtualizer` are optional peers. Each framework entry imports only its own framework. The package is ESM only and needs Node 20.19+ wherever it's imported on the server.
 
 ## Quick start
 
@@ -169,7 +169,7 @@ With TanStack Virtual and no React, `createTanstackTextLayer(virtualizer, { cont
 | `split` | `"view" \| "all"` | Which rows are cut into cells: only the rows in view (default), or every row once, when the layer is built. `"all"` costs more memory and build time but makes no text changes while scrolling. See [Performance](#performance). |
 | `merge` | `"lazy" \| "eager" \| "never"` | When rows cut into cells are joined back into one text node, with `split: "view"`. Default `"lazy"`. |
 | `maxSplitRows` | `number` | How many rows may stay cut before lazy merging starts. Default 1500. |
-| `injectStyles` | `boolean` | Adds the base CSS to the document. Default true. The CSS is also exported as `textLayerCss`. |
+| `injectStyles` | `boolean` | Adds the base CSS to the document or shadow root. Default true. The CSS is also exported as `textLayerCss`. |
 | `ariaHidden` | `boolean` | Hides the layer from screen readers, for lists whose rows label their own cells. Find still searches it. Default false. See [Screen readers](#screen-readers). |
 
 | Method | |
@@ -205,6 +205,7 @@ Each adapter is a few dozen lines that map a virtualizer's positions and scroll 
 | `find-layer/tanstack-virtual` | `@tanstack/virtual-core` 3 (and so `@tanstack/react-virtual`, `vue-virtual`, `solid-virtual`, `svelte-virtual`, `angular-virtual`); tested with virtual-core 3.22 and react-virtual 3.15 | `createTanstackTextLayer(virtualizer, options)`. Takes any virtualizer that fits the `TanstackVirtualizer` type, whatever its element types. Reads `measurementsCache`, honors `scrollMargin`, follows measured sizes through a ResizeObserver on the container. |
 | `find-layer/virtua` | virtua 0.56 (React, Vue, Svelte, Solid, Angular) | `createVirtuaTextLayer(handle, options)`. Reads `getItemOffset`/`getItemSize`. Call `layer.measure()` from virtua's `onResize`. |
 | `find-layer/react-window` | react-window 2 | `createReactWindowTextLayer(listApi, options)`. The list element is both scroller and container. |
+| [`find-layer/lit-virtualizer`](https://find-layer.vercel.app/docs/web-components) | `@lit-labs/virtualizer` 2.1.1 and Lit 3.3.3 | `createLitTextLayer(list, options)`. Pass a positioned, full-height wrapper around `<lit-virtualizer>` as `container`. Call `refresh()` when the item count changes and `destroy()` on disconnect. |
 | `find-layer/react` | React 18+ | `useTextLayer`, `useTanstackTextLayer`, `useVirtuaTextLayer`, `useReactWindowTextLayer`. Returns the layer or `null`. |
 | [`find-layer/vue`](https://find-layer.vercel.app/docs/vue) | Vue `^3.5.0` | `useTextLayer`, `useTanstackTextLayer`, `useVirtuaTextLayer`. Pass refs or getters. Read the layer with `layer.value`. |
 | [`find-layer/svelte`](https://find-layer.vercel.app/docs/svelte) | Svelte `^5.61.0` | `createTextLayer`, `createTanstackTextLayer`, `createVirtuaTextLayer`. Pass getters and the TanStack store. Read the layer with `$layer`. |
@@ -213,7 +214,7 @@ Each adapter is a few dozen lines that map a virtualizer's positions and scroll 
 
 Each framework binding builds one layer on mount and destroys it on unmount. It follows the count and reads the latest `getText`. Call `layer.update(i)` after editing a row. Call `insert` or `remove` for middle edits before the binding applies the new count. Change columns with `layer.setColumns` and remount for other options.
 
-The test page keeps `?list=tanstack`, `?list=virtua`, and `?list=react-window`. For the other frameworks use `?list=vue-tanstack` or `?list=vue-virtua`, replacing `vue` with `svelte`, `solid`, or `angular`. Each list defaults to 100,000 rows.
+The test page keeps `?list=tanstack`, `?list=virtua`, and `?list=react-window`. For the other frameworks use `?list=vue-tanstack` or `?list=vue-virtua`, replacing `vue` with `svelte`, `solid`, or `angular`. Use `?list=shadow` for a plain list in a shadow root and `?list=lit` for a Lit virtualizer in one. Each list defaults to 100,000 rows.
 
 The Linux runs used Chromium 160.0.8195.19 and Firefox 162.0 for match order, a visible match, the first and last rows, a text fragment, and handoff from app search. The lists used Vue 3.5.47, Svelte 5.61.1, Solid 1.9.21 with TanStack and 2.0.5 with virtua, and Angular 22.3.4. The TanStack packages were 3.14.3 for Vue, Svelte, and Solid, and 6.2.3 for Angular. All four used virtua 0.56.0. The new bindings haven’t run on Safari or iOS.
 
@@ -240,7 +241,7 @@ await search.goTo(41)            // restores one
 rows[7].note = "…"; layer.update(7); source.update(7); search.invalidate()   // marks the count stale, recounts, keeps your place
 ```
 
-The handoff to the browser's find bar: landing on a match selects it in the text layer, and when Cmd+F or Ctrl+F is pressed, app search selects it again and focuses its block. The find bar then starts at that match and Enter continues from it. Chrome starts from the selection; Firefox starts a newly typed query from the focused element, which is why both are set. Tested in both with the real find bar (the handoff scenario). The app never sees what's typed in the find bar, and should never ask. `onFindHint(document, cb)` tells you when the find bar seems to open (a Cmd+F/Ctrl+F keydown or a reveal), for example to show "Search all 1,000,000 rows" next to your own search field.
+The handoff to the browser's find bar: landing on a match selects it in the text layer, and when Cmd+F or Ctrl+F is pressed, app search selects it again and focuses its block. The find bar then starts at that match and Enter continues from it. Chrome starts from the selection; Firefox starts a newly typed query from the focused element, which is why both are set. Tested in both with the real find bar (the handoff scenario). The app never sees what's typed in the find bar, and should never ask. `onFindHint(document, cb)` tells you when the find bar seems to open (a Cmd+F/Ctrl+F keydown or a reveal), for example to show "Search all 1,000,000 rows" next to your own search field. Pass a shadow root instead of `document` to listen for shortcuts and reveals inside it.
 
 A server can implement the same `SearchSource` contract (`count`, `at`, `indexAtRow`) for data that isn't loaded. The worker ships prebundled inside `find-layer/search` and starts from a blob URL, so bundler settings such as esbuild's `keepNames` don't reach it. Pages whose CSP blocks blob workers can serve `find-layer/search/worker` (a worker script, not a module to import) and pass its URL as `workerUrl`. If the worker fails to start or throws, the searches waiting on it reject with an error, and later searches run on the main thread.
 
@@ -383,7 +384,7 @@ What the platform would need for find in page to just work, with a draft report 
 
 ## Test page and tests
 
-`site/` is a public test page. It runs each scenario from the research against the browser's real find bar and records pass or fail per browser: order, wrap and Shift+Enter; a match already on screen; first and last rows; edits under an open find bar; scrolling away; matches at the start of a row; 12,500 matches with a jump-speed check; a deep link; and the handoff from app search to the find bar. It also runs platform checks on load (does `until-found` exist, which DOM operations keep a live range) and writes a Markdown report for a bug report. Pick 10k, 100k or 1M rows; add `?list=tanstack|virtua|react-window` to run it through an adapter, or `?safari=1` for a timed Safari report. Compare the same scenario with `&selfscroll=0` to isolate browser scrolling. `&cells=1` puts each row in one cell, so the layer makes no cuts, and `&split=all` cuts every block at build; comparing them separates the layer's cuts from a browser's own behavior. The [Mac checklist](safari-checklist.md) describes the test.
+`site/` is a public test page. It runs each scenario from the research against the browser's real find bar and records pass or fail per browser: order, wrap and Shift+Enter; a match already on screen; first and last rows; edits under an open find bar; scrolling away; matches at the start of a row; 12,500 matches with a jump-speed check; a deep link; and the handoff from app search to the find bar. It also runs platform checks on load (does `until-found` exist, which DOM operations keep a live range) and writes a Markdown report for a bug report. Pick 10k, 100k or 1M rows; add `?list=tanstack|virtua|react-window` to run it through an adapter, `?list=shadow|lit` for the shadow-root lists, or `?safari=1` for a timed Safari report. Compare the same scenario with `&selfscroll=0` to isolate browser scrolling. `&cells=1` puts each row in one cell, so the layer makes no cuts, and `&split=all` cuts every block at build; comparing them separates the layer's cuts from a browser's own behavior. The [Mac checklist](safari-checklist.md) describes the test.
 
 ```sh
 npm run build

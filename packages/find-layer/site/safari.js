@@ -53,7 +53,7 @@ export function traceSafari({ layer, scroller, rowHeight, log, selfScroll }) {
     const rect = sel.rangeCount ? sel.getRangeAt(0).getBoundingClientRect() : undefined
     log("shortcut", { key: e.key, shift: e.shiftKey, ...selection(), boundsEmpty: !rect || (!rect.width && !rect.height) })
   }, true)
-  document.addEventListener("beforematch", (e) => {
+  layer.element.addEventListener("beforematch", (e) => {
     const group = e.target
     if (!layer.element.contains(group)) return
     log("beforematch", {

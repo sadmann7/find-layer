@@ -56,6 +56,10 @@
       "types": "./dist/adapters/react-window.d.ts",
       "default": "./dist/adapters/react-window.js"
     },
+    "./lit-virtualizer": {
+      "types": "./dist/adapters/lit-virtualizer.d.ts",
+      "default": "./dist/adapters/lit-virtualizer.js"
+    },
     "./react": {
       "types": "./dist/adapters/react.d.ts",
       "default": "./dist/adapters/react.js"
@@ -93,7 +97,8 @@
     "vue": "^3.5.0",
     "svelte": "^5.61.0",
     "solid-js": "^1.9.0 || ^2.0.0",
-    "@angular/core": "^22.0.0"
+    "@angular/core": "^22.0.0",
+    "@lit-labs/virtualizer": "^2.1.1"
   },
   "peerDependenciesMeta": {
     "react": {
@@ -110,6 +115,9 @@
     },
     "@angular/core": {
       "optional": true
+    },
+    "@lit-labs/virtualizer": {
+      "optional": true
     }
   },
   "devDependencies": {
@@ -119,6 +127,7 @@
     "@angular/platform-browser": "^22.3.4",
     "@find-layer/config": "workspace:*",
     "@guidepup/virtual-screen-reader": "0.33.0",
+    "@lit-labs/virtualizer": "^2.1.1",
     "@solidjs/web": "^2.0.5",
     "@tanstack/angular-virtual": "^6.2.3",
     "@tanstack/react-virtual": "^3.15.3",
@@ -129,6 +138,7 @@
     "@types/react-dom": "^19.3.0",
     "esbuild": "^0.28.2",
     "happy-dom": "^21.0.4",
+    "lit": "^3.3.3",
     "playwright": "1.66.0",
     "pngjs": "^7.0.0",
     "react": "^19.3.1",

@@ -45,7 +45,7 @@ export interface TextLayerOptions {
   scrollToRow?: (index: number) => void
   /** Find in page or a text fragment revealed a row, or a group when the row isn't known yet. */
   onReveal?: (detail: RevealDetail) => void
-  /** Adds the layer's base styles to the document. */
+  /** Adds the layer's base styles to its document or shadow root. */
   injectStyles?: boolean
   /**
    * Hides the layer from screen readers, for lists whose rows and cells carry
@@ -141,6 +141,7 @@ const NEWLINE = 10
 const SPACER = "fl-sp"
 const STRUT = "fl-st"
 const STYLE_ID = "find-layer-styles"
+const sheets = new WeakMap<Document, CSSStyleSheet>()
 
 // The layer sits above the list's rows (z-index 1), so row backgrounds never
 // cover the text; clicks pass through it to the rows.
@@ -155,6 +156,36 @@ export const textLayerCss = `
 .fl-ruler{display:grid!important;visibility:hidden;height:0;top:0}
 .fl-group:focus{outline:none}
 `
+
+function injectStyles(container: HTMLElement) {
+  const doc = container.ownerDocument
+  const win = doc.defaultView
+  const root = container.getRootNode()
+  const shadow = win?.ShadowRoot && root instanceof win.ShadowRoot ? root : undefined
+  if ((shadow ?? doc).getElementById(STYLE_ID)) return
+  if (shadow && win && "adoptedStyleSheets" in shadow && typeof win.CSSStyleSheet?.prototype.replaceSync === "function") {
+    try {
+      // A constructed sheet can only be adopted in its own document.
+      let sheet = sheets.get(doc)
+      if (!sheet) {
+        sheet = new win.CSSStyleSheet()
+        sheet.replaceSync(textLayerCss)
+        sheets.set(doc, sheet)
+      }
+      if (!shadow.adoptedStyleSheets.includes(sheet)) {
+        shadow.adoptedStyleSheets = [...shadow.adoptedStyleSheets, sheet]
+      }
+      return
+    } catch {
+      // Some implementations expose the API but reject adoption.
+    }
+  }
+  const style = doc.createElement("style")
+  style.id = STYLE_ID
+  style.textContent = textLayerCss
+  const parent = shadow ?? doc.head
+  parent.append(style)
+}
 
 function cleanCell(text: string): string {
   if (text.indexOf("\t") < 0 && text.indexOf("\n") < 0 && text.indexOf("\r") < 0) return text
@@ -254,12 +285,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   const completeShown = !isWebKit && reaches && !!win.CSS?.supports?.("selector(::search-text)")
   let destroyed = false
 
-  if (options.injectStyles !== false && !doc.getElementById(STYLE_ID)) {
-    const style = doc.createElement("style")
-    style.id = STYLE_ID
-    style.textContent = textLayerCss
-    doc.head.append(style)
-  }
+  if (options.injectStyles !== false) injectStyles(container)
 
   const layer = doc.createElement("div")
   layer.className = "fl-layer"

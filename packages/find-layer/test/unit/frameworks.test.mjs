@@ -123,7 +123,8 @@ for (const engine of [chromium, firefox]) {
       })
       assert.equal(result.removed, true)
     })
-    for (const framework of ["vue", "svelte", "solid", "angular"]) {
+    const frameworks = ["vue", "svelte", "solid", "angular"]
+    for (const framework of frameworks) {
       await t.test(
         `${framework} remeasures virtua after a middle insert`,
         async () => {
@@ -137,7 +138,11 @@ for (const engine of [chromium, firefox]) {
           }
         },
       )
-      for (const kind of ["core", "tanstack", "virtua"]) {
+    }
+    for (const framework of [...frameworks, "lit"]) {
+      const kinds =
+        framework === "lit" ? ["virtualizer"] : ["core", "tanstack", "virtua"]
+      for (const kind of kinds) {
         await t.test(
           `${framework} ${kind} mounts, follows edits and unmounts`,
           async () => {

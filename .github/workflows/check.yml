@@ -86,7 +86,7 @@ jobs:
       - name: Run the framework lists
         run: |
           status=0
-          for list in {vue,svelte,solid,angular}-{tanstack,virtua}; do
+          for list in {vue,svelte,solid,angular}-{tanstack,virtua} shadow lit; do
             xvfb-run -a -s "-screen 0 1400x1000x24" \
               node packages/find-layer/test/find/run.mjs ${{ matrix.browser }} 100000 \
               order,drawn,edges,deep,handoff "$list" || status=1

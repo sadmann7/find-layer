@@ -19,6 +19,7 @@ const entries = {
   "search/worker": "src/search/worker.ts",
   "adapters/tanstack-virtual": "src/adapters/tanstack-virtual.ts",
   "adapters/virtua": "src/adapters/virtua.ts",
+  "adapters/lit-virtualizer": "src/adapters/lit-virtualizer.ts",
   "adapters/react-window": "src/adapters/react-window.ts",
   "adapters/react": "src/react/index.ts",
   "vue/index": "src/vue/index.ts",
