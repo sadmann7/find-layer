@@ -276,6 +276,7 @@ function visibleRows() {
 }
 function rowInView(i) {
   const [a, b] = visibleRows()
+  if (LIST === "lit" && !scroller.querySelector(`[data-row="${i}"]`)) return false
   return i >= a && i <= b
 }
 function lineOf(i) {

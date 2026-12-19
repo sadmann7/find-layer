@@ -52,25 +52,31 @@ pnpm add find-layer lit @lit-labs/virtualizer
 
 Let the outer element scroll and leave the `scroller` attribute off
 `<lit-virtualizer>`. Lit measures its children as rows, so put the layer
-beside the virtualizer in a positioned track. Give the track its full height
-before Lit measures the first row. This keeps the initial layout stable
-when a text fragment opens the list far from the top.
+beside the virtualizer in a positioned track. This example uses a one-column
+grid so Lit knows the row height before a text fragment scrolls the list.
 
 ```js
 import { html, LitElement } from "lit"
 import "@lit-labs/virtualizer"
+import { grid } from "@lit-labs/virtualizer/layouts/grid.js"
 import { createLitTextLayer } from "find-layer/lit-virtualizer"
 
 class OrderList extends LitElement {
   rows = Array.from({ length: 100_000 }, (_, i) => `Order ${i + 1}`)
+  layout = grid({
+    itemSize: { width: "320px", height: "32px" },
+    gap: "0",
+    flex: { preserve: "height" },
+  })
 
   render() {
     return html`
-      <div style="height: 320px; overflow: auto">
+      <div style="max-width: 320px; height: 320px; overflow: auto">
         <div style="position: relative; height: ${this.rows.length * 32}px">
           <lit-virtualizer
+            .layout=${this.layout}
             .items=${this.rows}
-            .renderItem=${() => html`<div style="height: 32px"></div>`}
+            .renderItem=${() => html`<div></div>`}
           ></lit-virtualizer>
         </div>
       </div>
@@ -126,6 +132,7 @@ into open shadow roots. Both fired `beforematch` inside the root. A listener
 on `document` missed that event. The Lit list used Lit 3.3.3 and
 `@lit-labs/virtualizer` 2.1.1.
 
-In Firefox 162.0, Lit sometimes scrolled back toward the top after a text
-fragment reached the right row. Setting the track height up front kept the
-match in view with 10,000 and 100,000 rows. Safari and iOS weren’t tested.
+In Firefox 162.0, Lit’s default flow layout sometimes scrolled back toward
+the top after a text fragment reached the right row. With fixed row heights
+and a one-column grid, the match stayed in view at 10,000 and 100,000 rows.
+Safari and iOS weren’t tested.
