@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { readFileSync, readdirSync } from "node:fs"
 import { test } from "node:test"
+import { installPrompts } from "../../../../apps/docs/lib/install-prompts.mjs"
 
 const docs = new URL("../../docs/", import.meta.url)
 
@@ -22,10 +23,11 @@ test("the installed index links to a Markdown guide for every docs page", () => 
   }
 })
 
-test("the README and installed guide use the same plain JavaScript prompt", () => {
+test("the installed guide includes every prompt and the README includes plain JS", () => {
   const readme = readFileSync(new URL("../README.md", docs), "utf8")
   const guide = readFileSync(new URL("index.md", docs), "utf8")
-  const prompt = guide.match(/```text\n([^]*?)\n```/)?.[1]
-  assert.ok(prompt)
-  assert.ok(readme.includes(prompt))
+  for (const { name, text } of installPrompts) {
+    assert.ok(guide.includes(text), name)
+  }
+  assert.ok(readme.includes(installPrompts[0].text))
 })

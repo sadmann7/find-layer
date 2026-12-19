@@ -2,7 +2,10 @@ import { asMarkdown } from "fumadocs-core/server"
 import { installPrompts } from "./install-prompts.mjs"
 
 function InstallPrompt() {
-  if (asMarkdown()) return `\`\`\`text\n${installPrompts[0].text}\n\`\`\``
+  if (!asMarkdown()) return null
+  return installPrompts
+    .map(({ name, text }) => `### ${name}\n\n\`\`\`text\n${text}\n\`\`\``)
+    .join("\n\n")
 }
 
 export async function renderPage({ data }) {
