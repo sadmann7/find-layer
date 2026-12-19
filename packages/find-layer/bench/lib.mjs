@@ -1,4 +1,4 @@
-// Shared harness: a static server for ../prototypes, a headed browser under
+// Shared harness: a static server for the benchmark fixtures, a headed browser under
 // Xvfb, real keys through XTEST (xkeys.py) and full-screen captures through
 // ffmpeg's x11grab, so the browser's own find bar shows up in the evidence.
 import { chromium, firefox } from "playwright"
@@ -8,11 +8,11 @@ import fs from "node:fs"
 import path from "node:path"
 
 const here = path.dirname(new URL(import.meta.url).pathname)
-export const protoDir = path.resolve(here, "../pages")
+const fixtures = path.join(here, "fixtures")
 
 const types = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".json": "application/json" }
 
-export function serve(root = protoDir) {
+export function serve(root = fixtures) {
   return new Promise((resolve) => {
     const server = http.createServer((req, res) => {
       const url = new URL(req.url, "http://x")

@@ -21,7 +21,7 @@
         "dist/**",
         "docs/**",
         "site/lib/**",
-        "pages/lib/**",
+        "bench/fixtures/lib/**",
         "README.md",
         "LICENSE"
       ]

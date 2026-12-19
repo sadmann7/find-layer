@@ -28,22 +28,27 @@ Once you have a layer, read `layer.reachesHiddenRows` for the same check.
 ## Chromium
 
 After an edit, the Find bar can still show the old count. The first search
-lays out hidden text, which can take time on very large lists.
+lays out hidden text, which can take time on very large lists. A query with
+many matches can slow scrolling even after you close Find. [Leave out
+columns](/docs/core#choose-searchable-columns) that readers don’t need to search.
 
 **Last checked** in CI on every change.
 
 ## Firefox
 
 The Find bar shows up to 1,000 matches. You can still step through the rest.
-Frequent words can slow down scrolling while Find is open.
+Frequent words can slow down scrolling while Find is open. Firefox can
+also match text in `::before` and `::after`. Avoid repeating row text there.
 
 **Last checked** in CI on every change.
 
 ## Safari on Mac
 
-Safari shows up to 1,000 matches.
+Safari shows up to 1,000 matches. The current match number can be off
+after a reveal or when you continue from [app search](/docs/app-search#continue-in-the-browser).
 
-**Last checked** — not yet checked on 0.3.0. See the [Safari run notes](https://github.com/sadmann7/find-layer/blob/main/docs/safari.md).
+**Last checked** on Safari 27.0.1 for Mac with find-layer 0.1.0.
+The latest changes haven’t been verified on Safari for Mac.
 
 ## Safari on iOS
 
@@ -61,3 +66,15 @@ end of a row.
 A link such as `#:~:text=invoice` can open the page at a hidden match.
 In Firefox, build the layer before the `load` event. A late React mount
 can miss the link.
+
+In Safari on Mac, the linked row can look misaligned when columns have different
+widths or rows have different heights. Use `split: "all"` for exact spacing
+if the list fits in memory.
+
+## Shared limits
+
+Each row uses one line of plain text. Give cells enough room to keep long
+values from overlapping. Draw links and buttons in the virtualizer.
+
+Sorting or filtering resets the layer and loses the current match.
+For an exact count after edits, use [app search](/docs/app-search).

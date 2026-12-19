@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Interleaved A/B of jumps under an open find bar: the build in
-# pages/lib-base (copy pages/lib there after building the base) against the
-# current pages/lib, several rounds.
+# bench/fixtures/lib-base (copy bench/fixtures/lib there after building the base) against the
+# current bench/fixtures/lib, several rounds.
 # Usage: DISPLAY=:93 bench/ab.sh <out-dir, such as results/ab> <rounds> <browser:size>...
 set -u
 cd "$(dirname "$0")/.."
-sed 's#"./lib/#"./lib-base/#g' pages/layer.html > pages/layer-base.html
+sed 's#"./lib/#"./lib-base/#g' bench/fixtures/layer.html > bench/fixtures/layer-base.html
 out=$1; rounds=$2; shift 2
 mkdir -p $out
 for r in $(seq 1 $rounds); do
