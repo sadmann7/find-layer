@@ -565,11 +565,8 @@ const observer = {
     if (t - this.candidateAt < 250 || cur.row === this.last) return
     this.record(cur.row, cur.via)
   },
-  record(
-    row: number | undefined,
-    via: string,
-    index: number = this.obs.length,
-  ) {
+  record(row: number | undefined, via: string, index?: number) {
+    index ??= this.obs.length
     this.last = row
     this.candidate = row
     while (this.obs.length < index)
@@ -893,7 +890,9 @@ function platformChecks() {
     "moveBefore() the text node",
     ({ b, text }) =>
       (
-        b as HTMLElement & { moveBefore(node: Node, before: Node | null): void }
+        b as HTMLParagraphElement & {
+          moveBefore(node: Node, before: Node | null): void
+        }
       ).moveBefore(text, null),
     "collapsed",
   )
