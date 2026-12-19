@@ -130,12 +130,7 @@ for (const [name, engine] of engines) {
 
     await t.test(
       "keeps the selection and handles shortcuts and local reveals",
-      knownIssue(
-        name,
-        "webkit",
-        "WebKit's document selection doesn't reach into a shadow root",
-      ),
-      async () => {
+      async (check) => {
         const result = await page.evaluate(async () => {
           const { createAppSearch, createLocalSource, onFindHint } =
             (await import(
@@ -179,13 +174,28 @@ for (const [name, engine] of engines) {
             text: document.getSelection()!.toString(),
           }
         })
-        assert.deepEqual(result, {
-          hints: ["reveal", "shortcut"],
-          focused: true,
-          match: 202,
-          row: 202,
-          text: "value",
-        })
+        const { hints, focused, ...selection } = result
+        assert.deepEqual(
+          { hints, focused },
+          {
+            hints: ["reveal", "shortcut"],
+            focused: true,
+          },
+        )
+        await check.test(
+          "search continues from the selection",
+          knownIssue(
+            name,
+            "webkit",
+            "WebKit's document selection doesn't reach into a shadow root",
+          ),
+          () =>
+            assert.deepEqual(selection, {
+              match: 202,
+              row: 202,
+              text: "value",
+            }),
+        )
       },
     )
   })

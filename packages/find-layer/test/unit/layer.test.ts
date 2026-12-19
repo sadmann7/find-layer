@@ -328,8 +328,7 @@ for (const [name, type] of engines) {
 
     await context.test(
       "WebKit path keeps the original match through dispatch and measures after reveal",
-      columnsOff,
-      async () => {
+      async (check) => {
         await open(page, "?apple", { merge: "eager" })
         const result = await page.evaluate(async () => {
           const range = t.rangeOn("word1234")
@@ -365,14 +364,17 @@ for (const [name, type] of engines) {
             backwards: sel.anchorOffset > sel.focusOffset,
           }
         })
-        assert.deepEqual(result, {
+        const { left, ...rest } = result
+        assert.deepEqual(rest, {
           intact: true,
-          left: 240,
           visible: true,
           kept: true,
           text: "word1234",
           backwards: true,
         })
+        await check.test("measures the note's column", columnsOff, () =>
+          assert.equal(left, 240),
+        )
       },
     )
 
@@ -856,14 +858,13 @@ for (const [name, type] of engines) {
       },
     )
 
-    await context.test(
-      "no page errors",
-      knownIssue(
-        name,
-        "webkit",
-        "WebKit reports a ResizeObserver loop as a page error",
+    await context.test("no page errors", () =>
+      assert.deepEqual(
+        name === "webkit"
+          ? errors.filter((e) => !e.startsWith("ResizeObserver loop"))
+          : errors,
+        [],
       ),
-      () => assert.deepEqual(errors, []),
     )
   })
 }
