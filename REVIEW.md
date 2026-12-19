@@ -14,11 +14,11 @@ find-layer sits under someone else's list and the browser's find bar. A mistake 
 - **Rows that change.** Appends, edits, async rows, column and block size changes must keep the layer's order and the cells' columns right after mount, not only on first render.
 - **Public API and adapters.** Exports in `package.json`, the README's API section and the type tests move together. Adapters stay dependency-free and accept any compatible virtualizer instance.
 - **Accessibility.** Hidden text must not double what a screen reader reads; `ariaHidden` and the screen reader test cover the recommended grid.
-- **Claims match runs.** Numbers and pass counts in the README and `docs` come from a run at the stated version, and platform asks stay worded as proposals.
+- **Claims match runs.** Numbers and pass counts in the README and `apps/docs` come from a run at the stated version.
 
 ## Skip
 
-- `pnpm-lock.yaml`, `packages/find-layer/pages/vendor`, `packages/find-layer/site/recorded.json`, `docs/img` and anything the formatter or lint already enforces.
+- `pnpm-lock.yaml`, `packages/find-layer/bench/fixtures/vendor`, `packages/find-layer/site/recorded.json` and anything the formatter or lint already enforces.
 
 ## Format
 

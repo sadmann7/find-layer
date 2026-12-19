@@ -23,7 +23,6 @@ The one rule it's built around: **never move or replace a text node.** The find 
 - [Performance](#performance)
 - [Known limits](#known-limits)
 - [Screen readers](#screen-readers)
-- [Platform asks](#platform-asks)
 - [Test page and tests](#test-page-and-tests)
 - [Name](#name)
 
@@ -247,30 +246,16 @@ A server can implement the same `SearchSource` contract (`count`, `at`, `indexAt
 
 ## Browser support
 
-| | Chrome / Edge 102+ | Firefox 139+ | Safari 26.2+ | Older |
-|---|---|---|---|---|
-| `hidden="until-found"` | yes | yes | yes | no |
-| Find reaches rows not in view | yes | yes | yes, with [caveats](docs/safari.md) | no: only the rows in view are findable |
-| Scrolls to the match | browser | browser (148+); layer before 148 | layer, from the selection | — |
-| Highlight of the current match | yes | yes | yes; 0.1.0 fixes a stray second box on cut rows, [pending the next Mac run](docs/safari.md#third-mac-run) | — |
-| Count | exact | capped at 1,000 | capped at 1,000; the "n of m" index is often one off after reveals ([details](docs/safari.md#second-mac-run)) | — |
-| Text fragment links | yes | yes for [layers built before load](#known-limits) | yes: lands on the row with the word highlighted | — |
-
-**Dense searches in Firefox 162.** The find bar stops displaying an exact count at 1,000 matches. With 12,500 matches, stepping still works, but even unrelated attribute changes slow down. A jump to new rows can exceed 250 ms, especially right after stepping. Keep DOM changes small and offer [app search](#app-search) for frequent words. Using app search alone, Firefox counted all 12,500 matches and followed the same five steps. The median jump took 33 ms. See the [Firefox repro](docs/platform-asks.md#8-find-matches-shouldnt-slow-every-dom-change).
-
-Where `until-found` is missing, the layer hides groups with plain `hidden`, so find behaves as on any virtual list: it finds the rows in view and nothing else. Nothing breaks and nothing is double-counted. `layer.reachesHiddenRows` is `false` there, so you can offer app search instead.
-
-Tested on Linux: Chromium 160 and Firefox 162 with their real find bars, driven by real keystrokes. Safari 27.0.1 on a Mac, second run (`safari-fixes`, before 0.1.0): one press per match, edits, scrolling away, matches at a row's start, thousands of matches (jumps of 16–34 ms with the bar open), the deep link and all three adapters pass, with columns aligned. A third run against 0.1.0 passed order and the deep link and showed the right "n of m" everywhere. It traced the stray yellow box to the zero-size spacers before cut cells, which are now plain inlines, and found the handoff landing on the right match but counting it as "1 of 3"; the handoff now selects the empty tab before the match so the count starts there. The [next Mac run](safari-checklist.md) checks both ([details](docs/safari.md#third-mac-run)). iOS remains untested.
+Chrome and Edge 102+, Firefox 139+ and Safari 26.2+ can find offscreen rows.
+Older browsers can search visible rows. See [browser support](https://find-layer.vercel.app/docs/browser-support) for limits on counts, scrolling and links.
 
 ## Performance
 
-Measured on a shared Linux machine (Chromium 160, Firefox 162) with the real find bar, 100,000 rows of 3 cells unless noted. The 100k numbers are one run each on 2026-12-18, at version 0.1.0; single runs on a shared machine vary by about ±30%, so read them as "about". The bench writes raw data to `results/`, which stays out of git; the bench pages are in `pages/` and the scripts in `bench/`. `DISPLAY=:93 npm run bench` reruns them under an X server such as Xvfb.
+Measured on a shared Linux machine (Chromium 160, Firefox 162) with the real find bar, 100,000 rows of 3 cells unless noted. The 100k numbers are one run each on 2026-12-18, at version 0.1.0; single runs on a shared machine vary by about ±30%, so read them as "about". The bench writes raw data to `results/`, which stays out of git; the bench pages are in `bench/fixtures/` and the scripts in `bench/`. `DISPLAY=:93 npm run bench` reruns them under an X server such as Xvfb.
 
 ### Jumping the list while the find bar holds 12,500 matches
 
-A query that matches one row in eight is the worst case for any page that changes its DOM while find is open: Chrome and Firefox keep a live range per match, and every text change visits all of them ([ask 8](docs/platform-asks.md#8-find-matches-shouldnt-slow-every-dom-change)).
-
-![Jump times with 12,500 matches in the find bar](docs/img/jumps-chart.png)
+A query that matches one row in eight is the worst case for any page that changes its DOM while find is open: Chrome and Firefox keep a live range per match, and every text change visits all of them.
 
 | Page | Chrome, no search | Chrome, 12,500 matches | Firefox, no search | Firefox, 12,500 matches |
 |---|---|---|---|---|
@@ -291,9 +276,9 @@ What made the difference, in order:
 
 `split: "all"` cuts every row once at build, so scrolling changes no text. Showing blocks and positioning spacers still change attributes, which can be expensive in Firefox with many matches (113–447 ms in this run, 90–110 ms in the review's). It costs 5–20× the build time and 94–245 MB more memory at 100k rows, so it's opt-in.
 
-**Chrome stays slow after the find bar closes.** After Esc, jumps with the default took 87–258 ms, and 69–140 ms with the selection cleared too, against 30–35 ms before searching. Chrome keeps the closed query's match ranges registered until a garbage collection ([ask 8](docs/platform-asks.md#8-find-matches-shouldnt-slow-every-dom-change)), so the cost goes away once one runs. `merge: "eager"` recovers at once (28–37 ms) but costs 493–958 ms per jump while the bar is open. Firefox after Esc: 64–79 ms.
+**Chrome stays slow after the find bar closes.** After Esc, jumps with the default took 87–258 ms, and 69–140 ms with the selection cleared too, against 30–35 ms before searching. Chrome keeps the closed query's match ranges registered until a garbage collection, so the cost goes away once one runs. `merge: "eager"` recovers at once (28–37 ms) but costs 493–958 ms per jump while the bar is open. Firefox after Esc: 64–79 ms.
 
-Firefox is slower right after find steps. On the test page, after four Enter presses with `tyrell`, jumps took 0.49–0.59 s (the `many` scenario's limit is 250 ms), and in earlier runs 0.27–0.31 s fifteen seconds later (`split: "all"`: 0.5–0.56 s and 0.20–0.22 s). At 1M rows with `tyrell` (125,000 matches), jumps took 0.4–0.6 s in Chrome and 2.5–3.5 s in Firefox. Most of Firefox's time isn't the layer's: once such a query has been counted, every DOM change anywhere in the page costs time, about 6 ms per attribute change and 17 ms per `splitText`, still 30 s after Esc. The bench page's own row chrome took about 1 s of each jump. Making fewer changes per cut didn't measurably help ([ask 8](docs/platform-asks.md#8-find-matches-shouldnt-slow-every-dom-change)). Use app search for dense queries at that size.
+Firefox is slower right after find steps. On the test page, after four Enter presses with `tyrell`, jumps took 0.49–0.59 s (the `many` scenario's limit is 250 ms), and in earlier runs 0.27–0.31 s fifteen seconds later (`split: "all"`: 0.5–0.56 s and 0.20–0.22 s). At 1M rows with `tyrell` (125,000 matches), jumps took 0.4–0.6 s in Chrome and 2.5–3.5 s in Firefox. Most of Firefox's time isn't the layer's: once such a query has been counted, every DOM change anywhere in the page costs time, about 6 ms per attribute change and 17 ms per `splitText`, still 30 s after Esc. The bench page's own row chrome took about 1 s of each jump. Making fewer changes per cut didn't measurably help. Use app search for dense queries at that size.
 
 ### Build, memory and find latency
 
@@ -313,7 +298,7 @@ Typing a 3-match query into the find bar at 100k rows:
 
 At 1M rows Chrome took 10–12 s to reveal the first match and about 20 s to settle the count; Firefox settled its count in 4.6–6.9 s.
 
-**Why Chrome's count takes two seconds.** Chrome lays out every hidden block before it searches ([ask 3](docs/platform-asks.md#3-chrome-searching-hidden-text-shouldnt-need-all-of-it-laid-out)), then walks the text once to the first match and once to count. In a trace at 100k rows the main thread was busy for the whole time: 0.89 s of forced layout (0.39 s of it shaping text) and about 1 s inside find itself; the page's script took almost none. Both grow with the amount of text. CSS doesn't change it: `contain: strict`, kerning and ligatures off, `text-rendering: optimizeSpeed`, other fonts and `nowrap` were all within noise in a layout micro-benchmark (`pages/layout-micro.html`). The tabs between cells are half of Chrome's layout cost, but every invisible replacement tried (zero-width space, U+001F) is ignored by Chrome's find, so a query like `0000003Initech` would match across two cells; tabs stay. What helps is less text: leaving the ID column out with `searchable: [false, true, true]` took Chrome's first match to 0.52 s and its count to 1.5 s at 100k rows, and to 6.9 s and 16.8 s at 1M (Firefox: 0.52 s and 3.7 s).
+**Why Chrome's count takes two seconds.** Chrome lays out every hidden block before it searches, then walks the text once to the first match and once to count. In a trace at 100k rows the main thread was busy for the whole time: 0.89 s of forced layout (0.39 s of it shaping text) and about 1 s inside find itself; the page's script took almost none. Both grow with the amount of text. CSS doesn't change it: `contain: strict`, kerning and ligatures off, `text-rendering: optimizeSpeed`, other fonts and `nowrap` were all within noise in a layout micro-benchmark. The tabs between cells are half of Chrome's layout cost, but every invisible replacement tried (zero-width space, U+001F) is ignored by Chrome's find, so a query like `0000003Initech` would match across two cells; tabs stay. What helps is less text: leaving the ID column out with `searchable: [false, true, true]` took Chrome's first match to 0.52 s and its count to 1.5 s at 100k rows, and to 6.9 s and 16.8 s at 1M (Firefox: 0.52 s and 3.7 s).
 
 ### App search
 
@@ -322,10 +307,10 @@ The worker keeps the rows once, as joined chunks plus a lowercased copy for case
 ## Known limits
 
 - **One row, one line.** A row's text is one line and isn't wrapped. Nothing clips a cell: a cell wider than its column runs under the next one, so make columns wide enough for their text. Cells can't hold rich text. The text is plain, so links and buttons stay in the chrome.
-- **The count isn't live.** Chrome doesn't recount after DOM changes; Firefox and Safari cache counts and cap them at 1,000 ([ask 5](#platform-asks)).
-- **Large lists.** Chrome's first search at 1M rows lays out all hidden text first: 10–12 s to the first match and about 20 s until the count settles, then under 1.5 s for later queries ([ask 3](#platform-asks)). Keep the text layer under about 200k rows in Chrome, or leave columns out with `searchable`, and offer app search beyond that. The layer doesn't switch to app search by itself: whether a list is "large" depends on its text and its users' browsers, so it's the app's call.
+- **The count isn't live.** Chrome doesn't recount after DOM changes; Firefox and Safari cache counts and cap them at 1,000.
+- **Large lists.** Chrome's first search at 1M rows lays out all hidden text first: 10–12 s to the first match and about 20 s until the count settles, then under 1.5 s for later queries. Keep the text layer under about 200k rows in Chrome, or leave columns out with `searchable`, and offer app search beyond that. The layer doesn't switch to app search by itself: whether a list is "large" depends on its text and its users' browsers, so it's the app's call.
 - **Sorting or filtering** replaces the text, so the find bar loses its place, as on any page.
-- **Text fragments in Firefox** (`#:~:text=`). Firefox 162 centers the matched text. Create the layer before the load event because Firefox only checks for a match around load. A layer built in a React effect after a lazy import missed the link in Firefox and worked in Chrome ([ask 13](#platform-asks)).
+- **Text fragments in Firefox** (`#:~:text=`). Firefox 162 centers the matched text. Create the layer before the load event because Firefox only checks for a match around load. A layer built in a React effect after a lazy import missed the link in Firefox and worked in Chrome.
 - **Safari text fragments.** The second Mac run at 100k rows landed on row 87,437 with the word highlighted. WebKit keeps static offsets, so an uncut fragment target now retains its text node, with even tab stops and the group's average line height. Unequal columns or row heights can differ from the surrounding grid until the target changes. Use `split: "all"` for exact geometry in those lists. Other WebKit groups are cut in full when they enter the view.
 - **`split: "all"` memory.** Every cell becomes its own text node and every cell after the first gets a spacer element: about 5 nodes per 3-cell row. Fine at 100k rows; at 1M rows use the default.
 - **Screen readers.** See [Screen readers](#screen-readers): use `ariaHidden` with labeled cells.
@@ -361,30 +346,9 @@ Only the rows the virtualizer draws are read, as with any virtual grid; `aria-ro
 
 Trade-off: Firefox's find moves the selection to each match, which is inside the hidden layer; Chrome leaves the selection where it was. Whether VoiceOver or NVDA announce the match in that case is untested, because real VoiceOver and NVDA weren't run.
 
-## Platform asks
-
-What the platform would need for find in page to just work, with a draft report for each in [docs/platform-asks.md](docs/platform-asks.md). Asks 1–9 come from the research behind this library; 10–14 came up while building it. Nothing has been filed.
-
-| # | Ask | Engine |
-|---|---|---|
-| [1](docs/platform-asks.md#1-movebefore-should-carry-live-ranges-that-move-intact) | `moveBefore()` should keep live ranges in a moved node intact | DOM spec, all |
-| [2](docs/platform-asks.md#2-find-in-page-hooks-for-content-that-isnt-in-the-dom) | Find-in-page hooks for content not in the DOM, query-free tier first ([whatwg/html#2858](https://github.com/whatwg/html/issues/2858)) | HTML spec, all |
-| [3](docs/platform-asks.md#3-chrome-searching-hidden-text-shouldnt-need-all-of-it-laid-out) | Search hidden text without laying all of it out (11 s at 1M rows) | Chromium |
-| [4](docs/platform-asks.md#4-webkit-scroll-to-the-match-after-revealing-it) | Scroll to the match after revealing it ([WebKit 304174](https://bugs.webkit.org/show_bug.cgi?id=304174)) | WebKit |
-| [5](docs/platform-asks.md#5-counts-that-follow-the-page) | Counts that follow DOM changes | all |
-| [6](docs/platform-asks.md#6-interop-on-whats-findable) | Interop on what's findable (`inert`, generated content) | WebKit, Gecko |
-| [7](docs/platform-asks.md#7-search-text-in-every-engine) | `::search-text` in every engine | Gecko, WebKit |
-| [8](docs/platform-asks.md#8-find-matches-shouldnt-slow-every-dom-change) | Many matches shouldn't make every DOM change, or every reveal, slow | Chromium, Gecko |
-| [9](docs/platform-asks.md#9-webkit-text-fragment-links-shouldnt-freeze-pages-with-many-hidden-blocks) | Text-fragment links shouldn't freeze pages with many hidden blocks | WebKit |
-| [10](docs/platform-asks.md#10-chrome-splittext-should-carry-find-highlights) | `splitText()` should carry find highlights to the new node | Chromium |
-| [11](docs/platform-asks.md#11-firefox-revealed-until-found-content-with-full-containment-isnt-laid-out) | Revealed `until-found` content with `contain: strict` isn't laid out | Gecko |
-| [12](docs/platform-asks.md#12-text-fragment-scrolling-fixed-in-find-layer) | Text fragment scrolling (fixed in find-layer) | No browser change needed |
-| [13](docs/platform-asks.md#13-firefox-text-fragments-added-after-load-are-never-matched) | Text fragments should match content added after load | Gecko |
-| [14](docs/platform-asks.md#14-webkit-the-find-bars-index-should-follow-the-found-match) | The find bar's index should follow the found match (not reproduced in the third Mac run) | WebKit |
-
 ## Test page and tests
 
-`site/` is a public test page. It runs each scenario from the research against the browser's real find bar and records pass or fail per browser: order, wrap and Shift+Enter; a match already on screen; first and last rows; edits under an open find bar; scrolling away; matches at the start of a row; 12,500 matches with a jump-speed check; a deep link; and the handoff from app search to the find bar. It also runs platform checks on load (does `until-found` exist, which DOM operations keep a live range) and writes a Markdown report for a bug report. Pick 10k, 100k or 1M rows; add `?list=tanstack|virtua|react-window` to run it through an adapter, `?list=shadow|lit` for the shadow-root lists, or `?safari=1` for a timed Safari report. Compare the same scenario with `&selfscroll=0` to isolate browser scrolling. `&cells=1` puts each row in one cell, so the layer makes no cuts, and `&split=all` cuts every block at build; comparing them separates the layer's cuts from a browser's own behavior. The [Mac checklist](safari-checklist.md) describes the test.
+`site/` is a public test page. It runs each scenario from the research against the browser's real find bar and records pass or fail per browser: order, wrap and Shift+Enter; a match already on screen; first and last rows; edits under an open find bar; scrolling away; matches at the start of a row; 12,500 matches with a jump-speed check; a deep link; and the handoff from app search to the find bar. It also runs platform checks on load (does `until-found` exist, which DOM operations keep a live range) and writes a Markdown report for a bug report. Pick 10k, 100k or 1M rows; add `?list=tanstack|virtua|react-window` to run it through an adapter, `?list=shadow|lit` for the shadow-root lists, or `?safari=1` for a timed Safari report. Compare the same scenario with `&selfscroll=0` to isolate browser scrolling. `&cells=1` puts each row in one cell, so the layer makes no cuts, and `&split=all` cuts every block at build; comparing them separates the layer's cuts from a browser's own behavior.
 
 ```sh
 npm run build
@@ -407,13 +371,13 @@ Real find bars driven by real keystrokes on Linux, Chromium 160.0.8195.19 and Fi
 | 100k rows without `navigator.userAgentData`, as on a plain-http origin (`noua=1`): order, drawn, handoff, deep | 4/4 pass | 4/4 pass |
 | 100k rows with `ariaHidden` (`ariahidden=1`): order, drawn, handoff, deep | 4/4 pass | 4/4 pass |
 | 100k rows with the ID column left out (`searchable=0,1,1`): order, drawn, handoff, deep | 4/4 pass | 4/4 pass |
-| TanStack Virtual, virtua and react-window at 100k: order, edits, deep | 3/3 pass each | TanStack 3/3; virtua and react-window: order and edits pass, deep fails ([ask 13](docs/platform-asks.md#13-firefox-text-fragments-added-after-load-are-never-matched)) |
+| TanStack Virtual, virtua and react-window at 100k: order, edits, deep | 3/3 pass each | TanStack 3/3; virtua and react-window: order and edits pass, deep fails |
 | Columns on screen while scrolling and jumping with 12,500 matches open (`bench/align.mjs`, 157 frames checked for an uncut cell boundary) | no uncut cell on screen in any frame | same |
 | README Quick start (React 19, TanStack, rows after 300 ms), 10 loads, no find bar | text complete in 10/10, cells within 0 px of their columns | same |
 | 10k rows: order, drawn, edges, many, handoff, deep | 6/6 pass | 6/6 pass |
 | 1M rows: order, many, handoff, deep | order and deep pass; many fails (1.0–1.8 s jumps with 125,000 matches); handoff steps right, but the wrap failed while Chrome was still counting | order, handoff and deep pass. The `many` scenario fails with 11–14 s jumps. |
 | TanStack Virtual (variable-height path): handoff | pass | not run |
-| virtua (React, variable-height path): order, edits, deep | pass | order and edits pass; deep link fails: the layer is created after load ([ask 13](docs/platform-asks.md#13-firefox-text-fragments-added-after-load-are-never-matched)) |
+| virtua (React, variable-height path): order, edits, deep | pass | order and edits pass; deep link fails: the layer is created after load |
 | react-window (React): order, edits, deep, handoff | pass | order, edits and handoff pass; deep link fails, same cause |
 | `split: "all"`: order, many, edits, handoff | 4/4 pass | order, edits and handoff pass; many passes 15 s after stepping (0.20–0.22 s), fails right after (0.51–0.56 s) |
 

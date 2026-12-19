@@ -3,7 +3,7 @@ dist
 results
 *.log
 **/site/lib
-**/pages/lib
+**/bench/fixtures/lib
 **/bench/tmp
 .turbo
 .next
@@ -13,5 +13,5 @@ next-env.d.ts
 packages/find-layer/README.md
 packages/find-layer/docs/
 packages/find-layer/LICENSE
-**/pages/lib-base
-**/pages/layer-base.html
+**/bench/fixtures/lib-base
+**/bench/fixtures/layer-base.html

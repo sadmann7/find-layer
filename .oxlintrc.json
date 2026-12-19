@@ -8,8 +8,8 @@
   },
   "ignorePatterns": [
     "packages/find-layer/dist/**",
-    "packages/find-layer/pages/lib/**",
-    "packages/find-layer/pages/vendor/**",
+    "packages/find-layer/bench/fixtures/lib/**",
+    "packages/find-layer/bench/fixtures/vendor/**",
     "packages/find-layer/site/lib/**",
     "packages/find-layer/site/dist/**",
     "packages/find-layer/results/**",

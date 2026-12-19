@@ -66,7 +66,7 @@ for (const file of fs.readdirSync("dist", { recursive: true })) {
   fs.writeFileSync(`dist/${file}`, file === path.join("adapters", "react.d.ts") ? declaration.replaceAll("../adapters/", "./") : declaration)
 }
 
-for (const outdir of ["pages/lib", "site/lib"]) {
+for (const outdir of ["bench/fixtures/lib", "site/lib"]) {
   await build({
     entryPoints: { "find-layer": "./src/core/index.ts", "find-layer-search": "./src/search/index.ts" },
     outdir,

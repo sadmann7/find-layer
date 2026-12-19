@@ -91,7 +91,7 @@ const SCENARIOS = {
     title: "Edits under an open find bar",
     desc: "With the bar open, the page removes the second match, then inserts a new first row with the word.",
     query: Q.order,
-    count: "3, then 2, then 3. Chrome doesn't recount after edits on any page (platform ask 5).",
+    count: "3, then 2, then 3. Chrome doesn't recount after edits on any page.",
     steps: [["open"], ["wait", "the page removes the word from row " + fmt(m2)], ["next", "skips the removed match"], ["wait", "the page inserts a new row 0 with the word"], ["next", "goes to the new row"], ["next"]],
     expected: [m1, m3, 0, m1 + 1],
     actions: {
