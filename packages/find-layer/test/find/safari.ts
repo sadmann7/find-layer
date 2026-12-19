@@ -289,6 +289,26 @@ function chromeText() {
   }
 }
 
+// The find field's text and Safari's "n of m matches" label, from chromeText().
+function findBar() {
+  const text = chromeText()
+  return {
+    query: /AXTextField AXValue: ([^|]*?) \|/.exec(text)?.[1],
+    count:
+      /AXButton AXTitle: (\d+ of \d+ matches|[\d,]+ match(?:es)?|Not found) \|/.exec(
+        text,
+      )?.[1],
+  }
+}
+
+// Scenarios that step through every match, so each step's index follows from the rows.
+const counted = new Set(["order", "drawn", "edges", "handoff"])
+function expectedCount(id: string, rows: number[], i: number) {
+  if (!counted.has(id)) return
+  const all = [...new Set(rows)].sort((a, b) => a - b)
+  return `${all.indexOf(rows[i]) + 1} of ${all.length} matches`
+}
+
 function capture(file: string) {
   try {
     execFileSync("screencapture", ["-x", file], { timeout: 20000 })
@@ -416,7 +436,10 @@ interface Result {
     reached?: number
     via?: string
     inView?: boolean
-    bar?: string
+    query?: string
+    count?: string
+    expectedCount?: string
+    retyped?: boolean
     shot?: string
   }[]
   verdict?: PageState["verdict"] | "error"
@@ -447,22 +470,34 @@ for (const id of names) {
       const at = keys(actions)
       await sleep(wait)
       await waitIdle()
+      let bar = findBar()
+      // Safari can drop the first letter typed into a find bar that just opened.
+      const typed = actions.find((a) => a.startsWith("type:"))?.slice(5)
+      const retyped = typed !== undefined && bar.query !== typed
+      if (retyped) {
+        keys(["key:ctrl+a", "type:" + typed])
+        await sleep(wait)
+        await waitIdle()
+        bar = findBar()
+      }
       const state = await evaluate<PageState>("window.__test.state()")
       const shot = capture(path.join(outDir, `${id}-${i}.png`))
-      const bar = chromeText()
       const o = state.obs[i]
-      entry.steps.push({
+      const step = {
         keys: actions,
         at,
         expected: state.expected![i],
         reached: o?.row,
         via: o?.via,
         inView: o?.inView,
-        bar,
+        ...bar,
+        expectedCount: expectedCount(id, state.expected!, i),
+        retyped,
         shot: shot && path.basename(shot),
-      })
+      }
+      entry.steps.push(step)
       console.log(
-        `safari ${id} step ${i + 1}: expected ${state.expected![i]} reached ${o?.row} (${o?.via ?? "-"}${o && !o.inView ? ", off screen" : ""}) bar: ${bar}`,
+        `safari ${id} step ${i + 1}: expected ${step.expected} reached ${step.reached} (${step.via ?? "-"}${o && !o.inView ? ", off screen" : ""}); bar "${step.query}" ${step.count ?? "no count"}${step.expectedCount ? ", expected " + step.expectedCount : ""}${retyped ? "; retyped the query" : ""}`,
       )
     }
     if (id === "deep") {
@@ -479,6 +514,12 @@ for (const id of names) {
     await evaluate("window.__test.finish()")
     const final = await evaluate<PageState>("window.__test.state()")
     entry.verdict = final.verdict ?? "error"
+    if (
+      entry.steps.some(
+        (st) => st.expectedCount && st.count !== st.expectedCount,
+      )
+    )
+      entry.verdict = "fail"
     entry.obs = final.obs
     console.log(
       `safari ${id}: ${entry.verdict.toUpperCase()} in ${Math.round((Date.now() - started) / 1000)} s`,
