@@ -51,8 +51,9 @@ export function createTanstackTextLayer(virtualizer: TanstackVirtualizer, option
   function refresh() {
     const total = virtualizer.getTotalSize()
     const count = virtualizer.options.count
-    if (count !== layer.count) layer.setCount(count)
-    else if (!fixed && total !== size) layer.measure()
+    const countChanged = count !== layer.count
+    if (countChanged) layer.setCount(count)
+    if (!fixed && (countChanged || total !== size)) layer.measure()
     size = total
   }
 

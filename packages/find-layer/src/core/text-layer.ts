@@ -971,7 +971,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     if (!groups.length) {
       count += n
       build()
-      afterResize()
+      sync()
       return
     }
     const lines: string[] = []
@@ -1009,7 +1009,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       else g.splitFrom = 0
     }
     count += n
-    afterResize()
+    afterResize(k)
   }
 
   function dropStruts(g: Group) {
@@ -1022,12 +1022,14 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     n = Math.min(n, count - index)
     if (n <= 0) return
     let left = n
-    let k = groupIndexOfRow(index)
+    const first = groupIndexOfRow(index)
+    let k = first
+    let a = index - groups[k].first
     while (left > 0 && k < groups.length) {
       const g = groups[k]
-      const a = index - g.first
       const b = Math.min(g.count, a + left)
       const removed = b - a
+      splitTotal -= g.splitRows
       if (a === 0 && b === g.count) {
         g.el.remove()
         shown.delete(g)
@@ -1053,29 +1055,27 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
         }
         range.deleteContents()
         if (b === g.count && g.hasStruts && !isElement(g.el.lastChild, STRUT)) g.el.append(makeStrut(index - 1))
+        if (a === 0) g.first = index
         g.count -= removed
+        if (fixed) {
+          g.splitRows = 0
+          for (const spacer of spacersIn(g.el)) if (spacer._cell === 1) g.splitRows++
+        } else if (g.splitRows) {
+          g.splitRows = g.count
+        }
+        splitTotal += g.splitRows
         k++
       }
-      shiftGroups(k, -removed)
       left -= removed
+      a = 0
     }
+    shiftGroups(k, -n)
     count -= n
-    splitTotal = 0
-    for (const g of groups) {
-      let rows = 0
-      if (fixed) {
-        for (const spacer of spacersIn(g.el)) if (spacer._cell === 1) rows++
-      } else if (g.splitRows) {
-        rows = g.count
-      }
-      g.splitRows = rows
-      splitTotal += rows
-    }
-    afterResize()
+    afterResize(first)
   }
 
-  function afterResize() {
-    for (const g of groups) placeGroup(g)
+  function afterResize(from: number) {
+    for (let k = from; k < groups.length; k++) placeGroup(groups[k])
     layer.style.height = totalSize() + "px"
     sync()
   }
