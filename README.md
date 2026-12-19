@@ -56,7 +56,7 @@ const layer = createTextLayer({
 })
 ```
 
-Search for `Invoice 82543` to jump to that row. Let the layer draw the text once
+Search for `Invoice 48210` to jump to that row. Let the layer draw the text once
 so Find counts each match once. Call `layer.destroy()` on unmount.
 
 [MIT](LICENSE)
