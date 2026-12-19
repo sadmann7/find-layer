@@ -2,14 +2,16 @@ import { build } from "esbuild"
 import { buildLists } from "./lists.ts"
 import { packageDir } from "./package.ts"
 
+const pageEntries: Record<string, Record<string, string>> = {
+  "bench/fixtures/lib": {
+    data: "bench/fixtures/data.ts",
+    probe: "bench/fixtures/probe.ts",
+  },
+  "site/lib": { app: "site/app.ts" },
+}
+
 export async function buildPages(worker: string) {
-  for (const [outdir, entries] of Object.entries({
-    "bench/fixtures/lib": {
-      data: "bench/fixtures/data.ts",
-      probe: "bench/fixtures/probe.ts",
-    },
-    "site/lib": { app: "site/app.ts" },
-  })) {
+  for (const [outdir, entries] of Object.entries(pageEntries)) {
     await build({
       absWorkingDir: packageDir,
       entryPoints: {
