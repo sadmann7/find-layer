@@ -1,7 +1,8 @@
 "use client"
 
 import * as React from "react"
-import { Check, ChevronDown, Copy } from "lucide-react"
+import { Dialog } from "@base-ui/react/dialog"
+import { Check, Copy, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
   Select,
@@ -21,8 +22,8 @@ const frameworks = installPrompts.map(({ name }, index) => ({
 
 export function InstallPrompt({ isCompact = false }: { isCompact?: boolean }) {
   const [index, setIndex] = React.useState(0)
-  const [isOpen, setIsOpen] = React.useState(false)
-  const id = React.useId()
+  const [preview, setPreview] = React.useState<"view" | "copy" | null>(null)
+  const copyButton = React.useRef<HTMLButtonElement>(null)
   const prompt = installPrompts[index]
 
   return (
@@ -39,18 +40,16 @@ export function InstallPrompt({ isCompact = false }: { isCompact?: boolean }) {
           <h2 className="font-semibold tracking-tight">
             Install with an agent
           </h2>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="-me-2 text-fd-muted-foreground"
-            aria-expanded={isOpen}
-            aria-controls={id}
-            onClick={() => setIsOpen(!isOpen)}
+          <Dialog.Root
+            open={preview !== null}
+            onOpenChange={(open) => setPreview(open ? "view" : null)}
           >
-            {isOpen ? "Hide" : "View"} prompt
-            <ChevronDown className={isOpen ? "rotate-180" : ""} aria-hidden />
-          </Button>
+            <PromptPreview
+              prompt={prompt}
+              isManual={preview === "copy"}
+              copyButton={copyButton}
+            />
+          </Dialog.Root>
         </div>
       )}
       <div
@@ -89,25 +88,105 @@ export function InstallPrompt({ isCompact = false }: { isCompact?: boolean }) {
         <CopyPrompt
           key={prompt.name}
           text={prompt.text}
-          onError={() => setIsOpen(true)}
+          ref={copyButton}
+          onError={isCompact ? () => setPreview("copy") : undefined}
         />
       </div>
-      <p
-        id={id}
-        hidden={isCompact && !isOpen}
-        translate="no"
-        className={cn(
-          "text-sm leading-6 whitespace-pre-wrap wrap-anywhere select-all",
-          isCompact ? "mt-4" : "p-4",
-        )}
-      >
-        {prompt.text}
-      </p>
+      {!isCompact && (
+        <p
+          translate="no"
+          className="p-4 text-sm leading-6 whitespace-pre-wrap wrap-anywhere select-all"
+        >
+          {prompt.text}
+        </p>
+      )}
     </div>
   )
 }
 
-function CopyPrompt({ text, onError }: { text: string; onError: () => void }) {
+function PromptPreview({
+  prompt,
+  isManual,
+  copyButton,
+}: {
+  prompt: (typeof installPrompts)[number]
+  isManual: boolean
+  copyButton: React.RefObject<HTMLButtonElement | null>
+}) {
+  const field = React.useRef<HTMLTextAreaElement>(null)
+  return (
+    <>
+      <Dialog.Trigger
+        render={
+          <Button
+            variant="ghost"
+            size="sm"
+            className="-me-2 text-fd-muted-foreground"
+          />
+        }
+      >
+        View prompt
+      </Dialog.Trigger>
+      <Dialog.Portal>
+        <Dialog.Backdrop className="fixed inset-0 z-50 bg-black/45" />
+        <Dialog.Popup
+          initialFocus={isManual ? field : undefined}
+          finalFocus={isManual ? copyButton : undefined}
+          className="fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100dvh-2rem)] w-[min(36rem,100%-2rem)] -translate-1/2 flex-col gap-4 rounded-2xl border bg-background p-5 text-foreground shadow-xl"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <Dialog.Title className="font-semibold tracking-tight">
+              {prompt.name} install prompt
+            </Dialog.Title>
+            <Dialog.Close
+              aria-label="Close"
+              render={
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="-me-2 pointer-coarse:size-11"
+                />
+              }
+            >
+              <X aria-hidden />
+            </Dialog.Close>
+          </div>
+          <textarea
+            ref={field}
+            aria-label="Prompt"
+            translate="no"
+            readOnly
+            value={prompt.text}
+            rows={14}
+            onFocus={(event) => event.currentTarget.select()}
+            className="field-sizing-content min-h-0 w-full resize-none rounded-lg border bg-fd-card p-3 text-sm leading-6 wrap-anywhere outline-offset-2"
+          />
+          {isManual ? (
+            <Dialog.Description className="text-sm text-fd-muted-foreground">
+              Clipboard access is unavailable. Copy the selected prompt
+              manually.
+            </Dialog.Description>
+          ) : (
+            <CopyPrompt
+              text={prompt.text}
+              onError={() => field.current?.select()}
+            />
+          )}
+        </Dialog.Popup>
+      </Dialog.Portal>
+    </>
+  )
+}
+
+function CopyPrompt({
+  text,
+  onError,
+  ref,
+}: {
+  text: string
+  onError?: () => void
+  ref?: React.Ref<HTMLButtonElement>
+}) {
   const [status, setStatus] = React.useState("")
 
   React.useEffect(() => {
@@ -122,17 +201,18 @@ function CopyPrompt({ text, onError }: { text: string; onError: () => void }) {
       setStatus("Copied")
     } catch {
       setStatus("Copy manually")
-      onError()
+      onError?.()
     }
   }
 
   return (
     <Button
+      ref={ref}
       type="button"
       aria-live="polite"
       onClick={onCopy}
       size="lg"
-      className="min-w-32"
+      className="min-w-32 pointer-coarse:min-h-11"
     >
       {status === "Copied" ? (
         <Check size={15} aria-hidden />
