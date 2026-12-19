@@ -10,7 +10,7 @@ If you have any questions, feel free to reach out to [@sadmann17](https://x.com/
 - `packages/find-layer/src`: the library. `core` holds the text layer, `search` holds app search and its worker, and `adapters` connects virtualizers. Each framework has its own folder.
 - `packages/config`: shared TypeScript settings for the library and docs.
 - `packages/find-layer/test/unit`: unit tests that run in headless Chromium and Firefox.
-- `packages/find-layer/test/types`: type tests for the README's examples.
+- `packages/find-layer/test/types`: type tests for the integration examples.
 - `packages/find-layer/test/find`: the harness that drives the browser's real find bar.
 - `packages/find-layer/site`: the test page.
 - `packages/find-layer/bench`: benchmark scripts and the pages they load in `fixtures/`.
@@ -51,7 +51,6 @@ Edit the guides in `apps/docs/content/docs`.
 
 ### Build and open the test page
 
-The test and benchmark paths in the package README are relative to `packages/find-layer`.
 From the workspace root, run the following commands.
 
 ```shell
