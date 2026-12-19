@@ -199,10 +199,10 @@ Each adapter is a few dozen lines that map a virtualizer's positions and scroll 
 | `find-layer/virtua` | virtua 0.56 (React, Vue, Svelte, Solid, Angular) | `createVirtuaTextLayer(handle, options)`. Reads `getItemOffset`/`getItemSize`. Call `layer.measure()` from virtua's `onResize`. |
 | `find-layer/react-window` | react-window 2 | `createReactWindowTextLayer(listApi, options)`. The list element is both scroller and container. |
 | `find-layer/react` | React 18+ | `useTextLayer`, `useTanstackTextLayer`, `useVirtuaTextLayer`, `useReactWindowTextLayer`. Returns the layer or `null`. |
-| [`find-layer/vue`](https://find-layer.vercel.app/docs/vue) | Vue `^3.5.47` | `useTextLayer`, `useTanstackTextLayer`, `useVirtuaTextLayer`. Pass refs or getters. Read the layer with `layer.value`. |
-| [`find-layer/svelte`](https://find-layer.vercel.app/docs/svelte) | Svelte `^5.61.1` | `createTextLayer`, `createTanstackTextLayer`, `createVirtuaTextLayer`. Pass getters and the TanStack store. Read the layer with `$layer`. |
-| [`find-layer/solid`](https://find-layer.vercel.app/docs/solid) | Solid `^1.9.21` or `^2.0.5` | `createTextLayer`, `createTanstackTextLayer`, `createVirtuaTextLayer`. Read the layer with `layer()`. TanStack Virtual 3.14 uses Solid 1. virtua 0.56 uses Solid 2. |
-| [`find-layer/angular`](https://find-layer.vercel.app/docs/angular) | Angular `^22.3.4` | `injectTextLayer`, `injectTanstackTextLayer`, `injectVirtuaTextLayer`. Pass signal queries in a component field initializer. Read the layer with `layer()`. |
+| [`find-layer/vue`](https://find-layer.vercel.app/docs/vue) | Vue `^3.5.0` | `useTextLayer`, `useTanstackTextLayer`, `useVirtuaTextLayer`. Pass refs or getters. Read the layer with `layer.value`. |
+| [`find-layer/svelte`](https://find-layer.vercel.app/docs/svelte) | Svelte `^5.61.0` | `createTextLayer`, `createTanstackTextLayer`, `createVirtuaTextLayer`. Pass getters and the TanStack store. Read the layer with `$layer`. |
+| [`find-layer/solid`](https://find-layer.vercel.app/docs/solid) | Solid `^1.9.0` or `^2.0.0` | `createTextLayer`, `createTanstackTextLayer`, `createVirtuaTextLayer`. Read the layer with `layer()`. TanStack Virtual 3.14 uses Solid 1. virtua 0.56 uses Solid 2. |
+| [`find-layer/angular`](https://find-layer.vercel.app/docs/angular) | Angular `^22.0.0` | `injectTextLayer`, `injectTanstackTextLayer`, `injectVirtuaTextLayer`. Pass signal queries in a component field initializer. Read the layer with `layer()`. |
 
 Each framework binding builds one layer on mount and destroys it on unmount. It follows the count and reads the latest `getText`. Call `layer.update(i)` after editing a row. Call `insert` or `remove` for middle edits before the binding applies the new count. Change columns with `layer.setColumns` and remount for other options.
 
