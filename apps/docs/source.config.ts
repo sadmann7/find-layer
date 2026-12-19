@@ -10,6 +10,8 @@ export const { docs, meta } = defineDocs({
   },
 })
 
+const packageManager = "package-manager"
+
 // Keep the original pnpm commands in the Markdown shipped with the package.
 function remarkInstallBlocks(): ReturnType<typeof remarkNpm> {
   return (tree) => {
@@ -22,9 +24,50 @@ function remarkInstallBlocks(): ReturnType<typeof remarkNpm> {
   }
 }
 
+// Give each alternative its own copy button while sharing the package manager tabs.
+function remarkInstallAlternatives(): ReturnType<typeof remarkNpm> {
+  return (tree) => {
+    for (const group of tree.children) {
+      if (
+        group.type !== "mdxJsxFlowElement" ||
+        group.name !== "CodeBlockTabs" ||
+        !group.attributes.some(
+          (attr) =>
+            attr.type === "mdxJsxAttribute" &&
+            attr.name === "groupId" &&
+            attr.value === packageManager,
+        )
+      )
+        continue
+      for (const tab of group.children) {
+        if (tab.type !== "mdxJsxFlowElement" || tab.name !== "CodeBlockTab")
+          continue
+        const [block] = tab.children
+        if (block?.type !== "code") continue
+        const commands = block.value
+          .split(/^# (?:or|Solid [12])\n/m)
+          .filter(Boolean)
+        if (commands.length !== 2) continue
+        const labels = block.value.startsWith("# Solid")
+          ? ["Solid 1", "Solid 2"]
+          : ["TanStack Virtual", "virtua"]
+        tab.children = commands.map((command, index) => ({
+          ...block,
+          value: command.trim(),
+          meta: `title="${labels[index]}"`,
+        }))
+      }
+    }
+  }
+}
+
 export default defineConfig({
   mdxOptions: {
-    remarkPlugins: (plugins) => [remarkInstallBlocks, ...plugins],
-    remarkNpmOptions: { persist: { id: "package-manager" } },
+    remarkPlugins: (plugins) => [
+      remarkInstallBlocks,
+      ...plugins,
+      remarkInstallAlternatives,
+    ],
+    remarkNpmOptions: { persist: { id: packageManager } },
   },
 })

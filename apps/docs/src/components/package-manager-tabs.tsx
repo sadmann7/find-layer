@@ -54,7 +54,7 @@ export function PackageManagerTabs(
       <CodeBlockTabs
         className={
           isInstall
-            ? "not-prose overflow-hidden [&_figure_button]:after:absolute [&_figure_button]:after:-inset-2.5 [&_figure]:m-0 [&_figure]:rounded-none [&_figure]:border-0 [&_figure]:border-t [&_figure]:bg-fd-card"
+            ? "not-prose overflow-hidden [&_figure_button]:after:absolute [&_figure_button]:after:-inset-2.5 [&_figure]:m-0 [&_figure]:rounded-none [&_figure]:border-0 [&_figure]:border-t [&_figure]:bg-fd-card [&_pre]:w-full [&_pre]:whitespace-pre-wrap [&_pre]:wrap-anywhere"
             : undefined
         }
         {...props}
