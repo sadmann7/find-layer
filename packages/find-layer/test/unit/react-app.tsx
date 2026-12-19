@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from "react"
+import React, { useEffect, useRef, useState } from "react"
 import { createRoot } from "react-dom/client"
 import { useVirtualizer } from "@tanstack/react-virtual"
-import { useTanstackTextLayer } from "../../src/react/index.ts"
+import { useTanstackTextLayer, useTextLayer } from "../../src/react/index.ts"
 
 const ROW = 20
 
@@ -70,4 +70,35 @@ function App() {
   )
 }
 
-createRoot(document.getElementById("root")!).render(<App />)
+function DelayedList() {
+  const containerRef = useRef<HTMLDivElement>(null)
+  useTextLayer({
+    containerRef,
+    scrollRef: "window",
+    count: 1,
+    getText: () => "ready",
+  })
+  useEffect(() => {
+    const { dataset } = document.body
+    dataset.commits = String(Number(dataset.commits ?? 0) + 1)
+  })
+  return <Results containerRef={containerRef} />
+}
+
+function Results({
+  containerRef,
+}: {
+  containerRef: React.RefObject<HTMLDivElement | null>
+}) {
+  const [mounted, setMounted] = useState(false)
+  return mounted ? (
+    <div ref={containerRef} />
+  ) : (
+    <button onClick={() => setMounted(true)}>Mount list</button>
+  )
+}
+
+const host = document.getElementById("root")!
+const root =
+  location.search === "?shadow" ? host.attachShadow({ mode: "open" }) : host
+createRoot(root).render(location.search ? <DelayedList /> : <App />)

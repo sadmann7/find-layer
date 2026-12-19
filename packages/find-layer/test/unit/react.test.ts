@@ -60,6 +60,42 @@ for (const [name, type] of [
     page.on("pageerror", (e) => errors.push(e.message))
     t.after(() => browser.close())
 
+    for (const mode of ["delayed", "shadow"])
+      await t.test(
+        `a missing ref waits without rerendering (${mode})`,
+        async () => {
+          await page.goto(`${base}bench/tmp/react-test/index.html?${mode}`)
+          await page.waitForFunction(() => document.body.dataset.commits)
+          const commits = await page.evaluate(async () => {
+            for (let i = 0; i < 8; i++)
+              await new Promise<number>((resolve) =>
+                requestAnimationFrame(resolve),
+              )
+            return Number(document.body.dataset.commits)
+          })
+          assert.equal(commits, 1)
+          await page.getByRole("button", { name: "Mount list" }).click()
+          await page.waitForSelector(".fl-layer", { timeout: 3000 })
+          assert.deepEqual(await page.locator(".fl-layer").allTextContents(), [
+            "ready",
+          ])
+        },
+      )
+
+    await t.test(
+      "react-window can supply its element a render later",
+      async () => {
+        await page.goto(`${base}site/index.html?n=10000&list=react-window`)
+        await page.waitForFunction(() => window.__test?.layer, undefined, {
+          timeout: 5000,
+        })
+        assert.equal(
+          await page.evaluate(() => window.__test.layer.count),
+          10000,
+        )
+      },
+    )
+
     await t.test("rows that arrive after mount are in the layer", async () => {
       await page.addInitScript(slowScheduler)
       for (let load = 0; load < 3; load++) {
