@@ -125,10 +125,8 @@ for (const id of names) {
     }
     if (id === "deep") {
       shots.push(capture(path.join(outDir, `${id}-0.png`)))
-      if (isChrome) {
-        const s = await page.evaluate(() => window.__test.state())
-        entry.steps.push({ expected: s.expected[0], reached: s.obs[0]?.row, via: s.obs[0]?.via, inView: s.obs[0]?.inView })
-      }
+      const s = await page.evaluate(() => window.__test.state())
+      entry.steps.push({ expected: s.expected[0], reached: s.obs[0]?.row, via: s.obs[0]?.via, inView: s.obs[0]?.inView })
     }
     if (id === "many") {
       // JUMP_DELAY waits after the last step, so find's own background work
@@ -140,10 +138,26 @@ for (const id of names) {
     await page.evaluate(() => window.__test.finish())
     const final = await page.evaluate(() => window.__test.state())
     entry.verdict = final.verdict
+    if (list === "shadow" || list === "lit") {
+      const { layout, reveals } = await page.evaluate(() => {
+        const { layer, events } = window.__test
+        const group = layer.element.querySelector(".fl-group:not(.fl-ruler)")
+        return {
+          layout: [getComputedStyle(layer.element).position, getComputedStyle(group).whiteSpace],
+          reveals: events.filter((e) => e.kind === "beforematch"),
+        }
+      })
+      entry.layout = layout
+      entry.reveals = reveals
+      if (layout[0] !== "absolute" || layout[1] !== "pre") entry.verdict = "fail"
+      if (!entry.reveals.some((e) => e.hidden === "until-found")) entry.verdict = "fail"
+      if (isChrome && entry.steps.some((s) => s.keys && s.pixel !== s.expected)) entry.verdict = "fail"
+      console.log(browserName, id, "layout:", layout.join(" "), "beforematch:", reveals.length)
+    }
     entry.obs = final.obs
     entry.baselineJumps = final.baselineJumps
     if (shots.length) stackBars(browserName, shots, path.join(outDir, `${id}-bars.png`))
-    console.log(`${browserName} ${id}: ${final.verdict.toUpperCase()}${entry.jumps ? " jumps " + entry.jumps.jumps.join(",") + " ms (before search " + final.baselineJumps?.jumps.join(",") + ")" : ""}`)
+    console.log(`${browserName} ${id}: ${entry.verdict.toUpperCase()}${entry.jumps ? " jumps " + entry.jumps.jumps.join(",") + " ms (before search " + final.baselineJumps?.jumps.join(",") + ")" : ""}`)
   } catch (error) {
     entry.verdict = "error"
     entry.error = String(error)

@@ -11,6 +11,7 @@
     "svelte",
     "solid",
     "angular",
+    "web-components",
     "---Search---",
     "app-search",
     "worker",

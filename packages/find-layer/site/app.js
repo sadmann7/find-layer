@@ -177,9 +177,19 @@ const onReveal = (d) => log("onReveal", { row: d.row, group: d.groupStart })
 const scrollToRow = SELF_SCROLL ? undefined : (row) => log("self-scroll-skipped", { row })
 const t0 = performance.now()
 let list
-if (LIST === "own") {
-  const track = $("track")
-  const deco = $("deco")
+if (LIST === "shadow" || LIST === "lit") {
+  const wrapper = document.createElement("div")
+  host.before(wrapper)
+  const root = wrapper.attachShadow({ mode: "open" })
+  // The scroller needs its height before the layer reads the viewport.
+  const style = document.createElement("style")
+  const sheet = document.querySelector('link[rel="stylesheet"]').sheet
+  style.textContent = Array.from(sheet.cssRules, (rule) => rule.cssText).join("\n")
+  root.append(style, host)
+}
+if (LIST === "own" || LIST === "shadow") {
+  const track = host.querySelector("#track")
+  const deco = host.querySelector("#deco")
   track.style.height = rows.length * ROW + "px"
   const layer = createTextLayer({
     container: track,
@@ -226,7 +236,7 @@ if (LIST === "own") {
 } else {
   host.replaceChildren()
   const [framework, adapter] = LIST.split("-")
-  const entry = { vue: "vue", svelte: "svelte", solid: adapter === "virtua" ? "solid-virtua" : "solid-tanstack", angular: "angular" }[framework]
+  const entry = { lit: "lit", vue: "vue", svelte: "svelte", solid: adapter === "virtua" ? "solid-virtua" : "solid-tanstack", angular: "angular" }[framework]
   const { mountList } = await import(`./lib/${entry || "lists"}.js`)
   list = await mountList(entry ? adapter : LIST, host, { count: rows.length, getText, ROW, columns, onReveal, scrollToRow, split: SPLIT })
 }
@@ -253,7 +263,10 @@ const startFind = (why) => {
 }
 addEventListener("keydown", (e) => { if ((e.metaKey || e.ctrlKey) && (e.key === "f" || e.key === "g")) startFind("key") }, true)
 addEventListener("blur", () => startFind("blur"))
-document.addEventListener("beforematch", () => startFind("beforematch"), true)
+layer.element.addEventListener("beforematch", (event) => {
+  log("beforematch", { hidden: event.target.getAttribute("hidden"), composed: event.composed })
+  startFind("beforematch")
+}, true)
 document.addEventListener("selectionchange", () => { if (layer.rowOfSelection() !== undefined && !isAppSelection(getSelection())) startFind("selection") })
 if (TRACE) traceSafari({ layer, scroller, rowHeight: ROW, log, selfScroll: SELF_SCROLL })
 

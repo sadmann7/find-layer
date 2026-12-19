@@ -28,6 +28,7 @@ export async function buildLists() {
     ...options,
     entryPoints: {
       lists: "site/src/lists.jsx",
+      lit: "site/src/lit.js",
       vue: "site/src/vue.js",
       svelte: "site/src/svelte.js",
       "solid-virtua": "site/src/solid-virtua.js",

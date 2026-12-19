@@ -109,7 +109,7 @@ stays offscreen. The default centers the row.
 | `split`        | `"view"` | Use `"all"` to split every row up front. This uses more memory and avoids cuts while scrolling. |
 | `merge`        | `"lazy"` | Join hidden blocks at idle time. Use `"eager"` to join sooner or `"never"` to keep the cuts.    |
 | `maxSplitRows` | `1500`   | Rows to keep split before lazy merging starts.                                                  |
-| `injectStyles` | `true`   | Add base styles to the document. With `false`, include the exported `textLayerCss` yourself.    |
+| `injectStyles` | `true`   | Style the document or shadow root. With `false`, include the exported `textLayerCss` yourself.  |
 | `ariaHidden`   | `false`  | Hide the layer from assistive technology when your rows already provide accessible labels.      |
 
 `layer.element` is the layer’s root. `layer.count` is the current row count.

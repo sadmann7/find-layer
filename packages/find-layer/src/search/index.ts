@@ -386,8 +386,9 @@ export function createAppSearch(options: AppSearchOptions): AppSearch {
  * Cmd+F or Ctrl+F keydown, or find revealing hidden text. The page never sees
  * the query. Menu and mobile find send no keydown, so this is a hint only.
  */
-export function onFindHint(target: Document, callback: (reason: "shortcut" | "reveal") => void): () => void {
-  const key = (e: KeyboardEvent) => {
+export function onFindHint(target: Document | ShadowRoot, callback: (reason: "shortcut" | "reveal") => void): () => void {
+  const key = (event: Event) => {
+    const e = event as KeyboardEvent
     if ((e.metaKey || e.ctrlKey) && !e.altKey && (e.key === "f" || e.key === "F")) callback("shortcut")
   }
   const reveal = () => callback("reveal")

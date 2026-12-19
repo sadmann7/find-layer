@@ -1,0 +1,131 @@
+---
+title: Web components
+description: Make a list searchable inside a shadow root, with or without Lit.
+---
+
+## Plain custom element
+
+Create the layer after putting its container in the shadow root. The layer
+adds its base styles once per root. Roots in the same document share a
+constructed stylesheet where supported. Otherwise each root gets a
+`<style>` element. Preserve the layer’s sheet if you replace
+`adoptedStyleSheets` to change themes. To manage styles yourself, set
+`injectStyles: false` and include the exported `textLayerCss` in the same root.
+
+```js
+import { createTextLayer } from "find-layer"
+
+class InvoiceList extends HTMLElement {
+  root = this.attachShadow({ mode: "open" })
+  viewport = document.createElement("div")
+
+  connectedCallback() {
+    this.viewport.style.cssText =
+      "position: relative; height: 320px; overflow: auto"
+    this.root.append(this.viewport)
+    this.layer = createTextLayer({
+      container: this.viewport,
+      scrollElement: this.viewport,
+      count: 100_000,
+      rowHeight: 32,
+      getText: (i) => `Invoice ${i + 1}`,
+    })
+  }
+
+  disconnectedCallback() {
+    this.layer.destroy()
+  }
+}
+
+customElements.define("invoice-list", InvoiceList)
+```
+
+Add `<invoice-list></invoice-list>` to the page and search for `Invoice 82543`.
+If your list draws backgrounds or controls, keep drawing them under the layer.
+Render each searchable value only once.
+
+## Lit virtualizer
+
+```sh
+pnpm add find-layer lit @lit-labs/virtualizer
+```
+
+Let the outer element scroll and leave the `scroller` attribute off
+`<lit-virtualizer>`. Lit measures its children as rows, so put the layer
+beside the virtualizer in a positioned track. Give the track its full height
+before Lit measures the first row. This keeps the initial layout stable
+when a text fragment opens the list far from the top.
+
+```js
+import { html, LitElement } from "lit"
+import "@lit-labs/virtualizer"
+import { createLitTextLayer } from "find-layer/lit-virtualizer"
+
+class OrderList extends LitElement {
+  rows = Array.from({ length: 100_000 }, (_, i) => `Order ${i + 1}`)
+
+  render() {
+    return html`
+      <div style="height: 320px; overflow: auto">
+        <div style="position: relative; height: ${this.rows.length * 32}px">
+          <lit-virtualizer
+            .items=${this.rows}
+            .renderItem=${() => html`<div style="height: 32px"></div>`}
+          ></lit-virtualizer>
+        </div>
+      </div>
+    `
+  }
+
+  async connectedCallback() {
+    super.connectedCallback()
+    await this.updateComplete
+    if (!this.isConnected || this.adapter) return
+    const list = this.renderRoot.querySelector("lit-virtualizer")
+    const track = list.parentElement
+    this.adapter = createLitTextLayer(list, {
+      container: track,
+      scrollElement: track.parentElement,
+      rowHeight: 32,
+      getText: (i) => this.rows[i],
+    })
+  }
+
+  disconnectedCallback() {
+    super.disconnectedCallback()
+    this.adapter?.destroy()
+    this.adapter = undefined
+  }
+}
+
+customElements.define("order-list", OrderList)
+```
+
+The adapter reads `list.items.length` and calls
+`list.element(index)?.scrollIntoView({ block: "center" })` when a revealed
+selection stays offscreen. For a rendered row, Lit can also scroll the page.
+Pass `scrollToRow` to control which element scrolls. For variable heights, supply both
+[`getRowStart` and `getRowSize`](/docs/core#size-rows-and-columns).
+
+Call `adapter.refresh()` after Lit receives a new item count or row sizes
+change. Call `adapter.layer.update(i)` after an edit. For middle inserts and
+removals, call `adapter.layer.insert(i, n)` or `adapter.layer.remove(i, n)`
+before refreshing. Use `adapter.layer.reset()` after reordering.
+
+## App search
+
+Pass the layer to [app search](/docs/app-search) to continue from its current
+match in the browser. Use `onFindHint(shadowRoot, callback)` from
+`find-layer/search` for shortcuts and reveals inside the root. Call the
+returned cleanup function on disconnect.
+
+## What was tested
+
+On Linux, Chromium 160.0.8195.19 and Firefox 162.0 followed text fragments
+into open shadow roots. Both fired `beforematch` inside the root. A listener
+on `document` missed that event. The Lit list used Lit 3.3.3 and
+`@lit-labs/virtualizer` 2.1.1.
+
+In Firefox 162.0, Lit sometimes scrolled back toward the top after a text
+fragment reached the right row. Setting the track height up front kept the
+match in view with 10,000 and 100,000 rows. Safari and iOS weren’t tested.
