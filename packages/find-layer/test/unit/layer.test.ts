@@ -185,6 +185,7 @@ for (const [name, type] of engines) {
 
     await context.test(
       "a hidden row can regain its column spacers",
+      columnsOff,
       async () => {
         await open(page, "?apple", { merge: "never" })
         const left = await page.evaluate(() => {
