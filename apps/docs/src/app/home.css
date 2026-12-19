@@ -1,6 +1,10 @@
 .home {
   --line: var(--color-fd-border);
-  --subtle: var(--color-fd-muted-foreground);
+  --subtle: color-mix(
+    in srgb,
+    var(--color-fd-muted-foreground) 84%,
+    var(--color-fd-foreground)
+  );
   --panel: var(--color-fd-card);
   --highlight: color-mix(in srgb, #ffd24c 14%, var(--color-fd-background));
   --accent-line: color-mix(in srgb, #d9a313 44%, var(--line));
@@ -277,7 +281,13 @@
     monospace;
 }
 
-.home :is(.viewport, [role="tab"], .fd-scroll-container):focus-visible {
+.home
+  :is(
+    .viewport,
+    [role="tab"],
+    [role="tabpanel"],
+    .fd-scroll-container
+  ):focus-visible {
   outline-offset: -2px;
 }
 .track {
