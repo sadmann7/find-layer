@@ -277,6 +277,7 @@ export function createAppSearch(options: AppSearchOptions): AppSearch {
   const { source, scrollToRow, layer, onChange, recountDelay = 300 } = options
   const opts: SearchOptions = { matchCase: options.matchCase }
   let controller = new AbortController()
+  let navigation: Promise<void> | undefined
   let recountTimer: ReturnType<typeof setTimeout> | undefined
   const state: AppSearchState = { query: "", count: 0, done: true, scanned: 0, total: 0, index: -1, match: undefined, stale: false }
   const emit = () => onChange?.({ ...state })
@@ -291,61 +292,86 @@ export function createAppSearch(options: AppSearchOptions): AppSearch {
       })
     : undefined
 
-  async function find(query: string) {
+  function cancel() {
+    clearTimeout(recountTimer)
     controller.abort()
+    navigation = undefined
+  }
+
+  async function run(query: string, restore?: SearchMatch) {
+    cancel()
     controller = new AbortController()
     const signal = controller.signal
     Object.assign(state, { query, count: 0, done: !query, scanned: 0, index: -1, match: undefined, stale: false })
     emit()
-    if (!query) return
+    if (!query || signal.aborted) return
     try {
       await source.count(query, opts, (p) => {
+        if (signal.aborted) return
         Object.assign(state, { count: p.count, scanned: p.scanned, total: p.total, done: p.done })
         emit()
       }, signal)
+      if (!restore || signal.aborted || navigation || !state.count) return
+      const before = await source.indexAtRow(query, opts, restore.row, signal)
+      if (signal.aborted || navigation) return
+      const index = Math.min(before, state.count - 1)
+      const match = await source.at(query, opts, index, signal)
+      if (signal.aborted || navigation) return
+      Object.assign(state, { index, match })
+      emit()
     } catch (error) {
       if (!signal.aborted) throw error
     }
   }
 
-  async function goTo(index: number) {
-    if (!state.query || !state.count) return undefined
-    const n = ((index % state.count) + state.count) % state.count
-    const signal = controller.signal
-    const match = await source.at(state.query, opts, n, signal)
-    if (signal.aborted) return undefined
-    state.index = n
-    state.match = match
-    emit()
-    if (match) {
-      await scrollToRow(match.row)
-      layer?.select(match.row, match.cell, match.start, match.end)
-    }
-    return match
+  function find(query: string) {
+    return run(query)
   }
 
-  async function step(forward: boolean) {
-    if (state.index < 0) {
-      const row = layer?.rowOfSelection()
-      if (row !== undefined) {
-        const before = await source.indexAtRow(state.query, opts, row + (forward ? 1 : 0), controller.signal)
-        return goTo(forward ? before : before - 1)
+  function navigate(target: number | "next" | "prev") {
+    const { query } = state
+    const { signal } = controller
+    if (!query || !state.count || signal.aborted) return Promise.resolve(undefined)
+    const result = (navigation ?? Promise.resolve()).then(async () => {
+      if (signal.aborted) return
+      try {
+        let index: number
+        if (typeof target === "number") index = target
+        else if (state.index >= 0) index = state.index + (target === "next" ? 1 : -1)
+        else {
+          const row = layer?.rowOfSelection()
+          const forward = target === "next"
+          const before = row === undefined ? 0 : await source.indexAtRow(query, opts, row + (forward ? 1 : 0), signal)
+          if (signal.aborted) return
+          index = forward ? before : before - 1
+        }
+        index = ((index % state.count) + state.count) % state.count
+        const match = await source.at(query, opts, index, signal)
+        if (signal.aborted) return
+        Object.assign(state, { index, match })
+        emit()
+        if (match && !signal.aborted) {
+          await scrollToRow(match.row)
+          if (signal.aborted) return
+          layer?.select(match.row, match.cell, match.start, match.end)
+        }
+        return match
+      } catch (error) {
+        if (!signal.aborted) throw error
       }
-      return goTo(forward ? 0 : -1)
-    }
-    return goTo(state.index + (forward ? 1 : -1))
+    })
+    navigation = result.then(() => {}, () => {})
+    return result
   }
 
   async function recount() {
-    const { query, match } = state
-    if (!query) return
-    await find(query)
-    if (match) {
-      const index = await source.indexAtRow(query, opts, match.row, controller.signal)
-      state.index = Math.min(index, state.count - 1)
-      state.match = state.index >= 0 ? await source.at(query, opts, state.index, controller.signal) : undefined
-      emit()
-    }
+    const { signal } = controller
+    let pending: Promise<void> | undefined
+    do {
+      pending = navigation
+      await pending
+    } while (!signal.aborted && pending !== navigation)
+    if (!signal.aborted) await run(state.query, state.match)
   }
 
   return {
@@ -354,15 +380,15 @@ export function createAppSearch(options: AppSearchOptions): AppSearch {
     },
     find,
     search: find,
-    next: () => step(true),
-    prev: () => step(false),
-    goTo,
+    next: () => navigate("next"),
+    prev: () => navigate("prev"),
+    goTo: navigate,
     invalidate() {
       if (!state.query) return
       state.stale = true
-      emit()
       clearTimeout(recountTimer)
       recountTimer = setTimeout(() => void recount().catch(() => {}), recountDelay)
+      emit()
     },
     toParams() {
       const p = new URLSearchParams()
@@ -371,13 +397,12 @@ export function createAppSearch(options: AppSearchOptions): AppSearch {
       return p
     },
     clear() {
-      controller.abort()
+      cancel()
       Object.assign(state, { query: "", count: 0, done: true, scanned: 0, index: -1, match: undefined, stale: false })
       emit()
     },
     destroy() {
-      controller.abort()
-      clearTimeout(recountTimer)
+      cancel()
       stopHint?.()
       source.destroy?.()
     },
