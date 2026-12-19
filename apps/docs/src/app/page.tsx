@@ -4,8 +4,7 @@ import { ArrowUpRight, ArrowRight } from "lucide-react"
 import { Brand, repository } from "@/components/brand"
 import { Comparison, ThemeToggle } from "@/components/comparison"
 import { InstallPrompt } from "@/components/install-prompt"
-import { buttonVariants } from "@/components/ui/button"
-import { cn } from "@/lib/utils"
+import { InstallCommand } from "@/components/package-manager-tabs"
 import "./home.css"
 
 export default function Home() {
@@ -16,6 +15,9 @@ export default function Home() {
           className="wrap flex h-16 items-center gap-6 text-sm font-medium"
           aria-label="Main"
         >
+          <a className="skip-link" href="#main">
+            Skip to content
+          </a>
           <Link href="/" className="me-auto flex">
             <Brand />
           </Link>
@@ -26,44 +28,29 @@ export default function Home() {
           <ThemeToggle />
         </nav>
       </header>
-      <main className="wrap">
-        <h1>Find across 100,000 rows</h1>
-        <Comparison>
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-3 text-[13px] font-medium sm:gap-x-6 sm:text-sm">
-            <Link
-              href="/docs"
-              className={cn(
-                buttonVariants({ size: "lg" }),
-                "h-10 gap-3 px-3 text-[13px] sm:px-4 sm:text-sm",
-              )}
-            >
-              Get started <ArrowRight size={16} aria-hidden />
-            </Link>
-            <Link
-              className="text-fd-muted-foreground hover:text-fd-foreground"
-              href="/docs/core"
-            >
-              Core API
-            </Link>
-            <Link
-              className="text-fd-muted-foreground hover:text-fd-foreground"
-              href="/docs/browser-support"
-            >
-              Browser support
-            </Link>
+      <main id="main" className="wrap">
+        <div className="intro">
+          <div>
+            <h1>Browser Find for virtual lists</h1>
+            <p className="lead">
+              Virtual lists only render the rows you see.{" "}
+              <span translate="no">find-layer</span> is a JavaScript library
+              that lets your browser search every row, even the ones offscreen.
+            </p>
+            <div className="guides">
+              <Link href="/docs">
+                Get started <ArrowRight size={16} aria-hidden />
+              </Link>
+              <Link href="/docs/core">Core API</Link>
+              <Link href="/docs/browser-support">Browser support</Link>
+            </div>
           </div>
-        </Comparison>
-        <section className="mt-12 max-w-3xl border-t pt-8">
-          <h2 className="text-2xl font-semibold tracking-tight">Install</h2>
-          <p className="mt-2 text-fd-muted-foreground">
-            Pick your framework, then copy this prompt into your agent.
-          </p>
-          <InstallPrompt />
-          <p className="text-sm text-fd-muted-foreground">
-            Or install it yourself:{" "}
-            <code className="text-fd-foreground">npm install find-layer</code>
-          </p>
-        </section>
+          <section className="install">
+            <InstallPrompt isCompact />
+            <InstallCommand />
+          </section>
+        </div>
+        <Comparison />
       </main>
     </div>
   )
