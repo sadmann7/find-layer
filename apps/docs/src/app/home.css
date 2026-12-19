@@ -13,17 +13,6 @@
   color: var(--subtle);
 }
 
-.theme {
-  padding: 8px;
-  margin-inline: -8px;
-  border-radius: 7px;
-}
-
-.theme:hover,
-.reset button:hover {
-  background: var(--color-fd-muted);
-}
-
 .home main {
   padding-block: clamp(40px, 8vh, 94px) 40px;
 }
@@ -62,26 +51,6 @@
   border: 1px solid var(--line);
   border-radius: 5px;
   font: 500 13px var(--font-geist-sans);
-}
-
-.term {
-  display: inline-flex;
-  align-items: center;
-  vertical-align: middle;
-  gap: 7px;
-  border-radius: 5px;
-  background: #ffdf77;
-  color: #261b03;
-  padding: 3px 8px;
-  margin-left: 2px;
-}
-
-.term:hover {
-  background: #ffd24c;
-}
-.term canvas {
-  width: 77px;
-  height: 20px;
 }
 
 .comparison {
@@ -211,17 +180,6 @@
   margin-top: 22px;
 }
 
-.reset button {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--subtle);
-  font-size: 13px;
-  padding: 6px 8px;
-  margin-right: -8px;
-  border-radius: 6px;
-}
-
 @container (max-width: 415px) {
   .list-heading,
   .range,
@@ -286,8 +244,5 @@
     align-items: flex-start;
     gap: 10px;
     margin-top: 6px;
-  }
-  .reset button {
-    align-self: flex-end;
   }
 }

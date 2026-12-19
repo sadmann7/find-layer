@@ -4,6 +4,7 @@ import * as React from "react"
 import { useTheme } from "next-themes"
 import { Check, Copy, Moon, RotateCcw, Sun } from "lucide-react"
 import { createTextLayer } from "find-layer"
+import { Button } from "@/components/ui/button"
 import {
   makeRows,
   plantedTokens,
@@ -18,15 +19,17 @@ const format = new Intl.NumberFormat("en-US")
 export function ThemeToggle() {
   const { resolvedTheme, setTheme } = useTheme()
   return (
-    <button
+    <Button
       type="button"
       aria-label="Toggle color theme"
-      className="theme"
+      variant="ghost"
+      size="icon"
+      className="-me-2 [&_svg]:size-[18px]"
       onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}
     >
       <Sun size={18} className="dark:hidden" aria-hidden />
       <Moon size={18} className="hidden dark:block" aria-hidden />
-    </button>
+    </Button>
   )
 }
 
@@ -59,19 +62,27 @@ function SearchTerm() {
 
   return (
     <>
-      <button
+      <Button
         type="button"
-        className="term"
+        variant="ghost"
+        size="sm"
+        className="ms-0.5 h-auto gap-[7px] rounded-[5px] bg-[#ffdf77] px-2 py-[3px] align-middle text-[#261b03] hover:bg-[#ffd24c] hover:text-[#261b03] dark:hover:bg-[#ffd24c] [&_svg]:size-3.5"
         aria-label={`Copy search term ${term}`}
         onClick={onCopy}
       >
-        <canvas ref={canvas} aria-hidden width={154} height={40} />
+        <canvas
+          className="h-5 w-[77px]"
+          ref={canvas}
+          aria-hidden
+          width={154}
+          height={40}
+        />
         {status === "Copied" ? (
           <Check size={14} aria-hidden />
         ) : (
           <Copy size={14} aria-hidden />
         )}
-      </button>
+      </Button>
       <span
         role="status"
         className={status === "Copied" ? "sr-only" : "text-sm"}
@@ -136,10 +147,16 @@ export function Comparison({ children }: { children: React.ReactNode }) {
       </div>
       <div className="reset">
         {children}
-        <button type="button" onClick={onReset}>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="-me-2 text-[13px] text-fd-muted-foreground max-[820px]:self-end"
+          onClick={onReset}
+        >
           <RotateCcw size={14} aria-hidden />
           Reset lists
-        </button>
+        </Button>
       </div>
     </>
   )
