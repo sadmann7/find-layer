@@ -1,0 +1,111 @@
+---
+title: Angular
+description: Use signal queries to mount a text layer after Angular renders the list.
+---
+
+## Install
+
+Use Angular 22 or later in the 22.x series. Install the package for your list.
+
+```sh
+pnpm add find-layer @tanstack/angular-virtual
+# or
+pnpm add find-layer virtua
+```
+
+Call the binding in a component field initializer or constructor. It returns
+a read-only signal that starts at `null`. The layer mounts once after render.
+`DestroyRef` removes it when Angular destroys the component.
+
+## TanStack Virtual
+
+Pass the result of `injectVirtualizer` and the track query directly.
+The layer draws the names and reads the row count from the virtualizer.
+
+```ts
+import { Component, type ElementRef, input, viewChild } from "@angular/core"
+import { injectVirtualizer } from "@tanstack/angular-virtual"
+import { injectTanstackTextLayer } from "find-layer/angular"
+
+@Component({
+  selector: "app-names",
+  template: `
+    <div #viewport style="height: 360px; overflow: auto">
+      <div
+        #track
+        style="position: relative"
+        [style.height.px]="list.getTotalSize()"
+      ></div>
+    </div>
+  `,
+})
+export class Names {
+  rows = input.required<string[]>()
+  viewport = viewChild<ElementRef<HTMLDivElement>>("viewport")
+  track = viewChild<ElementRef<HTMLDivElement>>("track")
+  list = injectVirtualizer(() => ({
+    count: this.rows().length,
+    scrollElement: this.viewport(),
+    estimateSize: () => 32,
+  }))
+  layer = injectTanstackTextLayer(this.list, {
+    container: this.track,
+    getText: (i) => this.rows()[i],
+    rowHeight: 32,
+  })
+}
+```
+
+## virtua
+
+Query the virtualizer component for its handle. The empty rows let virtua
+measure their heights. Its `resized` output tells the layer to measure again.
+
+```ts
+import { Component, type ElementRef, input, viewChild } from "@angular/core"
+import { Virtualizer } from "virtua/angular"
+import { injectVirtuaTextLayer } from "find-layer/angular"
+
+const template = `
+  <div #viewport style="height: 360px; overflow: auto">
+    <div #track style="position: relative">
+      <div virtuaVirtualizer [data]="rows()" [itemSize]="32"
+           [scrollRef]="viewport" (resized)="layer()?.measure()">
+        <ng-template><div style="height: 32px"></div></ng-template>
+      </div>
+    </div>
+  </div>
+`
+@Component({ selector: "app-names", imports: [Virtualizer], template })
+export class Names {
+  rows = input.required<string[]>()
+  viewport = viewChild<ElementRef<HTMLDivElement>>("viewport")
+  track = viewChild<ElementRef<HTMLDivElement>>("track")
+  handle = viewChild(Virtualizer)
+  layer = injectVirtuaTextLayer({
+    container: this.track,
+    scrollElement: this.viewport,
+    handle: this.handle,
+    count: () => this.rows().length,
+    getText: (i) => this.rows()[i],
+  })
+}
+```
+
+## Update rows
+
+For a custom list, call `injectTextLayer` with the virtua options, omit
+`handle`, and add `rowHeight: 32`. Size the track yourself.
+
+The layer follows the count and reads the latest `getText`. Call
+`this.layer()?.update(i)` after editing a row. Call `insert` or `remove`
+for middle edits before the next render. See the [core API](/docs/core).
+
+## What was tested
+
+Angular 22.3.4 with `@tanstack/angular-virtual` 6.2.3 and virtua 0.56.0.
+
+On Linux, Chromium 160 and Firefox 162 ran both lists with 100,000 rows.
+The checks covered match order and wrap, a visible match, first and last
+rows, a text fragment, and handoff from app search. Separate tests covered
+mount, edits, inserts, removals, and cleanup. Safari and iOS weren’t tested.

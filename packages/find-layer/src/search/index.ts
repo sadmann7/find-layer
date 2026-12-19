@@ -1,4 +1,4 @@
-import type { RowText, TextLayer } from "../text-layer"
+import type { RowText, TextLayer } from "../core/text-layer"
 import { engine, type EngineMessage, type EngineReply } from "./engine"
 import { workerSource } from "./worker-source"
 

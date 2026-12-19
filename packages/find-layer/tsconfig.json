@@ -1,16 +1,8 @@
 {
+  "extends": "@find-layer/config/tsconfig.base.json",
   "compilerOptions": {
-    "target": "ES2022",
-    "module": "ESNext",
-    "moduleResolution": "Bundler",
-    "lib": ["ES2022", "DOM", "DOM.Iterable"],
-    "strict": true,
-    "noUncheckedIndexedAccess": false,
     "declaration": true,
     "jsx": "react-jsx",
-    "skipLibCheck": true,
-    "isolatedModules": true,
-    "verbatimModuleSyntax": true,
     "outDir": "dist",
     "rootDir": "src"
   },

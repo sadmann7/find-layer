@@ -1,4 +1,4 @@
-import { createTextLayer, type TextLayer, type TextLayerOptions } from "../text-layer"
+import { createTextLayer, type TextLayer, type TextLayerOptions } from "../core/text-layer"
 
 /** The parts of react-window 2's `ListImperativeAPI` the layer reads. */
 export interface ReactWindowListApi {

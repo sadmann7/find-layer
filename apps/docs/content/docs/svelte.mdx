@@ -1,0 +1,112 @@
+---
+title: Svelte
+description: Use Svelte 5 getters and stores to follow the rows in a virtual list.
+---
+
+## Install
+
+Use Svelte 5.61 or later in the 5.x series. Install the package for your list.
+
+```sh
+pnpm add find-layer @tanstack/svelte-virtual
+# or
+pnpm add find-layer virtua
+```
+
+Call the binding in the component script. It returns a readable store that
+starts at `null`. The layer mounts once and is removed on unmount.
+
+## TanStack Virtual
+
+Pass the virtualizer store itself. Keep its count in sync with the rows.
+`untrack` keeps the effect from subscribing to its own store update.
+
+```svelte
+<script lang="ts">
+  import { untrack } from "svelte"
+  import { createVirtualizer } from "@tanstack/svelte-virtual"
+  import { createTanstackTextLayer } from "find-layer/svelte"
+  let { rows }: { rows: string[] } = $props()
+  let viewport: HTMLDivElement
+  let track: HTMLDivElement
+  const list = createVirtualizer({
+    count: rows.length,
+    getScrollElement: () => viewport ?? null,
+    estimateSize: () => 32,
+  })
+  $effect(() => {
+    const count = rows.length
+    untrack(() => $list.setOptions({ count }))
+  })
+  createTanstackTextLayer(list, {
+    container: () => track,
+    getText: (i) => rows[i],
+    rowHeight: 32,
+  })
+</script>
+
+<div bind:this={viewport} style="height: 360px; overflow: auto">
+  <div
+    bind:this={track}
+    style="position: relative"
+    style:height={$list.getTotalSize() + "px"}
+  ></div>
+</div>
+```
+
+## virtua
+
+Bind the handle with `bind:this`. The empty rows give virtua a height to
+measure. The layer draws their text.
+
+```svelte
+<script lang="ts">
+  import { Virtualizer, type VirtualizerHandle } from "virtua/svelte"
+  import { createVirtuaTextLayer } from "find-layer/svelte"
+  let { rows }: { rows: string[] } = $props()
+  let viewport = $state<HTMLDivElement>()
+  let track: HTMLDivElement
+  let handle: VirtualizerHandle
+  const layer = createVirtuaTextLayer({
+    container: () => track,
+    scrollElement: () => viewport,
+    handle: () => handle,
+    count: () => rows.length,
+    getText: (i) => rows[i],
+  })
+</script>
+
+<div bind:this={viewport} style="height: 360px; overflow: auto">
+  <div bind:this={track} style="position: relative">
+    <Virtualizer
+      bind:this={handle}
+      scrollRef={viewport}
+      data={rows}
+      itemSize={32}
+      onresize={() => $layer?.measure()}
+    >
+      {#snippet children()}
+        <div style="height: 32px"></div>
+      {/snippet}
+    </Virtualizer>
+  </div>
+</div>
+```
+
+## Update rows
+
+For a custom list, call `createTextLayer` with the virtua options, omit
+`handle`, and add `rowHeight: 32`. Size the track yourself.
+
+The layer follows the count and reads the latest `getText`. Call
+`$layer?.update(i)` after editing a row. Call `insert` or `remove` for middle
+edits before the count update runs. See the [core API](/docs/core).
+
+## What was tested
+
+Svelte 5.61.1 with `@tanstack/svelte-virtual` 3.14.3 and virtua 0.56.0.
+
+On Linux, Chromium 160 and Firefox 162 ran both lists with 100,000 rows.
+The checks covered match order and wrap, a visible match, first and last
+rows, a text fragment, and handoff from app search. Separate tests covered
+mount, edits, inserts, removals, and cleanup. Safari and iOS weren’t tested.

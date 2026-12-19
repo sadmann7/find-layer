@@ -6,7 +6,7 @@ import { Virtualizer, elementScroll, observeElementOffset, observeElementRect } 
 import { Virtualizer as VirtuaVirtualizer } from "virtua"
 import { List } from "react-window"
 import { createTanstackTextLayer } from "../../src/adapters/tanstack-virtual"
-import { useReactWindowTextLayer, useVirtuaTextLayer } from "../../src/adapters/react"
+import { useReactWindowTextLayer, useVirtuaTextLayer } from "../../src/react"
 
 const DOTS = ["#3b82f6", "#10b981", "#f59e0b", "#ef4444", "#8b5cf6", "#14b8a6", "#64748b", "#ec4899"]
 

@@ -1,4 +1,4 @@
-import { createTextLayer, type TextLayer, type TextLayerOptions } from "../text-layer"
+import { createTextLayer, type TextLayer, type TextLayerOptions } from "../core/text-layer"
 
 /**
  * The parts of a TanStack Virtual `Virtualizer` the adapter reads. Any

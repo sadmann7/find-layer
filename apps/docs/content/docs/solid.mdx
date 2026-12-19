@@ -1,0 +1,117 @@
+---
+title: Solid
+description: Mount a text layer with a Solid primitive and read it through an accessor.
+---
+
+## Install
+
+Use Solid 1.9 or later in the 1.x series with TanStack Virtual 3.14.
+For virtua 0.56, use Solid 2.0 or later in the 2.x series and `@solidjs/web`.
+
+```sh
+# Solid 1
+pnpm add find-layer @tanstack/solid-virtual
+# Solid 2
+pnpm add find-layer virtua @solidjs/web
+```
+
+The accessor returns `null` until the refs are ready. The primitive creates
+one layer and destroys it when the component is disposed.
+
+## TanStack Virtual
+
+Pass the same count getter to both calls. Solid Virtual copies the count
+into a plain number, and the total height can stay the same when rows change.
+
+```tsx
+import { createVirtualizer } from "@tanstack/solid-virtual"
+import { createTanstackTextLayer } from "find-layer/solid"
+export function Names(props: { rows: string[] }) {
+  let viewport!: HTMLDivElement
+  let track!: HTMLDivElement
+  const count = () => props.rows.length
+  const list = createVirtualizer({
+    get count() {
+      return count()
+    },
+    getScrollElement: () => viewport,
+    estimateSize: () => 32,
+  })
+  createTanstackTextLayer(list, {
+    count,
+    container: () => track,
+    getText: (i) => props.rows[i],
+    rowHeight: 32,
+  })
+  return (
+    <div ref={viewport} style={{ height: "360px", overflow: "auto" }}>
+      <div
+        ref={track}
+        style={{
+          position: "relative",
+          height: list.getTotalSize() + "px",
+        }}
+      />
+    </div>
+  )
+}
+```
+
+## virtua
+
+Pass accessors for the handle, both elements, and the count. Leave the
+rows empty so the browser counts each name once.
+
+```tsx
+import { Virtualizer, type VirtualizerHandle } from "virtua/solid"
+import { createVirtuaTextLayer } from "find-layer/solid"
+
+export function Names(props: { rows: string[] }) {
+  let viewport!: HTMLDivElement
+  let track!: HTMLDivElement
+  let handle!: VirtualizerHandle
+  const layer = createVirtuaTextLayer({
+    container: () => track,
+    scrollElement: () => viewport,
+    handle: () => handle,
+    count: () => props.rows.length,
+    getText: (i) => props.rows[i],
+  })
+
+  return (
+    <div ref={viewport} style={{ height: "360px", overflow: "auto" }}>
+      <div ref={track} style={{ position: "relative" }}>
+        <Virtualizer
+          ref={handle}
+          scrollRef={viewport}
+          data={props.rows}
+          itemSize={32}
+          onResize={() => layer()?.measure()}
+        >
+          {() => <div style={{ height: "32px" }} />}
+        </Virtualizer>
+      </div>
+    </div>
+  )
+}
+```
+
+## Update rows
+
+For a custom list, call `createTextLayer` with the virtua options, omit
+`handle`, and add `rowHeight: 32`. Size the track yourself.
+
+The layer reads the latest `getText`. Call `layer()?.update(i)` after editing
+a row. Call `insert` or `remove` for middle edits before the new count
+reaches the layer. See the [core API](/docs/core).
+
+## What was tested
+
+Solid 1.9.21 with `@tanstack/solid-virtual` 3.14.3, and Solid 2.0.5 with
+virtua 0.56.0 and `@solidjs/web` 2.0.5.
+
+On Linux, Chromium 160 and Firefox 162 ran both lists with 100,000 rows.
+The checks covered match order and wrap, a visible match, first and last
+rows, a text fragment, and handoff from app search. Separate tests covered
+mount, edits, inserts, removals, and cleanup. The Solid 2 tests also checked
+unmounting in development mode. Safari and iOS weren’t tested.

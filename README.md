@@ -35,7 +35,7 @@ Not published yet. Once it is:
 npm install find-layer
 ```
 
-No runtime dependencies. The adapters import nothing from the virtualizers, not even types; they read the instance you pass in. React 18+ is an optional peer, used only by `find-layer/react`. The package is ESM only and needs Node 20.19+ wherever it's imported on the server.
+No runtime dependencies. The adapters import nothing from the virtualizers, not even types; they read the instance you pass in. React, Vue, Svelte, Solid, and Angular are optional peers. Each framework entry imports only its own framework. The package is ESM only and needs Node 20.19+ wherever it's imported on the server.
 
 ## Quick start
 
@@ -196,11 +196,19 @@ Each adapter is a few dozen lines that map a virtualizer's positions and scroll 
 | Import | For | Notes |
 |---|---|---|
 | `find-layer/tanstack-virtual` | `@tanstack/virtual-core` 3 (and so `@tanstack/react-virtual`, `vue-virtual`, `solid-virtual`, `svelte-virtual`, `angular-virtual`); tested with virtual-core 3.22 and react-virtual 3.15 | `createTanstackTextLayer(virtualizer, options)`. Takes any virtualizer that fits the `TanstackVirtualizer` type, whatever its element types. Reads `measurementsCache`, honors `scrollMargin`, follows measured sizes through a ResizeObserver on the container. |
-| `find-layer/virtua` | virtua 0.56 (React, Vue, Solid, Svelte; tested with 0.56) | `createVirtuaTextLayer(handle, options)`. Reads `getItemOffset`/`getItemSize`. Call `layer.measure()` from virtua's `onResize`. |
+| `find-layer/virtua` | virtua 0.56 (React, Vue, Svelte, Solid, Angular) | `createVirtuaTextLayer(handle, options)`. Reads `getItemOffset`/`getItemSize`. Call `layer.measure()` from virtua's `onResize`. |
 | `find-layer/react-window` | react-window 2 | `createReactWindowTextLayer(listApi, options)`. The list element is both scroller and container. |
-| `find-layer/react` | React 18+ | `useTextLayer`, `useTanstackTextLayer`, `useVirtuaTextLayer`, `useReactWindowTextLayer`. The layer is built once per mount. After that the hooks follow only `count` and `getText`; change columns with `layer.setColumns`, and remount the list for other options. Call `layer.update`, `insert` and `remove` for edits. |
+| `find-layer/react` | React 18+ | `useTextLayer`, `useTanstackTextLayer`, `useVirtuaTextLayer`, `useReactWindowTextLayer`. Returns the layer or `null`. |
+| [`find-layer/vue`](https://find-layer.vercel.app/docs/vue) | Vue `^3.5.0` | `useTextLayer`, `useTanstackTextLayer`, `useVirtuaTextLayer`. Pass refs or getters. Read the layer with `layer.value`. |
+| [`find-layer/svelte`](https://find-layer.vercel.app/docs/svelte) | Svelte `^5.61.0` | `createTextLayer`, `createTanstackTextLayer`, `createVirtuaTextLayer`. Pass getters and the TanStack store. Read the layer with `$layer`. |
+| [`find-layer/solid`](https://find-layer.vercel.app/docs/solid) | Solid `^1.9.0` or `^2.0.0` | `createTextLayer`, `createTanstackTextLayer`, `createVirtuaTextLayer`. Read the layer with `layer()`. TanStack Virtual 3.14 uses Solid 1. virtua 0.56 uses Solid 2. |
+| [`find-layer/angular`](https://find-layer.vercel.app/docs/angular) | Angular `^22.0.0` | `injectTextLayer`, `injectTanstackTextLayer`, `injectVirtuaTextLayer`. Pass signal queries in a component field initializer. Read the layer with `layer()`. |
 
-All four run in the test page (`?list=tanstack`, `?list=virtua`, `?list=react-window`).
+Each framework binding builds one layer on mount and destroys it on unmount. It follows the count and reads the latest `getText`. Call `layer.update(i)` after editing a row. Call `insert` or `remove` for middle edits before the binding applies the new count. Change columns with `layer.setColumns` and remount for other options.
+
+The test page keeps `?list=tanstack`, `?list=virtua`, and `?list=react-window`. For the other frameworks use `?list=vue-tanstack` or `?list=vue-virtua`, replacing `vue` with `svelte`, `solid`, or `angular`. Each list defaults to 100,000 rows.
+
+The Linux runs used Chromium 160.0.8195.19 and Firefox 162.0 for match order, a visible match, the first and last rows, a text fragment, and handoff from app search. The lists used Vue 3.5.47, Svelte 5.61.1, Solid 1.9.21 with TanStack and 2.0.5 with virtua, and Angular 22.3.4. The TanStack packages were 3.14.3 for Vue, Svelte, and Solid, and 6.2.3 for Angular. All four used virtua 0.56.0. The new bindings haven’t run on Safari or iOS.
 
 ## App search
 
@@ -375,6 +383,7 @@ npm run build
 npx serve site                                         # or any static server
 DISPLAY=:99 node test/find/run.mjs chromium 100000     # drives the real find bar through X11
 DISPLAY=:99 node test/find/run.mjs firefox 100000 all virtua
+DISPLAY=:99 node test/find/run.mjs firefox 100000 order,drawn,edges,deep,handoff svelte-tanstack
 npm test                                               # unit tests, headless Chromium and Firefox
 ```
 

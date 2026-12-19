@@ -9,5 +9,5 @@
       "find-layer/*": ["../../dist/adapters/*.d.ts", "../../dist/*/index.d.ts"]
     }
   },
-  "include": ["*.tsx"]
+  "include": ["*.ts", "*.tsx"]
 }
