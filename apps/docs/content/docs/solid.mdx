@@ -5,8 +5,8 @@ description: Mount a text layer with a Solid primitive and read it through an ac
 
 ## Install
 
-Choose the virtualizer that matches your Solid version. TanStack Virtual
-3.14 uses Solid 1. virtua 0.56 uses Solid 2 and `@solidjs/web`.
+Use Solid 1.9.21 or later in the 1.x series with TanStack Virtual 3.14.
+For virtua 0.56, use Solid 2.0.5 or later in the 2.x series and `@solidjs/web`.
 
 ```sh
 # Solid 1
@@ -113,4 +113,5 @@ virtua 0.56.0 and `@solidjs/web` 2.0.5.
 On Linux, Chromium 160 and Firefox 162 ran both lists with 100,000 rows.
 The checks covered match order and wrap, a visible match, first and last
 rows, a text fragment, and handoff from app search. Separate tests covered
-mount, edits, inserts, removals, and cleanup. Safari and iOS weren’t tested.
+mount, edits, inserts, removals, and cleanup. The Solid 2 tests also checked
+unmounting in development mode. Safari and iOS weren’t tested.
