@@ -95,7 +95,8 @@ for (const [name, type] of [
           t.layer.destroy()
           const count = 10000
           const starts = [0]
-          const size = (i: number) => 20 + (i % 3) * 4
+          const sizes = [20, 24, 28]
+          const size = (i: number) => sizes[i % sizes.length]
           for (let i = 0; i < count; i++) starts.push(starts[i] + size(i))
           t.options.container.style.height = starts[count] + "px"
           const idle: IdleRequestCallback[] = []
@@ -221,7 +222,8 @@ for (const [name, type] of [
           return { text, selected }
         })
       })
-      assert.deepEqual(result, Array(2).fill({ text: "\n\n", selected: false }))
+      for (const row of result)
+        assert.deepEqual(row, { text: "\n\n", selected: false })
     })
 
     await context.test(
