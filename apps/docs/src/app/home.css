@@ -25,8 +25,7 @@
   outline-offset: 3px;
 }
 
-.home nav a,
-.guides a {
+.home nav a {
   display: inline-flex;
   align-items: center;
   min-height: 44px;
@@ -86,23 +85,8 @@
 .guides {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: 0 24px;
-  margin-top: 12px;
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--subtle);
-}
-
-.guides a:first-child {
-  gap: 6px;
-  color: var(--color-fd-foreground);
-}
-
-.guides a:hover {
-  color: var(--color-fd-foreground);
-  text-decoration: underline;
-  text-underline-offset: 4px;
+  gap: 8px;
+  margin-top: 20px;
 }
 
 .install {
@@ -347,9 +331,6 @@
   .lead {
     font-size: 16px;
   }
-  .guides {
-    gap: 0 16px;
-  }
 }
 
 @media (pointer: coarse) {
@@ -360,6 +341,7 @@
     display: block;
   }
   .search-term,
+  .guides a,
   .agent button {
     min-height: 44px;
   }
@@ -385,11 +367,9 @@
   .home h1 {
     font-size: 36px;
   }
-  .lead,
-  .guides {
+  .lead {
     margin-top: 10px;
   }
-  .guides,
   .instructions {
     font-size: 14px;
   }
@@ -409,8 +389,7 @@
 }
 
 @media (max-width: 359px) {
-  .home nav,
-  .guides {
+  .home nav {
     gap: 10px;
     font-size: 13px;
   }

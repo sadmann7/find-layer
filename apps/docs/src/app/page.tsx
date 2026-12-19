@@ -5,6 +5,7 @@ import { Brand, repository } from "@/components/brand"
 import { Comparison, ThemeToggle } from "@/components/comparison"
 import { InstallPrompt } from "@/components/install-prompt"
 import { InstallCommand } from "@/components/package-manager-tabs"
+import { Button } from "@/components/ui/button"
 import "./home.css"
 
 export default function Home() {
@@ -38,11 +39,24 @@ export default function Home() {
               that lets your browser search every row, even the ones offscreen.
             </p>
             <div className="guides">
-              <Link href="/docs">
-                Get started <ArrowRight size={16} aria-hidden />
-              </Link>
-              <Link href="/docs/core">Core API</Link>
-              <Link href="/docs/browser-support">Browser support</Link>
+              <Button
+                variant="default"
+                size="lg"
+                nativeButton={false}
+                role="link"
+                render={<Link href="/docs" />}
+              >
+                Get started <ArrowRight aria-hidden />
+              </Button>
+              <Button
+                variant="outline"
+                size="lg"
+                nativeButton={false}
+                role="link"
+                render={<Link href="/docs/browser-support" />}
+              >
+                Browser support
+              </Button>
             </div>
           </div>
           <section className="install">
