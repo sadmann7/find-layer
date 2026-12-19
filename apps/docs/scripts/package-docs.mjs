@@ -5,7 +5,7 @@ import { llms, loader } from "fumadocs-core/source"
 import { postInstall } from "fumadocs-mdx/next"
 import { register } from "fumadocs-mdx/node"
 import { toFumadocsSource } from "fumadocs-mdx/runtime/server"
-import { renderPage } from "../lib/markdown.mjs"
+import { renderPage } from "../src/lib/markdown.mjs"
 
 const outDir = ".source/package"
 await postInstall({ outDir })

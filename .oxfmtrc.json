@@ -19,7 +19,7 @@
     "packages/find-layer/bench/tmp/**",
     "**/.turbo/**",
     "apps/docs/.next/**",
-    "apps/docs/.source/**",
+    "apps/docs/**/.source/**",
     "apps/docs/next-env.d.ts",
     "pnpm-lock.yaml",
     "**/*.md"

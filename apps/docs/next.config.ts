@@ -1,6 +1,6 @@
 import { createMDX } from "fumadocs-mdx/next"
 
-const withMDX = createMDX()
+const withMDX = createMDX({ outDir: "src/.source" })
 
 export default withMDX({
   devIndicators: false,
