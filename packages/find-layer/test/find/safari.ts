@@ -1,19 +1,18 @@
 // Runs the test page's scenarios against Safari's real find bar on a Mac.
 //
 // Keys go through System Events, as a person's keyboard would, so the find bar
-// opens and steps as it does by hand. Pages open with `open -a Safari`, and a
-// script the server adds to the page answers the harness's questions over
-// HTTP, so neither WebDriver nor Apple events to Safari are needed. After every
-// key the screen is captured and the find bar's text is read through the
-// accessibility tree.
+// opens and steps as it does by hand. A WebDriver window can't be used: Safari
+// locks it against outside input and asks to stop the session. Pages open with
+// `open -a Safari` instead, and a script the server adds to the page answers
+// the harness's questions over HTTP. After every key the screen is captured and
+// the find bar's text and "n of m matches" are read through the accessibility
+// tree.
 //
 // osascript needs Accessibility and Automation access to System Events, which
-// GitHub's macOS runners grant. Apple events to Safari itself wait on a
-// consent prompt there.
+// GitHub's macOS runners grant. Apple events sent to Safari itself time out there.
 //
 // Usage: node test/find/safari.ts [rows] [scenario,...|all] [list] [extra=params]
-//        node test/find/safari.ts probe
-import { execFileSync, spawn } from "node:child_process"
+import { execFileSync } from "node:child_process"
 import fs from "node:fs"
 import http from "node:http"
 import path from "node:path"
@@ -24,10 +23,7 @@ const here = import.meta.dirname
 const root = path.resolve(here, "../..")
 const site = path.join(root, "site")
 const args = process.argv.slice(2)
-const isProbe = args[0] === "probe"
-const [rowsArg = "10000", onlyArg, list = "own", extra = ""] = isProbe
-  ? ["10000", "order"]
-  : args
+const [rowsArg = "100000", onlyArg, list = "own", extra = ""] = args
 const N = +rowsArg
 const { Q, scripts } = scenarios(N)
 const names =
@@ -35,7 +31,7 @@ const names =
 const outDir = path.join(
   root,
   "results/find",
-  (isProbe ? "safari-probe" : `safari-${N}`) +
+  `safari-${N}` +
     (list === "own" ? "" : `-${list}`) +
     (extra ? "-" + extra.replace(/[=&]/g, "-") : ""),
 )
@@ -344,89 +340,6 @@ const scenarioUrl = (id: string) =>
 
 const version = safariVersion()
 quitSafari()
-
-if (isProbe) {
-  // What Safari's WebDriver reaches, next to what System Events reaches.
-  const report: Record<string, unknown> = { safari: version }
-  const driver = spawn("safaridriver", ["-p", "4799"], { stdio: "inherit" })
-  await sleep(2000)
-  const wd = async (method: string, p: string, body?: object) => {
-    const r = await fetch("http://127.0.0.1:4799" + p, {
-      method,
-      headers: { "content-type": "application/json" },
-      body: body && JSON.stringify(body),
-    })
-    return (await r.json()) as {
-      value: Record<string, unknown> & { sessionId?: string }
-    }
-  }
-  try {
-    const s = await wd("POST", "/session", {
-      capabilities: { alwaysMatch: { browserName: "safari" } },
-    })
-    const sid = s.value.sessionId
-    report.webdriverSession = sid ? "started" : s.value
-    if (!sid) capture(path.join(outDir, "webdriver-no-session.png"))
-    if (sid) {
-      nav++
-      await wd("POST", `/session/${sid}/url`, {
-        url: scenarioUrl("order") + `&nav=${nav}`,
-      })
-      await sleep(1500)
-      const ready = await wd("POST", `/session/${sid}/execute/sync`, {
-        script: "return document.documentElement.dataset.ready",
-        args: [],
-      })
-      report.webdriverReady = ready.value
-      report.webdriverBridge = await evaluate("1 + 1", 5000).catch(String)
-      try {
-        keys(["key:ctrl+f", "sleep:400", "type:" + Q.order])
-        report.webdriverKeys = "sent"
-      } catch (error) {
-        report.webdriverKeys = String(error).split("\n")[0]
-      }
-      await sleep(3000)
-      capture(path.join(outDir, "webdriver-cmd-f.png"))
-      report.webdriverChrome = chromeText()
-      const state = await wd("POST", `/session/${sid}/execute/sync`, {
-        script:
-          "const s = window.__test.state(); return { findStarted: s.findStarted, obs: s.obs, selection: s.selection }",
-        args: [],
-      })
-      report.webdriverState = state.value
-      await wd("DELETE", `/session/${sid}`)
-    }
-  } catch (error) {
-    report.webdriverError = String(error)
-  }
-  driver.kill()
-  quitSafari()
-  try {
-    await open(scenarioUrl("order"))
-    keys(["key:ctrl+f", "sleep:400", "type:" + Q.order])
-    await sleep(3500)
-    capture(path.join(outDir, "app-cmd-f.png"))
-    report.appChrome = chromeText()
-    report.appState = await evaluate(
-      "(() => { const s = window.__test.state(); return { findStarted: s.findStarted, obs: s.obs, selection: s.selection } })()",
-    )
-    keys(["key:Return"])
-    await sleep(1500)
-    report.appChromeAfterReturn = chromeText()
-    report.appStateAfterReturn = await evaluate("window.__test.state().obs")
-    keys(["key:Escape"])
-  } catch (error) {
-    report.appError = String(error)
-    capture(path.join(outDir, "app-error.png"))
-  }
-  fs.writeFileSync(
-    path.join(outDir, "probe.json"),
-    JSON.stringify(report, null, 2),
-  )
-  console.log(JSON.stringify(report, null, 2))
-  server.close()
-  process.exit(0)
-}
 
 interface Result {
   steps: {
