@@ -32,7 +32,7 @@ export interface TextLayerOptions {
   searchable?: readonly boolean[]
   /** Rows beyond the visible ones to lay out in cells. */
   overscan?: number
-  /** How many rows may stay cut into cells before idle time merges the oldest back. */
+  /** How many rows may keep column spacers or height struts before idle time merges the oldest back. */
   maxSplitRows?: number
   /** When to merge a hidden group's cells back into one text node. */
   merge?: "lazy" | "eager" | "never"
@@ -348,7 +348,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     incomplete.clear()
     const sample = count ? getText(0) : ""
     allCells = typeof sample === "string" ? 1 : sample.length
-    kept = options.searchable && allCells > 1 ? Array.from({ length: allCells }, (_, c) => c).filter((c) => options.searchable![c] !== false) : undefined
+    kept = options.searchable && (allCells > 1 || options.searchable[0] === false) ? Array.from({ length: allCells }, (_, c) => c).filter((c) => options.searchable![c] !== false) : undefined
     cellCount = kept ? kept.length : allCells
     const fragment = doc.createDocumentFragment()
     for (let first = 0; first < count; first += groupSize) {
@@ -385,7 +385,9 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
 
   function textOf(i: number): RowText {
     const text = getText(i)
-    return kept && typeof text !== "string" ? kept.map((c) => text[c] ?? "") : text
+    if (!kept) return text
+    if (typeof text === "string") return kept[0] === 0 ? text : ""
+    return kept.map((c) => text[c] ?? "")
   }
 
   function readColumns() {
@@ -510,7 +512,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
         spacer._width = 0
         g.el.insertBefore(spacer, tail)
         spacers.push(spacer)
-        if (cut.cell === 1) {
+        if (fixed && cut.cell === 1) {
           g.splitRows++
           splitTotal++
         }
@@ -520,6 +522,9 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     }
     if (wantStruts) {
       if (!isElement(g.el.lastChild, STRUT)) g.el.append(makeStrut(g.first + g.count - 1))
+      // Struts cut every row in the group, including rows with column spacers.
+      splitTotal += g.count - g.splitRows
+      g.splitRows = g.count
       g.hasStruts = true
     }
     // WebKit updates the DOM Range on splitText but can leave the visible
@@ -889,6 +894,19 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     const remeasure: Spacer[] = []
     for (let c = span.cells.length - 1; c >= 0; c--) {
       const cell = span.cells[c]
+      if (c > 0 && c >= next.length) {
+        const before = cell.node.previousSibling
+        if (cell.start === 1 && isElement(before, SPACER)) {
+          before.remove()
+          if (fixed && c === 1) {
+            g.splitRows--
+            splitTotal--
+          }
+        }
+        cell.node.deleteData(cell.start - 1, cell.end - cell.start + 1)
+        if (!cell.node.length && cell.node !== span.cells[c - 1].node) cell.node.remove()
+        continue
+      }
       const old = cell.node.data.slice(cell.start, cell.end)
       const value = c === span.cells.length - 1 ? next.slice(c).join("\t") : (next[c] ?? "")
       if (old === value) continue
@@ -898,6 +916,11 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       cell.node.replaceData(cell.start + p, old.length - p - s, value.slice(p, value.length - s))
       const after = cell.node.nextSibling
       if (cell.start + value.length === cell.node.data.length && isElement(after, SPACER)) remeasure.push(after as Spacer)
+    }
+    if (next.length > span.cells.length) {
+      const row = index - g.first
+      g.splitFrom = Math.min(g.splitFrom, row)
+      if ((cutAll || shown.has(g)) && !deferCut(g, now())) layoutRows(g, row, row, remeasure)
     }
     if (!remeasure.length) return
     if (shown.has(g)) measureSpacers(remeasure)
@@ -1040,7 +1063,11 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     splitTotal = 0
     for (const g of groups) {
       let rows = 0
-      for (const spacer of spacersIn(g.el)) if (spacer._cell === 1) rows++
+      if (fixed) {
+        for (const spacer of spacersIn(g.el)) if (spacer._cell === 1) rows++
+      } else if (g.splitRows) {
+        rows = g.count
+      }
       g.splitRows = rows
       splitTotal += rows
     }
