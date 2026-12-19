@@ -73,6 +73,21 @@ for (const [name, type] of [["chromium", chromium], ["firefox", firefox]]) {
       assert.equal(ok, true)
     })
 
+    await t.test("loading rows into an empty layer reads each row once", async () => {
+      await open(page)
+      const reads = await page.evaluate(() => {
+        let reads = 0
+        t.options.getText = (i) => (reads++, t.rows[i])
+        t.layer.destroy()
+        t.layer = window.lib.createTextLayer({ ...t.options, count: 0 })
+        reads = 0
+        t.layer.insert(0, t.rows.length)
+        return reads
+      })
+      // The first row is read once more to count its cells.
+      assert.ok(reads <= 2001, `read ${reads} rows`)
+    })
+
     await t.test("a match's range survives scrolling far away and back", async () => {
       await open(page)
       const out = await page.evaluate(async () => {
