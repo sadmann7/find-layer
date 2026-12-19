@@ -1,14 +1,22 @@
 # find-layer
 
-Make **Cmd+F** and **Ctrl+F** work across a virtual list, grid, chat log, or canvas.
-Your virtualizer draws the visible rows. find-layer keeps every row’s text in
-searchable `hidden="until-found"` blocks, in reading order.
+Make **Cmd+F** and **Ctrl+F** find rows your virtual list hasn’t rendered yet.
+Your virtualizer draws the visible rows. A searchable text layer covers the full list.
 
-[Try it with 100,000 rows](https://find-layer.vercel.app/) · [Read the docs](https://find-layer.vercel.app/docs)
+[Try 100,000 rows](https://find-layer.vercel.app/) · [Docs](https://find-layer.vercel.app/docs) · [Browser support](https://find-layer.vercel.app/docs/browser-support)
 
 ## Install
 
-Copy this prompt into your agent, or [choose a framework](https://find-layer.vercel.app/docs#install).
+```sh
+npm install find-layer
+```
+
+The core has no runtime dependencies. [Choose an adapter or framework](https://find-layer.vercel.app/docs#install).
+
+<details>
+<summary>Install with an agent</summary>
+
+Copy this prompt for plain JavaScript.
 
 ```text
 Set up find-layer in this plain JavaScript project. No framework is required.
@@ -19,11 +27,11 @@ Set up find-layer in this plain JavaScript project. No framework is required.
 4. Open the page. Press Cmd+F or Ctrl+F and search for text unique to a row far offscreen. Check that the browser's Find bar counts it and scrolls to it.
 ```
 
-Or install it yourself with `npm install find-layer`. The core has no runtime dependencies.
+</details>
 
 ## Quick start
 
-Give the viewport a scrollable track as tall as the full list.
+Give the list a scrolling viewport and a track as tall as all its rows.
 
 ```html
 <div id="viewport" style="height: 360px; overflow: auto">
@@ -34,39 +42,21 @@ Give the viewport a scrollable track as tall as the full list.
 ```js
 import { createTextLayer } from "find-layer"
 
-const rows = Array.from({ length: 100_000 }, (_, i) => `Invoice ${i + 1}`)
 const track = document.querySelector("#track")
+const count = 100_000
 const rowHeight = 32
-track.style.height = `${rows.length * rowHeight}px`
+track.style.height = `${count * rowHeight}px`
 
 const layer = createTextLayer({
   container: track,
   scrollElement: document.querySelector("#viewport"),
-  count: rows.length,
+  count,
   rowHeight,
-  getText: (i) => rows[i],
+  getText: (i) => `Invoice ${i + 1}`,
 })
 ```
 
-Open Find and search for `Invoice 82543`. The browser scrolls to the matching row.
-Let the layer draw each value once so Find counts it once. Keep backgrounds,
-buttons, and accessible labels in your virtualizer. Call `layer.destroy()` on unmount.
-
-## Browser support
-
-| Engine | Find reaches offscreen rows in | Limit |
-| --- | --- | --- |
-| Chromium | Chrome and Edge 102+ | The first search can be slow on large lists. Counts can stay stale after edits. |
-| Gecko | Firefox 139+ | The counter stops at 1,000. Frequent words can slow scrolling. |
-| WebKit | Safari 26.2+ on Mac | The counter stops at 1,000 and the match number can be off. Last checked on Safari 27.0.1 with find-layer 0.1.0. |
-
-Older browsers can search visible rows. Use [app search](https://find-layer.vercel.app/docs/app-search) for an exact count or a fallback.
-
-## Guides
-
-- [Core API](https://find-layer.vercel.app/docs/core) and [browser support](https://find-layer.vercel.app/docs/browser-support)
-- Adapters for [TanStack Virtual](https://find-layer.vercel.app/docs/tanstack-virtual), [virtua](https://find-layer.vercel.app/docs/virtua), and [react-window](https://find-layer.vercel.app/docs/react-window)
-- [React](https://find-layer.vercel.app/docs/react), [Vue](https://find-layer.vercel.app/docs/vue), [Svelte](https://find-layer.vercel.app/docs/svelte), [Solid](https://find-layer.vercel.app/docs/solid), and [Angular](https://find-layer.vercel.app/docs/angular)
-- [Web components, shadow DOM, and Lit](https://find-layer.vercel.app/docs/web-components)
+Search for `Invoice 82543` to jump to that row. Let the layer draw the text once
+so Find counts each match once. Call `layer.destroy()` on unmount.
 
 [MIT](LICENSE)
