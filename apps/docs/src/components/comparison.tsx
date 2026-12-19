@@ -83,7 +83,10 @@ function SearchTerm() {
           height={40}
         />
       </Button>
-      <span role="status" className={status === "Copied" ? "sr-only" : ""}>
+      <span
+        role="status"
+        className={!status || status === "Copied" ? "sr-only" : ""}
+      >
         {status}
       </span>
     </>

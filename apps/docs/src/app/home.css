@@ -185,10 +185,6 @@
   gap: 8px;
 }
 
-.sample span:empty {
-  display: none;
-}
-
 .touch {
   display: none;
 }
