@@ -8,7 +8,6 @@ limit() { perl -e 'alarm shift; exec @ARGV' "$@"; }
 sw_vers
 echo "Safari $(defaults read /Applications/Safari.app/Contents/Info CFBundleShortVersionString)"
 system_profiler SPDisplaysDataType | grep -i resolution || true
-sudo safaridriver --enable
 
 mkdir -p results/find/diag
 limit 20 screencapture -x results/find/diag/start.png && echo "screencapture works"

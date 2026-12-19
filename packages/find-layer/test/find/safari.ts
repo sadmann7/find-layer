@@ -73,15 +73,12 @@ const replies = new Map<
 >()
 
 function deliver() {
-  while (queue.length && waiting.length) {
-    const res = waiting.shift()!
+  for (const res of [...waiting]) {
     if (res.destroyed || res.writableEnded) continue
     const navOf = (res as http.ServerResponse & { nav?: number }).nav
-    const i = queue.findIndex((c) => c.nav === navOf)
-    if (i < 0) {
-      waiting.push(res)
-      return
-    }
+    if (navOf !== nav) continue
+    const i = queue.findIndex((c) => c.nav === nav)
+    if (i < 0) return
     const [cmd] = queue.splice(i, 1)
     res.writeHead(200, { "content-type": "application/json" })
     res.end(JSON.stringify(cmd))
@@ -209,6 +206,18 @@ async function open(url: string) {
   throw new Error("the page didn't get ready: " + full)
 }
 
+const modifiers: Record<string, string> = {
+  ctrl: "command down",
+  shift: "shift down",
+  alt: "option down",
+}
+const keyCodes: Record<string, number> = {
+  Return: 36,
+  Tab: 48,
+  BackSpace: 51,
+  Escape: 53,
+}
+
 // The X server harness's key names, with Ctrl as Cmd.
 function keys(actions: string[]) {
   const lines = actions.map((a) => {
@@ -218,20 +227,17 @@ function keys(actions: string[]) {
     ]
     if (kind === "sleep") return `delay ${+value / 1000}`
     if (kind === "type") return `keystroke ${str(value)}`
+    if (kind !== "key") throw new Error("Unknown action: " + a)
     const parts = value.split("+")
     const key = parts.pop()!
-    const mods = parts.map((m) =>
-      m === "ctrl"
-        ? "command down"
-        : m === "shift"
-          ? "shift down"
-          : m + " down",
-    )
+    const mods = parts.map((m) => {
+      if (!(m in modifiers)) throw new Error("Unknown modifier: " + a)
+      return modifiers[m]
+    })
     const using = mods.length ? ` using {${mods.join(", ")}}` : ""
-    const codes: Record<string, number> = { Return: 36, Escape: 53 }
-    return key in codes
-      ? `key code ${codes[key]}${using}`
-      : `keystroke ${str(key)}${using}`
+    if (key in keyCodes) return `key code ${keyCodes[key]}${using}`
+    if (/^[a-z]$/.test(key)) return `keystroke ${str(key)}${using}`
+    throw new Error("Unknown key: " + a)
   })
   const at = Date.now()
   osascript(
@@ -392,6 +398,10 @@ for (const id of names) {
         await sleep(wait)
         await waitIdle()
         bar = findBar()
+        if (bar.query !== typed)
+          throw new Error(
+            `the find field reads "${bar.query}" after retyping "${typed}"`,
+          )
       }
       const state = await evaluate<PageState>("window.__test.state()")
       const shot = capture(path.join(outDir, `${id}-${i}.png`))
@@ -455,10 +465,13 @@ fs.writeFileSync(
   JSON.stringify(results, null, 2),
 )
 server.close()
+const retypes = Object.values(results.scenarios).filter((s) =>
+  s.steps.some((st) => st.retyped),
+).length
 const failed = Object.entries(results.scenarios).filter(
   ([, s]) => s.verdict !== "pass",
 )
 console.log(
-  `Safari ${version} at ${N} rows (${list} list${extra ? ", " + extra : ""}): ${names.length - failed.length}/${names.length} passed${failed.length ? "; not passed: " + failed.map(([k, s]) => k + "=" + s.verdict).join(", ") : ""}`,
+  `Safari ${version} at ${N} rows (${list} list${extra ? ", " + extra : ""}): ${names.length - failed.length}/${names.length} passed${failed.length ? "; not passed: " + failed.map(([k, s]) => k + "=" + s.verdict).join(", ") : ""}${retypes ? `; retyped the query in ${retypes} scenario(s)` : ""}`,
 )
 process.exitCode = failed.length ? 1 : 0
