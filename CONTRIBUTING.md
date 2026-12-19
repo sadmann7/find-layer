@@ -76,6 +76,13 @@ xvfb-run -a -s "-screen 0 1400x1000x24" pnpm test:find chromium 10000
 xvfb-run -a -s "-screen 0 1400x1000x24" pnpm test:find firefox 10000
 ```
 
+On a Mac, the same scenarios run in Safari, and the unit tests in Playwright's WebKit. The Safari harness needs Accessibility access for the terminal, and takes over the keyboard while it runs:
+
+```shell
+node packages/find-layer/test/find/safari.ts 100000 order,drawn,edges,deep,handoff
+BROWSERS=webkit pnpm --filter=find-layer exec node --test "test/unit/*.test.ts"
+```
+
 ### Commit your changes
 
 When committing your changes, use the following format:

@@ -2,7 +2,7 @@ import { after, before, test } from "node:test"
 import assert from "node:assert/strict"
 import path from "node:path"
 import { build } from "esbuild"
-import { chromium, firefox } from "playwright"
+import { engines } from "./engines.ts"
 import type { ListOptions } from "../../site/src/shared.ts"
 import { serve } from "../../bench/lib.ts"
 
@@ -118,7 +118,7 @@ async function measureInsert(bundle: string) {
   return height
 }
 
-for (const engine of [chromium, firefox]) {
+for (const [, engine] of engines) {
   test(engine.name() + " framework bindings", async (t) => {
     const browser = await engine.launch()
     t.after(() => browser.close())

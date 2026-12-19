@@ -5,7 +5,7 @@ import { test, before, after } from "node:test"
 import assert from "node:assert/strict"
 import fs from "node:fs"
 import path from "node:path"
-import { chromium, firefox } from "playwright"
+import { engines } from "./engines.ts"
 import { serve } from "../../bench/lib.ts"
 
 const root = path.resolve(import.meta.dirname, "../..")
@@ -20,10 +20,7 @@ let server: import("node:http").Server, base: string
 before(async () => ({ server, base } = await serve(root)))
 after(() => server.close())
 
-for (const [name, type] of [
-  ["chromium", chromium],
-  ["firefox", firefox],
-] as const) {
+for (const [name, type] of engines) {
   test(name, async (t) => {
     const browser = await type.launch()
     const page = await browser.newPage()

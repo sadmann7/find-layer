@@ -1,7 +1,7 @@
 import { after, before, test } from "node:test"
 import assert from "node:assert/strict"
 import path from "node:path"
-import { chromium, firefox } from "playwright"
+import { engines, knownIssue } from "./engines.ts"
 import { serve } from "../../bench/lib.ts"
 
 let server: import("node:http").Server, base: string
@@ -10,7 +10,7 @@ before(async () => {
 })
 after(() => server.close())
 
-for (const engine of [chromium, firefox]) {
+for (const [name, engine] of engines) {
   test(engine.name() + " shadow roots", async (t) => {
     const browser = await engine.launch()
     t.after(() => browser.close())
@@ -130,7 +130,7 @@ for (const engine of [chromium, firefox]) {
 
     await t.test(
       "keeps the selection and handles shortcuts and local reveals",
-      async () => {
+      async (check) => {
         const result = await page.evaluate(async () => {
           const { createAppSearch, createLocalSource, onFindHint } =
             (await import(
@@ -174,13 +174,28 @@ for (const engine of [chromium, firefox]) {
             text: document.getSelection()!.toString(),
           }
         })
-        assert.deepEqual(result, {
-          hints: ["reveal", "shortcut"],
-          focused: true,
-          match: 202,
-          row: 202,
-          text: "value",
-        })
+        const { hints, focused, ...selection } = result
+        assert.deepEqual(
+          { hints, focused },
+          {
+            hints: ["reveal", "shortcut"],
+            focused: true,
+          },
+        )
+        await check.test(
+          "search continues from the selection",
+          knownIssue(
+            name,
+            "webkit",
+            "WebKit's document selection doesn't reach into a shadow root",
+          ),
+          () =>
+            assert.deepEqual(selection, {
+              match: 202,
+              row: 202,
+              text: "value",
+            }),
+        )
       },
     )
   })

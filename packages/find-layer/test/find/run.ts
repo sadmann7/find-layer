@@ -8,6 +8,7 @@
 //
 // Usage: DISPLAY=:93 node test/find/run.ts <chromium|firefox> [rows] [scenario,...|all] [list] [extra=params].
 import { serve, launch, x, capture, sleep, stackBars } from "../../bench/lib.ts"
+import { scenarios } from "./scenarios.ts"
 import { PNG } from "pngjs"
 import fs from "node:fs"
 import path from "node:path"
@@ -38,39 +39,7 @@ const { browser, page, version } = await launch(browserName)
 page.on("pageerror", (e) => console.log("pageerror:", e.message))
 const isChrome = browserName === "chromium"
 
-const Q = {
-  cellstart:
-    "inv-" +
-    String(Math.floor(N * 0.6101))
-      .padStart(7, "0")
-      .slice(0, 6),
-  order: "mango" + "trio",
-  drawn: "kiwi" + "fruit",
-  deep: "zebra" + "crossing",
-  edges: "papaya" + "edge",
-  many: "ty" + "rell",
-}
-type Step = [string[], number]
-const open = (q: string, wait = 2500): Step => [
-  ["key:ctrl+f", "sleep:400", "type:" + q],
-  wait,
-]
-const stepWait = N >= 1000000 ? 5000 : 1500
-const next = (wait = stepWait): Step => [["key:Return"], wait]
-const prev = (wait = stepWait): Step => [["key:shift+Return"], wait]
-const firstWait = N >= 1000000 ? 15000 : 3500
-
-const SCRIPTS: Record<string, Step[]> = {
-  order: [open(Q.order, firstWait), next(), next(), next(), prev(), prev()],
-  drawn: [open(Q.drawn, firstWait), next(), next()],
-  edges: [open(Q.edges, firstWait), next(), prev()],
-  mutate: [open(Q.order, firstWait + 2500), next(3500), next(), next()],
-  scrollaway: [open(Q.order, firstWait + 2500), next(), next()],
-  cellstart: [open(Q.cellstart, firstWait), next(), next(), prev()],
-  many: [open(Q.many, firstWait + 1500), next(), next(), prev(), prev()],
-  handoff: [open(Q.order, firstWait), next(), next()],
-  deep: [],
-}
+const { Q, scripts: SCRIPTS } = scenarios(N)
 
 function magentaRow(png: PNG, scrollTop: number, rowHeight: number) {
   const counts = new Map<number, number>()

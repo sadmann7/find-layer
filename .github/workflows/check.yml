@@ -100,3 +100,49 @@ jobs:
           name: find-bar-${{ matrix.browser }}
           path: packages/find-layer/results/find
           retention-days: 7
+
+  safari:
+    # Safari's find bar takes keys through System Events in the runner's
+    # logged-in session, and its timing checks are as sensitive as the X
+    # server jobs'.
+    continue-on-error: true
+    runs-on: macos-26
+    name: Find bar (safari)
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v7
+      - uses: ./.github/setup
+
+      - run: pnpm turbo build --filter=find-layer
+
+      - name: Run the find bar scenarios
+        run: bash packages/find-layer/test/find/safari-ci.sh
+
+      - name: Upload captures
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: find-bar-safari
+          path: packages/find-layer/results/find
+          retention-days: 7
+
+  webkit:
+    runs-on: macos-26
+    name: Test (webkit)
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v7
+      - uses: ./.github/setup
+
+      - name: Install WebKit
+        run: pnpm --filter=find-layer exec playwright install webkit
+
+      - name: Build
+        run: pnpm turbo build --filter=find-layer
+
+      - name: Run the browser tests in WebKit
+        run: pnpm --filter=find-layer exec node --test "test/unit/*.test.ts"
+        env:
+          BROWSERS: webkit

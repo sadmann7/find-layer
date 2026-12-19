@@ -6,7 +6,7 @@ import assert from "node:assert/strict"
 import fs from "node:fs"
 import path from "node:path"
 import { build } from "esbuild"
-import { chromium, firefox } from "playwright"
+import { engines } from "./engines.ts"
 import { serve } from "../../bench/lib.ts"
 
 const root = path.resolve(import.meta.dirname, "../..")
@@ -42,10 +42,7 @@ const rows = Array.from({ length: 1000 }, (_, i) => [
   i % 10 === 3 ? "Tyrell corp" : "acme",
 ])
 
-for (const [name, type] of [
-  ["chromium", chromium],
-  ["firefox", firefox],
-] as const) {
+for (const [name, type] of engines) {
   test(name, async (t) => {
     const browser = await type.launch()
     const page = await browser.newPage()
