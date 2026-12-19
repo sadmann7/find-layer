@@ -29,11 +29,18 @@ The one rule it's built around: **never move or replace a text node.** The find 
 
 ## Install
 
-Not published yet. Once it is:
+Copy this prompt into your agent, or [choose a framework](https://find-layer.vercel.app/docs#install).
 
-```sh
-npm install find-layer
+```text
+Set up find-layer in this plain JavaScript project. No framework is required.
+
+1. Install find-layer with the project's package manager. If a policy blocks it, stop and ask me without changing the policy.
+2. Add "Before using find-layer, read node_modules/find-layer/docs/llms.txt" to AGENTS.md and read it now.
+3. Make the list searchable. Use find-layer/tanstack-virtual for TanStack Virtual, find-layer/virtua for virtua, find-layer/react-window for react-window 2, or find-layer for a custom list.
+4. Open the page. Press Cmd+F or Ctrl+F and search for text unique to a row far offscreen. Check that the browser's Find bar counts it and scrolls to it.
 ```
+
+Or install it yourself: `npm install find-layer`
 
 No runtime dependencies. The adapters import nothing from the virtualizers, not even types; they read the instance you pass in. React, Vue, Svelte, Solid, and Angular are optional peers. Each framework entry imports only its own framework. The package is ESM only and needs Node 20.19+ wherever it's imported on the server.
 
