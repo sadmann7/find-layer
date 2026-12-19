@@ -5,7 +5,7 @@ find-layer sits under someone else's list and the browser's find bar. A mistake 
 ## Checks
 
 - `pnpm typecheck`, `pnpm test`, `pnpm build`.
-- `pnpm test:find` in Chromium and Firefox under an X server when `packages/find-layer/src/core/text-layer.ts`, an adapter or the test page changes. Safari can only be checked on a Mac; say when a change needs it.
+- `pnpm test:find` in Chromium and Firefox under an X server when `packages/find-layer/src/core/text-layer.ts`, an adapter or the test page changes. CI runs the order, drawn, edges, deep and handoff scenarios in Safari and the unit tests in Playwright's WebKit on a macOS runner; the rest of the Safari checklist still needs a Mac, so say when a change needs it.
 
 ## What to look for
 
