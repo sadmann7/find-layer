@@ -100,6 +100,7 @@ export function engine(post: (reply: EngineReply) => void) {
   }
 
   function countIn(chunk: Chunk, needle: string, matchCase: boolean): number {
+    if (!needle) return 0
     const text = hay(chunk, matchCase)
     let n = 0
     for (let k = text.indexOf(needle); k >= 0; k = text.indexOf(needle, k + needle.length)) n++
