@@ -1,14 +1,15 @@
 // Runs the test page's scenarios against Safari's real find bar on a Mac.
 //
 // Keys go through System Events, as a person's keyboard would, so the find bar
-// opens and steps as it does by hand. Safari opens the page through
-// AppleScript, and a script the server adds to the page answers the harness's
-// questions over HTTP, so the page needs no WebDriver session. After every key
-// the screen is captured and the find bar's text is read through the
+// opens and steps as it does by hand. Pages open with `open -a Safari`, and a
+// script the server adds to the page answers the harness's questions over
+// HTTP, so neither WebDriver nor Apple events to Safari are needed. After every
+// key the screen is captured and the find bar's text is read through the
 // accessibility tree.
 //
-// The terminal or runner needs Accessibility and Automation access to System
-// Events and Safari, which GitHub's macOS runners grant to osascript.
+// osascript needs Accessibility and Automation access to System Events, which
+// GitHub's macOS runners grant. Apple events to Safari itself wait on a
+// consent prompt there.
 //
 // Usage: node test/find/safari.ts [rows] [scenario,...|all] [list] [extra=params]
 //        node test/find/safari.ts probe
@@ -161,22 +162,44 @@ async function evaluate<T>(expr: string, timeout = 10000): Promise<T> {
   return out.value as T
 }
 
-function osascript(script: string, timeout = 30000) {
+function osascript(script: string, timeout = 20000) {
   return execFileSync("osascript", ["-e", script], { timeout })
     .toString()
     .trim()
 }
 const str = (s: string) => '"' + s.replace(/["\\]/g, "\\$&") + '"'
 
+let hasTab = false
+
+function quitSafari() {
+  try {
+    execFileSync("killall", ["Safari"], { stdio: "ignore" })
+  } catch {}
+  hasTab = false
+  execFileSync("sleep", ["2"])
+}
+
+function sizeWindow() {
+  try {
+    osascript(`tell application "System Events" to tell process "Safari"
+      set position of front window to {0, 25}
+      set size of front window to {1400, 1000}
+    end tell`)
+  } catch (error) {
+    console.log("couldn't size the window:", String(error).split("\n")[0])
+  }
+}
+
 async function open(url: string) {
   nav++
   const full = url.replace(/(#|$)/, `&nav=${nav}$1`)
-  osascript(
-    `tell application "Safari"
-      if (count of windows) is 0 then make new document
-      set URL of front document to ${str(full)}
-    end tell`,
-  )
+  if (hasTab) keys(["key:Escape", "sleep:200", "key:ctrl+w", "sleep:300"])
+  execFileSync("open", ["-a", "Safari", full], { timeout: 20000 })
+  if (!hasTab) {
+    await sleep(3000)
+    sizeWindow()
+  }
+  hasTab = true
   const end = Date.now() + 300000
   while (Date.now() < end) {
     try {
@@ -216,8 +239,9 @@ function keys(actions: string[]) {
   })
   const at = Date.now()
   osascript(
-    `tell application "Safari" to activate
-    tell application "System Events"
+    `tell application "System Events"
+      set frontmost of process "Safari" to true
+      delay 0.2
       ${lines.join("\n      ")}
     end tell`,
   )
@@ -299,16 +323,7 @@ const scenarioUrl = (id: string) =>
   (id === "deep" ? `#:~:text=${Q.deep}` : "")
 
 const version = safariVersion()
-osascript(`tell application "Safari" to activate`)
-await sleep(2000)
-try {
-  osascript(`tell application "Safari"
-    if (count of windows) is 0 then make new document
-    set bounds of front window to {0, 30, 1400, 1030}
-  end tell`)
-} catch (error) {
-  console.log("couldn't size the window:", String(error).split("\n")[0])
-}
+quitSafari()
 
 if (isProbe) {
   // What Safari's WebDriver reaches, next to what System Events reaches.
@@ -331,6 +346,7 @@ if (isProbe) {
     })
     const sid = s.value.sessionId
     report.webdriverSession = sid ? "started" : s.value
+    if (!sid) capture(path.join(outDir, "webdriver-no-session.png"))
     if (sid) {
       nav++
       await wd("POST", `/session/${sid}/url`, {
@@ -364,7 +380,7 @@ if (isProbe) {
     report.webdriverError = String(error)
   }
   driver.kill()
-  await sleep(1500)
+  quitSafari()
   try {
     await open(scenarioUrl("order"))
     keys(["key:ctrl+f", "sleep:400", "type:" + Q.order])
@@ -381,6 +397,7 @@ if (isProbe) {
     keys(["key:Escape"])
   } catch (error) {
     report.appError = String(error)
+    capture(path.join(outDir, "app-error.png"))
   }
   fs.writeFileSync(
     path.join(outDir, "probe.json"),
@@ -469,6 +486,7 @@ for (const id of names) {
   } catch (error) {
     entry.verdict = "error"
     entry.error = String(error)
+    capture(path.join(outDir, `${id}-error.png`))
     console.log(`safari ${id}: ERROR ${error}`)
   }
   try {
