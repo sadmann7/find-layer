@@ -9,6 +9,12 @@ import {
 import mdxComponents from "fumadocs-ui/mdx"
 import { MarkdownCopyButton } from "fumadocs-ui/layouts/docs/page"
 import { InstallPrompt } from "@/components/install-prompt"
+import {
+  InstallCommand,
+  PackageManagerTabs,
+  PackageManagerTabsList,
+  PackageManagerTabsTrigger,
+} from "@/components/package-manager-tabs"
 import { source } from "@/lib/source"
 
 export function generateStaticParams() {
@@ -44,7 +50,16 @@ export default async function DocPage(props: PageProps<"/docs/[[...slug]]">) {
       </div>
       <DocsDescription>{description}</DocsDescription>
       <DocsBody>
-        <Body components={{ ...mdxComponents, InstallPrompt }} />
+        <Body
+          components={{
+            ...mdxComponents,
+            InstallPrompt,
+            InstallCommand,
+            CodeBlockTabs: PackageManagerTabs,
+            CodeBlockTabsList: PackageManagerTabsList,
+            CodeBlockTabsTrigger: PackageManagerTabsTrigger,
+          }}
+        />
       </DocsBody>
     </DocsPage>
   )
