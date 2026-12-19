@@ -17,6 +17,7 @@ The text layer (designs.md A6) gets close to "best" for anything that fits in th
 | 11 | Revealing a `hidden="until-found"` element with full containment leaves its text unlaid-out in Firefox | Gecko | Leave out `style` containment | Lay out the contents when `hidden` is removed |
 | 12 | Text fragment scrolling (fixed in find-layer) | find-layer | Ignore a collapsed caret when scrolling | None |
 | 13 | Firefox matches text fragments once, at load; content added after load is never matched | Gecko (Chrome retries) | Build the text before load | Retry, as Chrome does, until the page settles |
+| 15 | iOS Safari draws a darker band above a match whose line is split across text nodes | WebKit (iOS) | None, short of not cutting rows | Draw the highlight from the match's own text rects |
 
 ## 1. `moveBefore()` should carry live ranges that move intact
 
@@ -241,7 +242,22 @@ The fallback now requires a noncollapsed selection. The [regression page](../pac
 >
 > `FindController::updateMatchIndex` increments or decrements `m_foundStringMatchIndex` on every step, and `findString` recomputes it through `Page::findTextMatches` only when `selectionBounds()` is empty. The index is never derived from the range the step found. On a page whose matches sit in `hidden="until-found"` blocks, the displayed "n of m" was one off after reveals, while the selection was on the right match. `indexForSelection` also returns 0 when no frame has a range selection, and uses a strict comparison that its own FIXME says is wrong for adjacent matches. Suggested fix: after each step, set the index from the position of the found range among the counted matches. Repro: [test page and steps].
 
+## 15. WebKit (iOS): the find highlight shouldn't change with how a line is split into text nodes
+
+**Status: draft, from the iOS 27.2 Simulator only.** Not checked on a real iPhone or in Safari on the Mac.
+
+**Problem.** When Find opens on a match that's already on screen, iOS Safari draws a second, darker yellow band directly above the highlight if the match's line is made of more than one text node. A page without find-layer shows it: a `white-space: pre` block whose lines are each three adjacent text nodes. In find-layer, the match's `getClientRects()` returned one rect of the text's height in every variant, so the band comes from the highlight, not from the page's geometry. A line that is one text node gets one taller highlight with no band. find-layer cuts visible rows into one text node per cell, so its drawn rows show the band. Removing the spacers, dropping their margins, or moving each cell's tab or line break into the previous node left the band in place ([iOS run](safari.md#ios-simulator-run)).
+
+**Draft (WebKit Bugzilla, Text):**
+
+> **Title:** [iOS] Find in page draws a darker band above a match whose line spans several text nodes
+>
+> Open a page with a `white-space: pre` block whose lines are built from adjacent text nodes, for example `block.append("INV-0000006", "  row 5", " kiwifruit\n")`, with the match on screen. Search for "kiwifruit" from the address bar. Expected: one yellow highlight on the match, as when the line is one text node. Actual: the highlight is shorter, and a darker yellow band the width of the match sits directly above it. Matches that Find reveals after scrolling don't show the band. iOS 27.2 Simulator, iPhone 18 Pro.
+
 ## What building find-layer changed
+
+- **iOS Safari keeps its current match as a marker on a text node.** `WebFoundTextRangeController` adds the active-match marker to the node it found, and `splitText()` doesn't move it, as in Chrome (ask 10). On WebKit the layer now leaves a block that Find revealed uncut until it leaves the view.
+- **Cutting rows during an iOS Find step broke the next step.** Find scrolls smoothly to a revealed match. When the layer cut the blocks that scroll passed, the next step to a match found in a row that was drawn at the start moved the "n of m" index but neither revealed nor scrolled to it. A page that only hides and shows blocks didn't reproduce it, so the WebKit cause isn't isolated. The layer now waits a second after a reveal before cutting blocks the scroll brings into view.
 
 - **Ask 8 also affects attribute changes.** Even with `split: "all"`, scrolling updates block visibility, spacer margins and row decorations. Firefox 162 still took 0.5–0.56 s per jump right after stepping through 12,500 matches. The button repro isolates that cost without touching the matched text.
 - **Ask 3 still decides the 1M case.** At 1M rows Chrome stepped correctly but needed several seconds per step while it counted, and Firefox's jumps took 13 s with a dense query. App search is the honest answer there.
