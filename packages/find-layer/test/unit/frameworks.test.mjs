@@ -1,15 +1,25 @@
 import { after, before, test } from "node:test"
 import assert from "node:assert/strict"
 import path from "node:path"
+import { build } from "esbuild"
 import { chromium, firefox } from "playwright"
 import { serve } from "../../bench/lib.mjs"
 
 let server, base
 before(async () => {
   const root = path.resolve(import.meta.dirname, "../..")
+  await build({
+    absWorkingDir: root,
+    entryPoints: ["site/src/solid-virtua.js"],
+    outfile: "site/lib/solid-virtua-dev.js",
+    bundle: true,
+    format: "esm",
+    conditions: ["development"],
+    define: { "process.env.NODE_ENV": '"development"' },
+  })
   ;({ server, base } = await serve(root))
 })
-after(() => server.close())
+after(() => server?.close())
 
 async function exercise({ bundle, kind }) {
   const { mountList } = await import(`/site/lib/${bundle}.js`)
@@ -103,6 +113,16 @@ for (const engine of [chromium, firefox]) {
   test(engine.name() + " framework bindings", async (t) => {
     const browser = await engine.launch()
     t.after(() => browser.close())
+    await t.test("Solid 2 unmounts in development mode", async (t) => {
+      const page = await browser.newPage()
+      t.after(() => page.close())
+      await page.goto(`${base}test/unit/fixture.html`)
+      const result = await page.evaluate(exercise, {
+        bundle: "solid-virtua-dev",
+        kind: "virtua",
+      })
+      assert.equal(result.removed, true)
+    })
     for (const framework of ["vue", "svelte", "solid", "angular"]) {
       await t.test(
         `${framework} remeasures virtua after a middle insert`,

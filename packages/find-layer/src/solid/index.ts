@@ -23,7 +23,10 @@ export interface CreateTanstackTextLayerOptions extends TanstackOptions {
 }
 
 function createLayer(source: Source) {
-  const [layer, setLayer] = Solid.createSignal<TextLayer | null>(null)
+  // Cleanup clears the layer inside Solid 2's owned scope.
+  const [layer, setLayer] = Solid.createSignal<TextLayer | null>(null, {
+    ownedWrite: true,
+  })
   const binding = bindLayer(source, setLayer)
   const { createEffect } = Solid
   // Solid 2 separates the tracked read from the untracked effect.
