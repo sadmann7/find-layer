@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { readFileSync, readdirSync } from "node:fs"
 import { test } from "node:test"
-import { installPrompts } from "../../../../apps/docs/lib/install-prompts.mjs"
+import { installPrompts } from "../../../../apps/docs/src/lib/install-prompts.mjs"
 
 const docs = new URL("../../docs/", import.meta.url)
 

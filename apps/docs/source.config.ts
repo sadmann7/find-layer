@@ -1,7 +1,7 @@
 import { defineConfig, defineDocs } from "fumadocs-mdx/config"
 
 export const { docs, meta } = defineDocs({
-  dir: "content/docs",
+  dir: "./content/docs",
   docs: {
     postprocess: {
       includeProcessedMarkdown: { output: "function", headingIds: false },

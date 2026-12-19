@@ -10,7 +10,7 @@
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/apps/docs/content/docs/**",
-        "$TURBO_ROOT$/apps/docs/lib/*.mjs",
+        "$TURBO_ROOT$/apps/docs/src/lib/*.mjs",
         "$TURBO_ROOT$/apps/docs/scripts/package-docs.mjs",
         "$TURBO_ROOT$/apps/docs/source.config.ts",
         "$TURBO_ROOT$/apps/docs/package.json",
@@ -27,7 +27,7 @@
       ]
     },
     "generate:content": {
-      "outputs": [".source/**"]
+      "outputs": ["src/.source/**"]
     },
     "docs#build": {
       "dependsOn": ["^build", "generate:content"],

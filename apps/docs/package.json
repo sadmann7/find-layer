@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "generate:content": "fumadocs-mdx",
+    "generate:content": "fumadocs-mdx source.config.ts src/.source",
     "start": "next start",
     "typecheck": "next typegen && tsc --noEmit"
   },
