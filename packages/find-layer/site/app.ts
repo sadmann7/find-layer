@@ -1151,9 +1151,6 @@ $("as-q").addEventListener("input", () => appSearch().find($("as-q").value))
 $("as-prev").addEventListener("click", () =>
   appSearch().prev().then(noteAppSelection),
 )
-$("as-next").addEventListener("click", () =>
-  appSearch().next().then(noteAppSelection),
-)
 $("as-edit").addEventListener("click", () => {
   const s = appSearch()
   const row = s.state.match?.row

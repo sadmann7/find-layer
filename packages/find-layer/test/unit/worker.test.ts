@@ -53,6 +53,35 @@ for (const [name, type] of [
     await page.goto(`${base}bench/tmp/worker-test/index.html`)
     await page.waitForFunction(() => window.ready)
 
+    await t.test("two rapid Next clicks advance exactly twice", async () => {
+      const site = await browser.newPage()
+      try {
+        await site.goto(`${base}site/index.html?n=10000`)
+        await site.waitForFunction(() => window.__test)
+        await site.locator("#as-q").fill("mangotrio")
+        await site.waitForFunction(
+          () => window.__test.appSearch().state.count === 3,
+        )
+        const landed = await site.evaluate(async () => {
+          const search = window.__test.appSearch()
+          const pending: ReturnType<typeof search.next>[] = []
+          const next = search.next
+          search.next = () => {
+            const step = next()
+            pending.push(step)
+            return step
+          }
+          const button = document.getElementById("as-next")!
+          button.click()
+          button.click()
+          return (await Promise.all(pending)).map((match) => match?.row)
+        })
+        assert.deepEqual(landed, [3050, 6100])
+      } finally {
+        await site.close()
+      }
+    })
+
     await t.test("counts in a worker when bundled with keepNames", async () => {
       const workers: string[] = []
       page.on("worker", (worker) => workers.push(worker.url()))
