@@ -1,0 +1,19 @@
+{
+  "extends": "@find-layer/config/tsconfig.base.json",
+  "compilerOptions": {
+    "allowImportingTsExtensions": true,
+    "allowJs": true,
+    "erasableSyntaxOnly": true,
+    "jsx": "react-jsx",
+    "lib": ["DOM", "DOM.Iterable", "ES2023"],
+    "noEmit": true
+  },
+  "include": ["test", "bench", "site"],
+  "exclude": [
+    "bench/tmp",
+    "bench/fixtures/vendor",
+    "bench/fixtures/lib",
+    "bench/fixtures/lib-base",
+    "site/lib"
+  ]
+}

@@ -1,7 +1,6 @@
 import { build } from "esbuild"
 import { compile } from "svelte/compiler"
 import fs from "node:fs/promises"
-import path from "node:path"
 
 const svelte = {
   name: "svelte",
@@ -27,25 +26,23 @@ export async function buildLists() {
   await build({
     ...options,
     entryPoints: {
-      lists: "site/src/lists.jsx",
-      lit: "site/src/lit.js",
-      vue: "site/src/vue.js",
-      svelte: "site/src/svelte.js",
-      "solid-virtua": "site/src/solid-virtua.js",
-      angular: "site/src/angular.js",
+      lists: "site/src/lists.tsx",
+      lit: "site/src/lit.ts",
+      vue: "site/src/vue.ts",
+      svelte: "site/src/svelte.ts",
+      "solid-virtua": "site/src/solid-virtua.ts",
+      angular: "site/src/angular.ts",
     },
     jsx: "automatic",
     plugins: [svelte],
   })
 
-  // TanStack Virtual needs Solid 1 from the workspace root, while virtua uses Solid 2.
+  // TanStack Virtual needs Solid 1, while virtua uses Solid 2.
   await build({
     ...options,
-    alias: { "solid-js": "solid-js" },
-    absWorkingDir: path.resolve("../.."),
-    outdir: path.resolve("site/lib"),
+    alias: { "solid-js": "solid-js-1" },
     entryPoints: {
-      "solid-tanstack": path.resolve("site/src/solid-tanstack.js"),
+      "solid-tanstack": "site/src/solid-tanstack.ts",
     },
   })
 }

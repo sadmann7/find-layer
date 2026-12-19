@@ -23,8 +23,8 @@
 
 <script type="module">
 import { createVirtualizer } from "./vendor/ui-sdk-virtualizer.js"
-import { makeRows } from "./data.js"
-import { installProbe } from "./probe.js"
+import { makeRows } from "./lib/data.js"
+import { installProbe } from "./lib/probe.js"
 
 const params = new URLSearchParams(location.search)
 const N = +(params.get("n") || 100000)

@@ -4,7 +4,7 @@
 # Usage: DISPLAY=:93 bench/run-find-all.sh [stage...]
 set -u
 cd "$(dirname "$0")/.."
-run() { echo "== $*"; ${BENCH_WRAP:-} timeout 1500 node test/find/run.mjs "$@" 2>&1 | grep -E "PASS|FAIL|ERROR|passed|pageerror|jumps"; }
+run() { echo "== $*"; ${BENCH_WRAP:-} timeout 1500 node test/find/run.ts "$@" 2>&1 | grep -E "PASS|FAIL|ERROR|passed|pageerror|jumps"; }
 stages=${*:-"full adapters sizes"}
 for stage in $stages; do
   case $stage in

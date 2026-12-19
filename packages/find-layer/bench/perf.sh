@@ -8,9 +8,9 @@ out=$1; extra=${2:-}
 mkdir -p $out/findsession $out/latency
 h() { ${BENCH_WRAP:-} timeout 3000 "$@"; }
 for b in chromium firefox; do
-  h node bench/memory.mjs $b $out/memory-$b.json layer-100k=layer.html?n=100000$extra layer-1m=layer.html?n=1000000\&row=16$extra 2>&1 | tail -2
-  h node bench/latency.mjs $b $out/latency/$b mango""trio ${UISDK:+ui-sdk-100k=ui-sdk.html?n=100000} layer-100k=layer.html?n=100000$extra layer-1m=layer.html?n=1000000\&row=16$extra 2>&1 | tail -2
+  h node bench/memory.ts $b $out/memory-$b.json layer-100k=layer.html?n=100000$extra layer-1m=layer.html?n=1000000\&row=16$extra 2>&1 | tail -2
+  h node bench/latency.ts $b $out/latency/$b mango""trio ${UISDK:+ui-sdk-100k=ui-sdk.html?n=100000} layer-100k=layer.html?n=100000$extra layer-1m=layer.html?n=1000000\&row=16$extra 2>&1 | tail -2
   for c in 100k=layer.html?n=100000$extra 1m=layer.html?n=1000000\&row=16$extra; do
-    SHIFT=1 h node bench/findsession.mjs $b "${c#*=}" $out/findsession/$b-${c%%=*}.json ty""rell mango""trio 2>&1 | tail -3
+    SHIFT=1 h node bench/findsession.ts $b "${c#*=}" $out/findsession/$b-${c%%=*}.json ty""rell mango""trio 2>&1 | tail -3
   done
 done

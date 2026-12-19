@@ -8,7 +8,7 @@ ${BENCH_WRAP:-} bash -c "
   ffmpeg -loglevel error -y -f x11grab -framerate 10 -video_size 1400x1000 -i $DISPLAY -c:v libx264 -preset veryfast -crf 30 -pix_fmt yuv420p '$out' &
   rec=\$!
   sleep 1
-  timeout 900 node test/find/run.mjs $browser $rows $scenario 2>&1 | grep -E 'PASS|FAIL|passed'
+  timeout 900 node test/find/run.ts $browser $rows $scenario 2>&1 | grep -E 'PASS|FAIL|passed'
   sleep 1
   kill -INT \$rec; wait \$rec
 "
