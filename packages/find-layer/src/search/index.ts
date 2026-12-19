@@ -252,6 +252,8 @@ export interface AppSearchOptions {
 
 export interface AppSearch {
   readonly state: AppSearchState
+  find(query: string): Promise<void>
+  /** @deprecated Use find(query) instead. */
   search(query: string): Promise<void>
   next(): Promise<SearchMatch | undefined>
   prev(): Promise<SearchMatch | undefined>
@@ -289,7 +291,7 @@ export function createAppSearch(options: AppSearchOptions): AppSearch {
       })
     : undefined
 
-  async function search(query: string) {
+  async function find(query: string) {
     controller.abort()
     controller = new AbortController()
     const signal = controller.signal
@@ -337,7 +339,7 @@ export function createAppSearch(options: AppSearchOptions): AppSearch {
   async function recount() {
     const { query, match } = state
     if (!query) return
-    await search(query)
+    await find(query)
     if (match) {
       const index = await source.indexAtRow(query, opts, match.row, controller.signal)
       state.index = Math.min(index, state.count - 1)
@@ -350,7 +352,8 @@ export function createAppSearch(options: AppSearchOptions): AppSearch {
     get state() {
       return { ...state }
     },
-    search,
+    find,
+    search: find,
     next: () => step(true),
     prev: () => step(false),
     goTo,

@@ -225,7 +225,7 @@ const search = createAppSearch({
   onChange: (state) => render(state),          // { query, count, done, scanned, total, index, match, stale }
 })
 
-await search.search("tyrell")    // counts in chunks, reporting progress; a new search cancels the old one
+await search.find("tyrell")    // counts in chunks, reporting progress; a new search cancels the old one
 await search.next()
 search.toParams()                // URLSearchParams { find, match }, for a deep link
 await search.goTo(41)            // restores one

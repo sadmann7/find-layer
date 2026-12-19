@@ -36,7 +36,7 @@ and draw the result yourself.
 ## Step through matches
 
 ```ts
-await search.search("tyrell")
+await search.find("tyrell")
 const first = await search.next()
 await search.prev()
 await search.goTo(2)
@@ -59,7 +59,7 @@ The URL counts from one. `goTo` counts from zero.
 const params = new URLSearchParams(location.search)
 const query = params.get("find")
 if (query) {
-  await search.search(query)
+  await search.find(query)
   const match = Number(params.get("match"))
   await search.goTo(Number.isSafeInteger(match) && match > 0 ? match - 1 : 0)
 }
