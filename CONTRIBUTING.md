@@ -13,8 +13,7 @@ If you have any questions, feel free to reach out to [@sadmann17](https://x.com/
 - `packages/find-layer/test/types`: type tests for the README's examples.
 - `packages/find-layer/test/find`: the harness that drives the browser's real find bar.
 - `packages/find-layer/site`: the test page.
-- `packages/find-layer/pages` and `packages/find-layer/bench`: the benchmark pages and scripts.
-- `docs`: Safari notes and the platform asks.
+- `packages/find-layer/bench`: benchmark scripts and the pages they load in `fixtures/`.
 - `lint`: the repo's oxlint rules.
 
 `AGENTS.md` has the full conventions.

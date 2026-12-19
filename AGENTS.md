@@ -21,9 +21,9 @@ The library, tests, and benchmarks live in `packages/find-layer`. Paths below ar
 - `src/core`: the text layer. `src/search`: app search and its worker. `src/adapters`: TanStack Virtual, virtua and react-window. React, Vue, Svelte, Solid and Angular each have a folder under `src`.
 - `test/unit`: unit tests in headless Chromium and Firefox (`pnpm test`). `test/types`: type tests for the README's examples.
 - `test/find/run.mjs`: drives the real find bar through XTEST on an X server. `bench`: benchmarks and capture scripts.
-- `site`: the test page. `pages`: the bench pages, with a vendored vercel-labs/ui build under its own Apache-2.0 `LICENSE` in `pages/vendor`.
+- `site`: the test page. `bench/fixtures`: pages used by the benchmarks, including the Apache-2.0 UI SDK comparison in `bench/fixtures/vendor`.
 
-At the workspace root, `apps/docs` is the Next.js and Fumadocs site. `docs` holds Safari notes and the platform asks, which are drafts and proposals, not filed bugs.
+At the workspace root, `apps/docs` is the Next.js and Fumadocs site.
 
 ## Rules
 
