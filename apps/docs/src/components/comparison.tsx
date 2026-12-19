@@ -43,7 +43,7 @@ function SearchTerm() {
     if (!context) return
     context.font = "600 28px monospace"
     context.fillStyle = "#261b03"
-    context.fillText(term, 0, 28)
+    context.fillText(term, 0, 28, context.canvas.width)
   }, [])
 
   React.useEffect(() => {
