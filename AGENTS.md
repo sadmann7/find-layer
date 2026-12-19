@@ -19,7 +19,7 @@ find-layer makes the browser's own Cmd/Ctrl+F find text in virtual lists, grids,
 The library, tests, and benchmarks live in `packages/find-layer`. Paths below are relative to that package.
 
 - `src/core`: the text layer. `src/search`: app search and its worker. `src/adapters`: TanStack Virtual, virtua and react-window. React, Vue, Svelte, Solid and Angular each have a folder under `src`.
-- `test/unit`: unit tests in headless Chromium and Firefox (`pnpm test`). `test/types`: type tests for the README's examples.
+- `test/unit`: unit tests in headless Chromium and Firefox (`pnpm test`). `test/types`: type tests for the integration examples.
 - `test/find/run.mjs`: drives the real find bar through XTEST on an X server. `bench`: benchmarks and capture scripts.
 - `site`: the test page. `bench/fixtures`: pages used by the benchmarks, including the Apache-2.0 UI SDK comparison in `bench/fixtures/vendor`.
 
@@ -27,7 +27,7 @@ At the workspace root, `apps/docs` is the Next.js and Fumadocs site.
 
 ## Rules
 
-- Never move or replace a text node the find bar may hold a match in. Cut with `splitText` and join only where the README says it's safe.
+- Never move or replace a text node the find bar may hold a match in. Cut with `splitText` and join with `normalize()` only in hidden blocks that are not WebKit fragment targets.
 - The package has no runtime dependencies. Adapters read the instance they're given and import nothing from the virtualizers, not even types.
 - Raw benchmark output and recordings go in `results/` or `bench/tmp/`, which stay out of git.
 - A claim in the README about a browser needs a run behind it. Say which browser and version, and when a result is from before the current version.

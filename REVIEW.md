@@ -9,10 +9,10 @@ find-layer sits under someone else's list and the browser's find bar. A mistake 
 
 ## What to look for
 
-- **Text nodes stay put.** A text node the find bar may hold a match in is never moved, replaced or re-created, including through `moveBefore()`, `textContent` or `innerHTML` on its parents. Only `splitText` and the joins the README allows are safe.
+- **Text nodes stay put.** A text node the find bar may hold a match in is never moved, replaced or re-created, including through `moveBefore()`, `textContent` or `innerHTML` on its parents. Only `splitText` and `normalize()` on hidden blocks that are not WebKit fragment targets are safe.
 - **Engine paths.** Blink, Gecko and WebKit each have their own branches for reveal, scroll and highlight. A fix in one engine's path must not change another's, and detection must work without `navigator.userAgentData`.
 - **Rows that change.** Appends, edits, async rows, column and block size changes must keep the layer's order and the cells' columns right after mount, not only on first render.
-- **Public API and adapters.** Exports in `package.json`, the README's API section and the type tests move together. Adapters stay dependency-free and accept any compatible virtualizer instance.
+- **Public API and adapters.** Exports in `package.json`, the API guides and the type tests move together. Adapters stay dependency-free and accept any compatible virtualizer instance.
 - **Accessibility.** Hidden text must not double what a screen reader reads; `ariaHidden` and the screen reader test cover the recommended grid.
 - **Claims match runs.** Numbers and pass counts in the README and `apps/docs` come from a run at the stated version.
 
