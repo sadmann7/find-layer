@@ -1,5 +1,20 @@
 # find-layer
 
+## 0.4.0
+
+### Minor Changes
+
+- 5c4243a: Use `await search.find(query)` to start an app search. `AppSearch.search(query)` is deprecated and remains available as an alias for one release.
+  
+  The package now includes Markdown guides for the installed version. Start at `node_modules/find-layer/docs/llms.txt`.
+- 382af0a: Mount a text layer in a shadow root without adding the base CSS by hand. Pass the root to `onFindHint` to hear local reveals.
+  
+  Use `createLitTextLayer` from `find-layer/lit-virtualizer` with a `<lit-virtualizer>` element. The adapter reads the item count and uses Lit’s scroll method. `@lit-labs/virtualizer` is an optional peer.
+
+### Patch Changes
+
+- 6d6825f: App search no longer hangs on an empty query, a layer that starts empty reads each row once when rows arrive, and a `groupSize` below 1 is treated as 1 instead of stalling the build.
+
 ## 0.3.0
 
 ### Minor Changes
