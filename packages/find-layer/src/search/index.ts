@@ -62,6 +62,7 @@ export function createLocalSource(options: LocalSourceOptions): LocalSource {
   const { getText } = options
   let count = options.count
   let nextId = 1
+  let destroyed = false
   const waiting = new Map<number, { onReply: (reply: EngineReply) => void; reject: (error: unknown) => void }>()
   const receiveReply = (reply: EngineReply) => waiting.get(reply.id)?.onReply(reply)
   let send: (msg: EngineMessage) => void
@@ -134,6 +135,7 @@ export function createLocalSource(options: LocalSourceOptions): LocalSource {
         send({ type: "load", lines: lines(0, Math.min(count, SLICE)) })
         for (let from = SLICE; from < count && !restart; from += SLICE) {
           await yieldTask()
+          if (destroyed) return
           if (restart) break
           send({ type: "splice", start: from, removed: 0, lines: lines(from, Math.min(SLICE, count - from)) })
         }
@@ -155,6 +157,7 @@ export function createLocalSource(options: LocalSourceOptions): LocalSource {
   }
 
   function request<T>(msg: EngineMessage, signal: AbortSignal, onReply: (reply: EngineReply, resolve: (value: T) => void) => void): Promise<T> {
+    if (destroyed) return Promise.reject(new DOMException("Destroyed", "AbortError"))
     const id = nextId++
     return new Promise<T>((resolve, reject) => {
       const finish = () => {
@@ -201,22 +204,34 @@ export function createLocalSource(options: LocalSourceOptions): LocalSource {
       return request<number>({ type: "atRow", query, matchCase: opts.matchCase, row }, signal, (reply, resolve) => resolve(reply.index ?? 0))
     },
     update(index) {
+      if (destroyed || index < 0 || index >= count) return
       edit({ type: "splice", start: index, removed: 1, lines: lines(index, 1) })
     },
     insert(index, n = 1) {
+      if (destroyed) return
       count += n
       edit({ type: "splice", start: index, removed: 0, lines: lines(index, n) })
     },
     remove(index, n = 1) {
+      if (destroyed) return
       count -= n
       edit({ type: "splice", start: index, removed: n, lines: [] })
     },
     reset(next) {
+      if (destroyed) return
       count = next
       load()
     },
     destroy() {
+      if (destroyed) return
+      destroyed = true
+      const error = new DOMException("Destroyed", "AbortError")
+      for (const [id, entry] of waiting) {
+        if (!worker) send({ type: "cancel", id })
+        entry.reject(error)
+      }
       worker?.terminate()
+      worker = undefined
       if (blobUrl) URL.revokeObjectURL(blobUrl)
     },
   }

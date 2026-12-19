@@ -1,0 +1,123 @@
+import assert from "node:assert/strict"
+import { test } from "node:test"
+import type { TextLayer } from "find-layer"
+import { createAppSearch, createLocalSource } from "../../dist/search/index.js"
+import { engine, type EngineReply } from "../../src/search/engine.ts"
+
+const { signal } = new AbortController()
+
+test("the row count includes every match in the last row", async () => {
+  const rows = ["a", "b", "aa"]
+  const source = createLocalSource({
+    mainThread: true,
+    count: rows.length,
+    getText: (i) => rows[i],
+  })
+  const total = await source.count("a", {}, () => {}, signal)
+  assert.equal(await source.indexAtRow("a", {}, 2, signal), 1)
+  assert.equal(await source.indexAtRow("a", {}, rows.length, signal), total)
+  assert.equal(await source.indexAtRow("a", {}, rows.length + 1, signal), total)
+})
+
+test("next wraps from a selection on the last row", async () => {
+  const rows = ["a", "b", "a"]
+  const source = createLocalSource({
+    mainThread: true,
+    count: rows.length,
+    getText: (i) => rows[i],
+  })
+  const layer = {
+    element: { ownerDocument: new EventTarget() },
+    rowOfSelection: () => 2,
+    select() {},
+  } as unknown as TextLayer
+  const search = createAppSearch({ source, layer, scrollToRow() {} })
+  await search.find("a")
+  assert.equal((await search.next())?.row, 0)
+  search.destroy()
+})
+
+for (const query of ["b\nb", "a\tb"]) {
+  test(`matches cannot cross a ${query.includes("\n") ? "row" : "cell"} boundary`, async () => {
+    const rows = ["a", ["a", "b"], "ba"]
+    const source = createLocalSource({
+      mainThread: true,
+      count: rows.length,
+      getText: (i) => rows[i],
+    })
+    for (const matchCase of [true, false]) {
+      const options = { matchCase }
+      const count = await source.count(query, options, () => {}, signal)
+      const match = await source.at(query, options, 0, signal)
+      const index = await source.indexAtRow(query, options, 2, signal)
+      assert.deepEqual(
+        { count, match, index },
+        { count: 0, match: undefined, index: 0 },
+      )
+    }
+  })
+}
+
+test("inserting 150,000 rows preserves the rows on both sides", async () => {
+  let rows = Array.from({ length: 10 }, (_, i) => `row ${i}`)
+  const source = createLocalSource({
+    mainThread: true,
+    count: rows.length,
+    getText: (i) => rows[i],
+  })
+  const added = Array<string>(150000).fill("new")
+  rows = rows.slice(0, 5).concat(added, rows.slice(5))
+  source.insert(5, added.length)
+  assert.equal(await source.count("new", {}, () => {}, signal), added.length)
+  assert.equal((await source.at("row 4", {}, 0, signal))?.row, 4)
+  assert.equal((await source.at("row 5", {}, 0, signal))?.row, 150005)
+})
+
+test("late cancels leave no IDs behind after requests finish", () => {
+  const replies: EngineReply[] = []
+  const receive = engine((reply) => replies.push(reply))
+  receive({ type: "load", lines: ["a", "b", "a"] })
+  for (let id = 1; id <= 1000; id++) {
+    receive({ type: "at", id, query: "a", n: 0 })
+    receive({ type: "cancel", id })
+  }
+  receive({ type: "count", id: 1, query: "b" })
+  assert.equal(replies.at(-1)?.type, "done")
+  assert.equal(replies.at(-1)?.count, 1)
+})
+
+test("cancel during the last progress event stops completion", async (t) => {
+  let time = 0
+  t.mock.method(Date, "now", () => (time += 20))
+  const replies: EngineReply[] = []
+  const receive = engine((reply) => replies.push(reply))
+  receive({ type: "load", lines: ["ab"] })
+  receive({ type: "count", id: 1, query: "a" })
+  receive({ type: "cancel", id: 1 })
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  assert.deepEqual(
+    replies.map((r) => r.type),
+    ["progress"],
+  )
+})
+
+test("destroy stops a sliced load even with a restart pending", async () => {
+  let reads = 0
+  const source = createLocalSource({
+    mainThread: true,
+    count: 60000,
+    getText() {
+      reads++
+      return "text"
+    },
+  })
+  source.reset(60001)
+  const pending = source
+    .count("text", {}, () => {}, signal)
+    .catch((error: DOMException) => error.name)
+  source.destroy!()
+  const initial = reads
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  assert.equal(reads, initial)
+  assert.equal(await pending, "AbortError")
+})

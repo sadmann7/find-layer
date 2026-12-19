@@ -42,7 +42,7 @@ export function engine(post: (reply: EngineReply) => void) {
   let revision = 0
   let cacheKey = ""
   let counts: number[] = []
-  const cancelled = new Set<number>()
+  const paused = new Set<number>()
 
   function makeChunk(part: string[]): Chunk {
     const starts = new Int32Array(part.length)
@@ -72,14 +72,15 @@ export function engine(post: (reply: EngineReply) => void) {
     if (removed === added.length) {
       const end = Math.min(chunks.length, Math.floor((start + removed) / CHUNK) + 1)
       const part = linesFrom(from, end)
-      part.splice(start - from * CHUNK, removed, ...added)
+      const offset = start - from * CHUNK
+      for (let i = 0; i < added.length; i++) part[offset + i] = added[i]
       for (let c = from; c < end; c++) chunks[c] = makeChunk(part.slice((c - from) * CHUNK, (c - from + 1) * CHUNK))
       cacheKey = ""
       return
     }
     const tail = linesFrom(from)
-    tail.splice(start - from * CHUNK, removed, ...added)
-    rechunk(from, tail)
+    const offset = start - from * CHUNK
+    rechunk(from, tail.slice(0, offset).concat(added, tail.slice(offset + removed)))
   }
 
   function fold(text: string): string {
@@ -108,6 +109,7 @@ export function engine(post: (reply: EngineReply) => void) {
   }
 
   function needleOf(query: string, matchCase: boolean): string {
+    if (/[\n\t]/.test(query)) return ""
     return matchCase ? query : fold(query)
   }
 
@@ -148,13 +150,14 @@ export function engine(post: (reply: EngineReply) => void) {
     let found = 0
     let last = Date.now()
     for (let c = 0; c < chunks.length; c++) {
-      if (cancelled.has(id)) return
       const n = countIn(chunks[c], needle, matchCase)
       next.push(n)
       found += n
       if (Date.now() - last > 16) {
+        paused.add(id)
         post({ id, type: "progress", count: found, scanned: Math.min(total, (c + 1) * CHUNK), total, revision })
         await new Promise((r) => setTimeout(r, 0))
+        if (!paused.delete(id)) return
         last = Date.now()
       }
     }
@@ -188,11 +191,12 @@ export function engine(post: (reply: EngineReply) => void) {
   function atRow(id: number, query: string, matchCase: boolean, row: number) {
     const needle = ensureCounts(query, matchCase)
     let index = 0
-    const c = Math.min(chunks.length, Math.floor(row / CHUNK))
+    row = Math.max(0, row)
+    const c = row >= total ? chunks.length : Math.floor(row / CHUNK)
     for (let j = 0; j < c; j++) index += counts[j]
     if (c < chunks.length && needle) {
       const chunk = chunks[c]
-      const from = chunk.starts[Math.min(chunk.rows - 1, row - c * CHUNK)]
+      const from = chunk.starts[row - c * CHUNK]
       const text = hay(chunk, matchCase)
       for (let k = text.indexOf(needle); k >= 0 && k < from; k = text.indexOf(needle, k + needle.length)) index++
     }
@@ -219,7 +223,7 @@ export function engine(post: (reply: EngineReply) => void) {
         atRow(msg.id!, msg.query ?? "", !!msg.matchCase, msg.row ?? 0)
         break
       case "cancel":
-        cancelled.add(msg.id!)
+        paused.delete(msg.id!)
         break
     }
   }
