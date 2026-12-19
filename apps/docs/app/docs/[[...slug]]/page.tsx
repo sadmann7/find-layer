@@ -7,6 +7,8 @@ import {
   DocsTitle,
 } from "fumadocs-ui/page"
 import mdxComponents from "fumadocs-ui/mdx"
+import { MarkdownCopyButton } from "fumadocs-ui/layouts/docs/page"
+import { InstallPrompt } from "@/components/install-prompt"
 import { source } from "@/lib/source"
 
 export function generateStaticParams() {
@@ -16,26 +18,33 @@ export function generateStaticParams() {
 async function getPage({ params }: PageProps<"/docs/[[...slug]]">) {
   const page = source.getPage((await params).slug)
   if (!page) notFound()
-  return page.data
+  return page
 }
 
 export async function generateMetadata(props: PageProps<"/docs/[[...slug]]">) {
-  const { title, description } = await getPage(props)
+  const { title, description } = (await getPage(props)).data
   return { title, description }
 }
 
 export default async function DocPage(props: PageProps<"/docs/[[...slug]]">) {
-  const { body: Body, title, description, toc } = await getPage(props)
+  const page = await getPage(props)
+  const { body: Body, title, description, toc } = page.data
   return (
     <DocsPage
       toc={toc}
       tableOfContent={{ style: "clerk" }}
       breadcrumb={{ enabled: false }}
     >
-      <DocsTitle>{title}</DocsTitle>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <DocsTitle className="max-sm:text-2xl">{title}</DocsTitle>
+        <MarkdownCopyButton
+          className="min-w-36"
+          markdownUrl={`${page.url}.md`}
+        />
+      </div>
       <DocsDescription>{description}</DocsDescription>
       <DocsBody>
-        <Body components={mdxComponents} />
+        <Body components={{ ...mdxComponents, InstallPrompt }} />
       </DocsBody>
     </DocsPage>
   )

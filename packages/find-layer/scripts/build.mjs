@@ -11,6 +11,8 @@ for (const file of ["README.md", "LICENSE"]) {
   fs.copyFileSync(`../../${file}`, file)
 }
 
+execFileSync(process.execPath, ["scripts/package-docs.mjs"], { cwd: "../../apps/docs", stdio: "inherit" })
+
 const entries = {
   index: "src/core/index.ts",
   "search/index": "src/search/index.ts",
