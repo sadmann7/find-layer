@@ -305,7 +305,13 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
 
   const rowStart = (i: number) => (fixed ? i * rowHeight : options.getRowStart!(i))
   const rowSize = (i: number) => (fixed ? rowHeight : options.getRowSize!(i))
-  const totalSize = () => (count ? rowStart(count - 1) + rowSize(count - 1) : 0)
+  let height = 0
+  let warned = false
+
+  function sizeLayer() {
+    height = count ? rowStart(count - 1) + rowSize(count - 1) : 0
+    layer.style.height = height + "px"
+  }
 
   function placeGroup(g: Group) {
     const top = rowStart(g.first)
@@ -360,7 +366,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       fragment.append(g.el)
     }
     layer.append(fragment)
-    layer.style.height = totalSize() + "px"
+    sizeLayer()
     readColumns()
   }
 
@@ -746,6 +752,16 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   function sync() {
     if (destroyed || !count || !groups.length) return
     const view = viewport()
+    if (!warned) {
+      // Browser zoom lowers Chromium's Find limit. High-density displays
+      // also raise devicePixelRatio, so the warning can come early.
+      const zoom = Math.max(1, win.devicePixelRatio) * (layer.currentCSSZoom || 1)
+      const scroll = isWindow ? win.scrollY : (scrollElement as HTMLElement).scrollTop
+      if ((height + scroll - view.top) * zoom > 2 ** 24) {
+        warned = true
+        console.warn(`find-layer: at ${height}px, native Find may scroll to the wrong row or miss matches. Paginate or reduce row heights.`)
+      }
+    }
     const a = Math.max(0, rowAt(Math.max(0, view.top)) - overscan)
     const b = Math.min(count - 1, rowAt(Math.max(0, view.top + view.height)) + overscan)
     const ga = groupIndexOfRow(a)
@@ -1076,7 +1092,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
 
   function afterResize() {
     for (const g of groups) placeGroup(g)
-    layer.style.height = totalSize() + "px"
+    sizeLayer()
     sync()
   }
 
@@ -1096,7 +1112,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
         }
       }
     }
-    layer.style.height = totalSize() + "px"
+    sizeLayer()
     sync()
   }
 
@@ -1176,6 +1192,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   build()
   const scrollTarget: EventTarget = isWindow ? win : scrollElement
   scrollTarget.addEventListener("scroll", onScroll, { passive: true })
+  win.addEventListener("resize", sync)
   layer.addEventListener("beforematch", onBeforeMatch)
   if (isWebKit) doc.addEventListener("selectionchange", onSelectionChange)
   resizeObserver?.observe(layer)
@@ -1212,6 +1229,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     destroy() {
       destroyed = true
       scrollTarget.removeEventListener("scroll", onScroll)
+      win.removeEventListener("resize", sync)
       layer.removeEventListener("beforematch", onBeforeMatch)
       if (isWebKit) doc.removeEventListener("selectionchange", onSelectionChange)
       resizeObserver?.disconnect()

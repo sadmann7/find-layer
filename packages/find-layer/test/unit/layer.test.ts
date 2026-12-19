@@ -90,6 +90,74 @@ for (const [name, type] of engines) {
     context.after(() => browser.close())
 
     await context.test(
+      "a track past the native Find limit warns once per layer",
+      async () => {
+        await open(page)
+        const warnings = await page.evaluate(() => {
+          const messages: string[] = []
+          const warn = console.warn
+          const ratio = Object.getOwnPropertyDescriptor(
+            window,
+            "devicePixelRatio",
+          )
+          console.warn = (text) => messages.push(text)
+          try {
+            let height = 2 ** 24
+            const makeLayer = (count: number) =>
+              window.lib.createTextLayer({
+                ...t.options,
+                count,
+                getRowSize: () => height,
+                getRowStart: (i) => i * height,
+              })
+            const layer = makeLayer(1)
+            const safe = messages.length
+            layer.setCount(2)
+            layer.measure()
+            layer.reset()
+            layer.destroy()
+            const growth = messages.length
+            const initial = window.lib.createTextLayer({
+              ...t.options,
+              count: 2,
+              rowHeight: height,
+            })
+            initial.destroy()
+            const fixed = messages.length
+            const resized = makeLayer(1)
+            height++
+            resized.measure()
+            resized.destroy()
+            const measured = messages.length
+            height = 2 ** 23 + 1
+            const zoomed = makeLayer(1)
+            const normal = messages.length
+            Object.defineProperty(window, "devicePixelRatio", {
+              configurable: true,
+              value: 2,
+            })
+            window.dispatchEvent(new Event("resize"))
+            zoomed.destroy()
+            return { safe, growth, fixed, measured, normal, messages }
+          } finally {
+            if (ratio) Object.defineProperty(window, "devicePixelRatio", ratio)
+            else Reflect.deleteProperty(window, "devicePixelRatio")
+            console.warn = warn
+          }
+        })
+        assert.equal(warnings.safe, 0)
+        assert.equal(warnings.growth, 1)
+        assert.equal(warnings.fixed, 2)
+        assert.equal(warnings.measured, 3)
+        assert.equal(warnings.normal, 3)
+        assert.equal(warnings.messages.length, 4)
+        assert.match(warnings.messages[0], /33554432px.*wrong row/)
+        assert.match(warnings.messages[1], /33554432px/)
+        assert.match(warnings.messages[2], /16777217px/)
+      },
+    )
+
+    await context.test(
       "lazy merging bounds single-column rows of different heights",
       async () => {
         await open(page)
