@@ -132,7 +132,8 @@ const server = http.createServer((req, res) => {
 await new Promise<void>((r) => server.listen(0, "127.0.0.1", r))
 const base = `http://127.0.0.1:${(server.address() as import("node:net").AddressInfo).port}/`
 
-async function evaluate<T>(expr: string, timeout = 10000): Promise<T> {
+// A first search over 100,000 rows can keep the page busy for seconds, so reads wait long.
+async function evaluate<T>(expr: string, timeout = 30000): Promise<T> {
   const id = ++rpcId
   const out = await new Promise<{ value?: unknown; error?: string }>(
     (resolve, reject) => {
@@ -140,7 +141,14 @@ async function evaluate<T>(expr: string, timeout = 10000): Promise<T> {
         replies.delete(id)
         const i = queue.findIndex((c) => c.id === id)
         if (i >= 0) queue.splice(i, 1)
-        reject(new Error(`no answer from the page in ${timeout} ms: ${expr}`))
+        const polls = waiting.filter(
+          (r) => (r as http.ServerResponse & { nav?: number }).nav === nav,
+        ).length
+        reject(
+          new Error(
+            `no answer from the page in ${timeout} ms (${polls} polls from it waiting): ${expr}`,
+          ),
+        )
       }, timeout)
       replies.set(id, (o) => {
         clearTimeout(timer)
