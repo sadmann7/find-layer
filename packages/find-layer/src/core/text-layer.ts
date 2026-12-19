@@ -247,12 +247,13 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     container,
     scrollElement,
     getText,
-    groupSize = 100,
+    groupSize: requestedGroupSize = 100,
     overscan = 3,
     maxSplitRows = 1500,
     split = "view",
     onReveal,
   } = options
+  const groupSize = Math.max(1, Math.floor(requestedGroupSize) || 1)
   const cutAll = split === "all"
   const merge = cutAll ? "never" : (options.merge ?? "lazy")
   const doc = container.ownerDocument
@@ -916,14 +917,14 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   function insert(index: number, n = 1) {
     if (n <= 0) return
     index = Math.max(0, Math.min(index, count))
-    const lines: string[] = []
-    for (let i = 0; i < n; i++) lines.push(lineOf(textOf(index + i)))
     if (!groups.length) {
       count += n
       build()
       afterResize()
       return
     }
+    const lines: string[] = []
+    for (let i = 0; i < n; i++) lines.push(lineOf(textOf(index + i)))
     // Blocks stay at groupSize: appended rows fill the last block, then get
     // blocks of their own, and only small inserts go inside a block.
     const k = index === count ? groups.length - 1 : groupIndexOfRow(index)
