@@ -88,6 +88,143 @@ for (const [name, type] of [
     context.after(() => browser.close())
 
     await context.test(
+      "lazy merging bounds single-column rows of different heights",
+      async () => {
+        await open(page)
+        const out = await page.evaluate(() => {
+          t.layer.destroy()
+          const count = 10000
+          const starts = [0]
+          const size = (i: number) => 20 + (i % 3) * 4
+          for (let i = 0; i < count; i++) starts.push(starts[i] + size(i))
+          t.options.container.style.height = starts[count] + "px"
+          const idle: IdleRequestCallback[] = []
+          window.requestIdleCallback = (fn) => idle.push(fn)
+          t.layer = window.lib.createTextLayer({
+            container: t.options.container,
+            scrollElement: t.scroller,
+            count,
+            getText: (i) => `word${i}`,
+            getRowStart: (i) => starts[i],
+            getRowSize: size,
+            groupSize: 100,
+            maxSplitRows: 100,
+          })
+          const range = t.rangeOn("word42")
+          for (let i = 0; i < count; i += 100) {
+            t.scroller.scrollTop = starts[i] + 100
+            t.layer.sync()
+          }
+          for (const run of idle)
+            run({ timeRemaining: () => 50, didTimeout: false })
+          return {
+            ...t.layer.stats(),
+            hidden: t.layer.element.querySelectorAll("[hidden] .fl-st").length,
+            text: range.toString(),
+          }
+        })
+        assert.equal(out.hidden, 0, JSON.stringify(out))
+        assert.equal(out.splitRows, 100)
+        assert.equal(out.nodes, 399)
+        assert.equal(out.text, "word42")
+      },
+    )
+
+    await context.test(
+      "rows with struts and column spacers count once across edits",
+      async () => {
+        await open(page, "", { variable: true, count: 45, merge: "never" })
+        const totals = await page.evaluate(() => {
+          const counts = [t.layer.stats().splitRows]
+          t.layer.sync()
+          t.layer.insert(2)
+          counts.push(t.layer.stats().splitRows)
+          t.layer.remove(3, 2)
+          counts.push(t.layer.stats().splitRows)
+          return counts
+        })
+        assert.deepEqual(totals, [45, 46, 44])
+      },
+    )
+
+    await context.test(
+      "dropping cells removes their tabs without moving nearby matches",
+      async () => {
+        await open(page)
+        const out = await page.evaluate(() => {
+          const kept = t.rangeOn("ID-2")
+          const neighbor = t.rangeOn("word3")
+          const split = t.layer.stats().splitRows
+          for (const i of [2, 802]) {
+            t.rows[i] = [`ID-${i}`]
+            t.layer.update(i)
+          }
+          const after = t.layer.stats().splitRows
+          const updated = t.layer.element.textContent
+          const matches = [kept.toString(), neighbor.toString()]
+          const cell = t.layer.select(2, 1, 0, 1)
+          t.layer.reset()
+          return {
+            matches,
+            removed: !cell,
+            delta: split - after,
+            same: updated === t.layer.element.textContent,
+          }
+        })
+        assert.deepEqual(out, {
+          matches: ["ID-2", "word3"],
+          removed: true,
+          delta: 1,
+          same: true,
+        })
+      },
+    )
+
+    await context.test(
+      "a hidden row can regain its column spacers",
+      async () => {
+        await open(page, "?apple", { merge: "never" })
+        const left = await page.evaluate(() => {
+          t.rows[2] = ["ID-2"]
+          t.layer.update(2)
+          t.scroller.scrollTop = 2000
+          t.layer.sync()
+          t.rows[2].push("restored")
+          t.layer.update(2)
+          t.scroller.scrollTop = 0
+          t.layer.sync()
+          const base = t.layer.element.getBoundingClientRect().left
+          return Math.round(
+            t.rangeOn("restored").getBoundingClientRect().left - base,
+          )
+        })
+        assert.equal(left, 120)
+      },
+    )
+
+    await context.test("searchable can omit the only column", async () => {
+      await open(page)
+      const result = await page.evaluate(() => {
+        t.layer.destroy()
+        return [false, true].map((array) => {
+          const layer = window.lib.createTextLayer({
+            ...t.options,
+            count: 2,
+            getText: (i) => (array ? [`secret ${i}`] : `secret ${i}`),
+            searchable: [false],
+          })
+          layer.update(0)
+          layer.insert(2)
+          const text = layer.element.textContent
+          const selected = !!layer.select(1, 0, 0, 6)
+          layer.destroy()
+          return { text, selected }
+        })
+      })
+      assert.deepEqual(result, Array(2).fill({ text: "\n\n", selected: false }))
+    })
+
+    await context.test(
       "every row's text is in the layer, in order",
       async () => {
         await open(page)
