@@ -144,7 +144,7 @@ const SCENARIOS = {
     count: "3",
     setup: async () => {
       const search = appSearch()
-      await search.search(Q.order)
+      await search.find(Q.order)
       await search.goTo(1)
       noteAppSelection()
     },
@@ -730,11 +730,11 @@ function renderAppSearch(st) {
 $("as-form").addEventListener("submit", async (e) => {
   e.preventDefault()
   const s = appSearch()
-  if (s.state.query !== $("as-q").value) await s.search($("as-q").value)
+  if (s.state.query !== $("as-q").value) await s.find($("as-q").value)
   await s.next()
   noteAppSelection()
 })
-$("as-q").addEventListener("input", () => appSearch().search($("as-q").value))
+$("as-q").addEventListener("input", () => appSearch().find($("as-q").value))
 $("as-prev").addEventListener("click", () => appSearch().prev().then(noteAppSelection))
 $("as-next").addEventListener("click", () => appSearch().next().then(noteAppSelection))
 $("as-edit").addEventListener("click", () => {
@@ -758,7 +758,7 @@ renderAppSearch({ query: "" })
 if (params.get("find")) {
   const s = appSearch()
   $("as-q").value = params.get("find")
-  await s.search(params.get("find"))
+  await s.find(params.get("find"))
   await s.goTo(Math.max(0, +(params.get("match") || 1) - 1))
   noteAppSelection()
 }

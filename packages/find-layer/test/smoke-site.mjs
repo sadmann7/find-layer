@@ -40,7 +40,7 @@ for (const list of lists.split(",")) {
     requestAnimationFrame(tick)
     const t0 = performance.now()
     const search = t.appSearch()
-    await search.search("mango" + "trio")
+    await search.find("mango" + "trio")
     const countMs = Math.round(performance.now() - t0)
     watching = false
     const loadGap = Math.round(maxGap)
@@ -50,7 +50,7 @@ for (const list of lists.split(",")) {
     const selRow = t.layer.rowOfSelection()
     const rareCount = search.state.count
     const t1 = performance.now()
-    await search.search("ty" + "rell")
+    await search.find("ty" + "rell")
     const denseMs = Math.round(performance.now() - t1)
     const dense = search.state.count
     const t2 = performance.now()

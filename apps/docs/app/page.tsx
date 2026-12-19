@@ -3,6 +3,7 @@ import Link from "next/link"
 import { ArrowUpRight, ArrowRight } from "lucide-react"
 import { Brand, repository } from "@/components/brand"
 import { Comparison, ThemeToggle } from "@/components/comparison"
+import { InstallPrompt } from "@/components/install-prompt"
 import "./home.css"
 
 export default function Home() {
@@ -47,6 +48,17 @@ export default function Home() {
             </Link>
           </div>
         </Comparison>
+        <section className="mt-12 max-w-3xl border-t pt-8">
+          <h2 className="text-2xl font-semibold tracking-tight">Install</h2>
+          <p className="mt-2 text-fd-muted-foreground">
+            Pick your framework, then copy this prompt into your agent.
+          </p>
+          <InstallPrompt />
+          <p className="text-sm text-fd-muted-foreground">
+            Or install it yourself:{" "}
+            <code className="text-fd-foreground">npm install find-layer</code>
+          </p>
+        </section>
       </main>
     </div>
   )

@@ -1,6 +1,6 @@
 // App search's worker in real Chromium and Firefox: it must survive a
 // consumer's bundler settings, and a failing worker must reject instead of
-// leaving search() pending.
+// leaving find() pending.
 import { test, before, after } from "node:test"
 import assert from "node:assert/strict"
 import fs from "node:fs"
@@ -46,7 +46,7 @@ for (const [name, type] of [["chromium", chromium], ["firefox", firefox]]) {
         const source = window.lib.createLocalSource({ count: data.length, getText: (i) => data[i] })
         const search = window.lib.createAppSearch({ source, scrollToRow() {} })
         const timeout = new Promise((r) => setTimeout(() => r("timeout"), 5000))
-        const outcome = await Promise.race([search.search("tyrell").then(() => search.state.count, (e) => "rejected: " + e.message), timeout])
+        const outcome = await Promise.race([search.find("tyrell").then(() => search.state.count, (e) => "rejected: " + e.message), timeout])
         search.destroy()
         return outcome
       }, rows)
@@ -60,8 +60,8 @@ for (const [name, type] of [["chromium", chromium], ["firefox", firefox]]) {
         const source = window.lib.createLocalSource({ count: data.length, getText: (i) => data[i], workerUrl })
         const search = window.lib.createAppSearch({ source, scrollToRow() {} })
         const timeout = (ms) => new Promise((r) => setTimeout(() => r("timeout"), ms))
-        const first = await Promise.race([search.search("tyrell").then(() => "resolved", () => "rejected"), timeout(5000)])
-        const second = await Promise.race([search.search("tyrell").then(() => search.state.count, () => "rejected"), timeout(5000)])
+        const first = await Promise.race([search.find("tyrell").then(() => "resolved", () => "rejected"), timeout(5000)])
+        const second = await Promise.race([search.find("tyrell").then(() => search.state.count, () => "rejected"), timeout(5000)])
         search.destroy()
         return { first, second }
       }, rows)

@@ -1,5 +1,20 @@
 # Safari find and text fragments
 
+## Run history
+
+These manual runs used Safari 27.0.1 on a Mac with 100,000 rows. They all
+predate 0.2.0, which changed how the layer cuts visible rows.
+
+- **Before 0.1.0** the second run reached the expected rows when stepping
+  forward and backward, wrapping, editing, opening deep links and using all
+  three virtualizer adapters. Safari capped the displayed count at 1,000.
+- **0.1.0** passed match order and deep links. The third run found a stray
+  highlight on a split row and a count that started at one after switching
+  from app search.
+- **0.1.1** addressed both problems. No Mac run has confirmed the fixes.
+
+## First Mac run
+
 The first Safari 27.0.1 run used the build before the Firefox caret fix, 100,000 rows and Begins with. It counted the three matches but often needed a second press to show a newly found group. The trace in [the retest](../safari-checklist.md) distinguishes an engine that sends no first-step signal from a selection lost during layout. These are source-based predictions until that run. The links below use a public WebKit release tag for reproducibility. They do not establish the exact revision shipped on the tester's Mac.
 
 ## Native find

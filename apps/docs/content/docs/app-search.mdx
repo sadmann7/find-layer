@@ -36,7 +36,7 @@ and draw the result yourself.
 ## Step through matches
 
 ```ts
-await search.search("tyrell")
+await search.find("tyrell")
 const first = await search.next()
 await search.prev()
 await search.goTo(2)
@@ -59,7 +59,7 @@ The URL counts from one. `goTo` counts from zero.
 const params = new URLSearchParams(location.search)
 const query = params.get("find")
 if (query) {
-  await search.search(query)
+  await search.find(query)
   const match = Number(params.get("match"))
   await search.goTo(Number.isSafeInteger(match) && match > 0 ? match - 1 : 0)
 }
@@ -84,7 +84,7 @@ in milliseconds to group rapid edits. The source also has `insert(index, n)`,
 
 With a layer, the app selects and focuses the current match when you press
 **Cmd+F** or **Ctrl+F**. Search for the same text to continue from there.
-See the [Safari handoff notes](/docs/browser-support#safari-on-mac).
+See the [Safari handoff notes](https://github.com/sadmann7/find-layer/blob/main/docs/safari.md#the-handoff).
 
 `onFindHint(document, callback)` from `find-layer/search` reports a shortcut
 or a reveal. It returns a cleanup function. A menu command can open Find
