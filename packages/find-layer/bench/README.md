@@ -1,0 +1,49 @@
+# Large lists
+
+Build the baseline commit on `origin/main` with `pnpm --filter=find-layer build` and copy
+`bench/fixtures/lib` to `bench/fixtures/lib-base`. Build the candidate, then
+run this from the package directory on Linux with Xvfb and XTEST.
+
+```sh
+xvfb-run -a -s "-screen 0 1400x1000x24" node bench/scale.ts results/scale.jsonl 4
+node bench/scale-table.ts results/scale.jsonl
+```
+
+Use a fresh output path. The script appends one JSON line per fresh browser.
+Each round alternates which build runs first. Both builds use the same fixture
+and three searchable cells. Fixed rows are 16 px. Variable rows alternate
+between 14 and 18 px, keeping a million rows below the native Find limit.
+
+- `buildMs` excludes data generation. `nodes` counts group elements and
+  their child nodes before scrolling. `scroll` samples 2,000 ms from the midpoint at 80 px per frame.
+- `first` and `next` measure milliseconds to the expected block's
+  `beforematch` after typing `mangotrio` or pressing Enter. The script waits
+  for the expected row to come into view. Native counting can still be in
+  progress when Enter arrives.
+- `ready` and `searching` sample resident memory before scrolling and after the
+  second match. The largest process can be the browser itself. Summed RSS
+  includes shared pages more than once.
+- After Escape, `edit` averages 500 updates to one note 50 rows past 90% of the list.
+  `append`, `drop` and `insert` time the layer calls for 1,000 rows at the
+  end of a partially filled group, then an insertion at that same note. Times exclude the array splice and include
+  synchronous layout.
+
+Compare medians and ranges within each browser, size and height model.
+
+Set `ROWS=1000000`, `BROWSERS=chromium` or `FIXED_ONLY=1` to narrow the
+matrix. With `NOTES_ONLY=1`, both arms load the candidate build and only the second configuration uses
+`searchable: [false, false, true]`. This compares two product choices.
+The fixture draws the other columns in the visible rows. Native Find cannot search
+their offscreen values.
+
+Each line includes the bundle SHA-256. `firstFrame` and `nextFrame` include
+the time until an animation frame sees the expected row in the viewport.
+They do not wait for the count to settle or measure display hardware.
+
+The first matching prefix can trigger `beforematch` before the browser
+processes the last key. Keys use zero inter-character delay. The offscreen
+edit excludes visible spacer measurement. Firefox rounds short operations to
+whole milliseconds here, so treat small differences at 10,000 rows as noise.
+`contentMiB` estimates the largest renderer or content process using the
+command-line filter in `memory.ts`. The native count can still be changing at
+the second memory sample.
