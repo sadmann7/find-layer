@@ -264,6 +264,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   const rowHeight = options.rowHeight ?? 24
   const reaches = supportsUntilFound()
   const isWebKit = reaches && win.navigator.vendor === "Apple Computer, Inc."
+  // iPadOS reports a Mac user agent, so touch points tell iOS Safari apart.
+  const isIOS = isWebKit && win.navigator.maxTouchPoints > 0
   let count = options.count
   let columns = options.columns
   let cellCount = 1
@@ -623,7 +625,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   // makes a later step skip revealing a match found while its row was drawn,
   // so blocks shown during a step are cut once it settles.
   function deferCut(g: Group, t: number): boolean {
-    if (!isWebKit || t - lastRevealAt >= STEP_SETTLE_MS || !needsSplit(g)) return false
+    if (!isIOS || t - lastRevealAt >= STEP_SETTLE_MS || !needsSplit(g)) return false
     layoutUncutGroup(g)
     if (!settleQueued) {
       settleQueued = true
@@ -851,7 +853,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     // through dispatch and measure cells on scroll, once hidden is gone.
     if (isWebKit) {
       pendingMatch = g
-      g.holdsFind = true
+      g.holdsFind = isIOS
       layoutUncutGroup(g)
       onReveal?.({ row, groupStart: g.first, groupCount: g.count })
       win.requestAnimationFrame(() => scrollToMatch(g))
