@@ -35,6 +35,8 @@ git checkout -b sadman/grid-columns
 
 ### Install dependencies
 
+Use Node 24 for the tests and benchmarks. Node strips the types when it runs the scripts.
+
 ```shell
 pnpm install
 pnpm --filter=find-layer exec playwright install chromium firefox

@@ -28,8 +28,8 @@
 <p class="note">Every row's text lives in a text layer, in row order, one text node per group of rows while the group is hidden. Groups near the window are shown and cut into one text node per cell with splitText, which keeps the browser's find match. Row chrome is drawn behind the text and virtualized. No text node is ever moved or replaced.</p>
 <div id="scroller"><div id="track"><div id="deco"></div><div id="text"></div></div></div>
 <script type="module">
-import { makeRows } from "./data.js"
-import { installProbe } from "./probe.js"
+import { makeRows } from "./lib/data.js"
+import { installProbe } from "./lib/probe.js"
 
 const params = new URLSearchParams(location.search)
 const N0 = +(params.get("n") || 100000)

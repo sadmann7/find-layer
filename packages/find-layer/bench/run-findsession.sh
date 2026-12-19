@@ -7,5 +7,5 @@ mkdir -p results/findsession
 browser=$1; shift
 for c in "$@"; do
   label=${c%%=*}; url=${c#*=}
-  SHIFT=1 timeout 600 node bench/findsession.mjs "$browser" "$url" "results/findsession/$browser-$label.json" tyrell mangotrio 2>&1 | sed "s/^/[$label] /"
+  SHIFT=1 timeout 600 node bench/findsession.ts "$browser" "$url" "results/findsession/$browser-$label.json" tyrell mangotrio 2>&1 | sed "s/^/[$label] /"
 done

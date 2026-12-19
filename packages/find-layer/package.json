@@ -88,8 +88,8 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "typecheck": "tsc --noEmit",
-    "test": "tsc -p test/types && node --test \"test/unit/*.test.mjs\"",
-    "test:find": "node test/find/run.mjs",
+    "test": "tsc -p test/types && tsc -p tsconfig.test.json && node --test \"test/unit/*.test.ts\"",
+    "test:find": "node test/find/run.ts",
     "bench": "bash bench/run-bench-all.sh"
   },
   "peerDependencies": {
@@ -134,6 +134,8 @@
     "@tanstack/svelte-virtual": "^3.14.3",
     "@tanstack/virtual-core": "^3.22.0",
     "@tanstack/vue-virtual": "^3.14.3",
+    "@types/node": "^24.19.5",
+    "@types/pngjs": "^6.0.5",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "esbuild": "^0.28.2",
@@ -146,6 +148,7 @@
     "react-window": "^2.5.6",
     "rxjs": "^7.8.2",
     "solid-js": "^2.0.5",
+    "solid-js-1": "npm:solid-js@^1.9.21",
     "svelte": "^5.61.1",
     "typescript": "^5.9.3",
     "virtua": "^0.56.0",

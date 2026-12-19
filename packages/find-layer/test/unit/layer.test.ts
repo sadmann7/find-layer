@@ -1,0 +1,519 @@
+// The text layer in real Chromium and Firefox, headless. The browser's find
+// match is a live range, so most checks hold a Range across a change and
+// assert it still covers the same word.
+import { test, before, after } from "node:test"
+import assert from "node:assert/strict"
+import path from "node:path"
+import { chromium, firefox } from "playwright"
+import type {Page} from "playwright"
+import type { TextLayerOptions } from "find-layer"
+import { serve } from "../../bench/lib.ts"
+
+const root = path.resolve(import.meta.dirname, "../..")
+let server: import("node:http").Server, base: string
+before(async () => ({ server, base } = await serve(root)))
+after(() => server.close())
+
+// Builds a 2,000-row, three-column layer in the page and returns helpers on window.t.
+async function open(page:Page, suffix = "", extra:Partial<Pick<TextLayerOptions,"count"|"columns"|"split"|"merge"|"searchable">> & {variable?:boolean} = {}) {
+  await page.goto(`${base}test/unit/fixture.html${suffix}`)
+  await page.waitForFunction(() => window.ready)
+  await page.evaluate(({ variable, ...extra }) => {
+    const rows = Array.from({ length: 2000 }, (_, i) => [`ID-${i}`, `name${i % 7}`, `note ${i} word${i}`])
+    const options:TextLayerOptions = {
+      container: document.getElementById("track")!,
+      scrollElement: document.getElementById("scroller")!,
+      count: rows.length,
+      getText: (i) => rows[i],
+      ...(variable ? { getRowStart: (i) => i * 20, getRowSize: () => 20 } : { rowHeight: 20 }),
+      columns: [0, 120, 240],
+      groupSize: 50,
+      ...extra,
+    }
+    const layer = window.lib.createTextLayer(options)
+    document.getElementById("track")!.style.height = rows.length * 20 + "px"
+    const scroller = document.getElementById("scroller")!
+    const frame = () => new Promise<number>((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+    // A range over `word` in row i, found in the layer's text the way find would.
+    function rangeOn(word:string) {
+      const walker = document.createTreeWalker(window.t.layer.element, NodeFilter.SHOW_TEXT)
+      for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+        const re = new RegExp(`(?<![\\w-])${word}(?![\\w-])`)
+        const m = re.exec((n as Text).data)
+        if (m) {
+          const r = document.createRange()
+          r.setStart(n, m.index)
+          r.setEnd(n, m.index + word.length)
+          return r
+        }
+      }
+      throw new Error("Missing word: " + word)
+    }
+    window.t = { rows, layer, options, scroller, frame, rangeOn }
+  }, extra)
+}
+
+for (const [name, type] of [["chromium", chromium], ["firefox", firefox]] as const) {
+  test(name, async (context) => {
+    const browser = await type.launch()
+    const page = await browser.newPage({ viewport: { width: 800, height: 600 } })
+    const errors: string[] = []
+    page.on("pageerror", (e) => errors.push(e.message))
+    context.after(() => browser.close())
+
+    await context.test("every row's text is in the layer, in order", async () => {
+      await open(page)
+      const ok = await page.evaluate(() => {
+        const text = t.layer.element.textContent
+        let at = 0
+        for (let i = 0; i < t.rows.length; i++) {
+          const k = text.indexOf(t.rows[i].join("\t"), at)
+          if (k < 0) return i
+          at = k
+        }
+        return true
+      })
+      assert.equal(ok, true)
+    })
+
+    await context.test("a match's range survives scrolling far away and back", async () => {
+      await open(page)
+      const out = await page.evaluate(async () => {
+        const r = t.rangeOn("word1500")
+        for (const f of [0.1, 0.9, 0.5, 0.75, 0.2, 0.99, 0]) {
+          t.scroller.scrollTop = t.scroller.scrollHeight * f
+          await t.frame()
+        }
+        t.scroller.scrollTop = 1500 * 20
+        await t.frame()
+        return { text: r.toString(), collapsed: r.collapsed, row: t.layer.rowOf(r.startContainer, r.startOffset), stats: t.layer.stats() }
+      })
+      assert.equal(out.text, "word1500")
+      assert.equal(out.collapsed, false)
+      assert.equal(out.row, 1500)
+    })
+
+    await context.test("a match's range survives its group being merged back", async () => {
+      await page.goto("about:blank")
+      await open(page)
+      const out = await page.evaluate(async () => {
+        t.layer.destroy()
+        const layer = window.lib.createTextLayer({
+          container: document.getElementById("track")!,
+          scrollElement: t.scroller,
+          count: t.rows.length,
+          getText: (i) => t.rows[i],
+          rowHeight: 20,
+          columns: [0, 120, 240],
+          groupSize: 50,
+          maxSplitRows: 10,
+          merge: "eager",
+        })
+        t.layer = layer
+        t.scroller.scrollTop = 100 * 20
+        await t.frame()
+        const r = t.rangeOn("word105")
+        t.scroller.scrollTop = 1800 * 20
+        await t.frame()
+        return { text: r.toString(), row: layer.rowOf(r.startContainer, r.startOffset), nodes: layer.stats().nodes }
+      })
+      assert.equal(out.text, "word105")
+      assert.equal(out.row, 105)
+    })
+
+    await context.test("cells line up with their columns", async () => {
+      await open(page)
+      const lefts = await page.evaluate(async () => {
+        t.scroller.scrollTop = 300 * 20
+        await t.frame()
+        const base = t.layer.element.getBoundingClientRect().left
+        const out = []
+        for (const row of [300, 301, 305]) {
+          for (const word of [`ID-${row}`, `name${row % 7}`, `note ${row}`]) {
+            const r = t.rangeOn(word.replace(" ", "\\s"))
+            out.push(Math.round(r.getBoundingClientRect().left - base))
+          }
+        }
+        return out
+      })
+      for (let i = 0; i < lefts.length; i += 3) assert.deepEqual(lefts.slice(i, i + 3), [0, 120, 240])
+    })
+
+    await context.test("update replaces only the changed text and keeps a range elsewhere in the row", async () => {
+      await open(page)
+      const out = await page.evaluate(async () => {
+        t.scroller.scrollTop = 40 * 20
+        await t.frame()
+        const r = t.rangeOn("word42")
+        t.rows[42] = [t.rows[42][0], "renamed", t.rows[42][2]]
+        t.layer.update(42)
+        const r2 = t.rangeOn("word43")
+        t.rows[43] = [t.rows[43][0], t.rows[43][1], "note 43 word43 more"]
+        t.layer.update(43)
+        await t.frame()
+        return { a: r.toString(), b: r2.toString(), has: t.layer.element.textContent.includes("ID-42\trenamed\tnote 42 word42") }
+      })
+      assert.deepEqual(out, { a: "word42", b: "word43", has: true })
+    })
+
+    await context.test("insert and remove keep rows in order and a range in place", async () => {
+      await open(page)
+      const out = await page.evaluate(async () => {
+        t.scroller.scrollTop = 1000 * 20
+        await t.frame()
+        const r = t.rangeOn("word1010")
+        t.rows.splice(0, 0, ["NEW-0", "x", "inserted top"])
+        t.layer.insert(0, 1)
+        t.rows.splice(500, 0, ["NEW-1", "y", "inserted mid"], ["NEW-2", "z", "inserted mid 2"])
+        t.layer.insert(500, 2)
+        t.rows.splice(20, 3)
+        t.layer.remove(20, 3)
+        t.rows.push(["NEW-3", "w", "appended"])
+        t.layer.setCount(t.rows.length)
+        await t.frame()
+        const text = t.layer.element.textContent
+        let at = 0
+        let order:boolean|number = true
+        for (let i = 0; i < t.rows.length; i++) {
+          const k = text.indexOf(t.rows[i].join("\t"), at)
+          if (k < 0) { order = i; break }
+          at = k
+        }
+        return { text: r.toString(), row: t.layer.rowOf(r.startContainer, r.startOffset), order, count: t.layer.count }
+      })
+      assert.equal(out.order, true)
+      assert.equal(out.text, "word1010")
+      assert.equal(out.row, 1010 + 1 + 2 - 3)
+      assert.equal(out.count, 2001)
+    })
+
+    await context.test("a text fragment stays in view after its hidden group is revealed", async () => {
+      await page.goto("about:blank")
+      await page.goto(`${base}test/unit/fragment.html#:~:text=zebracrossing`)
+      await page.waitForFunction(() => document.getElementById("scroller")!.scrollTop > 0)
+      const visible = await page.evaluate(async () => {
+        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+        const scroller = document.getElementById("scroller")!
+        return 137 * 20 >= scroller.scrollTop && 138 * 20 <= scroller.scrollTop + scroller.clientHeight
+      })
+      assert.equal(visible, true)
+    })
+
+    await context.test("a selected find match still scrolls into view when the browser only reveals it", async () => {
+      await open(page)
+      const visible = await page.evaluate(async () => {
+        const range = t.rangeOn("word1234")
+        const group = range.startContainer.parentElement!
+        getSelection()!.addRange(range)
+        group.dispatchEvent(new Event("beforematch", { bubbles: true }))
+        group.removeAttribute("hidden")
+        await t.frame()
+        const match = range.getBoundingClientRect()
+        const view = t.scroller.getBoundingClientRect()
+        return match.height > 0 && match.top >= view.top && match.bottom <= view.bottom
+      })
+      assert.equal(visible, true)
+    })
+
+    await context.test("WebKit path keeps the original match through dispatch and measures after reveal", async () => {
+      await open(page, "?apple", { merge: "eager" })
+      const result = await page.evaluate(async () => {
+        const range = t.rangeOn("word1234")
+        const node = range.startContainer
+        const group = node.parentElement!
+        const sel = getSelection()!
+        sel.setBaseAndExtent(node, range.endOffset, node, range.startOffset)
+        group.dispatchEvent(new Event("beforematch", { bubbles: true }))
+        const intact = node === range.startContainer && group.childNodes.length === 1 && group.hasAttribute("hidden")
+        group.removeAttribute("hidden")
+        await t.frame()
+        await t.frame()
+        const rect = range.getBoundingClientRect()
+        const view = t.scroller.getBoundingClientRect()
+        const left = Math.round(t.rangeOn("note\\s1234").getBoundingClientRect().left - view.left)
+        const selected = sel.anchorNode
+        t.scroller.scrollTop = 0
+        await t.frame()
+        return {
+          intact, left, visible: rect.top >= view.top && rect.bottom <= view.bottom,
+          kept: sel.anchorNode === selected && !group.hasAttribute("hidden") && t.scroller.scrollTop === 0,
+          text: sel.toString(), backwards: sel.anchorOffset > sel.focusOffset,
+        }
+      })
+      assert.deepEqual(result, { intact: true, left: 240, visible: true, kept: true, text: "word1234", backwards: true })
+    })
+
+    await context.test("WebKit path follows a late selection and a selection before reveal", async () => {
+      await open(page, "?apple")
+      const rows = await page.evaluate(async () => {
+        const reached = []
+        const sel = getSelection()!
+        for (const i of [1234, 890, 1234]) {
+          const range = t.rangeOn("word" + i)
+          const group = range.startContainer.parentElement!
+          if (!reached.length) {
+            group.dispatchEvent(new Event("beforematch", { bubbles: true }))
+            group.removeAttribute("hidden")
+            await t.frame()
+          }
+          sel.removeAllRanges()
+          sel.addRange(range)
+          document.dispatchEvent(new Event("selectionchange"))
+          await t.frame()
+          await t.frame()
+          const view = t.scroller.getBoundingClientRect()
+          const rect = range.getBoundingClientRect()
+          if (!group.hasAttribute("hidden") && rect.height && rect.top >= view.top && rect.bottom <= view.bottom) {
+            reached.push(t.layer.rowOfSelection())
+          }
+        }
+        return reached
+      })
+      assert.deepEqual(rows, [1234, 890, 1234])
+    })
+
+    await context.test("WebKit path keeps a fragment's static offsets and the adapter's row geometry", async () => {
+      await open(page, "?apple", { merge: "eager", variable: true })
+      const result = await page.evaluate(async () => {
+        const range = t.rangeOn("word1237")
+        const { startContainer, startOffset, endContainer, endOffset } = range
+        const target = new StaticRange({ startContainer, startOffset, endContainer, endOffset })
+        const group = startContainer.parentElement!
+        group.id = "fragment"
+        location.hash = "fragment"
+        group.dispatchEvent(new Event("beforematch", { bubbles: true }))
+        group.removeAttribute("hidden")
+        getSelection()!.collapse(group.firstChild, 0)
+        const top = 1230 * 20
+        t.scroller.scrollTop = top
+        await t.frame()
+        const stayed = t.scroller.scrollTop === top
+        const rect = range.getBoundingClientRect()
+        const view = t.scroller.getBoundingClientRect()
+        const row = Math.floor((rect.top + rect.height / 2 - view.top + top) / 20)
+        const left = Math.round(t.rangeOn("note\\s1237").getBoundingClientRect().left - view.left)
+        t.layer.setColumns([0, 150, 300])
+        const resized = Math.round(t.rangeOn("note\\s1237").getBoundingClientRect().left - view.left)
+        t.scroller.scrollTop = 0
+        await t.frame()
+        return { stayed, left, resized, row, text: (target.startContainer as Text).data.slice(target.startOffset, target.endOffset) }
+      })
+      assert.deepEqual(result, { stayed: true, left: 240, resized: 300, row: 1237, text: "word1237" })
+    })
+
+    await context.test("focusRow keeps the selection, or on the WebKit path selects the break before it", async () => {
+      const handoff = (row:number, cell:number, from:number, to:number) => page.evaluate(([row, cell, from, to]) => {
+        t.layer.select(row, cell, from, to)
+        t.layer.focusRow(row)
+        const sel = getSelection()!
+        const range = sel.getRangeAt(0)
+        const rect = range.getBoundingClientRect()
+        return { text: sel.toString(), collapsed: sel.isCollapsed, row: t.layer.rowOfSelection(), width: rect.width }
+      }, [row, cell, from, to])
+      await page.goto("about:blank")
+      await open(page)
+      const kept = await handoff(1234, 2, 10, 18)
+      assert.deepEqual([kept.text, kept.collapsed, kept.row], ["word1234", false, 1234])
+      await page.goto("about:blank")
+      await open(page, "?apple")
+      assert.deepEqual(await handoff(1234, 2, 10, 18), { text: "\t", collapsed: false, row: 1234, width: 0 })
+      const first = await handoff(1234, 0, 0, 4)
+      assert.equal(first.text, "\n")
+      assert.equal(first.collapsed, false)
+      assert.deepEqual(await handoff(0, 0, 0, 4), { text: "", collapsed: true, row: 0, width: 0 })
+    })
+
+    await context.test("select puts the selection on a cell's text", async () => {
+      await open(page)
+      const out = await page.evaluate(() => {
+        t.layer.select(1234, 2, 10, 18)
+        return { sel: getSelection()!.toString(), row: t.layer.rowOfSelection() }
+      })
+      assert.deepEqual(out, { sel: "word1234", row: 1234 })
+    })
+
+    await context.test("groups use until-found where supported, and plain hidden where not", async () => {
+      await open(page)
+      const yes = await page.evaluate(() => ({ reaches: t.layer.reachesHiddenRows, attr: t.layer.element.querySelector(".fl-group[hidden]")?.getAttribute("hidden") }))
+      assert.deepEqual(yes, { reaches: true, attr: "until-found" })
+      await page.goto("about:blank")
+      await open(page, "#no-until-found")
+      const no = await page.evaluate(() => ({ reaches: t.layer.reachesHiddenRows, attr: t.layer.element.querySelector(".fl-group[hidden]")?.getAttribute("hidden") }))
+      assert.deepEqual(no, { reaches: false, attr: "" })
+    })
+
+    await context.test("split all: cells line up, and scrolling changes no text", async () => {
+      await page.goto("about:blank")
+      await open(page, "", { split: "all" })
+      const out = await page.evaluate(async () => {
+        let changes = 0
+        const observer = new MutationObserver((list) => {
+          for (const m of list) if (m.type !== "attributes") changes++
+        })
+        observer.observe(t.layer.element, { subtree: true, childList: true, characterData: true, attributes: true })
+        const r = t.rangeOn("word1500")
+        for (const f of [0.1, 0.9, 0.5, 0.75]) {
+          t.scroller.scrollTop = t.scroller.scrollHeight * f
+          await t.frame()
+        }
+        t.scroller.scrollTop = 700 * 20
+        await t.frame()
+        await new Promise((r) => setTimeout(r, 50))
+        observer.disconnect()
+        const base = t.layer.element.getBoundingClientRect().left
+        const lefts = ["ID-701", "note\\s701"].map((w) => Math.round(t.rangeOn(w).getBoundingClientRect().left - base))
+        return { changes, lefts, text: r.toString() }
+      })
+      assert.equal(out.changes, 0)
+      assert.deepEqual(out.lefts, [0, 240])
+      assert.equal(out.text, "word1500")
+    })
+
+    await context.test("split all: edits and inserts are cut too", async () => {
+      await page.goto("about:blank")
+      await open(page, "", { split: "all" })
+      const out = await page.evaluate(async () => {
+        t.rows.splice(305, 0, ["NEW-1", "fresh", "inserted row"])
+        t.layer.insert(305, 1)
+        t.scroller.scrollTop = 300 * 20
+        await t.frame()
+        const base = t.layer.element.getBoundingClientRect().left
+        return ["NEW-1", "fresh", "inserted\\srow"].map((w) => Math.round(t.rangeOn(w).getBoundingClientRect().left - base))
+      })
+      assert.deepEqual(out, [0, 120, 240])
+    })
+
+    await context.test("columns line up when rows arrive after an empty start", async () => {
+      for (const columns of [[0, 120, 240], "120px 120px 1fr"]) {
+        await page.goto("about:blank")
+        await open(page, "", { count: 0, columns })
+        const lefts = await page.evaluate(async () => {
+          t.layer.destroy()
+          const rows = t.rows.splice(0)
+          const layer = window.lib.createTextLayer({ ...t.options, count: 0 })
+          t.layer = layer
+          await t.frame()
+          t.rows.push(...rows)
+          layer.setCount(t.rows.length)
+          await t.frame()
+          const base = layer.element.getBoundingClientRect().left
+          return ["ID-3", "name3", "note\\s3"].map((w) => Math.round(t.rangeOn(w).getBoundingClientRect().left - base))
+        })
+        assert.deepEqual(lefts, [0, 120, 240], String(columns))
+      }
+    })
+
+    await context.test("searchable leaves cells out and keeps the rest in their columns", async () => {
+      for (const columns of [[0, 120, 240], "120px 120px 1fr"]) {
+        await page.goto("about:blank")
+        await open(page, "", { columns, searchable: [false, true, true] })
+        const out = await page.evaluate(async () => {
+          await t.frame()
+          const base = document.getElementById("track")!.getBoundingClientRect().left
+          const left = (w:string) => Math.round(t.rangeOn(w).getBoundingClientRect().left - base)
+          const text = t.layer.element.textContent
+          const sel = t.layer.select(3, 2, 0, 4)?.toString()
+          t.rows[3] = ["ID-3", "renamed", "note 3 word3"]
+          t.layer.update(3)
+          return { hasIds: text.includes("ID-3"), name: left("name4"), note: left("note\\s4"), sel, renamed: left("renamed"), noId: t.layer.select(3, 0, 0, 2) === undefined }
+        })
+        assert.deepEqual(out, { hasIds: false, name: 120, note: 240, sel: "note", renamed: 120, noId: true }, String(columns))
+      }
+    })
+
+    await context.test("appends and large inserts keep blocks near groupSize", async () => {
+      await page.goto("about:blank")
+      await open(page)
+      const out = await page.evaluate(async () => {
+        const sizes = () => Array.from(t.layer.element.querySelectorAll(".fl-group:not(.fl-ruler)"), (g) => g.textContent.split("\n").length)
+        t.scroller.scrollTop = 1000 * 20
+        await t.frame()
+        const r = t.rangeOn("word1010")
+        t.rows.splice(10)
+        t.layer.setCount(10)
+        const r5 = t.rangeOn("word5")
+        for (let i = 10; i < 20000; i++) t.rows.push([`ID-${i}`, `name${i % 7}`, `note ${i} word${i}`])
+        t.layer.setCount(t.rows.length)
+        const afterAppend = Math.max(...sizes())
+        for (let k = 0; k < 7; k++) {
+          t.rows.push(...Array.from({ length: 30 }, (_, i) => [`PAGE-${k}-${i}`, "p", "paged"]))
+          t.layer.setCount(t.rows.length)
+        }
+        const afterPages = Math.max(...sizes())
+        const mid = Array.from({ length: 5000 }, (_, i) => [`MID-${i}`, "m", "middle"])
+        t.rows.splice(460, 0, ...mid)
+        t.layer.insert(460, 5000)
+        t.scroller.scrollTop = 0
+        await t.frame()
+        t.scroller.scrollTop = 15000 * 20
+        await t.frame()
+        const afterInsert = Math.max(...sizes())
+        const text = t.layer.element.textContent
+        let at = 0
+        let order:boolean|number = true
+        for (let i = 0; i < t.rows.length; i++) {
+          const k = text.indexOf(t.rows[i].join("\t"), at)
+          if (k < 0) { order = i; break }
+          at = k
+        }
+        return { afterAppend, afterPages, afterInsert, order, kept: r5.toString(), row: t.layer.rowOf(r5.startContainer, r5.startOffset), count: t.layer.count, dropped: r.toString() }
+      })
+      assert.equal(out.order, true)
+      assert.equal(out.count, 25210)
+      assert.equal(out.kept, "word5")
+      assert.equal(out.row, 5)
+      assert.ok(out.afterAppend <= 50, `append made a block of ${out.afterAppend} rows`)
+      assert.ok(out.afterPages <= 50, `paged appends made a block of ${out.afterPages} rows`)
+      assert.ok(out.afterInsert <= 100, `a middle insert left a block of ${out.afterInsert} rows`)
+    })
+
+    await context.test("Blink finishes cutting shown blocks without userAgentData", async () => {
+      await page.goto("about:blank")
+      await open(page, "?insecure")
+      const out = await page.evaluate(async () => {
+        await new Promise((r) => setTimeout(r, 800))
+        return { ua: "userAgentData" in navigator, split: t.layer.stats().splitRows, top: t.scroller.scrollTop }
+      })
+      assert.equal(out.ua, false)
+      if (name === "chromium") assert.equal(out.split, 50)
+      else assert.ok(out.split < 50, JSON.stringify(out))
+    })
+
+    await context.test("Safari diagnostics preserve options and distinguish native scrolling on each list", async () => {
+      await page.addInitScript(() => Object.defineProperty(navigator, "vendor", { value: "Apple Computer, Inc." }))
+      for (const list of ["own", "tanstack", "virtua", "react-window"]) {
+        await page.goto(`${base}site/index.html?n=10000&safari=1&selfscroll=0&list=${list}`)
+        await page.waitForFunction(() => window.__test)
+        await page.locator('a[href*="scenario=order"]').click()
+        await page.waitForFunction(() => window.__test?.scenario === "order")
+        const result = await page.evaluate(async () => {
+          const t = window.__test
+          const group = t.layer.element.querySelectorAll(".fl-group:not(.fl-ruler)")[30]
+          const node = group.firstChild as Text
+          const start = node.data.indexOf("mangotrio")
+          getSelection()!.setBaseAndExtent(node, start, node, start + 9)
+          group.dispatchEvent(new Event("beforematch", { bubbles: true }))
+          group.removeAttribute("hidden")
+          document.dispatchEvent(new Event("selectionchange"))
+          await new Promise<number>((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+          t.finish()
+          const kinds = t.results().order.events!.map(e => e.kind)
+          return { kinds, top: t.scroller.scrollTop, enabled: t.SELF_SCROLL, list: t.LIST }
+        })
+        assert.equal(result.list, list)
+        assert.equal(result.enabled, false)
+        assert.equal(result.top, 0)
+        for (const kind of ["beforematch", "selectionchange", "onReveal", "revealed", "frame", "self-scroll-skipped"]) {
+          assert.ok(result.kinds.includes(kind), `${list} missing ${kind}`)
+        }
+        assert.equal(result.kinds.filter(k => k === "self-scroll-skipped").length, 1)
+        await page.locator("#toggle-scroll").click()
+        await page.waitForFunction(() => window.__test?.SELF_SCROLL)
+        assert.equal(await page.evaluate(() => window.__test.results().order), undefined)
+        assert.match(await page.evaluate(() => window.__test.report()), /self-scroll-skipped/)
+      }
+    })
+
+    await context.test("no page errors", () => assert.deepEqual(errors, []))
+  })
+}

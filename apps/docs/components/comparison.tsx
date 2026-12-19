@@ -7,7 +7,7 @@ import { createTextLayer } from "find-layer"
 import {
   makeRows,
   plantedTokens,
-} from "../../../packages/find-layer/site/data.js"
+} from "../../../packages/find-layer/site/data"
 
 const count = 100_000
 const rowHeight = 38

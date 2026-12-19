@@ -21,8 +21,8 @@
 <p class="note">Rows are drawn only while on screen, with their text inside them, and nothing else. Find in page sees only the drawn rows. The baseline for cost.</p>
 <div id="scroller"><div id="track"></div></div>
 <script type="module">
-import { makeRows } from "./data.js"
-import { installProbe } from "./probe.js"
+import { makeRows } from "./lib/data.js"
+import { installProbe } from "./lib/probe.js"
 const params = new URLSearchParams(location.search)
 const N = +(params.get("n") || 100000)
 const ROW = +(params.get("row") || 28)

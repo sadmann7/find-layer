@@ -1,8 +1,8 @@
 <script>
   import { createVirtualizer } from "@tanstack/svelte-virtual"
   import { Virtualizer } from "virtua/svelte"
-  import { createTanstackTextLayer, createTextLayer, createVirtuaTextLayer } from "../../src/svelte"
-  import { dot, layerOptions } from "./shared"
+  import { createTanstackTextLayer, createTextLayer, createVirtuaTextLayer } from "../../src/svelte/index.ts"
+  import { dot, layerOptions } from "./shared.ts"
 
   let { kind, host, options, ready } = $props()
   let track = $state()

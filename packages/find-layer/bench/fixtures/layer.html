@@ -25,8 +25,8 @@
 <div id="scroller"><div id="track"><div id="deco"></div></div></div>
 <script type="module">
 import { createTextLayer } from "./lib/find-layer.js"
-import { makeRows } from "./data.js"
-import { installProbe } from "./probe.js"
+import { makeRows } from "./lib/data.js"
+import { installProbe } from "./lib/probe.js"
 
 const params = new URLSearchParams(location.search)
 const N0 = +(params.get("n") || 100000)
