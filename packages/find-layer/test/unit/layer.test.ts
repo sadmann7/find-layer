@@ -158,6 +158,47 @@ for (const [name, type] of engines) {
     )
 
     await context.test(
+      "the Find limit includes a leading header and CSS zoom when scrolled",
+      async () => {
+        await open(page)
+        const result = await page.evaluate(() => {
+          const { options, scroller } = t
+          const warn = console.warn
+          let warnings = 0
+          console.warn = () => warnings++
+          try {
+            options.container.style.marginTop = "100px"
+            const layer = window.lib.createTextLayer({
+              ...options,
+              count: 1,
+              rowHeight: 2 ** 24,
+            })
+            layer.destroy()
+            const header = warnings
+            options.container.style.marginTop = ""
+            scroller.style.zoom = "2"
+            const list = window.lib.createTextLayer({
+              ...options,
+              count: 8,
+              rowHeight: 1000000,
+            })
+            scroller.scrollTop = 7000000
+            list.sync()
+            const scrolled = warnings
+            list.setCount(9)
+            list.destroy()
+            return { header, scrolled, warnings, zoom: scroller.currentCSSZoom }
+          } finally {
+            console.warn = warn
+          }
+        })
+        assert.equal(result.header, 1)
+        assert.equal(result.scrolled, 1)
+        if (result.zoom === 2) assert.equal(result.warnings, 2)
+      },
+    )
+
+    await context.test(
       "lazy merging bounds single-column rows of different heights",
       async () => {
         await open(page)
