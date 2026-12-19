@@ -1,8 +1,9 @@
-import { build } from "esbuild"
+import { build, type BuildOptions, type Plugin } from "esbuild"
 import { compile } from "svelte/compiler"
 import fs from "node:fs/promises"
+import { packageDir } from "./package.ts"
 
-const svelte = {
+const svelte: Plugin = {
   name: "svelte",
   setup(builder) {
     builder.onLoad({ filter: /\.svelte$/ }, async ({ path: filename }) => {
@@ -12,7 +13,8 @@ const svelte = {
   },
 }
 
-const options = {
+const options: BuildOptions = {
+  absWorkingDir: packageDir,
   outdir: "site/lib",
   bundle: true,
   format: "esm",
