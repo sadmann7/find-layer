@@ -58,7 +58,7 @@ buttons, and accessible labels in your virtualizer. Call `layer.destroy()` on un
 | --- | --- | --- |
 | Chromium | Chrome and Edge 102+ | The first search can be slow on large lists. Counts can stay stale after edits. |
 | Gecko | Firefox 139+ | The counter stops at 1,000. Frequent words can slow scrolling. |
-| WebKit | Safari 26.2+ on Mac | The counter stops at 1,000 and the match number can be off. |
+| WebKit | Safari 26.2+ on Mac | The counter stops at 1,000 and the match number can be off. Last checked on Safari 27.0.1 with find-layer 0.1.0. |
 
 Older browsers can search visible rows. Use [app search](https://find-layer.vercel.app/docs/app-search) for an exact count or a fallback.
 
