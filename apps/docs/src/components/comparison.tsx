@@ -2,8 +2,8 @@
 
 import * as React from "react"
 import { useTheme } from "next-themes"
-import { Check, Copy, Moon, RotateCcw, Sun } from "lucide-react"
-import { createTextLayer } from "find-layer"
+import { Check, Copy, Layers, Moon, RotateCcw, Rows3, Sun } from "lucide-react"
+import { createTextLayer, supportsUntilFound } from "find-layer"
 import { Button } from "@/components/ui/button"
 import {
   makeRows,
@@ -12,7 +12,8 @@ import {
 
 const count = 100_000
 const rowHeight = 38
-const term = plantedTokens(count).find(({ rows }) => rows.length === 3)!.token
+const sample = plantedTokens(count).find(({ rows }) => rows.length === 3)!
+const term = sample.token
 const columns = "var(--id-width) var(--customer-width) 1fr"
 const format = new Intl.NumberFormat("en-US")
 
@@ -24,7 +25,7 @@ export function ThemeToggle() {
       aria-label="Toggle color theme"
       variant="ghost"
       size="icon"
-      className="-me-2 [&_svg]:size-[18px]"
+      className="-me-2 size-11 [&_svg]:size-[18px]"
       onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}
     >
       <Sun size={18} className="dark:hidden" aria-hidden />
@@ -56,7 +57,7 @@ function SearchTerm() {
       await navigator.clipboard.writeText(term)
       setStatus("Copied")
     } catch {
-      setStatus("Copy unavailable. Type the word in the find bar.")
+      setStatus("Type the word manually.")
     }
   }
 
@@ -66,37 +67,47 @@ function SearchTerm() {
         type="button"
         variant="ghost"
         size="sm"
-        className="ms-0.5 h-auto gap-[7px] rounded-[5px] bg-[#ffdf77] px-2 py-[3px] align-middle text-[#261b03] hover:bg-[#ffd24c] hover:text-[#261b03] dark:hover:bg-[#ffd24c] [&_svg]:size-3.5"
+        className="search-term"
         aria-label={`Copy search term ${term}`}
         onClick={onCopy}
       >
+        {status === "Copied" ? <Check aria-hidden /> : <Copy aria-hidden />}
+        <span aria-hidden className="min-w-11 text-left">
+          {status === "Copied" ? "Copied" : "Copy"}
+        </span>
         <canvas
-          className="h-5 w-[77px]"
+          className="h-5 w-[68px]"
           ref={canvas}
           aria-hidden
-          width={154}
+          width={136}
           height={40}
         />
-        {status === "Copied" ? (
-          <Check size={14} aria-hidden />
-        ) : (
-          <Copy size={14} aria-hidden />
-        )}
       </Button>
-      <span
-        role="status"
-        className={status === "Copied" ? "sr-only" : "text-sm"}
-      >
+      <span role="status" className={status === "Copied" ? "sr-only" : ""}>
         {status}
       </span>
     </>
   )
 }
 
-export function Comparison({ children }: { children: React.ReactNode }) {
+function getShortcut() {
+  if (!supportsUntilFound()) return null
+  return navigator.platform.startsWith("Mac") ? "⌘ F" : "Ctrl F"
+}
+
+const subscribe = () => () => {}
+
+export function Comparison() {
   const plain = React.useRef<HTMLDivElement>(null)
   const enhanced = React.useRef<HTMLDivElement>(null)
-  const [isUnsupported, setIsUnsupported] = React.useState(false)
+  const [hasPlainMatch, setHasPlainMatch] = React.useState(false)
+  const [hasLayerMatch, setHasLayerMatch] = React.useState(false)
+  const [hasRevealedSample, setHasRevealedSample] = React.useState(false)
+  const shortcut = React.useSyncExternalStore(
+    subscribe,
+    getShortcut,
+    () => "Ctrl F",
+  )
 
   React.useEffect(() => {
     const rows = makeRows(count).map(({ id, customer, note }) => [
@@ -105,9 +116,10 @@ export function Comparison({ children }: { children: React.ReactNode }) {
       note.slice(note.lastIndexOf(" ") + 1),
     ])
     const getText = (index: number) => rows[index]
-    const left = mountList(plain.current!, getText, false)
-    const right = mountList(enhanced.current!, getText, true)
-    setIsUnsupported(!right.layer?.reachesHiddenRows)
+    const left = mountList(plain.current!, getText, setHasPlainMatch)
+    const right = mountList(enhanced.current!, getText, setHasLayerMatch, () =>
+      setHasRevealedSample(true),
+    )
     return () => {
       left.destroy()
       right.destroy()
@@ -115,69 +127,89 @@ export function Comparison({ children }: { children: React.ReactNode }) {
   }, [])
 
   function onReset() {
+    setHasRevealedSample(false)
     plain.current?.scrollTo(0, 0)
     enhanced.current?.scrollTo(0, 0)
   }
 
+  const showResults = shortcut && hasRevealedSample && hasLayerMatch
+  const searchable = shortcut ? "All rows searchable" : "Visible rows only"
+  const matches = sample.rows.length
+
   return (
-    <>
-      <p className="intro" role="status">
-        Both virtual lists show the same invoices.{" "}
-        {isUnsupported
-          ? "This browser can only search visible rows in either list."
-          : "With find-layer, your browser can find rows offscreen."}
-      </p>
-      {!isUnsupported && (
+    <section aria-labelledby="demo">
+      <div className="demo-header">
+        <h2 id="demo">Try it on {format.format(count)} rows</h2>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="-me-2 h-11 text-fd-muted-foreground"
+          onClick={onReset}
+        >
+          <RotateCcw aria-hidden />
+          Reset lists
+        </Button>
+      </div>
+      {!shortcut ? (
+        <p role="status" className="instructions">
+          This browser can only search visible rows in either list.
+        </p>
+      ) : (
         <div className="instructions">
-          <span>
-            Press <kbd>⌘</kbd> <kbd>F</kbd> or <kbd>Ctrl</kbd> <kbd>F</kbd> and
-            search for <SearchTerm />
-          </span>
-          <span>
-            Press <kbd>Enter</kbd> to cycle through three matches.
-          </span>
+          <div className="sample">
+            <SearchTerm />
+          </div>
+          <p className="keyboard">
+            Press <kbd>{shortcut}</kbd> and paste the word. Use <kbd>Enter</kbd>{" "}
+            for the next match.
+          </p>
+          <p className="touch">
+            Tap to copy. Choose <strong>Find in Page</strong> in your browser’s
+            menu, paste the word and tap the arrows to see each match.
+          </p>
         </div>
       )}
       <div
         className="comparison"
         style={{ "--row": `${rowHeight}px` } as React.CSSProperties}
       >
-        <InvoiceList ref={plain} />
-        <InvoiceList ref={enhanced} hasLayer canSearchAll={!isUnsupported} />
+        <InvoiceList
+          ref={plain}
+          result={
+            showResults ? `Found ${Number(hasPlainMatch)}` : "Visible rows only"
+          }
+        />
+        <InvoiceList
+          ref={enhanced}
+          hasLayer
+          result={showResults ? `Found all ${matches}` : searchable}
+        />
       </div>
-      <div className="reset">
-        {children}
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          className="-me-2 text-[13px] text-fd-muted-foreground max-[820px]:self-end"
-          onClick={onReset}
-        >
-          <RotateCcw size={14} aria-hidden />
-          Reset lists
-        </Button>
-      </div>
-    </>
+    </section>
   )
 }
 
 function InvoiceList({
   ref,
   hasLayer = false,
-  canSearchAll = false,
+  result,
 }: {
   ref: React.Ref<HTMLDivElement>
   hasLayer?: boolean
-  canSearchAll?: boolean
+  result: string
 }) {
   const label = hasLayer ? "With find-layer" : "Without find-layer"
+  const Icon = hasLayer ? Layers : Rows3
   return (
-    <section className="invoices">
+    <section className="invoices" data-enhanced={hasLayer || undefined}>
       <div className="list-heading">
-        <h2>{label}</h2>
-        <span>
-          {canSearchAll ? "All rows searchable" : "Visible rows only"}
+        <h3>
+          <Icon size={17} aria-hidden />
+          {label}
+        </h3>
+        <span role="status" aria-label={label}>
+          {result}
         </span>
       </div>
       <div className="fields" aria-hidden="true">
@@ -204,12 +236,13 @@ function InvoiceList({
 function mountList(
   viewport: HTMLElement,
   getText: (index: number) => string[],
-  hasLayer: boolean,
+  onMatchChange: (hasMatch: boolean) => void,
+  onRevealSample?: () => void,
 ) {
   const track = viewport.firstElementChild as HTMLElement
   const range = viewport.nextElementSibling as HTMLElement
   const drawn = new Map<number, HTMLElement>()
-  const layer = hasLayer
+  const layer = onRevealSample
     ? createTextLayer({
         container: track,
         scrollElement: viewport,
@@ -218,16 +251,38 @@ function mountList(
         columns,
         getText,
         ariaHidden: true,
+        onReveal({ row, groupStart, groupCount }) {
+          // Chromium reports the group without a row.
+          if (
+            sample.rows.some((index) =>
+              row === undefined
+                ? index >= groupStart && index < groupStart + groupCount
+                : index === row,
+            )
+          )
+            onRevealSample()
+        },
       })
     : undefined
 
+  let hasMatch = false
   function render() {
     const first = Math.max(0, Math.floor(viewport.scrollTop / rowHeight))
     const end = Math.min(
       count,
       Math.ceil((viewport.scrollTop + viewport.clientHeight) / rowHeight),
     )
-    range.textContent = `Rows ${format.format(first + 1)}–${format.format(end)} of 100,000`
+    const isVisible = sample.rows.some((index) => index >= first && index < end)
+    if (isVisible !== hasMatch) {
+      hasMatch = isVisible
+      onMatchChange(hasMatch)
+    }
+    const startRow = Math.max(0, Math.round(viewport.scrollTop / rowHeight))
+    const endRow = Math.min(
+      count,
+      startRow + Math.round(viewport.clientHeight / rowHeight),
+    )
+    range.textContent = `Rows ${format.format(startRow + 1)}–${format.format(endRow)} of ${format.format(count)}`
     for (const [index, row] of drawn) {
       if (index >= first && index < end) continue
       row.remove()
@@ -241,10 +296,13 @@ function mountList(
       row.setAttribute("aria-posinset", String(i + 1))
       row.setAttribute("aria-setsize", String(count))
       row.style.top = i * rowHeight + "px"
-      row.dataset.customer = String(i % 8)
       const cells = getText(i)
-      if (hasLayer) row.setAttribute("aria-label", cells.join(", "))
-      else
+      if (cells[2] === term) row.dataset.sample = ""
+      row.setAttribute(
+        "aria-label",
+        `Invoice ${cells[0]}, customer ${cells[1]}, note ${cells[2]}`,
+      )
+      if (!layer)
         for (const text of cells) {
           const cell = document.createElement("span")
           cell.textContent = text
@@ -260,7 +318,6 @@ function mountList(
   viewport.addEventListener("scroll", render, { passive: true })
   render()
   return {
-    layer,
     destroy() {
       observer.disconnect()
       viewport.removeEventListener("scroll", render)
