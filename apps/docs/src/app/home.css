@@ -290,6 +290,12 @@
   ):focus-visible {
   outline-offset: -2px;
 }
+
+.home [role="tabpanel"]:focus-visible > figure {
+  outline: inherit;
+  outline-offset: -3px;
+}
+
 .track {
   position: relative;
 }
