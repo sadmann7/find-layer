@@ -256,9 +256,8 @@ The fallback now requires a noncollapsed selection. The [regression page](../pac
 
 ## What building find-layer changed
 
-- **iOS Safari keeps its current match as a marker on a text node.** `WebFoundTextRangeController` adds the active-match marker to the node it found, and `splitText()` doesn't move it, as in Chrome (ask 10). On WebKit the layer now leaves a block that Find revealed uncut until it leaves the view.
-- **Cutting rows during an iOS Find step broke the next step.** Find scrolls smoothly to a revealed match. When the layer cut the blocks that scroll passed, the next step to a match found in a row that was drawn at the start moved the "n of m" index but neither revealed nor scrolled to it. A page that only hides and shows blocks didn't reproduce it, so the WebKit cause isn't isolated. The layer now waits a second after a reveal before cutting blocks the scroll brings into view.
-
+- **iOS Safari keeps its current match as a marker on a text node.** `WebFoundTextRangeController` adds the active-match marker to the node it found, and `splitText()` doesn't move it, as in Chrome (ask 10). On iOS the layer now leaves a block that Find revealed uncut until it leaves the view.
+- **Cutting rows during an iOS Find step broke the next step.** Find scrolls smoothly to a revealed match. When the layer cut the blocks that scroll passed, the next step to a match found in a row that was drawn at the start moved the "n of m" index but neither revealed nor scrolled to it. A page that only hides and shows blocks didn't reproduce it, so the WebKit cause isn't isolated. On iOS the layer now waits a second after a reveal before cutting blocks the scroll brings into view.
 - **Ask 8 also affects attribute changes.** Even with `split: "all"`, scrolling updates block visibility, spacer margins and row decorations. Firefox 162 still took 0.5–0.56 s per jump right after stepping through 12,500 matches. The button repro isolates that cost without touching the matched text.
 - **Ask 3 still decides the 1M case.** At 1M rows Chrome stepped correctly but needed several seconds per step while it counted, and Firefox's jumps took 13 s with a dense query. App search is the honest answer there.
 - **Cases 10–13** came from differences between engines. Case 12 turned out to be a find-layer bug.
