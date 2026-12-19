@@ -25,32 +25,28 @@ Once you have a layer, read `layer.reachesHiddenRows` for the same check.
 | Firefox         | 139 and later  | The layer helps before Firefox 148.              |
 | Safari          | 26.2 and later | The layer reads the selection and scrolls to it. |
 
-## Chromium and Firefox
+## Chromium
 
-CI drives the real find bars in Chromium and Firefox on Linux for every change:
-match order, rows already on screen, the first and last rows, deep links, and
-the handoff from app search.
+After an edit, the Find bar can still show the old count. The first search
+lays out hidden text, which can take time on very large lists.
 
-- **Chromium** counts all matches but can keep the old count after an edit.
-  Its first search lays out hidden text. For very large lists, consider app search.
-- **Firefox** caps the displayed count at 1,000. You can still step through
-  more matches. Frequent words can slow down scrolling while Find is open.
-- **Text fragments** such as `#:~:text=invoice` can open a page at a hidden
-  match. In Firefox, build the layer before the load event. A late React
-  mount can miss the link.
+**Last checked** in CI on every change.
+
+## Firefox
+
+The Find bar shows up to 1,000 matches. You can still step through the rest.
+Frequent words can slow down scrolling while Find is open.
+
+**Last checked** in CI on every change.
 
 ## Safari on Mac
 
-Safari 27.0.1 was tested by hand on a Mac with 100,000 rows. Every run so far
-predates 0.2.0, which changed how shown rows are cut, so the current version
-hasn't been checked in Safari yet.
+Safari shows up to 1,000 matches. The project hasn’t tested iOS.
 
-- **Before 0.1.0:** forward and backward steps, wrapping, edits, deep links,
-  and all three virtualizer adapters reached the expected rows. Safari caps the
-  count at 1,000.
-- **0.1.0:** match order and deep links passed. The run found an extra
-  highlight on a split row and a count that started at one after switching
-  from app search. 0.1.1 fixes both, but no Mac run has confirmed the fixes.
+**Last checked** — not yet checked on 0.3.0. See the [Safari run notes](https://github.com/sadmann7/find-layer/blob/main/docs/safari.md).
 
-See the [Safari run notes](https://github.com/sadmann7/find-layer/blob/main/docs/safari.md)
-for the individual cases. The project hasn’t tested iOS.
+## Text fragments
+
+A link such as `#:~:text=invoice` can open the page at a hidden match.
+In Firefox, build the layer before the `load` event. A late React mount
+can miss the link.
