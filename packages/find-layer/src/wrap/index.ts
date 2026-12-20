@@ -58,6 +58,10 @@ try {
   // Bundlers replace the expression. Without one, process doesn't exist.
 }
 
+function topOf(row: HTMLElement) {
+  return parseFloat(row.parentElement!.style.top) + parseFloat(row.style.top)
+}
+
 /** Lays out wrapped rows. Pass it as the `wrap` option of any layer, adapter or hook. */
 export function wrapText(options: TextLayerOptions): TextLayer {
   const {
@@ -88,6 +92,8 @@ export function wrapText(options: TextLayerOptions): TextLayer {
   let blockOf = new WeakMap<Element, Block>()
   const shown = new Set<Block>()
   const oversized = new Set<Block>()
+  // Blocks that may hold Find's current match.
+  let held = new WeakSet<Block>()
   // Rows the app has drawn and measured at the current width.
   let measured = new WeakSet<Element>()
   let pinned: HTMLElement | undefined
@@ -411,6 +417,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     const row = rowElementOf(target) ?? selectedMatch(block)?.row
     revealed = { block, row }
     matchBlock = block
+    held = new WeakSet([block])
     pinned = row
     anchor = undefined
     lastRevealAt = performance.now()
@@ -427,12 +434,6 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     })
     win.requestAnimationFrame(showMatch)
     scheduleSettle()
-  }
-
-  function topOf(row: HTMLElement) {
-    return (
-      parseFloat(row.parentElement!.style.top) + parseFloat(row.style.top)
-    )
   }
 
   // The browser has just centered the match. Runs before the virtualizer's own
@@ -520,6 +521,13 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     else center(box)
   }
 
+  // Chromium reveals nothing when the match is already visible.
+  function onFindKey(event: KeyboardEvent) {
+    const { key, ctrlKey, metaKey, altKey } = event
+    if (key === "F3" || ((ctrlKey || metaKey) && !altKey && /^[fg]$/i.test(key)))
+      for (const block of shown) held.add(block)
+  }
+
   function onSelectionChange() {
     if (revealed) showMatch()
   }
@@ -590,7 +598,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
   // have left the block.
   function canSplit(block: Block) {
     return (
-      !shown.has(block) && block !== matchBlock && !block.el.matches(":target")
+      !shown.has(block) && !held.has(block) && !block.el.matches(":target")
     )
   }
 
@@ -765,6 +773,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     scrollTarget.addEventListener(type, dropAnchor, { passive: true })
   win.addEventListener("resize", sync)
   layer.addEventListener("beforematch", onBeforeMatch)
+  doc.addEventListener("keydown", onFindKey, true)
   if (isWebKit) doc.addEventListener("selectionchange", onSelectionChange)
   observer.observe(layer)
   if (!isWindow) {
@@ -823,6 +832,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
         scrollTarget.removeEventListener(type, dropAnchor)
       win.removeEventListener("resize", sync)
       layer.removeEventListener("beforematch", onBeforeMatch)
+      doc.removeEventListener("keydown", onFindKey, true)
       doc.removeEventListener("selectionchange", onSelectionChange)
       observer.disconnect()
       layer.remove()

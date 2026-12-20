@@ -254,6 +254,7 @@ for (const [name, type] of engines) {
           const list = w.makeList(rows)
           const range = w.rangeOn(list.layer.element, "mango")
           const row = range.startContainer.parentElement!
+          w.reveal(row.parentElement!)
           const add = (at: number, n: number, tag: string) => {
             const added = Array.from({ length: n }, (_, i) => `${tag} ${i}`)
             list.rows.splice(at, 0, ...added)
@@ -272,8 +273,8 @@ for (const [name, type] of engines) {
           const check = () => ({
             text: range.toString(),
             index: list.layer.rowOf(range.startContainer),
-            isSame:
-              row.isConnected &&
+            isConnected: row.isConnected,
+            rows:
               Array.from(
                 list.layer.element.querySelectorAll(".fl-row"),
                 (el) => el.textContent,
@@ -296,15 +297,23 @@ for (const [name, type] of engines) {
           out.push(check())
           add(list.rows.length, 5, "late")
           out.push(check())
-          const { groups } = list.layer.stats()
-          return { out, expected: list.rows.indexOf("the mango message"), groups }
+          const held = list.layer.stats().groups
+          const expected = list.rows.indexOf("the mango message")
+          // Once Find moves on and the block is out of view, it can be split.
+          w.reveal(list.layer.element.querySelector(".fl-block")!)
+          await new Promise((done) => setTimeout(done, 1600))
+          w.scroller.scrollTop = 0
+          await w.frame()
+          const split = list.layer.stats().groups
+          return { out, expected, held, split, rows: check().rows }
         })
         for (const step of out.out) {
           assert.equal(step.text, "mango", JSON.stringify(out))
-          assert.ok(step.isSame, JSON.stringify(out))
+          assert.ok(step.rows && step.isConnected, JSON.stringify(out))
         }
         assert.equal(out.out.at(-1)!.index, out.expected)
-        assert.ok(out.groups >= 9, `${out.groups} blocks`)
+        assert.ok(out.rows, "the split keeps every row in order")
+        assert.ok(out.split >= out.held + 8, `${out.held} to ${out.split}`)
       },
     )
 
