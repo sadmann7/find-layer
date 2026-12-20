@@ -308,9 +308,9 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   let height = 0
   let warned = false
 
-  function sizeLayer() {
+  function totalSize() {
     height = count ? rowStart(count - 1) + rowSize(count - 1) : 0
-    layer.style.height = height + "px"
+    return height
   }
 
   function placeGroup(g: Group) {
@@ -366,7 +366,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       fragment.append(g.el)
     }
     layer.append(fragment)
-    sizeLayer()
+    layer.style.height = totalSize() + "px"
     readColumns()
   }
 
@@ -1093,7 +1093,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
 
   function afterResize() {
     for (const g of groups) placeGroup(g)
-    sizeLayer()
+    layer.style.height = totalSize() + "px"
     sync()
   }
 
@@ -1113,7 +1113,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
         }
       }
     }
-    sizeLayer()
+    layer.style.height = totalSize() + "px"
     sync()
   }
 
