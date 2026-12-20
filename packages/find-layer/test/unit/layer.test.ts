@@ -330,6 +330,53 @@ for (const [name, type] of engines) {
       },
     )
 
+    await context.test(
+      "merging waits while many live ranges make it slow",
+      async () => {
+        await open(page)
+        const merged = await page.evaluate((count) => {
+          const { layer, options, scroller } = t
+          layer.destroy()
+          const idle: IdleRequestCallback[] = []
+          window.requestIdleCallback = (fn) => idle.push(fn)
+          const splitAfterIdle = () => {
+            idle.length = 0
+            scroller.scrollTop = 0
+            const list = window.lib.createTextLayer({
+              ...options,
+              maxSplitRows: 50,
+            })
+            scroller.scrollTop = 2200
+            list.sync()
+            scroller.scrollTop = 4400
+            list.sync()
+            const before = list.stats().splitRows
+            for (const run of idle.splice(0))
+              run({ timeRemaining: () => 50, didTimeout: false })
+            const after = list.stats().splitRows
+            list.destroy()
+            return after < before
+          }
+          const quiet = splitAfterIdle()
+          const text = document.body.appendChild(
+            document.createTextNode("match"),
+          )
+          const ranges = Array.from({ length: count }, () => {
+            const range = document.createRange()
+            range.setStart(text, 0)
+            return range
+          })
+          const searching = splitAfterIdle()
+          return { quiet, searching, held: ranges.length }
+        }, 200000)
+        assert.deepEqual(merged, {
+          quiet: true,
+          searching: false,
+          held: 200000,
+        })
+      },
+    )
+
     if (name === "chromium") {
       await context.test(
         "idle splitting resumes on the surviving rows after a prefix removal",
