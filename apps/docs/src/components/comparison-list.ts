@@ -1,7 +1,6 @@
 import { createTextLayer } from "find-layer"
 import type { Example } from "@/components/comparison-data"
 
-
 export interface ListView {
   first: number
   end: number
@@ -172,11 +171,11 @@ export function mountList(
   return {
     scrollToRow,
     destroy() {
-    observer.disconnect()
-    document.fonts.removeEventListener("loadingdone", onFonts)
-    viewport.removeEventListener("scroll", render)
-    layer?.destroy()
-    for (const row of drawn.values()) row.remove()
+      observer.disconnect()
+      document.fonts.removeEventListener("loadingdone", onFonts)
+      viewport.removeEventListener("scroll", render)
+      layer?.destroy()
+      for (const row of drawn.values()) row.remove()
     },
   }
 }

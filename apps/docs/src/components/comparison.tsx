@@ -104,9 +104,7 @@ function Legend({ unit }: { unit: string }) {
     <ul className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px] text-(--subtle)">
       <li>Each square is {unit}</li>
       <Swatch className="bg-foreground">On screen</Swatch>
-      {reaches && (
-        <Swatch className="bg-foreground/40">Find reaches it</Swatch>
-      )}
+      {reaches && <Swatch className="bg-foreground/40">Find reaches it</Swatch>}
       <Swatch className="bg-[#ffd24c] ring-1 ring-[#8a6500] dark:ring-[#ffd24c]">
         Has the word
       </Swatch>

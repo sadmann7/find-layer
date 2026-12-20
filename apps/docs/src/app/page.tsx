@@ -24,8 +24,8 @@ export default function Home() {
                 <span className="whitespace-nowrap" translate="no">
                   find-layer
                 </span>{" "}
-                is a JavaScript library that puts every row’s text in the
-                page, so your browser’s own Find reaches all of them.
+                is a JavaScript library that puts every row’s text in the page,
+                so your browser’s own Find reaches all of them.
               </p>
             </div>
           }
