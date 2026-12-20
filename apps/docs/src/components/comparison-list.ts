@@ -10,9 +10,12 @@ export function mountList(
   onRevealSample?: () => void,
 ) {
   const track = viewport.firstElementChild as HTMLElement
+  // WebKit restyles every message when rows around the layer come and go.
+  const rows = track.firstElementChild as HTMLElement
   const range = viewport.nextElementSibling as HTMLElement
   const drawn = new Map<number, HTMLElement>()
   const offsets = [0]
+  let width = 0
   const getRowStart = (i: number) => (rowHeight ? i * rowHeight : offsets[i])
   const getRowSize = (i: number) => getRowStart(i + 1) - getRowStart(i)
 
@@ -34,10 +37,11 @@ export function mountList(
 
   function measure() {
     if (!rowHeight) {
+      width = viewport.clientWidth
       const heights = new Map<string, number>()
       const probe = document.createElement("div")
       probe.className = "message"
-      track.append(probe)
+      rows.append(probe)
       for (let i = 0; i < count; i++) {
         const message = getRow(i)[1]
         if (!heights.has(message)) {
@@ -131,13 +135,13 @@ export function mountList(
           row.append(cell)
         }
       }
-      track.insertBefore(row, drawn.get(i + 1) ?? null)
+      rows.insertBefore(row, drawn.get(i + 1) ?? null)
       drawn.set(i, row)
     }
   }
 
   function onResize() {
-    if (!rowHeight) {
+    if (!rowHeight && viewport.clientWidth !== width) {
       const first = rowAt(viewport.scrollTop)
       const inset = viewport.scrollTop - getRowStart(first)
       measure()
@@ -149,14 +153,19 @@ export function mountList(
     render()
   }
 
+  function onFonts() {
+    width = 0
+    onResize()
+  }
+
   const observer = new ResizeObserver(onResize)
   observer.observe(viewport)
-  document.fonts.addEventListener("loadingdone", onResize)
+  document.fonts.addEventListener("loadingdone", onFonts)
   viewport.addEventListener("scroll", render, { passive: true })
   render()
   return () => {
     observer.disconnect()
-    document.fonts.removeEventListener("loadingdone", onResize)
+    document.fonts.removeEventListener("loadingdone", onFonts)
     viewport.removeEventListener("scroll", render)
     layer?.destroy()
     for (const row of drawn.values()) row.remove()

@@ -433,8 +433,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       hiddenValue = render ? "true" : ""
     }
     // Wrapping rows need separate boxes. A hidden parent lets the browser skip
-    // their layout together. WebKit scrolls before it reveals a match.
-    nestGroups = groupSize === 1 && allCells === 1 && !fixed && !cutAll && reaches && !isWebKit
+    // their layout together.
+    nestGroups = groupSize === 1 && allCells === 1 && !fixed && !cutAll && reaches
     groupTemplate = doc.createElement("div")
     groupTemplate.className = "fl-group"
     groupTemplate.setAttribute(hiddenAttribute, hiddenValue)

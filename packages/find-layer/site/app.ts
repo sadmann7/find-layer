@@ -82,7 +82,7 @@ let appRange: Range | undefined
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)
 const MOD = isMac ? "Cmd" : "Ctrl"
 function storeKey(selfScroll: boolean) {
-  return `find-layer-test:${N}:${LIST}:${ROW}:${SPLIT}:${HANDOFF}:${params.get("spacer") || ""}:${params.get("cells") || ""}:${params.get("searchable") || ""}:${TRACE ? "safari-v2" : "normal"}:${selfScroll}`
+  return `find-layer-test:${N}:${LIST}:${ROW}:${SPLIT}:${HANDOFF}:${params.get("spacer") || ""}:${params.get("cells") || ""}:${params.get("searchable") || ""}:${params.get("heights") || ""}:${TRACE ? "safari-v2" : "normal"}:${selfScroll}`
 }
 function pageUrl(
   scenario?: string | null,
@@ -100,6 +100,7 @@ function pageUrl(
     "handoff",
     "spacer",
     "searchable",
+    "heights",
   ])
     if (params.has(key)) query.set(key, params.get(key)!)
   if (!selfScroll) query.set("selfscroll", "0")
@@ -318,10 +319,33 @@ const columns =
     ? "113px 113px minmax(0, 1fr)"
     : "130px 96px minmax(0, 1fr)"
 // cells=1 puts each row in one cell, so the layer makes no cuts at all.
-const ONE_CELL = params.get("cells") === "1"
+// heights=1 also gives rows their own heights, so hidden rows share parents as in a chat.
+const VARIED = LIST === "own" && params.get("heights") === "1"
+const ONE_CELL = VARIED || params.get("cells") === "1"
 const getText: (i: number) => string | string[] = ONE_CELL
   ? (i) => `${rows[i].id}  ${rows[i].customer}  ${rows[i].note}`
   : (i) => [rows[i].id, rows[i].customer, rows[i].note]
+let offsets: number[] = []
+function measureRows() {
+  if (!VARIED) return
+  offsets = [0]
+  for (const { id } of rows)
+    offsets.push(offsets.at(-1)! + ROW * (1 + (+id.slice(4) % 3)))
+}
+measureRows()
+const rowStart = (i: number) => (VARIED ? offsets[i] : i * ROW)
+const rowSize = (i: number) => (VARIED ? offsets[i + 1] - offsets[i] : ROW)
+function rowAt(y: number) {
+  if (!VARIED) return Math.floor(y / ROW)
+  let low = 0
+  let high = rows.length
+  while (low < high) {
+    const middle = (low + high) >> 1
+    if (offsets[middle + 1] > y) high = middle
+    else low = middle + 1
+  }
+  return low
+}
 const events: TraceEvent[] = []
 const tStart = performance.now()
 const onReveal = (d: RevealDetail) =>
@@ -348,14 +372,15 @@ if (LIST === "shadow" || LIST === "lit") {
 if (LIST === "own" || LIST === "shadow") {
   const track = host.querySelector<HTMLElement>("#track")!
   const deco = host.querySelector<HTMLElement>("#deco")!
-  track.style.height = rows.length * ROW + "px"
+  track.style.height = rowStart(rows.length) + "px"
   const layer = createTextLayer({
     container: track,
     scrollElement: host,
     count: rows.length,
     getText,
-    rowHeight: ROW,
-    columns,
+    ...(VARIED
+      ? { getRowStart: rowStart, getRowSize: rowSize, groupSize: 1 }
+      : { rowHeight: ROW, columns }),
     scrollToRow,
     split: SPLIT,
     onReveal,
@@ -378,10 +403,10 @@ if (LIST === "own" || LIST === "shadow") {
   const pool: HTMLElement[] = []
   const drawn = new Map<number, HTMLElement>()
   const render = () => {
-    const a = Math.max(0, Math.floor(host.scrollTop / ROW) - 4)
+    const a = Math.max(0, rowAt(host.scrollTop) - 4)
     const b = Math.min(
       rows.length - 1,
-      Math.ceil((host.scrollTop + host.clientHeight) / ROW) + 4,
+      rowAt(host.scrollTop + host.clientHeight) + 5,
     )
     for (const [i, el] of drawn)
       if (i < a || i > b) {
@@ -397,7 +422,8 @@ if (LIST === "own" || LIST === "shadow") {
           Object.assign(document.createElement("div"), { className: "d" }),
         )
       el.hidden = false
-      el.style.top = i * ROW + "px"
+      el.style.top = rowStart(i) + "px"
+      el.style.height = rowSize(i) + "px"
       el.classList.toggle("odd", i % 2 === 1)
       el.style.setProperty("--dot", DOTS[i % DOTS.length])
       drawn.set(i, el)
@@ -409,7 +435,7 @@ if (LIST === "own" || LIST === "shadow") {
     scroller: host,
     layer,
     setCount() {
-      track.style.height = rows.length * ROW + "px"
+      track.style.height = rowStart(rows.length) + "px"
       for (const el of drawn.values()) {
         el.hidden = true
         pool.push(el)
@@ -447,6 +473,7 @@ const buildMs = Math.round(performance.now() - t0)
 
 function insertTop(row: (typeof rows)[number]) {
   rows.unshift(row)
+  measureRows()
   list.setCount(rows.length)
   layer.insert(0, 1)
   observer.shift(1)
@@ -499,16 +526,26 @@ if (TRACE)
 
 // What the page can see of the browser's current match.
 function visibleRows() {
+  const top = scroller.scrollTop
+  const first = rowAt(top)
   return [
-    Math.ceil(scroller.scrollTop / ROW),
-    Math.floor((scroller.scrollTop + scroller.clientHeight) / ROW) - 1,
+    rowStart(first) < top ? first + 1 : first,
+    rowAt(top + scroller.clientHeight) - 1,
   ]
 }
 function rowInView(i: number) {
   const [a, b] = visibleRows()
   if (LIST === "lit" && !scroller.querySelector(`[data-row="${i}"]`))
     return false
+  if (VARIED && layer.rowOfSelection() === i && !isSelectionOnRow(i)) return false
   return i >= a && i <= b
+}
+// The highlighted word has to sit on its own row's box, not only on screen.
+function isSelectionOnRow(i: number) {
+  const word = getSelection()!.getRangeAt(0).getBoundingClientRect()
+  const view = scroller.getBoundingClientRect().top + scroller.clientTop
+  const top = view + rowStart(i) - scroller.scrollTop
+  return word.height > 0 && word.top >= top - 1 && word.bottom <= top + rowSize(i) + 1
 }
 function lineOf(i: number) {
   const r = rows[i]
@@ -1084,7 +1121,7 @@ function appSearch() {
     layer,
     scrollToRow: (i) => {
       const view = scroller.clientHeight
-      scroller.scrollTop = i * ROW - (view - ROW) / 2
+      scroller.scrollTop = rowStart(i) - (view - rowSize(i)) / 2
     },
     onChange: (st) => {
       if (!st.done && st.scanned === 0) countStart = performance.now()
