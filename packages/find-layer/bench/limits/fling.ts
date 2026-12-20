@@ -15,7 +15,7 @@ for (const [label, query, start] of [
   await page.goto(`${base}limits/tall.html?${query}`)
   await page.waitForFunction(() => document.documentElement.dataset.ready)
   const cdp = await page.context().newCDPSession(page)
-  await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true })
+  await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 })
   const at = await page.evaluate(() => {
     const r = document.getElementById("scroller")!.getBoundingClientRect()
     return { x: r.left + 200, y: r.top + 300 }
@@ -55,27 +55,22 @@ for (const [label, query, start] of [
       await sleep(12)
     }
   })
-  for (let i = 1; i <= 2; i++)
-    await run(`fling ${i}`, () =>
-      cdp.send("Input.synthesizeScrollGesture", {
-        ...at,
-        yDistance: -400,
-        speed: 2500,
-        preventFling: false,
-        gestureSourceType: "touch",
-      }),
-    )
-  await run("three flings", () =>
-    cdp.send("Input.synthesizeScrollGesture", {
-      ...at,
-      yDistance: -400,
-      speed: 2500,
-      preventFling: false,
-      gestureSourceType: "touch",
-      repeatCount: 2,
-      repeatDelayMs: 250,
-    }),
-  )
+  const swipe = async () => {
+    const point = (y: number) => [{ x: at.x, y }]
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: point(at.y + 200) })
+    for (let i = 1; i <= 12; i++) {
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: point(at.y + 200 - i * 30) })
+      await sleep(12)
+    }
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] })
+  }
+  for (let i = 1; i <= 3; i++) await run(`swipe ${i}`, swipe)
+  await run("five swipes", async () => {
+    for (let i = 0; i < 5; i++) {
+      await swipe()
+      await sleep(150)
+    }
+  })
   await browser.close()
 }
 server.close()
