@@ -150,26 +150,8 @@ for (const [name, engine] of engines) {
             }),
           })
           layer.select(201, 1, 0, 5)
-          const readSelection = () => {
-            const selection = document.getSelection()!
-            const range = selection.getComposedRanges({
-              shadowRoots: [root],
-            })[0]
-            return {
-              anchor: selection.anchorNode?.nodeName,
-              count: selection.rangeCount,
-              collapsed: selection.isCollapsed,
-              string: selection.toString(),
-              start: range?.startContainer.nodeName,
-              offset: range?.startOffset,
-              row:
-                range && layer.rowOf(range.startContainer, range.startOffset),
-            }
-          }
-          const initial = readSelection()
           await search.search("value")
           const match = await search.next()
-          const next = readSelection()
           const group = layer.element.lastElementChild!
           group.dispatchEvent(new Event("beforematch", { bubbles: true }))
           layer.element.dispatchEvent(
@@ -185,9 +167,6 @@ for (const [name, engine] of engines) {
           group.dispatchEvent(new Event("beforematch", { bubbles: true }))
           search.destroy()
           return {
-            initial,
-            next,
-            final: readSelection(),
             hints,
             focused,
             match: match!.row,
@@ -195,9 +174,7 @@ for (const [name, engine] of engines) {
             text: document.getSelection()!.toString(),
           }
         })
-        const { initial, next, final, hints, focused, ...selection } = result
-        if (name === "webkit")
-          check.diagnostic(JSON.stringify({ initial, next, final }))
+        const { hints, focused, ...selection } = result
         assert.deepEqual(
           { hints, focused },
           {

@@ -83,17 +83,6 @@ for (const [name, type] of engines) {
     const errors: string[] = []
     page.on("pageerror", (e) => errors.push(e.message))
     context.after(() => browser.close())
-    if (name === "webkit") {
-      await open(page)
-      context.diagnostic("WebKit " + browser.version())
-      const shot = await page.screenshot({
-        clip: { x: 0, y: 0, width: 420, height: 100 },
-      })
-      context.diagnostic("grid " + shot.toString("base64"))
-      page.on("pageerror", (e) =>
-        context.diagnostic(page.url() + " " + e.message),
-      )
-    }
 
     await context.test(
       "a track past the native Find limit warns once per layer",
@@ -1240,6 +1229,7 @@ for (const [name, type] of engines) {
               note: left("note\\s4"),
               sel,
               renamed: left("renamed"),
+              afterEdit: left("note\\s3"),
               noId: t.layer.select(3, 0, 0, 2) === undefined,
             }
           })
@@ -1251,6 +1241,7 @@ for (const [name, type] of engines) {
               note: 240,
               sel: "note",
               renamed: 120,
+              afterEdit: 240,
               noId: true,
             },
             String(columns),
