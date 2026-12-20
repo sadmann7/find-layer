@@ -28,6 +28,122 @@ function localSource() {
   })
 }
 
+test("a recount keeps the second occurrence in a cell", async () => {
+  const rows = ["x x", "b"]
+  const source = createLocalSource({
+    count: rows.length,
+    getText: (i) => rows[i],
+    mainThread: true,
+  })
+  const restored = deferred()
+  let recounting = false
+  const search = createAppSearch({
+    source,
+    scrollToRow() {},
+    recountDelay: 0,
+    onChange(state) {
+      if (recounting && !state.stale && state.match) restored.resolve()
+    },
+  })
+  await search.find("x")
+  await search.next()
+  const second = await search.next()
+  rows[1] = "x"
+  source.update(1)
+  recounting = true
+  search.invalidate()
+  await restored.promise
+  assert.deepEqual(search.state.match, second)
+  assert.equal(search.state.index, 1)
+  assert.equal((await search.next())?.row, 1)
+  search.destroy()
+})
+
+test("recount restores by cell and offset when earlier matches change", async () => {
+  const rows = [["x"], ["x", "x x x"], ["x"]]
+  const local = createLocalSource({
+    count: rows.length,
+    getText: (i) => rows[i],
+    mainThread: true,
+  })
+  const source: SearchSource = {
+    count: local.count,
+    at: local.at,
+    indexAtRow: local.indexAtRow,
+  }
+  let restored = deferred()
+  const search = createAppSearch({
+    source,
+    scrollToRow() {},
+    recountDelay: 0,
+    onChange(state) {
+      if (!state.stale && state.match) restored.resolve()
+    },
+  })
+  async function edit(row: number, value: string[]) {
+    rows[row] = value
+    local.update(row)
+    restored = deferred()
+    search.invalidate()
+    await restored.promise
+    return search.state.match
+  }
+  await search.find("x")
+  const selected = await search.goTo(3)
+  assert.deepEqual(await edit(0, ["none"]), selected)
+  assert.equal(search.state.index, 2)
+  assert.deepEqual(await edit(1, ["x", "  x x"]), selected)
+  assert.equal(search.state.index, 1)
+  assert.deepEqual(await edit(1, ["x", "x  x"]), {
+    row: 1,
+    cell: 1,
+    start: 3,
+    end: 4,
+  })
+  assert.equal((await edit(1, ["none"]))?.row, 2)
+  search.destroy()
+  local.destroy?.()
+})
+
+test("an edit during restoration recounts from the original occurrence", async () => {
+  const rows = ["x x", "x x x x", "x x x x", "b"]
+  const source = createLocalSource({
+    mainThread: true,
+    count: rows.length,
+    getText: (i) => rows[i],
+  })
+  const restored = deferred()
+  let changed = false
+  const search = createAppSearch({
+    source,
+    scrollToRow() {},
+    recountDelay: 0,
+    onChange(state) {
+      if (changed && !state.stale && state.match) restored.resolve()
+    },
+  })
+  const indexAtRow = source.indexAtRow
+  source.indexAtRow = async (...args) => {
+    const index = await indexAtRow(...args)
+    if (args[2] === 2 && !changed) {
+      changed = true
+      rows[0] = "none"
+      source.update(0)
+      search.invalidate()
+    }
+    return index
+  }
+  await search.find("x")
+  const selected = await search.goTo(5)
+  rows[3] = "edited"
+  source.update(3)
+  search.invalidate()
+  await restored.promise
+  assert.deepEqual(search.state.match, selected)
+  assert.equal(search.state.index, 3)
+  search.destroy()
+})
+
 test("a canceled recount cannot restore the old query's match", async () => {
   const source = localSource()
   const started = deferred()
