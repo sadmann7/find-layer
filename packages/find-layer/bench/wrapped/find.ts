@@ -13,15 +13,6 @@ import { capture, launch, serve, sleep, x } from "../lib.ts"
 const [name = "chromium", out = ".", ...cases] = process.argv.slice(2)
 const { server, base } = await serve(join(import.meta.dirname, ".."))
 
-interface Box {
-  x: number
-  y: number
-  width: number
-  height: number
-  isInView: boolean
-  offCenter: number
-}
-
 // Chromium's current match is styled magenta by the page. Firefox paints its own green.
 const isHighlight =
   name === "chromium"
@@ -89,11 +80,21 @@ for (const c of cases) {
     }
     const off =
       seen && truth
-        ? (["left", "top", "right", "bottom"] as const).map((side) =>
-            Math.round((seen[side] - truth[side]) * 10) / 10,
+        ? (["left", "top", "right", "bottom"] as const).map(
+            (side) => Math.round((seen[side] - truth[side]) * 10) / 10,
           )
         : null
-    const entry = { name, version, label, step, off, isInView: box?.isInView, offCenter: box?.offCenter, ratio, reveal: shown?.shown && Math.round(shown.shown - shown.at) }
+    const entry = {
+      name,
+      version,
+      label,
+      step,
+      off,
+      isInView: box?.isInView,
+      offCenter: box?.offCenter,
+      ratio,
+      reveal: shown?.shown && Math.round(shown.shown - shown.at),
+    }
     results.push(entry)
     console.log(JSON.stringify(entry))
   }

@@ -16,6 +16,7 @@ interface Window {
     offset(): number[]
     center(index: number): number[]
     heightOff(): number
+    widthOff(zoom: number): number
   }
   __stream: {
     total: number

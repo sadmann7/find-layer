@@ -46,7 +46,8 @@ async function trial(query: string) {
           const { log, matches, truth } = window.__chat
           const box = truth(index)
           const last = log.findLast(
-            (e) => e.row !== undefined && Math.abs(e.row - matches[index]) < 100,
+            (e) =>
+              e.row !== undefined && Math.abs(e.row - matches[index]) < 100,
           )
           return last?.shown && box?.isInView && { ...last, box }
         },
@@ -80,7 +81,17 @@ async function trial(query: string) {
       times.sort((a, b) => a - b)
       return { p50: times[60], p95: times[114], max: times[119] }
     })
-    return { version, ready, searching, build, first, next, nextNarrow, resize, scroll }
+    return {
+      version,
+      ready,
+      searching,
+      build,
+      first,
+      next,
+      nextNarrow,
+      resize,
+      scroll,
+    }
   } finally {
     await browser.close()
   }
@@ -90,7 +101,7 @@ const ms = (value: number) => Math.round(value * 10) / 10
 // START continues the numbering, so separate turns in a queue still alternate.
 const start = Number(process.env.START ?? 1)
 for (let round = start; round < start + Number(rounds); round++)
-  for (const c of round % 2 ? cases : [...cases].reverse()) {
+  for (const c of round % 2 ? cases : cases.toReversed()) {
     const at = c.indexOf("=")
     const label = c.slice(0, at)
     const entry = { round, name, label, query: c.slice(at + 1) }

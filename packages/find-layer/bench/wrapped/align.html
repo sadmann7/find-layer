@@ -3,32 +3,93 @@
 <title>Wrapped text alignment</title>
 <link rel="stylesheet" href="chat.css" />
 <style>
-  #scroller { height: 780px; width: 600px }
-  [data-app="off"] .app-row { opacity: 0 }
-  [data-app="off"] .fw-layer, [data-app="off"] .fl-layer { opacity: 1 }
-  [data-app="on"] .fw-layer, [data-app="on"] .fl-layer { opacity: 0 }
-  .spaced { letter-spacing: 0.6px; word-spacing: 2px }
-  .fancy { text-wrap: pretty; hyphens: auto; text-align: justify }
-  .late { font-family: Late, "Liberation Serif", serif }
-  .narrow-mono { font-family: "Liberation Mono", monospace; font-size: 13px }
-  .inner { font-size: 17px }
-  .emoji-img { display: inline-block; width: 20px; height: 20px; background: gold; border-radius: 50%; vertical-align: -4px; margin: 0 2px }
-  .msg-text ul { margin: 6px 0; padding-left: 22px }
-  .fw-text { width: auto; max-width: none; margin: 4px 12px }
-  [data-uniform="true"] .side { width: auto; max-width: none; margin-inline: 12px }
-  .today .fl-group { white-space: pre-wrap; overflow-wrap: break-word; margin-block: 4px }
-  .tuned .fl-group { contain: layout !important; height: auto !important; line-height: inherit !important }
-  .tuned .fl-st { position: absolute }
+  #scroller {
+    height: 780px;
+    width: 600px;
+  }
+  [data-app="off"] .app-row {
+    opacity: 0;
+  }
+  [data-app="off"] .fw-layer,
+  [data-app="off"] .fl-layer {
+    opacity: 1;
+  }
+  [data-app="on"] .fw-layer,
+  [data-app="on"] .fl-layer {
+    opacity: 0;
+  }
+  .spaced {
+    letter-spacing: 0.6px;
+    word-spacing: 2px;
+  }
+  .fancy {
+    text-wrap: pretty;
+    hyphens: auto;
+    text-align: justify;
+  }
+  .late {
+    font-family: Late, "Liberation Serif", serif;
+  }
+  .narrow-mono {
+    font-family: "Liberation Mono", monospace;
+    font-size: 13px;
+  }
+  .inner {
+    font-size: 17px;
+  }
+  .emoji-img {
+    display: inline-block;
+    width: 20px;
+    height: 20px;
+    background: gold;
+    border-radius: 50%;
+    vertical-align: -4px;
+    margin: 0 2px;
+  }
+  .msg-text ul {
+    margin: 6px 0;
+    padding-left: 22px;
+  }
+  .fw-text {
+    width: auto;
+    max-width: none;
+    margin: 4px 12px;
+  }
+  [data-uniform="true"] .side {
+    width: auto;
+    max-width: none;
+    margin-inline: 12px;
+  }
+  .today .fl-group {
+    white-space: pre-wrap;
+    overflow-wrap: break-word;
+    margin-block: 4px;
+  }
+  .tuned .fl-group {
+    contain: layout !important;
+    height: auto !important;
+    line-height: inherit !important;
+  }
+  .tuned .fl-st {
+    position: absolute;
+  }
 </style>
 <div id="scroller"><div id="track"></div></div>
 <script type="module">
   import { createWrappedLayer } from "../tmp/wrapped/wrapped.js"
   import { createTextLayer } from "../tmp/wrapped/today.js"
 
-  const words = "the list keeps every message in order while people scroll back to read what was decided about pricing and who agreed to ship it before Friday afternoon so nobody asks twice".split(" ")
+  const words =
+    "the list keeps every message in order while people scroll back to read what was decided about pricing and who agreed to ship it before Friday afternoon so nobody asks twice".split(
+      " ",
+    )
   let seed = 7
   const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647
-  const say = (n) => Array.from({ length: n }, () => words[Math.floor(random() * words.length)]).join(" ")
+  const say = (n) =>
+    Array.from(
+      { length: n },
+      () => words[Math.floor(random() * words.length)],
+    ).join(" ")
   const size = () => 4 + Math.floor(random() * 34)
   const run = (tag, text) => ({ tag, text })
 
@@ -36,51 +97,126 @@
     plain: () => [say(size())],
     padding: () => [say(size())],
     "letter and word spacing": () => [say(size())],
-    "long words": () => [say(5) + " https://example.com/" + "a-very/long_path".repeat(6) + " " + "x".repeat(140) + " " + say(6)],
-    emoji: () => [say(6) + " 👩‍👩‍👧‍👦🏳️‍🌈🇧🇩👍🏽 " + say(5) + "😀".repeat(30) + " " + say(4)],
-    "right to left": () => [["שלום לכולם, הפגישה נדחתה ליום שלישי בשעה 14:30 ", "مرحبا بالجميع، تم تأجيل الاجتماع إلى يوم الثلاثاء "][Math.floor(random() * 2)].repeat(1 + Math.floor(random() * 3)) + say(5) + " 2026 " + "שלום"],
-    "Chinese and Japanese": () => ["会議は火曜日に延期されました。" + say(3) + "请大家查看新的时间安排，谢谢。".repeat(1 + Math.floor(random() * 4))],
-    "line breaks and tabs": () => [say(5) + "\n\n  const a =\t1\n\treturn a\t// " + say(9) + "\n" + say(3)],
+    "long words": () => [
+      say(5) +
+        " https://example.com/" +
+        "a-very/long_path".repeat(6) +
+        " " +
+        "x".repeat(140) +
+        " " +
+        say(6),
+    ],
+    emoji: () => [
+      say(6) + " 👩‍👩‍👧‍👦🏳️‍🌈🇧🇩👍🏽 " + say(5) + "😀".repeat(30) + " " + say(4),
+    ],
+    "right to left": () => [
+      [
+        "שלום לכולם, הפגישה נדחתה ליום שלישי בשעה 14:30 ",
+        "مرحبا بالجميع، تم تأجيل الاجتماع إلى يوم الثلاثاء ",
+      ][Math.floor(random() * 2)].repeat(1 + Math.floor(random() * 3)) +
+        say(5) +
+        " 2026 " +
+        "שלום",
+    ],
+    "Chinese and Japanese": () => [
+      "会議は火曜日に延期されました。" +
+        say(3) +
+        "请大家查看新的时间安排，谢谢。".repeat(1 + Math.floor(random() * 4)),
+    ],
+    "line breaks and tabs": () => [
+      say(5) + "\n\n  const a =\t1\n\treturn a\t// " + say(9) + "\n" + say(3),
+    ],
     "pretty, justified, hyphenated": () => [say(size())],
-    "app draws bold, code and links": () => [say(6) + " ", run("strong", say(4)), " " + say(3) + " ", run("code", "npm install find-layer"), " " + say(4) + " ", run("a", say(3)), ", " + say(5)],
+    "app draws bold, code and links": () => [
+      say(6) + " ",
+      run("strong", say(4)),
+      " " + say(3) + " ",
+      run("code", "npm install find-layer"),
+      " " + say(4) + " ",
+      run("a", say(3)),
+      ", " + say(5),
+    ],
     "font size set on an outer element": () => [say(size())],
-    "inline images": () => [say(6), { image: true }, say(8), { image: true }, say(5)],
-    "lists (block elements)": () => [say(6), { list: [say(9), say(12)] }, say(4)],
+    "inline images": () => [
+      say(6),
+      { image: true },
+      say(8),
+      { image: true },
+      say(5),
+    ],
+    "lists (block elements)": () => [
+      say(6),
+      { list: [say(9), say(12)] },
+      say(4),
+    ],
   }
-  const classOf = { padding: "wide-pad", "letter and word spacing": "spaced", "pretty, justified, hyphenated": "fancy" }
+  const classOf = {
+    padding: "wide-pad",
+    "letter and word spacing": "spaced",
+    "pretty, justified, hyphenated": "fancy",
+  }
   const track = document.getElementById("track")
   const scroller = document.getElementById("scroller")
   const ROWS = 12
   let layer, rows, starts, sizes, messages, currentCase
 
-  const extra = (name) => (name.startsWith("late") ? "late" : (classOf[name] ?? ""))
+  const extra = (name) =>
+    name.startsWith("late") ? "late" : (classOf[name] ?? "")
   let uniform = false
   let place = "transform"
   const isMine = (i) => !uniform && i % 3 === 1
-  const rowClass = (name) => (i) => `side msg-text ${isMine(i) ? "mine" : ""} ${extra(name)}`
+  const rowClass = (name) => (i) =>
+    `side msg-text ${isMine(i) ? "mine" : ""} ${extra(name)}`
 
   function appText(body) {
     const el = document.createElement("div")
     el.className = "msg-text"
     for (const part of body) {
       if (typeof part === "string") el.append(part)
-      else if (part.image) el.append(Object.assign(document.createElement("i"), { className: "emoji-img" }))
+      else if (part.image)
+        el.append(
+          Object.assign(document.createElement("i"), {
+            className: "emoji-img",
+          }),
+        )
       else if (part.list) {
         const ul = document.createElement("ul")
-        for (const item of part.list) ul.append(Object.assign(document.createElement("li"), { textContent: item }))
+        for (const item of part.list)
+          ul.append(
+            Object.assign(document.createElement("li"), { textContent: item }),
+          )
         el.append(ul)
-      } else el.append(Object.assign(document.createElement(part.tag), { textContent: part.text }))
+      } else
+        el.append(
+          Object.assign(document.createElement(part.tag), {
+            textContent: part.text,
+          }),
+        )
     }
     return el
   }
 
-  const textOf = (part) => (typeof part === "string" ? part : part.image ? "" : part.list ? part.list.join("") : part.text)
+  const textOf = (part) =>
+    typeof part === "string"
+      ? part
+      : part.image
+        ? ""
+        : part.list
+          ? part.list.join("")
+          : part.text
 
   function remeasure() {
-    sizes = rows.map((row) => { const h = row.getBoundingClientRect().height; return place === "round" ? Math.ceil(h) : h })
+    sizes = rows.map((row) => {
+      const h = row.getBoundingClientRect().height
+      return place === "round" ? Math.ceil(h) : h
+    })
     let y = 0
     starts = sizes.map((size) => (y += size) - size)
-    rows.forEach((row, i) => (place === "top" ? (row.style.top = starts[i] + "px") : (row.style.transform = `translateY(${starts[i]}px)`)))
+    rows.forEach((row, i) =>
+      place === "top"
+        ? (row.style.top = starts[i] + "px")
+        : (row.style.transform = `translateY(${starts[i]}px)`),
+    )
     track.style.height = y + "px"
   }
 
@@ -109,7 +245,13 @@
     })
     remeasure()
     track.dataset.uniform = uniform
-    const shared = { container: track, scrollElement: scroller, count: ROWS, getRowStart: (i) => starts[i], getRowSize: (i) => sizes[i] }
+    const shared = {
+      container: track,
+      scrollElement: scroller,
+      count: ROWS,
+      getRowStart: (i) => starts[i],
+      getRowSize: (i) => sizes[i],
+    }
     const plain = (i) => messages[i].map(textOf).join("")
     const nodeOf = (i) => {
       const content = document.createDocumentFragment()
@@ -119,8 +261,15 @@
     const isToday = mode.startsWith("today")
     track.className = isToday ? mode.replace("-", " ") : ""
     if (isToday) {
-      layer = createTextLayer({ ...shared, groupSize: 1, overscan: ROWS, getText: plain })
-      layer.element.querySelectorAll(".fl-group:not(.fl-ruler)").forEach((el, i) => (el.className += " " + rowClass(name)(i)))
+      layer = createTextLayer({
+        ...shared,
+        groupSize: 1,
+        overscan: ROWS,
+        getText: plain,
+      })
+      layer.element
+        .querySelectorAll(".fl-group:not(.fl-ruler)")
+        .forEach((el, i) => (el.className += " " + rowClass(name)(i)))
       layer.measure()
     } else
       layer = createWrappedLayer({
@@ -144,7 +293,8 @@
   function letters(root, isRoot) {
     const out = []
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
-    for (let n = walker.nextNode(); n; n = walker.nextNode()) for (let k = 0; k < n.data.length; k++) out.push([n, k])
+    for (let n = walker.nextNode(); n; n = walker.nextNode())
+      for (let k = 0; k < n.data.length; k++) out.push([n, k])
     return out
   }
 
@@ -156,15 +306,25 @@
   }
 
   function layerRow(i) {
-    if (track.className) return letters(layer.element.querySelectorAll(".fl-group:not(.fl-ruler)")[i])
+    if (track.className)
+      return letters(
+        layer.element.querySelectorAll(".fl-group:not(.fl-ruler)")[i],
+      )
     const own = layer.element.querySelectorAll(".fw-row")[i]
     if (own) return letters(own)
-    return letters(layer.element).filter(([node, k]) => node.data[k] !== "\n" && layer.rowOf(node, k) === i)
+    return letters(layer.element).filter(
+      ([node, k]) => node.data[k] !== "\n" && layer.rowOf(node, k) === i,
+    )
   }
 
   // Distance between each letter in the app's text and the same letter in the layer.
   window.compare = () => {
-    let maxX = 0, maxY = 0, off = 0, total = 0, rowsOff = 0, differ = 0
+    let maxX = 0,
+      maxY = 0,
+      off = 0,
+      total = 0,
+      rowsOff = 0,
+      differ = 0
     rows.forEach((row, i) => {
       const own = letters(row)
       const ours = layerRow(i)
@@ -179,18 +339,32 @@
         maxX = Math.max(maxX, dx)
         maxY = Math.max(maxY, dy)
         total++
-        if (dx > 0.5 || dy > 0.5) { off++; isOff = true }
+        if (dx > 0.5 || dy > 0.5) {
+          off++
+          isOff = true
+        }
       }
       if (isOff) rowsOff++
     })
-    return { maxX: +maxX.toFixed(3), maxY: +maxY.toFixed(3), off, total, rowsOff, differ }
+    return {
+      maxX: +maxX.toFixed(3),
+      maxY: +maxY.toFixed(3),
+      off,
+      total,
+      rowsOff,
+      differ,
+    }
   }
   window.show = (which) => (scroller.dataset.app = which)
   window.caseNames = Object.keys(cases)
   window.loadLate = async () => {
-    const face = new FontFace("Late", "url(../tmp/wrapped/geist.woff2)", { weight: "100 900" })
+    const face = new FontFace("Late", "url(../tmp/wrapped/geist.woff2)", {
+      weight: "100 900",
+    })
     document.fonts.add(await face.load())
-    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))
+    await new Promise((done) =>
+      requestAnimationFrame(() => requestAnimationFrame(done)),
+    )
   }
   document.documentElement.dataset.ready = 1
 </script>

@@ -17,7 +17,12 @@ interface Off {
 }
 declare global {
   interface Window {
-    mount(name: string, mode: string, font?: string, options?: { place?: string }): Promise<void>
+    mount(
+      name: string,
+      mode: string,
+      font?: string,
+      options?: { place?: string },
+    ): Promise<void>
     setWidth(width: number, options?: { measure?: boolean }): void
     compare(): Off
     show(which: "on" | "off"): void
@@ -83,7 +88,8 @@ async function pixels() {
     return PNG.sync.read(await page.locator("#scroller").screenshot())
   }
   await page.addStyleTag({
-    content: ".bubble{background:none!important}#scroller{background:#fff!important}",
+    content:
+      ".bubble{background:none!important}#scroller{background:#fff!important}",
   })
   const a = await shot("on")
   const b = await shot("off")
@@ -117,7 +123,11 @@ for (const font of [
   note({ part: "fonts", font, ...(await sweep("plain", "nodes", font)) })
 
 for (const place of ["transform", "top", "round"])
-  for (const text of ["plain", "app draws bold, code and links", "right to left"]) {
+  for (const text of [
+    "plain",
+    "app draws bold, code and links",
+    "right to left",
+  ]) {
     await page.evaluate(
       ([text, place]) =>
         window
@@ -138,15 +148,30 @@ const late = await page.evaluate(async () => {
   window.remeasure()
   return { before, loaded, measured: window.compare() }
 })
-for (const [when, r] of Object.entries(late)) note({ part: "late font", when, ...r })
+for (const [when, r] of Object.entries(late))
+  note({ part: "late font", when, ...r })
 
-const steps = ["ctrl+minus", "ctrl+minus", "ctrl+0", "ctrl+equal", "ctrl+equal", "ctrl+equal", "ctrl+equal", "ctrl+equal"]
+const steps = [
+  "ctrl+minus",
+  "ctrl+minus",
+  "ctrl+0",
+  "ctrl+equal",
+  "ctrl+equal",
+  "ctrl+equal",
+  "ctrl+equal",
+  "ctrl+equal",
+]
 for (const key of steps) {
   x("move:300,420", `key:${key}`)
   await sleep(700)
   const ratio = await page.evaluate(() => devicePixelRatio)
   for (const text of ["plain", "app draws bold, code and links", "emoji"])
-    note({ part: "zoom", ratio, text, ...(await sweep(text, "nodes", "", widths.slice(0, 14))) })
+    note({
+      part: "zoom",
+      ratio,
+      text,
+      ...(await sweep(text, "nodes", "", widths.slice(0, 14))),
+    })
   for (const place of ["transform", "top"]) {
     await page.evaluate(
       (place) =>

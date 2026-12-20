@@ -2,15 +2,52 @@
 <meta charset="utf-8" />
 <title>Labels at free positions</title>
 <style>
-  body { margin: 12px; font: 15px/1.4 "Liberation Sans", sans-serif }
-  #stage { position: relative; width: 900px; height: 640px; overflow: clip; border: 1px solid #ddd; border-radius: 8px }
-  #world { position: absolute; top: 0; left: 0; transform-origin: 0 0 }
-  .block { position: absolute; top: 0; left: 0; contain: layout }
-  .label { position: absolute; width: 180px; padding: 10px 12px; text-align: center; box-sizing: border-box; transform: rotate(var(--turn, 0deg)) }
-  .label[hidden] { white-space: pre }
-  ::search-text:current { background: magenta; color: #000 }
+  body {
+    margin: 12px;
+    font:
+      15px/1.4 "Liberation Sans",
+      sans-serif;
+  }
+  #stage {
+    position: relative;
+    width: 900px;
+    height: 640px;
+    overflow: clip;
+    border: 1px solid #ddd;
+    border-radius: 8px;
+  }
+  #world {
+    position: absolute;
+    top: 0;
+    left: 0;
+    transform-origin: 0 0;
+  }
+  .block {
+    position: absolute;
+    top: 0;
+    left: 0;
+    contain: layout;
+  }
+  .label {
+    position: absolute;
+    width: 180px;
+    padding: 10px 12px;
+    text-align: center;
+    box-sizing: border-box;
+    transform: rotate(var(--turn, 0deg));
+  }
+  .label[hidden] {
+    white-space: pre;
+  }
+  ::search-text:current {
+    background: magenta;
+    color: #000;
+  }
 </style>
-<div id="stage"><canvas id="canvas" width="900" height="640"></canvas><div id="world"></div></div>
+<div id="stage">
+  <canvas id="canvas" width="900" height="640"></canvas>
+  <div id="world"></div>
+</div>
 <script type="module">
   const n = +(new URLSearchParams(location.search).get("n") ?? 10000)
   const world = document.getElementById("world")
@@ -21,11 +58,22 @@
   const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647
   const matches = [0.31, 0.62, 0.91].map((part) => Math.floor(n * part))
   const labels = Array.from({ length: n }, (_, i) => ({
-    x: random() * 60000, y: random() * 60000, turn: i % 4 === 2 || i === matches[1] ? -12 : 0,
-    text: matches.includes(i) ? `Step ${i}: send the mangotrio report to finance` : `Step ${i}: check the order and ship it`,
+    x: random() * 60000,
+    y: random() * 60000,
+    turn: i % 4 === 2 || i === matches[1] ? -12 : 0,
+    text: matches.includes(i)
+      ? `Step ${i}: send the mangotrio report to finance`
+      : `Step ${i}: check the order and ship it`,
   }))
-  for (const i of matches) for (const other of labels) if (other !== labels[i] && Math.abs(other.x - labels[i].x) < 200 && Math.abs(other.y - labels[i].y) < 110) other.x += 420
-  const HEIGHT = 62
+  for (const i of matches)
+    for (const other of labels)
+      if (
+        other !== labels[i] &&
+        Math.abs(other.x - labels[i].x) < 200 &&
+        Math.abs(other.y - labels[i].y) < 110
+      )
+        other.x += 420
+  const heightOf = (i) => (matches.includes(i) ? 83 : 62)
   const from = performance.now()
   const boxes = []
   for (let first = 0; first < n; first += 100) {
@@ -58,21 +106,27 @@
     context.setTransform(1, 0, 0, 1, 0, 0)
     context.clearRect(0, 0, 900, 640)
     context.setTransform(zoom, 0, 0, zoom, -x * zoom, -y * zoom)
-    const isIn = (l) => l.x + 200 > x && l.x < x + 900 / zoom && l.y + 110 > y && l.y - 50 < y + 640 / zoom
-    for (const i of shown) if (!isIn(labels[i])) {
-      const block = boxes[i].parentElement
-      boxes[i].setAttribute("hidden", "until-found")
-      shown.delete(i)
-      if (!block.querySelector(":scope > :not([hidden])")) block.setAttribute("hidden", "until-found")
-    }
+    const isIn = (l) =>
+      l.x + 200 > x &&
+      l.x < x + 900 / zoom &&
+      l.y + 110 > y &&
+      l.y - 50 < y + 640 / zoom
+    for (const i of shown)
+      if (!isIn(labels[i])) {
+        const block = boxes[i].parentElement
+        boxes[i].setAttribute("hidden", "until-found")
+        shown.delete(i)
+        if (!block.querySelector(":scope > :not([hidden])"))
+          block.setAttribute("hidden", "until-found")
+      }
     labels.forEach((l, i) => {
       if (!isIn(l)) return
       context.save()
-      context.translate(l.x + 90, l.y + HEIGHT / 2)
+      context.translate(l.x + 90, l.y + heightOf(i) / 2)
       context.rotate((l.turn * Math.PI) / 180)
       context.fillStyle = l.turn ? "#ffe9c2" : "#d9ecff"
       context.beginPath()
-      context.roundRect(-90, -HEIGHT / 2, 180, HEIGHT, 10)
+      context.roundRect(-90, -heightOf(i) / 2, 180, heightOf(i), 10)
       context.fill()
       context.restore()
       if (!shown.has(i)) show(i)
@@ -84,18 +138,59 @@
     if (i < 0) return
     const { x, y } = labels[i]
     camera.x = x + 90 - 450 / camera.zoom
-    camera.y = y + HEIGHT / 2 - 320 / camera.zoom
+    camera.y = y + heightOf(i) / 2 - 320 / camera.zoom
     log.push(i)
     draw()
   })
-  stage.addEventListener("wheel", (event) => { camera.x += event.deltaX / camera.zoom; camera.y += event.deltaY / camera.zoom; draw(); event.preventDefault() }, { passive: false })
+  stage.addEventListener(
+    "wheel",
+    (event) => {
+      camera.x += event.deltaX / camera.zoom
+      camera.y += event.deltaY / camera.zoom
+      draw()
+      event.preventDefault()
+    },
+    { passive: false },
+  )
   draw()
-  window.__labels = { matches, log, build, setZoom: (zoom) => { camera.zoom = zoom; draw() }, offset: () => [stage.scrollLeft, stage.scrollTop, scrollX, scrollY],
+  window.__labels = {
+    matches,
+    log,
+    build,
+    setZoom: (zoom) => {
+      camera.zoom = zoom
+      draw()
+    },
+    offset: () => [stage.scrollLeft, stage.scrollTop, scrollX, scrollY],
     center(k) {
       const box = boxes[matches[k]].getBoundingClientRect()
       const at = stage.getBoundingClientRect()
-      return [box.x + box.width / 2 - at.x - at.width / 2, box.y + box.height / 2 - at.y - at.height / 2].map(Math.round)
+      return [
+        box.x + box.width / 2 - at.x - at.width / 2,
+        box.y + box.height / 2 - at.y - at.height / 2,
+      ].map(Math.round)
     },
-    heightOff: () => Math.max(...[...shown].map((i) => Math.abs(boxes[i].offsetHeight - HEIGHT))) }
+    heightOff: () =>
+      Math.max(
+        ...[...shown].map((i) => Math.abs(boxes[i].offsetHeight - heightOf(i))),
+      ),
+  }
+  // Width of one line drawn by the canvas against the same line in the page.
+  window.__labels.widthOff = (zoom) => {
+    camera.zoom = zoom
+    draw()
+    context.setTransform(zoom, 0, 0, zoom, 0, 0)
+    context.font = '15px "Liberation Sans"'
+    const probe = Object.assign(document.createElement("span"), {
+      textContent: "Step 3100: send the mangotrio report to finance",
+    })
+    probe.style.cssText = "position:absolute;white-space:pre"
+    world.append(probe)
+    const off =
+      context.measureText(probe.textContent).width * zoom -
+      probe.getBoundingClientRect().width
+    probe.remove()
+    return +off.toFixed(3)
+  }
   document.documentElement.dataset.ready = 1
 </script>

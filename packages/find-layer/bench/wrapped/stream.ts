@@ -1,6 +1,6 @@
 // Opens the browser's find bar while a reply is still being written, and captures the highlight as it grows.
 //
-// Usage: xvfb-run -a -s "-screen 0 1400x1000x24" node bench/wrapped/stream.ts <chromium|firefox> <out-dir>
+// Usage: xvfb-run -a -s "-screen 0 1400x1000x24" node bench/wrapped/stream.ts <chromium|firefox> <out-dir>.
 import { join } from "node:path"
 import { capture, launch, serve, sleep, stackBars, x } from "../lib.ts"
 

@@ -1,6 +1,6 @@
 // Finds labels that sit at free positions on a canvas, some of them rotated, with the browser's find bar.
 //
-// Usage: xvfb-run -a -s "-screen 0 1400x1000x24" node bench/wrapped/labels.ts <chromium|firefox> <out-dir>
+// Usage: xvfb-run -a -s "-screen 0 1400x1000x24" node bench/wrapped/labels.ts <chromium|firefox> <out-dir>.
 import { join } from "node:path"
 import { capture, launch, serve, sleep, x } from "../lib.ts"
 
@@ -39,5 +39,15 @@ await snap("3-zoomed-out", 2)
 x("key:Return")
 await sleep(1200)
 await snap("4-wrapped", 0)
+console.log(
+  name,
+  "canvas width minus page width",
+  await page.evaluate(() =>
+    [0.5, 0.8, 1, 1.25, 2, 3].map((zoom) => [
+      zoom,
+      window.__labels.widthOff(zoom),
+    ]),
+  ),
+)
 await browser.close()
 server.close()

@@ -39,6 +39,27 @@ export const css = `
 .fw-flat [hidden].fw-row,.fw-flat [hidden]>.fw-row,.fw-flat [hidden].fw-text{white-space:pre}
 `
 
+// Edits only the letters that changed, so a match elsewhere in the row
+// keeps its range while the row grows.
+function editText(node: Text, next: string) {
+  const old = node.data
+  const max = Math.min(old.length, next.length)
+  let start = 0
+  while (start < max && old[start] === next[start]) start++
+  let end = 0
+  while (
+    end < max - start &&
+    old[old.length - 1 - end] === next[next.length - 1 - end]
+  )
+    end++
+  if (old !== next)
+    node.replaceData(
+      start,
+      old.length - start - end,
+      next.slice(start, next.length - end),
+    )
+}
+
 export function createWrappedLayer(options: WrappedLayerOptions) {
   const {
     container,
@@ -93,8 +114,7 @@ export function createWrappedLayer(options: WrappedLayerOptions) {
     const n = Math.min(blockSize, count - first)
     const el = hiddenBox.cloneNode(false) as HTMLElement
     if (mode === "text") {
-      const lines = new Array<string>(n)
-      for (let j = 0; j < n; j++) lines[j] = plainOf(first + j)
+      const lines = Array.from({ length: n }, (_, j) => plainOf(first + j))
       el.className = `fw-block fw-text ${getRowClass?.(first) ?? ""}`
       el.append(lines.join("\n"))
     } else {
@@ -134,8 +154,7 @@ export function createWrappedLayer(options: WrappedLayerOptions) {
       const first = j ? lineHeight : 0
       const top = getRowStart(block.first + j) - base
       gap.style.marginTop = `${top - bottom - first}px`
-      const height =
-        j + 1 < gaps.length ? (exact[j + 1] - exact[j]) / zoom : 0
+      const height = j + 1 < gaps.length ? (exact[j + 1] - exact[j]) / zoom : 0
       bottom = top + height - first
     })
   }
@@ -217,11 +236,7 @@ export function createWrappedLayer(options: WrappedLayerOptions) {
       block.el.setAttribute("hidden", "until-found")
       shownBlocks.delete(block)
     }
-    for (
-      let k = Math.floor(a / blockSize);
-      k <= Math.floor(b / blockSize);
-      k++
-    )
+    for (let k = Math.floor(a / blockSize); k <= Math.floor(b / blockSize); k++)
       showBlock(blocks[k])
     if (mode !== "nested") return
     for (const [index, row] of shownRows) {
@@ -233,8 +248,7 @@ export function createWrappedLayer(options: WrappedLayerOptions) {
   }
 
   function rowOf(node: Node, offset = 0): number | undefined {
-    const el =
-      node.nodeType === 1 ? (node as HTMLElement) : node.parentElement!
+    const el = node.nodeType === 1 ? (node as HTMLElement) : node.parentElement!
     const blockEl = el.closest(".fw-block")
     const block = blocks.find((item) => item.el === blockEl)
     if (!block) return undefined
@@ -337,27 +351,6 @@ export function createWrappedLayer(options: WrappedLayerOptions) {
     sync()
   }
 
-  // Edits only the letters that changed, so a match elsewhere in the row
-  // keeps its range while the row grows.
-  function editText(node: Text, next: string) {
-    const old = node.data
-    const max = Math.min(old.length, next.length)
-    let start = 0
-    while (start < max && old[start] === next[start]) start++
-    let end = 0
-    while (
-      end < max - start &&
-      old[old.length - 1 - end] === next[next.length - 1 - end]
-    )
-      end++
-    if (old !== next)
-      node.replaceData(
-        start,
-        old.length - start - end,
-        next.slice(start, next.length - end),
-      )
-  }
-
   function editChildren(el: Node, next: Node) {
     let old = el.firstChild
     for (const child of Array.from(next.childNodes)) {
@@ -416,7 +409,7 @@ export function createWrappedLayer(options: WrappedLayerOptions) {
       const from = count
       count += n
       if (mode !== "text" && last)
-        for (; last.count < blockSize && last.first + last.count < count; )
+        for (; last.count < blockSize && last.first + last.count < count;)
           last.el.append(makeRow(last.first + last.count++))
       for (
         let first = last ? last.first + last.count : from;
