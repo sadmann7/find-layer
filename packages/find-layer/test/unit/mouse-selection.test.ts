@@ -3,7 +3,7 @@
 import { test, before, after } from "node:test"
 import assert from "node:assert/strict"
 import path from "node:path"
-import { engines } from "./engines.ts"
+import { engines, knownIssue } from "./engines.ts"
 import type { Page } from "playwright"
 import { serve } from "../../bench/lib.ts"
 
@@ -86,9 +86,9 @@ test("mouse selection", { concurrency: false }, async (context) => {
       await page.evaluate(() =>
         document.body.append(document.createElement("textarea")),
       )
-      await page.keyboard.press("Control+C")
+      await page.keyboard.press("ControlOrMeta+C")
       await page.focus("textarea")
-      await page.keyboard.press("Control+V")
+      await page.keyboard.press("ControlOrMeta+V")
       assert.equal(await page.inputValue("textarea"), text)
       await page.mouse.click(300, 150)
       assert.equal(await selection(page), "")
@@ -137,7 +137,8 @@ test("mouse selection", { concurrency: false }, async (context) => {
       assert.deepEqual(await log(page), ["button 2", "row 2"])
       assert.equal(
         await page.evaluate(() => document.activeElement?.tagName),
-        "BUTTON",
+        // Safari doesn't focus a clicked button.
+        name === "webkit" ? "BODY" : "BUTTON",
       )
     })
     await context.test(`${name}: a drag past the edge scrolls`, async () => {
@@ -198,6 +199,11 @@ test("mouse selection", { concurrency: false }, async (context) => {
     for (const mode of ["open", "closed"] as const) {
       await context.test(
         `${name}: copies in ${mode} shadow roots`,
+        knownIssue(
+          name,
+          "webkit",
+          "WebKit's document selection doesn't reach into a shadow root",
+        ),
         async () => {
           await page.goto(`${base}test/unit/fixture.html`)
           await page.waitForFunction(() => window.ready)
@@ -227,9 +233,9 @@ test("mouse selection", { concurrency: false }, async (context) => {
           await page.evaluate(() =>
             document.body.append(document.createElement("textarea")),
           )
-          await page.keyboard.press("Control+C")
+          await page.keyboard.press("ControlOrMeta+C")
           await page.focus("textarea")
-          await page.keyboard.press("Control+V")
+          await page.keyboard.press("ControlOrMeta+V")
           const lines = (await page.inputValue("textarea")).split("\n")
           assert.ok(lines.length > 105, String(lines.length))
           lines
