@@ -73,6 +73,25 @@ test("inserting 150,000 rows preserves the rows on both sides", async () => {
   assert.equal((await source.at("row 5", {}, 0, signal))?.row, 150005)
 })
 
+test("a removal past the end keeps the last remaining row editable", async () => {
+  const rows = Array<string>(10).fill("hit")
+  const source = createLocalSource({
+    mainThread: true,
+    count: rows.length,
+    getText: (i) => rows[i],
+  })
+  const search = createAppSearch({ source, scrollToRow() {} })
+  rows.splice(8, 5)
+  source.remove(8, 5)
+  rows[7] = "miss"
+  source.update(7)
+  await search.find("hit")
+  assert.equal(search.state.total, 8)
+  assert.equal(search.state.scanned, 8)
+  assert.equal(search.state.count, 7)
+  search.destroy()
+})
+
 test("late cancels leave no IDs behind after requests finish", () => {
   const replies: EngineReply[] = []
   const receive = engine((reply) => replies.push(reply))

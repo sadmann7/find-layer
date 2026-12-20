@@ -2,4 +2,4 @@
 "find-layer": patch
 ---
 
-Make inserts and removals faster in app search and keep the count accurate when rows change during a search.
+Make app search inserts and removals faster. Keep counts accurate when rows are inserted, removed or updated during a search.

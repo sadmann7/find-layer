@@ -214,6 +214,9 @@ export function createLocalSource(options: LocalSourceOptions): LocalSource {
     },
     remove(index, n = 1) {
       if (destroyed) return
+      index = Math.max(0, index)
+      n = Math.min(n, count - index)
+      if (n <= 0) return
       count -= n
       edit({ type: "splice", start: index, removed: n, lines: [] })
     },
