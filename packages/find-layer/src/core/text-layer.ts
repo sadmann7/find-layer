@@ -703,8 +703,24 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     return el?.closest(".fl-group") ?? null
   }
 
+  // Timed in the layer: Firefox only visits ranges for nodes in the page.
+  function removalMs(): number {
+    const node = ruler.appendChild(doc.createTextNode(""))
+    const t = now()
+    node.remove()
+    return now() - t
+  }
+
+  function retryMerge(ms: number) {
+    mergeQueued = true
+    setTimeout(() => {
+      mergeQueued = false
+      scheduleMerge()
+    }, ms)
+  }
+
   function scheduleMerge() {
-    if (merge !== "lazy" || mergeQueued || splitTotal <= maxSplitRows) return
+    if (destroyed || merge !== "lazy" || mergeQueued || splitTotal <= maxSplitRows) return
     mergeQueued = true
     const run = (deadline?: IdleDeadline) => {
       mergeQueued = false
@@ -713,7 +729,13 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       // Every merge walks each live range in the document, and the find bar
       // keeps one per match, so merging waits until find looks idle.
       if (t - lastRevealAt < 3000 || t - lastScrollAt < 1000) {
-        setTimeout(scheduleMerge, 1000)
+        retryMerge(1000)
+        return
+      }
+      // A merge removes hundreds of nodes, which freezes the page for seconds
+      // while a query with many matches is open.
+      if (removalMs() > 0.5) {
+        retryMerge(5000)
         return
       }
       const selected = selectionGroupEl()
@@ -725,7 +747,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
         mergeGroup(g)
         if (deadline && deadline.timeRemaining() < 4) break
       }
-      if (splitTotal > maxSplitRows) setTimeout(scheduleMerge, 1000)
+      if (splitTotal > maxSplitRows) retryMerge(1000)
     }
     if (typeof win.requestIdleCallback === "function") win.requestIdleCallback(run, { timeout: 5000 })
     else setTimeout(run, 300)
