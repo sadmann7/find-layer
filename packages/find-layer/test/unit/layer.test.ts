@@ -374,6 +374,100 @@ for (const [name, type] of engines) {
       },
     )
 
+    if (name === "chromium") {
+      await context.test(
+        "Blink keeps a hidden match through a large insert until another reveal",
+        async () => {
+          for (const revealed of [true, false]) {
+            await open(page, "?insecure")
+            const out = await page.evaluate(async (revealed) => {
+              const { layer, rows, scroller } = t
+              const groups = () =>
+                layer.element.querySelectorAll<HTMLElement>(
+                  ".fl-group:not(.fl-ruler)",
+                )
+              const target = groups()[10]
+              if (revealed) {
+                target.dispatchEvent(
+                  new Event("beforematch", { bubbles: true }),
+                )
+                target.removeAttribute("hidden")
+              }
+              scroller.scrollTop = 500 * 20
+              layer.sync()
+              if (!revealed)
+                document.dispatchEvent(
+                  new KeyboardEvent("keydown", { key: "f", ctrlKey: true }),
+                )
+              const range = t.rangeOn("word510")
+              rows.splice(
+                520,
+                0,
+                ...Array.from({ length: 2000 }, () => [
+                  "new",
+                  "person",
+                  "note",
+                ]),
+              )
+              t.options.container.style.height = rows.length * 20 + "px"
+              layer.insert(520, 2000)
+              scroller.scrollTop = 0
+              layer.sync()
+              const text = range.toString()
+              const row = layer.rowOf(range.startContainer, range.startOffset)
+              const hidden = target.hasAttribute("hidden")
+              await t.frame()
+              const next = groups()[25]
+              next.dispatchEvent(new Event("beforematch", { bubbles: true }))
+              next.removeAttribute("hidden")
+              layer.sync()
+              const largest = Math.max(
+                ...Array.from(
+                  groups(),
+                  (g) => g.textContent.split("\n").length,
+                ),
+              )
+              return { text, row, hidden, largest }
+            }, revealed)
+            assert.deepEqual(out, {
+              text: "word510",
+              row: 510,
+              hidden: true,
+              largest: 50,
+            })
+          }
+        },
+      )
+
+      await context.test(
+        "a large insert in a shown block stays bounded without Find",
+        async () => {
+          await open(page)
+          const result = await page.evaluate(async () => {
+            const { layer, rows, scroller } = t
+            rows.splice(
+              5,
+              0,
+              ...Array.from({ length: 10000 }, () => [
+                "new",
+                "customer",
+                "note",
+              ]),
+            )
+            t.options.container.style.height = rows.length * 20 + "px"
+            layer.insert(5, 10000)
+            await t.frame()
+            const nodes = layer.stats().nodes
+            scroller.scrollTop = 11000 * 20
+            layer.sync()
+            return { nodes, groups: layer.stats().groups }
+          })
+          assert.ok(result.nodes < 1000, JSON.stringify(result))
+          assert.equal(result.groups, 240)
+        },
+      )
+    }
+
     await context.test(
       "insert and remove keep rows in order and a range in place",
       async () => {

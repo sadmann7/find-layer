@@ -278,6 +278,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   let splitTotal = 0
   let pinned: Group | undefined
   let pendingMatch: Group | undefined
+  let findGroups = new WeakSet<Group>()
   let lastRevealAt = -Infinity
   let lastScrollAt = -Infinity
   let mergeQueued = false
@@ -667,7 +668,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       if (destroyed) return
       const spacers: Spacer[] = []
       for (const g of incomplete) {
-        if (!shown.has(g) || !needsSplit(g)) {
+        if (!shown.has(g) || !needsSplit(g) || oversized.has(g)) {
           incomplete.delete(g)
           continue
         }
@@ -741,6 +742,13 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       else hi = mid - 1
     }
     return lo
+  }
+
+  // Blink keeps its match private and skips beforematch for visible text.
+  function onFindKey(e: KeyboardEvent) {
+    if (e.key === "F3" || ((e.ctrlKey || e.metaKey) && !e.altKey && /^[fg]$/i.test(e.key))) {
+      for (const g of shown) findGroups.add(g)
+    }
   }
 
   function sync() {
@@ -850,6 +858,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   function onBeforeMatch(event: Event) {
     const g = groupOfElement(event.target as Element)
     if (!g) return
+    if (completeShown) findGroups = new WeakSet([g])
     lastRevealAt = now()
     pinned = g
     shown.add(g)
@@ -943,7 +952,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   // Rebuilding drops the find bar's ranges in the group, so it waits until
   // the group is hidden and holds neither the current match nor the selection.
   function canRebuild(g: Group): boolean {
-    return !shown.has(g) && g !== pinned && g !== pendingMatch && g.el !== selectionGroupEl() && !(isWebKit && g.el.matches(":target"))
+    return !findGroups.has(g) && !shown.has(g) && g !== pinned && g !== pendingMatch && g.el !== selectionGroupEl() && !(isWebKit && g.el.matches(":target"))
   }
 
   function rebuildGroup(g: Group) {
@@ -1177,6 +1186,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   const scrollTarget: EventTarget = isWindow ? win : scrollElement
   scrollTarget.addEventListener("scroll", onScroll, { passive: true })
   layer.addEventListener("beforematch", onBeforeMatch)
+  if (completeShown) doc.addEventListener("keydown", onFindKey, true)
   if (isWebKit) doc.addEventListener("selectionchange", onSelectionChange)
   resizeObserver?.observe(layer)
   if (!isWindow) resizeObserver?.observe(scrollElement as HTMLElement)
@@ -1213,6 +1223,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       destroyed = true
       scrollTarget.removeEventListener("scroll", onScroll)
       layer.removeEventListener("beforematch", onBeforeMatch)
+      if (completeShown) doc.removeEventListener("keydown", onFindKey, true)
       if (isWebKit) doc.removeEventListener("selectionchange", onSelectionChange)
       resizeObserver?.disconnect()
       doc.fonts?.removeEventListener?.("loadingdone", onFonts)
