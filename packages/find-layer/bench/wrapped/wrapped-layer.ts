@@ -37,6 +37,7 @@ export const css = `
 .fw-block{position:absolute;left:0;right:0;contain:layout}
 .fw-row{position:absolute;left:0;right:0;white-space:pre-wrap;overflow-wrap:break-word}
 .fw-text{white-space:pre-wrap;overflow-wrap:break-word}
+.fw-block[hidden]>.fw-row{position:static}
 .fw-flat [hidden].fw-row,.fw-flat [hidden]>.fw-row,.fw-flat [hidden].fw-text{white-space:pre}
 `
 
