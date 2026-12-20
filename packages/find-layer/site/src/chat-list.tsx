@@ -93,17 +93,14 @@ export function mountList(
 
   function rowsInView() {
     const view = host.getBoundingClientRect()
-    return Array.from(
-      host.querySelectorAll<HTMLElement>(".message"),
-      (el) => {
-        const { top, bottom } = el.getBoundingClientRect()
-        return {
-          row: Number(el.dataset.index),
-          top: top - view.top - host.clientTop,
-          bottom: bottom - view.top - host.clientTop,
-        }
-      },
-    )
+    return Array.from(host.querySelectorAll<HTMLElement>(".message"), (el) => {
+      const { top, bottom } = el.getBoundingClientRect()
+      return {
+        row: Number(el.dataset.index),
+        top: top - view.top - host.clientTop,
+        bottom: bottom - view.top - host.clientTop,
+      }
+    })
   }
 
   host.classList.add("chat")

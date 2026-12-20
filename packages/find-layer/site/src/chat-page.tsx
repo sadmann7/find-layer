@@ -188,7 +188,8 @@ const testPage = {
       if (!own || own.hasAttribute("hidden")) continue
       const a = letterBoxes(row.querySelector(".app-text")!)
       const b = letterBoxes(own)
-      if (a.length !== b.length) return { max: Infinity, letters: -1, worst: [id] }
+      if (a.length !== b.length)
+        return { max: Infinity, letters: -1, worst: [id] }
       letters += a.length
       a.forEach((box, k) => {
         const off = Math.max(Math.abs(box.x - b[k].x), Math.abs(box.y - b[k].y))

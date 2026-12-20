@@ -79,12 +79,12 @@ uses the values you return from its own source.
 Rows are one line by default. For messages, transcripts and logs, pass
 `wrapText` from `find-layer/wrap` as the `wrap` option.
 
-| Option                   | What it does                                                             |
-| ------------------------ | ------------------------------------------------------------------------ |
-| `getText(i)`             | Can also return a node with the markup the app draws.                    |
-| `getRowClass(i)`         | Returns the class that sets the row’s font, padding and width.           |
-| `getRowId(i)`            | Returns an ID for the row’s text, for `aria-owns`.                       |
-| `setRowSize(i, size)`    | Tells your list a row’s real height just before Find scrolls to the row. |
+| Option                | What it does                                                             |
+| --------------------- | ------------------------------------------------------------------------ |
+| `getText(i)`          | Can also return a node with the markup the app draws.                    |
+| `getRowClass(i)`      | Returns the class that sets the row’s font, padding and width.           |
+| `getRowId(i)`         | Returns an ID for the row’s text, for `aria-owns`.                       |
+| `setRowSize(i, size)` | Tells your list a row’s real height just before Find scrolls to the row. |
 
 [Chats and logs](/docs/chat) shows a full example with Markdown and streaming.
 

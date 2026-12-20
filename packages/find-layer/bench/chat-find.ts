@@ -79,10 +79,10 @@ for (const flow of flows) {
         : window.__chatBench.truth(match)
       if (!word) return null
       const ratio = devicePixelRatio
-      const isFirefox = "mozInnerScreenX" in window
-      const left = isFirefox ? Number(window.mozInnerScreenX) * ratio : screenX
-      const top = isFirefox
-        ? Number(window.mozInnerScreenY) * ratio
+      const { mozInnerScreenX, mozInnerScreenY } = window
+      const left = mozInnerScreenX ? mozInnerScreenX * ratio : screenX
+      const top = mozInnerScreenY
+        ? mozInnerScreenY * ratio
         : screenY + outerHeight - Math.round(innerHeight * ratio)
       return {
         isInView: word.isInView,
@@ -124,8 +124,8 @@ for (const flow of flows) {
     await check("2-reply", 3)
     await sleep(2000)
     await check("3-growing", 3)
-    await page.waitForFunction(
-      () => window.__chat.messages.at(-1)!.text.endsWith("change."),
+    await page.waitForFunction(() =>
+      window.__chat.messages.at(-1)!.text.endsWith("change."),
     )
     await sleep(500)
     await check("4-done", 3)
@@ -169,3 +169,10 @@ for (const flow of flows) {
 }
 server.close()
 process.exitCode = failures ? 1 : 0
+
+declare global {
+  interface Window {
+    mozInnerScreenX?: number
+    mozInnerScreenY?: number
+  }
+}

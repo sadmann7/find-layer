@@ -107,8 +107,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
   let width = 0
   let isDestroyed = false
 
-  if (options.injectStyles !== false)
-    injectStyles(container, STYLE_ID, wrapCss)
+  if (options.injectStyles !== false) injectStyles(container, STYLE_ID, wrapCss)
 
   const layer = doc.createElement("div")
   layer.className = "fl-layer"
@@ -328,8 +327,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     const pin = pinned ? indexOf(pinned) : -1
     const selected = selectedRows()
     // A drag can cross more rows than fit in view, and copying skips hidden ones.
-    const isLong =
-      selected && selected[1] - selected[0] > KEPT_SELECTION_ROWS
+    const isLong = selected && selected[1] - selected[0] > KEPT_SELECTION_ROWS
     const isSelected = (i: number) =>
       !!selected &&
       (isLong
@@ -524,7 +522,10 @@ export function wrapText(options: TextLayerOptions): TextLayer {
   // Chromium reveals nothing when the match is already visible.
   function onFindKey(event: KeyboardEvent) {
     const { key, ctrlKey, metaKey, altKey } = event
-    if (key === "F3" || ((ctrlKey || metaKey) && !altKey && /^[fg]$/i.test(key)))
+    if (
+      key === "F3" ||
+      ((ctrlKey || metaKey) && !altKey && /^[fg]$/i.test(key))
+    )
       for (const block of shown) held.add(block)
   }
 
@@ -597,9 +598,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
   // Splitting replaces text nodes, so it waits until Find and the selection
   // have left the block.
   function canSplit(block: Block) {
-    return (
-      !shown.has(block) && !held.has(block) && !block.el.matches(":target")
-    )
+    return !shown.has(block) && !held.has(block) && !block.el.matches(":target")
   }
 
   function splitBlock(block: Block) {

@@ -49,7 +49,9 @@ test("the height check stays out of production bundles", async () => {
 for (const [name, type] of engines) {
   test(name, async (t) => {
     const browser = await type.launch()
-    const page = await browser.newPage({ viewport: { width: 800, height: 600 } })
+    const page = await browser.newPage({
+      viewport: { width: 800, height: 600 },
+    })
     const errors: string[] = []
     const warnings: string[] = []
     page.on("pageerror", (e) => errors.push(e.message))
@@ -456,7 +458,9 @@ for (const [name, type] of engines) {
         w.select(range)
         w.scroller.scrollTop = 3000
         await w.frame()
-        return getSelection()!.toString().match(/message \d+\./g)
+        return getSelection()!
+          .toString()
+          .match(/message \d+\./g)
       })
       assert.deepEqual(
         out,

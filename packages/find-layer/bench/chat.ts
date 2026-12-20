@@ -136,7 +136,14 @@ declare global {
       log: { at: number; shown?: number; row?: number }[]
       timings: Record<string, number>
       resize(width: number): Promise<Record<string, number>>
-      truth(index: number): { isInView: boolean; offCenter: number } | null
+      truth(index: number): {
+        x: number
+        y: number
+        width: number
+        height: number
+        isInView: boolean
+        offCenter: number
+      } | null
     }
   }
 }

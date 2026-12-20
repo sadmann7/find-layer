@@ -169,8 +169,7 @@ function syncLayer(
     layer.remove(start, before.length - start - end)
     layer.insert(start, after.length - start - end)
   }
-  for (let i = 0; i < start; i++)
-    if (before[i] !== after[i]) layer.update(i)
+  for (let i = 0; i < start; i++) if (before[i] !== after[i]) layer.update(i)
   for (let i = after.length - end; i < after.length; i++)
     if (before[i - after.length + before.length] !== after[i]) layer.update(i)
 }
