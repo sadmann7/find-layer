@@ -1,3 +1,4 @@
+import { addMouseSelection, type TextPoint } from "./mouse-selection"
 import { supportsUntilFound } from "./support"
 
 export type RowText = string | readonly string[]
@@ -41,6 +42,11 @@ export interface TextLayerOptions {
    * every row at build time and avoid text changes while scrolling (`"all"`).
    */
   split?: "view" | "all"
+  /**
+   * Lets people select the layer's text with the mouse and copy it. Clicks,
+   * links and buttons in the rows keep working.
+   */
+  selectable?: boolean
   /** Scrolls a row into view; defaults to centering it in the scroll element. */
   scrollToRow?: (index: number) => void
   /** Find in page or a text fragment revealed a row, or a group when the row isn't known yet. */
@@ -908,6 +914,85 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     win.requestAnimationFrame(() => scrollToMatch(g))
   }
 
+  function viewEdges(): [number, number] {
+    if (isWindow) return [0, win.innerHeight]
+    const el = scrollElement as HTMLElement
+    const top = el.getBoundingClientRect().top + el.clientTop
+    return [top, top + el.clientHeight]
+  }
+
+  // Clicks pass through the layer, so the browser can't say which character is
+  // under the pointer.
+  function pointAt(x: number, y: number, isUnder = false): TextPoint | undefined {
+    if (!count || !groups.length) return undefined
+    const [top, bottom] = viewEdges()
+    const inView = Math.max(top, Math.min(y, bottom - 1))
+    const i = rowAt(Math.max(0, inView - container.getBoundingClientRect().top))
+    const g = groups[groupIndexOfRow(i)]
+    const cells = shown.has(g) ? rowSpan(g, i - g.first)?.cells : undefined
+    if (!cells) return undefined
+    const range = doc.createRange()
+    const rectOf = (node: Text, start: number, end: number) => {
+      range.setStart(node, start)
+      range.setEnd(node, end)
+      return range.getBoundingClientRect()
+    }
+    let cell = cells[0]
+    for (const next of cells) if (next.end > next.start && rectOf(next.node, next.start, next.end).left <= x) cell = next
+    const { node, start, end } = cell
+    const stops = [...new Intl.Segmenter().segment(node.data.slice(start, end))].map((s) => start + s.index)
+    for (let k = 0; k < stops.length; k++) {
+      const rect = rectOf(node, stops[k], stops[k + 1] ?? end)
+      if (x < rect.left + (isUnder ? rect.width : rect.width / 2)) return { node, offset: stops[k] }
+    }
+    return { node, offset: end }
+  }
+
+  function spanAt(point: TextPoint, unit: "word" | "row"): [TextPoint, TextPoint] | undefined {
+    const i = rowOf(point.node, point.offset)
+    if (i === undefined) return undefined
+    const g = groups[groupIndexOfRow(i)]
+    const cells = rowSpan(g, i - g.first)?.cells
+    if (!cells) return undefined
+    if (unit === "row") {
+      const last = cells[cells.length - 1]
+      return [{ node: cells[0].node, offset: cells[0].start }, { node: last.node, offset: last.end }]
+    }
+    const cell = cells.find((c) => c.node === point.node && c.start <= point.offset && point.offset <= c.end)
+    if (!cell || cell.start === cell.end) return undefined
+    const words = new Intl.Segmenter(undefined, { granularity: "word" }).segment(cell.node.data.slice(cell.start, cell.end))
+    const word = words.containing(Math.min(point.offset, cell.end - 1) - cell.start)!
+    const from = cell.start + word.index
+    return [{ node: cell.node, offset: from }, { node: cell.node, offset: from + word.segment.length }]
+  }
+
+  function scrollTowards(y: number): boolean {
+    const [top, bottom] = viewEdges()
+    const past = y < top ? y - top : y > bottom ? y - bottom : 0
+    if (!past) return false
+    const delta = Math.sign(past) * Math.min(60, Math.ceil(Math.abs(past) / 4))
+    scrollElement.scrollBy({ top: delta, behavior: "instant" })
+    sync()
+    return true
+  }
+
+  // Hidden groups don't render, so the browser would leave them out of a copy.
+  function textOfRange(range: Range): string {
+    const first = groupOfElement(range.startContainer.parentElement)
+    const last = groupOfElement(range.endContainer.parentElement)
+    if (!first || !last) return range.toString()
+    return groups
+      .slice(groups.indexOf(first), groups.indexOf(last) + 1)
+      .map((g) => {
+        const part = doc.createRange()
+        part.selectNodeContents(g.el)
+        if (g === first) part.setStart(range.startContainer, range.startOffset)
+        if (g === last) part.setEnd(range.endContainer, range.endOffset)
+        return part.toString()
+      })
+      .join("\n")
+  }
+
   function shiftGroups(from: number, delta: number) {
     for (let k = from; k < groups.length; k++) groups[k].first += delta
   }
@@ -1221,6 +1306,9 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   resizeObserver?.observe(layer)
   if (!isWindow) resizeObserver?.observe(scrollElement as HTMLElement)
   doc.fonts?.addEventListener?.("loadingdone", onFonts)
+  const removeSelection = options.selectable
+    ? addMouseSelection({ container, layer, pointAt, spanAt, scrollTowards, textOf: textOfRange })
+    : undefined
   sync()
 
   return {
@@ -1251,6 +1339,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     stats,
     destroy() {
       destroyed = true
+      removeSelection?.()
       scrollTarget.removeEventListener("scroll", onScroll)
       win.removeEventListener("resize", sync)
       layer.removeEventListener("beforematch", onBeforeMatch)
