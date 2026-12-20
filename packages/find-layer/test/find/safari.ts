@@ -299,6 +299,10 @@ function keys(actions: string[]) {
     throw new Error("Unknown key: " + a)
   })
   const at = Date.now()
+  // Safari can move focus from its find field to the window between steps,
+  // and Return then never reaches the find bar.
+  const needsField =
+    actions.some((a) => a.endsWith("Return")) && !actions.includes("key:ctrl+f")
   const focus = osascript(
     `tell application "System Events"
       set frontmost of process "Safari" to true
@@ -307,6 +311,11 @@ function keys(actions: string[]) {
       try
         set focusRole to role of (value of attribute "AXFocusedUIElement" of process "Safari")
       end try
+      if ${needsField} and focusRole is not "AXTextField" then
+        keystroke "f" using {command down}
+        delay 0.4
+        set focusRole to focusRole & ", refocused"
+      end if
       ${lines.join("\n      ")}
       return focusRole
     end tell`,
@@ -590,6 +599,9 @@ server.close()
 const retries = Object.values(results.scenarios).filter(
   (s) => s.setupErrors.length,
 ).length
+const refocuses = Object.values(results.scenarios).filter((s) =>
+  s.steps.some((st) => st.focus?.endsWith("refocused")),
+).length
 const retypes = Object.values(results.scenarios).filter((s) =>
   s.steps.some((st) => st.retyped),
 ).length
@@ -597,6 +609,6 @@ const failed = Object.entries(results.scenarios).filter(
   ([, s]) => s.verdict !== "pass",
 )
 console.log(
-  `Safari ${version} at ${N} rows (${list} list${extra ? ", " + extra : ""}): ${names.length - failed.length}/${names.length} passed${failed.length ? "; not passed: " + failed.map(([k, s]) => k + "=" + s.verdict).join(", ") : ""}${retries ? `; retried setup in ${retries} scenario(s)` : ""}${retypes ? `; retyped the query in ${retypes} scenario(s)` : ""}`,
+  `Safari ${version} at ${N} rows (${list} list${extra ? ", " + extra : ""}): ${names.length - failed.length}/${names.length} passed${failed.length ? "; not passed: " + failed.map(([k, s]) => k + "=" + s.verdict).join(", ") : ""}${retries ? `; retried setup in ${retries} scenario(s)` : ""}${refocuses ? `; refocused the find field in ${refocuses} scenario(s)` : ""}${retypes ? `; retyped the query in ${retypes} scenario(s)` : ""}`,
 )
 process.exitCode = failed.length ? 1 : 0
