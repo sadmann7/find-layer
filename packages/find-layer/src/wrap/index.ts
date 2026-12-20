@@ -32,9 +32,9 @@ const HOLD_MS = 1000
 const STYLE_ID = "find-layer-wrap-styles"
 
 // Rows inherit pointer-events from the block, so a class in any cascade layer
-// can turn them off. Hidden rows stay on one line because Chromium's first search otherwise wraps shrunken bubbles at
-// every letter, and out of absolute positioning because Firefox lays out
-// positioned rows again even in a hidden block.
+// can turn them off. Chromium's first search wraps hidden bubbles at every
+// letter unless they stay on one line, and Firefox lays out positioned rows
+// again even in a hidden block.
 export const wrapCss = `
 .fl-layer{position:absolute;top:0;left:0;right:0;z-index:1;contain:strict;pointer-events:none}
 .fl-block{position:absolute;left:0;right:0;contain:layout;pointer-events:auto}

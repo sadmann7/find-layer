@@ -241,15 +241,14 @@ async function sizeWindow() {
 async function open(url: string) {
   nav++
   navStats = { html: 0, polls: 0, lastPollAt: 0 }
-  const opened = Date.now()
   const full = url.replace(/(#|$)/, `&nav=${nav}$1`)
   if (hasTab) keys(["key:Escape", "sleep:200", "key:ctrl+w", "sleep:300"])
   execFileSync("open", ["-a", "Safari", full], { timeout: 20000 })
   await waitForWindow()
   if (!hasTab) await sizeWindow()
   hasTab = true
-  const stallLimit = 150000
-  const end = Date.now() + 160000
+  const stallLimit = N <= 100000 ? 15000 : 120000
+  const end = Date.now() + (N <= 100000 ? 60000 : 300000)
   let lastError: unknown
   while (Date.now() < end) {
     try {
@@ -258,10 +257,8 @@ async function open(url: string) {
           'document.documentElement.dataset.ready === "1" && document.visibilityState === "visible" && !!window.__test',
           3000,
         )
-      ) {
-        console.log("ready after", Date.now() - opened)
+      )
         return
-      }
       lastError = undefined
     } catch (error) {
       lastError = error
@@ -287,7 +284,6 @@ async function setup(id: string, entry: Result) {
         await sleep(800)
         await evaluate("window.__test.state().pending")
       }
-      console.log("page times", JSON.stringify(await evaluate("[performance.now(), document.documentElement.dataset.ready, performance.getEntriesByType('navigation')[0].loadEventEnd]")))
       console.log(`safari ${id} ready on attempt ${attempt}, nav ${nav}`)
       return
     } catch (error) {
