@@ -106,22 +106,12 @@ for (const [name, type] of engines) {
       for (let load = 0; load < 3; load++) {
         await page.goto(`${base}bench/tmp/react-test/index.html`)
         await page.waitForFunction(
-          () => window.app?.rows === 5000 && window.app.layer,
-        )
-        await page.waitForTimeout(300)
-        const text = await page.evaluate(() => {
-          const content = window.app.layer!.element.textContent
-          return {
-            count: window.app.layer!.count,
-            has: content.includes("ID-4999\tname4999"),
-            length: content.length,
-          }
-        })
-        assert.equal(text.count, 5000)
-        assert.equal(
-          text.has,
-          true,
-          `load ${load}: layer text is ${text.length} characters`,
+          () =>
+            window.app?.rows === 5000 &&
+            window.app.layer?.count === 5000 &&
+            window.app.layer.element.textContent.includes("ID-4999\tname4999"),
+          undefined,
+          { timeout: 5000 },
         )
       }
     })

@@ -63,20 +63,29 @@ test("edits mark the count stale, then recount and keep the place", async () => 
     mainThread: true,
   })
   const states: import("find-layer/search").AppSearchState[] = []
+  let recounting = false
+  let doneRecounting!: () => void
+  const recounted = new Promise<void>((resolve) => {
+    doneRecounting = resolve
+  })
   const search = createAppSearch({
     source,
     scrollToRow() {},
     recountDelay: 10,
-    onChange: (s) => states.push(s),
+    onChange: (s) => {
+      states.push(s)
+      if (recounting && !s.stale && s.done && s.match) doneRecounting()
+    },
   })
   await search.find("tyrell")
   await search.goTo(2)
   assert.equal(search.state.match!.row, 23)
   data[3] = ["ID-3", "acme", "note 3"]
   source.update(3)
+  recounting = true
   search.invalidate()
   assert.equal(search.state.stale, true)
-  await new Promise((r) => setTimeout(r, 200))
+  await recounted
   assert.equal(search.state.stale, false)
   assert.equal(search.state.count, 4999)
   assert.equal(search.state.index, 1)
@@ -131,17 +140,23 @@ test("inserts, removes and updates across chunk edges keep counts and places rig
     mainThread: true,
   })
   const search = createAppSearch({ source, scrollToRow() {} })
+  const { signal } = new AbortController()
+  await search.find("tyrell")
   let seed = 3
   const rnd = (n: number) =>
-    (seed = (seed * 1103515245 + 12345) & 0x7fffffff) % n
-  const fresh = (k: number) => [`NEW-${k}`, k % 2 ? "Tyrell" : "x", "fresh"]
+    (seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff) % n
+  const fresh = (k: number) => [
+    `NEW-${k}`,
+    k % 2 ? "Tyrell" : "",
+    k % 3 ? "fresh" : "a tyrell tyrell",
+  ]
   for (let step = 0; step < 40; step++) {
     const kind = step % 3
     const at =
       kind === 0 && step % 2
         ? data.length
         : step % 5 === 0
-          ? 20000 * (1 + rnd(2)) - rnd(3)
+          ? Math.min(data.length - 1, 20000 * (1 + rnd(2)) - rnd(3))
           : rnd(data.length)
     const n = 1 + rnd(step % 4 === 0 ? 30000 : 50)
     if (kind === 0) {
@@ -159,13 +174,39 @@ test("inserts, removes and updates across chunk edges keep counts and places rig
       data[at] = fresh(step)
       source.update(at)
     }
+
+    const expected = []
+    for (let row = 0; row < data.length; row++) {
+      for (let cell = 0; cell < data[row].length; cell++) {
+        for (const hit of data[row][cell].matchAll(/tyrell/gi)) {
+          expected.push({
+            row,
+            cell,
+            start: hit.index,
+            end: hit.index + hit[0].length,
+          })
+        }
+      }
+    }
+    await search.find("tyrell")
+    const { count, scanned, total } = search.state
+    assert.equal(scanned, data.length)
+    assert.equal(total, data.length)
+    assert.equal(count, expected.length, `count after edit ${step}`)
+    for (const k of [0, 1, rnd(count), count - 1]) {
+      const match = await search.goTo(k)
+      assert.deepEqual(match, expected[k], `match ${k} after edit ${step}`)
+    }
+    for (const row of [at, rnd(data.length), data.length]) {
+      const index = await source.indexAtRow("tyrell", {}, row, signal)
+      assert.equal(
+        index,
+        expected.filter((hit) => hit.row < row).length,
+        `index at row ${row} after edit ${step}`,
+      )
+    }
   }
-  const expected: number[] = []
-  data.forEach((r, i) => r[1] === "Tyrell" && expected.push(i))
-  await search.find("tyrell")
-  assert.equal(search.state.count, expected.length)
-  for (const k of [0, 1, Math.floor(expected.length / 2), expected.length - 1])
-    assert.equal((await search.goTo(k))!.row, expected[k])
+  search.destroy()
 })
 
 test("an empty query finishes instead of hanging", async () => {

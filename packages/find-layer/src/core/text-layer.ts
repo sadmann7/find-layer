@@ -525,6 +525,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       if (cut.tab) {
         const spacer = doc.createElement("b") as unknown as Spacer
         spacer.className = SPACER
+        if (isWebKit) spacer.style.display = "inline-block"
         spacer._cell = cut.cell
         spacer._width = 0
         g.el.insertBefore(spacer, tail)
@@ -572,6 +573,12 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     for (const spacer of spacers) {
       const prev = spacer.previousSibling
       if (!prev || prev.nodeType !== 3) continue
+      if (isWebKit) {
+        // A range starting after a tab can miss part of WebKit's inline advance.
+        const start = spacer._cell === 1 ? spacer.parentElement! : spacer.previousElementSibling!
+        spacer._width = spacer.getBoundingClientRect().left - start.getBoundingClientRect().left - (parseFloat(spacer.style.marginLeft) || 0)
+        continue
+      }
       const text = prev as Text
       const data = text.data
       const nl = data.lastIndexOf("\n")
@@ -709,12 +716,29 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   function selectionGroupEl(): Element | null {
     const sel = doc.getSelection()
     if (!sel || !sel.rangeCount || !sel.anchorNode) return null
-    const el = sel.anchorNode.nodeType === 1 ? (sel.anchorNode as Element) : sel.anchorNode.parentElement
+    const node = shadowSelection(sel)?.startContainer ?? sel.anchorNode
+    const el = node.nodeType === 1 ? (node as Element) : node.parentElement
     return el?.closest(".fl-group") ?? null
   }
 
+  // Timed in the layer: Firefox only visits ranges for nodes in the page.
+  function removalMs(): number {
+    const node = ruler.appendChild(doc.createTextNode(""))
+    const t = now()
+    node.remove()
+    return now() - t
+  }
+
+  function retryMerge(ms: number) {
+    mergeQueued = true
+    setTimeout(() => {
+      mergeQueued = false
+      scheduleMerge()
+    }, ms)
+  }
+
   function scheduleMerge() {
-    if (merge !== "lazy" || mergeQueued || splitTotal <= maxSplitRows) return
+    if (destroyed || merge !== "lazy" || mergeQueued || splitTotal <= maxSplitRows) return
     mergeQueued = true
     const run = (deadline?: IdleDeadline) => {
       mergeQueued = false
@@ -723,7 +747,13 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       // Every merge walks each live range in the document, and the find bar
       // keeps one per match, so merging waits until find looks idle.
       if (t - lastRevealAt < 3000 || t - lastScrollAt < 1000) {
-        setTimeout(scheduleMerge, 1000)
+        retryMerge(1000)
+        return
+      }
+      // A merge removes hundreds of nodes, which freezes the page for seconds
+      // while a query with many matches is open.
+      if (removalMs() > 0.5) {
+        retryMerge(5000)
         return
       }
       const selected = selectionGroupEl()
@@ -735,7 +765,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
         mergeGroup(g)
         if (deadline && deadline.timeRemaining() < 4) break
       }
-      if (splitTotal > maxSplitRows) setTimeout(scheduleMerge, 1000)
+      if (splitTotal > maxSplitRows) retryMerge(1000)
     }
     if (typeof win.requestIdleCallback === "function") win.requestIdleCallback(run, { timeout: 5000 })
     else setTimeout(run, 300)
@@ -833,10 +863,24 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     return g.first + Math.min(row, g.count - 1)
   }
 
+  function webKitShadowRoot() {
+    if (!isWebKit) return
+    const root = layer.getRootNode()
+    return root instanceof win.ShadowRoot ? root : undefined
+  }
+
+  function shadowSelection(sel: Selection) {
+    // WebKit retargets both selection endpoints to the host's parent.
+    const shadow = webKitShadowRoot()
+    return shadow && sel.getComposedRanges({ shadowRoots: [shadow] })[0]
+  }
+
   function rowOfSelection(): number | undefined {
     const sel = doc.getSelection()
-    if (!sel || !sel.rangeCount || !sel.anchorNode || !layer.contains(sel.anchorNode)) return undefined
-    const range = sel.getRangeAt(0)
+    if (!sel || !sel.rangeCount) return undefined
+    const composed = shadowSelection(sel)
+    if (!layer.contains(composed?.startContainer ?? sel.anchorNode)) return undefined
+    const range = composed ?? sel.getRangeAt(0)
     return rowOf(range.startContainer, range.startOffset)
   }
 
@@ -1165,7 +1209,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     range.setEnd(target.node, Math.min(target.end, target.start + end))
     const sel = doc.getSelection()
     sel?.removeAllRanges()
-    sel?.addRange(range)
+    if (webKitShadowRoot()) sel?.setBaseAndExtent(target.node, range.startOffset, target.node, range.endOffset)
+    else sel?.addRange(range)
     return range
   }
 
@@ -1229,7 +1274,14 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   if (completeShown) doc.addEventListener("keydown", onFindKey, true)
   if (isWebKit) doc.addEventListener("selectionchange", onSelectionChange)
   resizeObserver?.observe(layer)
-  if (!isWindow) resizeObserver?.observe(scrollElement as HTMLElement)
+  if (!isWindow && resizeObserver) {
+    // Virtua can mount the layer while WebKit is delivering this scroller's resize.
+    const observe = () => {
+      if (!destroyed) resizeObserver.observe(scrollElement as HTMLElement)
+    }
+    if (isWebKit) win.requestAnimationFrame(observe)
+    else observe()
+  }
   doc.fonts?.addEventListener?.("loadingdone", onFonts)
   sync()
 
