@@ -439,6 +439,10 @@ test("mouse selection", { concurrency: false }, async (context) => {
     await context.test(`${name}: the layer's markup is the same`, async () => {
       const read = () =>
         page.evaluate(() => document.querySelector(".fl-layer")!.outerHTML)
+      // Chromium cuts the remaining rows in idle time.
+      await page.addInitScript(() => {
+        window.requestIdleCallback = () => 0
+      })
       await open(page, false)
       const off = await read()
       await open(page, true)
