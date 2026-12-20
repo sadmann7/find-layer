@@ -22,9 +22,22 @@ else
 fi
 
 SECONDS=0
-node test/find/safari.ts "${ROWS:-100000}" "${SCENARIOS:-order,drawn,edges,deep,handoff}"
-status=$?
-# Rows of different heights, so hidden rows share parents as in a long chat.
-node test/find/safari.ts "${CHAT_ROWS:-10000}" "${CHAT_SCENARIOS:-order,drawn,edges,mutate,scrollaway,deep,handoff}" own heights=1 || status=1
-echo "scenarios took ${SECONDS} s"
-exit "$status"
+core=src/core/text-layer.ts
+cp "$core" bench/tmp/core.ts
+run() { echo "=== $1"; shift; node test/find/safari.ts "$@"; }
+rebuild() { git diff --stat "$core"; (cd ../.. && pnpm turbo build --filter=find-layer >/dev/null 2>&1) || echo "build failed"; }
+old() { perl -0pi -e 's/!cutAll && reaches\b/!cutAll && reaches && !isWebKit/' "$core"; rebuild; }
+new() { cp bench/tmp/core.ts "$core"; rebuild; }
+run "three cells, 10k" 10000 drawn,edges
+run "one cell, 10k" 10000 drawn,edges own cells=1
+run "branch heights, 10k" 10000 order,drawn,edges own heights=1
+old
+run "main layout heights, 10k" 10000 order,drawn,edges own heights=1
+run "main layout heights, 100k" 100000 drawn,edges own heights=1
+new
+run "branch heights, 100k" 100000 drawn,edges own heights=1
+run "branch shadow heights, 10k" 10000 edges shadow heights=1
+perl -pi -e 's/if \(!rowInView\(row\)\) scrollToRow\(row\)/if (!rowInView(row)) scrollToRow(row - (row % ROWS_PER_PARENT))/' "$core"
+rebuild
+run "wrong landing, 10k" 10000 drawn,edges own heights=1
+echo "took ${SECONDS} s"
