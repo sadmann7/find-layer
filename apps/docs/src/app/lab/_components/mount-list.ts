@@ -161,8 +161,7 @@ export function mountList(
 
   function scrollToRow(row: number) {
     const start = getRowStart(row)
-    viewport.scrollTop =
-      start - (viewport.clientHeight - getRowSize(row)) / 2
+    viewport.scrollTop = start - (viewport.clientHeight - getRowSize(row)) / 2
   }
 
   const observer = new ResizeObserver(onResize)

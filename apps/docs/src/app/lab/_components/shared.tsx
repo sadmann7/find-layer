@@ -32,7 +32,10 @@ export function Header({ className }: { className?: string }) {
     <header className="shrink-0 border-b">
       <nav
         aria-label="Main"
-        className={cn("mx-auto flex h-14 w-full items-center px-5 sm:px-6", className)}
+        className={cn(
+          "mx-auto flex h-14 w-full items-center px-5 sm:px-6",
+          className,
+        )}
       >
         <a
           href="#demo"
@@ -43,7 +46,13 @@ export function Header({ className }: { className?: string }) {
         >
           Skip to the demo
         </a>
-        <Link href="/" className={cn("-ms-1.5 me-auto flex items-center px-1.25 py-0.5 pointer-coarse:min-h-11", linkRing)}>
+        <Link
+          href="/"
+          className={cn(
+            "-ms-1.5 me-auto flex items-center px-1.25 py-0.5 pointer-coarse:min-h-11",
+            linkRing,
+          )}
+        >
           <Brand />
         </Link>
         <div className="-me-2 flex items-center gap-1 pointer-coarse:-me-3.5 pointer-coarse:gap-0">
@@ -72,7 +81,9 @@ export function Header({ className }: { className?: string }) {
             size="icon"
             className="pointer-coarse:size-11"
             aria-label="Toggle color theme"
-            onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}
+            onClick={() =>
+              setTheme(resolvedTheme === "dark" ? "light" : "dark")
+            }
           >
             <Sun className="dark:hidden" aria-hidden />
             <Moon className="hidden dark:block" aria-hidden />
@@ -88,7 +99,10 @@ export function ExampleTabs({ className }: { className?: string }) {
     <TabsList
       aria-label="Example"
       activateOnFocus
-      className={cn("pointer-coarse:group-data-horizontal/tabs:h-auto", className)}
+      className={cn(
+        "pointer-coarse:group-data-horizontal/tabs:h-auto",
+        className,
+      )}
     >
       {examples.map(({ name }) => (
         <TabsTrigger
@@ -176,8 +190,7 @@ export function DemoList({
           ref={viewport}
           className={cn(
             "viewport h-full outline-none focus-visible:inset-ring-2 focus-visible:inset-ring-ring",
-            example.rowHeight &&
-              "max-h-[round(down,100%,var(--row))]",
+            example.rowHeight && "max-h-[round(down,100%,var(--row))]",
           )}
           role="list"
           tabIndex={0}
@@ -377,8 +390,16 @@ function getTouchBrowser(): TouchBrowser {
 const touchMenus = {
   "ios-safari": { menu: "Page Menu", item: "Find on Page", icon: null },
   "ios-chrome": { menu: "More", item: "Find in Page", icon: Ellipsis },
-  "android-chrome": { menu: "More", item: "Find in page", icon: EllipsisVertical },
-  "android-firefox": { menu: "Menu", item: "Find in page", icon: EllipsisVertical },
+  "android-chrome": {
+    menu: "More",
+    item: "Find in page",
+    icon: EllipsisVertical,
+  },
+  "android-firefox": {
+    menu: "Menu",
+    item: "Find in page",
+    icon: EllipsisVertical,
+  },
   other: { menu: "your browser’s menu", item: "Find in page", icon: null },
 }
 

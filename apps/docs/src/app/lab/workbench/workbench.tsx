@@ -41,10 +41,12 @@ export function Workbench() {
             </h1>
             <p className="mt-3 text-[15px] leading-relaxed text-pretty text-(--subtle) xl:text-base">
               Virtual lists only draw the rows you see, so your browser can’t
-              find the rest. <span className="whitespace-nowrap" translate="no">
+              find the rest.{" "}
+              <span className="whitespace-nowrap" translate="no">
                 find-layer
-              </span> is a
-              JavaScript library that puts every row’s text within its reach.
+              </span>{" "}
+              is a JavaScript library that puts every row’s text within its
+              reach.
             </p>
           </div>
           <section

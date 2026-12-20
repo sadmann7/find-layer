@@ -87,10 +87,11 @@ export function Switch() {
             </h1>
             <p className="mt-3 max-w-[56ch] text-[15px] leading-relaxed text-pretty text-(--subtle) xl:text-base">
               Virtual lists only draw the rows you see, and your browser can’t
-              find the rest. <span className="whitespace-nowrap" translate="no">
+              find the rest.{" "}
+              <span className="whitespace-nowrap" translate="no">
                 find-layer
-              </span> is a
-              JavaScript library that puts all their text in the page.
+              </span>{" "}
+              is a JavaScript library that puts all their text in the page.
             </p>
           </div>
           <Code
@@ -113,7 +114,10 @@ export function Switch() {
             </Button>
           </section>
         </div>
-        <div id="demo" className="order-1 flex min-h-0 min-w-0 flex-col lg:order-none">
+        <div
+          id="demo"
+          className="order-1 flex min-h-0 min-w-0 flex-col lg:order-none"
+        >
           <div className="mb-4 flex flex-col gap-3">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-3 sm:gap-x-4">
               <ExampleTabs />
@@ -190,7 +194,7 @@ function OneList({
         view={view}
         onView={setView}
         onReveal={() => setHasRevealed(true)}
-          onBrowse={() => setHasRevealed(false)}
+        onBrowse={() => setHasRevealed(false)}
         className="h-[330px] lg:h-auto lg:flex-1"
       />
     </section>

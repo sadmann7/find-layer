@@ -46,10 +46,10 @@ export function Map() {
             <div className="max-w-[54ch] lg:pb-1">
               <p className="text-base leading-relaxed text-pretty text-(--subtle)">
                 <span className="whitespace-nowrap" translate="no">
-                find-layer
-              </span> is a JavaScript library
-                that puts every row’s text in the page, so your browser’s own
-                Find reaches all of them.
+                  find-layer
+                </span>{" "}
+                is a JavaScript library that puts every row’s text in the page,
+                so your browser’s own Find reaches all of them.
               </p>
               <div className="mt-3 flex gap-2">
                 <Button
@@ -179,10 +179,10 @@ function Reach({ example }: { example: Example }) {
       <ul className="col-span-2 flex flex-wrap max-lg:order-1 gap-x-5 gap-y-1 text-[13px] text-(--subtle) lg:order-5 lg:col-span-4 lg:justify-center">
         <li>
           Each square is{" "}
-          {perCell === 1
-            ? "a message"
-            : `${format(perCell)} ${example.unit}`}
-          <span className="pointer-coarse:hidden">. Click one to go there.</span>
+          {perCell === 1 ? "a message" : `${format(perCell)} ${example.unit}`}
+          <span className="pointer-coarse:hidden">
+            . Click one to go there.
+          </span>
         </li>
         <Legend className="bg-foreground">On screen</Legend>
         {reaches && (
@@ -323,9 +323,7 @@ function RowMap({
       const isInView = cell >= first && cell <= last
       // A square stands for many rows, so only the drawn share of it is filled.
       const share =
-        isFull || perCell === 1 || !view
-          ? 1
-          : (view.end - view.first) / perCell
+        isFull || perCell === 1 || !view ? 1 : (view.end - view.first) / perCell
       if (isInView && share < 1) {
         context.globalAlpha = 1
         context.strokeRect(x(cell) + 0.5, y(cell) + 0.5, width - 1, height - 1)
@@ -409,9 +407,7 @@ function getGrid(element: HTMLElement) {
   })
   return [10, 20, 25, 40, 50]
     .map(getSize)
-    .reduce((best, size) =>
-      getStretch(size) < getStretch(best) ? size : best,
-    )
+    .reduce((best, size) => (getStretch(size) < getStretch(best) ? size : best))
 }
 
 function getStretch(size: { cellWidth: number; cellHeight: number }) {
