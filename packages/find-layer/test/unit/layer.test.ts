@@ -1527,7 +1527,10 @@ for (const [name, type] of engines) {
           searchable: [true, false, false],
           variable: true,
         })
-        assert.equal(await page.evaluate(() => t.layer.reachesHiddenRows), false)
+        assert.equal(
+          await page.evaluate(() => t.layer.reachesHiddenRows),
+          false,
+        )
       },
     )
 
