@@ -67,7 +67,7 @@ export function InstallPrompt({ isCompact = false }: { isCompact?: boolean }) {
         >
           <SelectTrigger
             aria-label="Framework"
-            className="min-w-28 hover:bg-fd-muted data-[size=default]:h-9"
+            className="min-w-28 hover:bg-fd-muted data-[size=default]:h-9 pointer-coarse:data-[size=default]:h-11"
           >
             <SelectValue />
           </SelectTrigger>
@@ -159,7 +159,7 @@ function PromptPreview({
             value={prompt.text}
             rows={14}
             onFocus={(event) => event.currentTarget.select()}
-            className="field-sizing-content min-h-0 w-full resize-none rounded-lg border bg-fd-card p-3 text-sm leading-6 wrap-anywhere outline-offset-2"
+            className="field-sizing-content min-h-0 w-full resize-none rounded-lg border bg-fd-card p-3 text-sm leading-6 wrap-anywhere outline-offset-2 pointer-coarse:text-base"
           />
           {isManual ? (
             <Dialog.Description className="text-sm text-fd-muted-foreground">
