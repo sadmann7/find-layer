@@ -218,11 +218,6 @@ function textNodes(el: HTMLElement): Text[] {
   return out
 }
 
-function hideParent(parent: HTMLElement) {
-  if (!parent.firstChild) parent.remove()
-  else if (!parent.hidden && !parent.querySelector(":scope > :not([hidden])")) parent.setAttribute("hidden", "until-found")
-}
-
 function selectBreakBefore(el: HTMLElement, range: Range) {
   const texts = textNodes(el)
   let ti = texts.indexOf(range.startContainer as Text)
@@ -338,6 +333,16 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     fragment.lastElementChild!.append(g.el)
   }
 
+  function hideParent(parent: HTMLElement) {
+    while (parent !== layer) {
+      const outer = parent.parentElement!
+      if (!parent.firstChild) parent.remove()
+      else if (parent.hidden || parent.querySelector(":scope > :not([hidden])")) return
+      else parent.setAttribute("hidden", "until-found")
+      parent = outer
+    }
+  }
+
   function hideGroup(g: Group) {
     g.el.setAttribute("hidden", reaches ? "until-found" : "")
     if (nestGroups) hideParent(g.el.parentElement!)
@@ -349,7 +354,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   function showGroup(g: Group) {
     if (nestGroups && !shown.has(g)) {
       measureGroup(g)
-      g.el.parentElement!.removeAttribute("hidden")
+      for (let parent = g.el.parentElement!; parent !== layer; parent = parent.parentElement!) parent.removeAttribute("hidden")
     }
     if (g.el.hasAttribute("hidden")) g.el.removeAttribute("hidden")
     shown.add(g)
@@ -983,9 +988,21 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   }
 
   function addGroups(first: number, lines: string[], at: number) {
-    const before = groups[at]?.el ?? null
-    const parent = nestGroups ? (before ?? groups[at - 1]?.el)?.parentElement : undefined
-    const inside = parent && (before?.previousSibling || parent.childElementCount + lines.length <= ROWS_PER_PARENT)
+    let next: HTMLElement | undefined = groups[at]?.el
+    let inside: HTMLElement | undefined
+    if (nestGroups) {
+      const prev = groups[at - 1]?.el
+      if (prev && !prev.nextSibling && prev.parentElement!.childElementCount + lines.length <= ROWS_PER_PARENT) {
+        inside = prev.parentElement!
+        next = undefined
+      } else if (next) {
+        const parent = next.parentElement!
+        // Splitting a full parent would move live matches. Only the new
+        // rows get a wrapper, nested for a middle insert.
+        if (parent.childElementCount + lines.length <= ROWS_PER_PARENT) inside = parent
+        else if (!next.previousSibling) next = parent
+      }
+    }
     const fragment = doc.createDocumentFragment()
     const added: Group[] = []
     for (let off = 0; off < lines.length; off += groupSize) {
@@ -994,8 +1011,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       if (inside) fragment.append(g.el)
       else appendGroup(fragment, g, off)
     }
-    if (inside) parent.insertBefore(fragment, before)
-    else layer.insertBefore(fragment, nestGroups && before ? parent! : before)
+    if (next) next.before(fragment)
+    else (inside ?? layer).append(fragment)
     groups.splice(at, 0, ...added)
   }
 
@@ -1230,7 +1247,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   }
 
   function stats(): TextLayerStats {
-    let nodes = nestGroups ? layer.childElementCount - 1 : 0
+    let nodes = nestGroups ? layer.querySelectorAll("div:not(.fl-group)").length : 0
     for (const g of groups) nodes += 1 + g.el.childNodes.length
     return { groups: groups.length, shownGroups: shown.size, splitRows: splitTotal, nodes }
   }

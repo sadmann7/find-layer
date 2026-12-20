@@ -322,6 +322,75 @@ for (const [name, type] of engines) {
     )
 
     await context.test(
+      "inserts inside one parent keep the original ranges and hide the new rows together",
+      { skip: name === "webkit" },
+      async () => {
+        await open(page)
+        const out = await page.evaluate(() => {
+          t.layer.destroy()
+          const rows = Array.from({ length: 400 }, (_, i) => `row-${i}`)
+          const layer = window.lib.createTextLayer({
+            container: t.options.container,
+            scrollElement: t.scroller,
+            count: rows.length,
+            getText: (i) => rows[i],
+            groupSize: 1,
+            getRowStart: (i) => i * 20,
+            getRowSize: () => 20,
+          })
+          t.layer = layer
+          const range = t.rangeOn("row-173")
+          const node = range.startContainer
+          for (let i = 0; i < 202; i++) {
+            rows.splice(150, 0, "inserted" + i)
+            layer.insert(150)
+          }
+          const inOrder = layer.element.textContent === rows.join("")
+          const selected = layer.select(152, 0, 0, 11)!
+          const group = selected.startContainer.parentElement!
+          const parent = group.parentElement!
+          const visible = !group.closest("[hidden]")
+          const text = selected.toString()
+          const shifted = layer.rowOf(node)
+          const groupSize = parent.childElementCount
+          t.scroller.scrollTop = 152 * 20
+          layer.sync()
+          getSelection()!.removeAllRanges()
+          t.scroller.scrollTop = 0
+          layer.sync()
+          const hidden = parent.hidden && parent.parentElement!.hidden
+          rows.splice(150, 202)
+          layer.remove(150, 202)
+          return {
+            inOrder,
+            text,
+            visible,
+            shifted,
+            groupSize,
+            hidden: !!hidden,
+            removed: !parent.isConnected,
+            original:
+              range.startContainer === node && range.toString() === "row-173",
+            restored:
+              layer.rowOf(node) === 173 &&
+              layer.element.textContent === rows.join(""),
+          }
+        })
+        assert.deepEqual(out, {
+          inOrder: true,
+          text: "inserted199",
+          visible: true,
+          shifted: 375,
+          groupSize: 100,
+          hidden: true,
+          removed: true,
+          original: true,
+          restored: true,
+        })
+      },
+    )
+
+    await context.test(
       "lazy merging bounds single-column rows of different heights",
       async () => {
         await open(page)
