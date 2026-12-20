@@ -379,7 +379,7 @@ for (const [name, type] of engines) {
         "Blink keeps a hidden match through a large insert until another reveal",
         async () => {
           for (const revealed of [true, false]) {
-            await open(page, "?insecure")
+            await open(page, "?insecure", { merge: "eager" })
             const out = await page.evaluate(async (revealed) => {
               const { layer, rows, scroller } = t
               const groups = () =>
@@ -400,6 +400,7 @@ for (const [name, type] of engines) {
                   new KeyboardEvent("keydown", { key: "f", ctrlKey: true }),
                 )
               const range = t.rangeOn("word510")
+              const node = range.startContainer
               rows.splice(
                 520,
                 0,
@@ -416,6 +417,7 @@ for (const [name, type] of engines) {
               const text = range.toString()
               const row = layer.rowOf(range.startContainer, range.startOffset)
               const hidden = target.hasAttribute("hidden")
+              const sameNode = range.startContainer === node
               await t.frame()
               const next = groups()[25]
               next.dispatchEvent(new Event("beforematch", { bubbles: true }))
@@ -427,12 +429,13 @@ for (const [name, type] of engines) {
                   (g) => g.textContent.split("\n").length,
                 ),
               )
-              return { text, row, hidden, largest }
+              return { text, row, hidden, largest, sameNode }
             }, revealed)
             assert.deepEqual(out, {
               text: "word510",
               row: 510,
               hidden: true,
+              sameNode: true,
               largest: 50,
             })
           }

@@ -585,7 +585,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       if (node.nodeType === 1) node.remove()
       node = next
     }
-    g.el.normalize()
+    // Normalizing and then cutting again drops Blink's current highlight.
+    if (!oversized.has(g) || !findGroups.has(g)) g.el.normalize()
     splitTotal -= g.splitRows
     g.splitRows = 0
     g.splitFrom = 0
