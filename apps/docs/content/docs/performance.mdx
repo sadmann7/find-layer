@@ -3,8 +3,8 @@ title: Performance and limits
 description: Estimate native Find latency, memory use and the scroll height your list can use.
 ---
 
-With a million 16 px rows, Chromium took 426 ms to build the layer in
-[the benchmark](#how-to-compare-your-list). The first match took 10.48 seconds
+With a million 16 px rows, Chromium took 372 ms to build the layer in
+[the benchmark](#how-to-compare-your-list). The first match took 6.62 seconds
 to appear. Building the layer puts the text in the page. The browser still
 has to search it and can lay out hidden text before it tells the layer
 which block to reveal.
@@ -45,16 +45,18 @@ Fixed rows are 16 px high. Mixed rows alternate between 14 and 18 px.
 
 | Rows       | Build |  First | Next |   MiB |
 | ---------- | ----: | -----: | ---: | ----: |
-| 10k fixed  |    23 |    196 |   34 |   212 |
-| 10k mixed  |    21 |    205 |   33 |   217 |
-| 100k fixed |    62 |  1,082 |   90 |   557 |
-| 100k mixed |    68 |  1,089 |   71 |   563 |
-| 1M fixed   |   426 | 10,483 |  843 | 3,860 |
-| 1M mixed   |   417 | 10,344 |  825 | 3,882 |
+| 10k fixed  |    21 |    210 |   29 |   213 |
+| 10k mixed  |    22 |    224 |   32 |   218 |
+| 100k fixed |    70 |    804 |   72 |   370 |
+| 100k mixed |    86 |    809 |   88 |   369 |
+| 1M fixed   |   372 |  6,619 |  653 | 1,757 |
+| 1M mixed   |   480 |  7,133 |  761 | 1,792 |
 
-At one million fixed rows, the first visible match took 10.13–11.66 seconds
+At one million fixed rows, the first visible match took 6.35–7.14 seconds
 across the four runs. The first `beforematch` event alone took a median
-of 10.08 seconds.
+of 6.42 seconds. In lists of 20,000 rows or more with several cells per
+row, the layer keeps hidden blocks in a form Chromium lays out faster.
+Before that, the same run took a median of 10.88 seconds and 3,801 MiB.
 
 ### Firefox
 
@@ -88,7 +90,7 @@ frame take additional time.
 ## Reduce the work
 
 - [Choose searchable columns](/docs/core#choose-searchable-columns) if readers
-  only need a few fields. In a separate million-row Chromium comparison,
+  only need a few fields. In an earlier million-row Chromium comparison,
   searching just the notes reduced the median time to the first visible
   match from 10.15 to 5.03 seconds. The largest content process went
   from 3,861 to 1,719 MiB. The app drew the IDs and customer names, so
@@ -108,7 +110,8 @@ frame take additional time.
 The insertion table shows times with [incremental group placement](https://github.com/sadmann7/find-layer/commit/99a514921a5aa6616d7cc374caf3e907ab60ea84).
 Each run was paired with a run [before the change](https://github.com/sadmann7/find-layer/commit/4259c895955a206c970e15ce7e01a6d89d81bd6d).
 
-The build, Find and memory tables use [the original baseline](https://github.com/sadmann7/find-layer/commit/e397c9e0c9573651b08be4ac69db6ab43a61505b)
+The Chromium table uses [lighter hidden blocks](https://github.com/sadmann7/find-layer/commit/6af1797771c50076d95f7884ac483ac5f8e3c9a6),
+paired with [the build before them](https://github.com/sadmann7/find-layer/commit/ca36f2055e45e7311f7893f5a894701ab0abebec). The Firefox table uses [the original baseline](https://github.com/sadmann7/find-layer/commit/e397c9e0c9573651b08be4ac69db6ab43a61505b)
 with [group placement](https://github.com/sadmann7/find-layer/commit/36d57e56a4bdddbe95d22baf593db9f73710b054),
 [height warnings](https://github.com/sadmann7/find-layer/commit/95c42e403acaa5b23ac6721f7b5f1fd1d0bd0636)
 and [Chrome highlights](https://github.com/sadmann7/find-layer/commit/551fb3cf59d6268c4d76cd5a7bd7274d2130bc40).
