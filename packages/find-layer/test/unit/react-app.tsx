@@ -90,11 +90,18 @@ function Results({
 }: {
   containerRef: React.RefObject<HTMLDivElement | null>
 }) {
-  const [mounted, setMounted] = useState(false)
-  return mounted ? (
-    <div ref={containerRef} />
-  ) : (
-    <button onClick={() => setMounted(true)}>Mount list</button>
+  const [key, setKey] = useState(0)
+  return (
+    <>
+      {!!key && (
+        <section key={key}>
+          <div ref={containerRef} />
+        </section>
+      )}
+      <button onClick={() => setKey(key + 1)}>
+        {key ? "Replace list" : "Mount list"}
+      </button>
+    </>
   )
 }
 

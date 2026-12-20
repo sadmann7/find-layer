@@ -55,7 +55,7 @@ function useLayer(source: Source) {
     layer.value = value
   })
   onMounted(() => {
-    watch(source.count, binding.sync, { immediate: true, flush: "post" })
+    watch(binding.read, binding.sync, { immediate: true, flush: "post" })
   })
   onUnmounted(binding.destroy)
   return layer

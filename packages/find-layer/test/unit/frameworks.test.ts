@@ -2,6 +2,7 @@ import { after, before, test } from "node:test"
 import assert from "node:assert/strict"
 import path from "node:path"
 import { build } from "esbuild"
+import { svelte } from "../../scripts/lists.ts"
 import { engines } from "./engines.ts"
 import type { ListOptions } from "../../site/src/shared.ts"
 import { serve } from "../../bench/lib.ts"
@@ -17,6 +18,16 @@ before(async () => {
     format: "esm",
     conditions: ["development"],
     define: { "process.env.NODE_ENV": '"development"' },
+  })
+  await build({
+    absWorkingDir: root,
+    entryPoints: ["test/unit/replacement.tsx"],
+    outfile: "site/lib/replacement.js",
+    bundle: true,
+    format: "esm",
+    jsx: "automatic",
+    plugins: [svelte],
+    define: { "process.env.NODE_ENV": '"production"', ngDevMode: "false" },
   })
   ;({ server, base } = await serve(root))
 })
@@ -133,6 +144,31 @@ for (const [, engine] of engines) {
       assert.equal(result.removed, true)
     })
     const frameworks = ["vue", "svelte", "solid", "angular"]
+    for (const kind of ["react", ...frameworks, "solid-tanstack"]) {
+      await t.test(
+        `${kind} follows container and scroll element replacements`,
+        async (t) => {
+          const page = await browser.newPage()
+          t.after(() => page.close())
+          await page.goto(`${base}test/unit/fixture.html`)
+          const result = await page.evaluate(async (kind) => {
+            const url = "/site/lib/replacement.js"
+            const fixture: typeof import("./replacement.tsx") = await import(
+              url
+            )
+            return fixture.exercise(kind)
+          }, kind)
+          assert.deepEqual(result, {
+            stable: true,
+            reattached: true,
+            rebound: true,
+            detached: true,
+            restored: true,
+            cleaned: true,
+          })
+        },
+      )
+    }
     for (const framework of frameworks) {
       await t.test(
         `${framework} remeasures virtua after a middle insert`,

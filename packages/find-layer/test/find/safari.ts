@@ -11,8 +11,8 @@
 // osascript needs Accessibility and Automation access to System Events, which
 // GitHub's macOS runners grant. Apple events sent to Safari itself time out there.
 //
-// Usage: node test/find/safari.ts [rows] [scenario,...|all] [list] [extra=params]
-import { execFileSync } from "node:child_process"
+// Usage: node test/find/safari.ts [rows] [scenario,...|all] [list] [extra=params].
+import { execFileSync, spawn } from "node:child_process"
 import fs from "node:fs"
 import http from "node:http"
 import path from "node:path"
@@ -73,7 +73,7 @@ const replies = new Map<
 >()
 
 function deliver() {
-  for (const res of [...waiting]) {
+  for (const res of waiting) {
     if (res.destroyed || res.writableEnded) continue
     const navOf = (res as http.ServerResponse & { nav?: number }).nav
     if (navOf !== nav) continue
@@ -180,6 +180,30 @@ function quitSafari() {
   execFileSync("sleep", ["2"])
 }
 
+async function waitForWindow() {
+  const end = Date.now() + 20000
+  let lastError: unknown
+  while (Date.now() < end) {
+    try {
+      const windows = osascript(
+        `tell application "System Events"
+          if not (exists process "Safari") then return 0
+          return count of windows of process "Safari"
+        end tell`,
+        2000,
+      )
+      if (Number(windows) > 0) return
+      lastError = undefined
+    } catch (error) {
+      lastError = error
+    }
+    await sleep(250)
+  }
+  throw new Error(
+    `Safari didn't open a window in 20 s (${lastError ?? "no windows"})`,
+  )
+}
+
 function sizeWindow() {
   try {
     osascript(`tell application "System Events" to tell process "Safari"
@@ -196,22 +220,49 @@ async function open(url: string) {
   const full = url.replace(/(#|$)/, `&nav=${nav}$1`)
   if (hasTab) keys(["key:Escape", "sleep:200", "key:ctrl+w", "sleep:300"])
   execFileSync("open", ["-a", "Safari", full], { timeout: 20000 })
-  if (!hasTab) {
-    await sleep(3000)
-    sizeWindow()
-  }
+  await waitForWindow()
+  if (!hasTab) sizeWindow()
   hasTab = true
-  const end = Date.now() + 300000
+  const end = Date.now() + (N <= 100000 ? 60000 : 300000)
+  let lastError: unknown
   while (Date.now() < end) {
     try {
       if (
-        await evaluate<string>("document.documentElement.dataset.ready", 3000)
+        await evaluate<boolean>(
+          'document.documentElement.dataset.ready === "1" && document.visibilityState === "visible" && !!window.__test',
+          3000,
+        )
       )
         return
-    } catch {}
+      lastError = undefined
+    } catch (error) {
+      lastError = error
+    }
     await sleep(250)
   }
-  throw new Error("the page didn't get ready: " + full)
+  throw new Error(
+    `the page didn't get ready: ${full} (${lastError ?? "not visible or still loading"})`,
+  )
+}
+
+async function setup(id: string, entry: Result) {
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    try {
+      await open(scenarioUrl(id))
+      if (id !== "deep") {
+        await sleep(800)
+        await evaluate("window.__test.state().pending")
+      }
+      console.log(`safari ${id} ready on attempt ${attempt}, nav ${nav}`)
+      return
+    } catch (error) {
+      entry.setupErrors.push(String(error))
+      capture(path.join(outDir, `${id}-setup-${attempt}.png`))
+      console.log(`safari ${id} setup ${attempt} failed, nav ${nav}: ${error}`)
+      if (attempt === 2) throw error
+      quitSafari()
+    }
+  }
 }
 
 const modifiers: Record<string, string> = {
@@ -248,14 +299,53 @@ function keys(actions: string[]) {
     throw new Error("Unknown key: " + a)
   })
   const at = Date.now()
-  osascript(
+  const focus = osascript(
     `tell application "System Events"
       set frontmost of process "Safari" to true
       delay 0.2
+      set focusRole to "unknown"
+      try
+        set focusRole to role of (value of attribute "AXFocusedUIElement" of process "Safari")
+      end try
       ${lines.join("\n      ")}
+      return focusRole
     end tell`,
   )
-  return at
+  return { at, focus }
+}
+
+async function watchReturn() {
+  if (!process.env.SAFARI_RETURN) return
+  let pid: string
+  try {
+    pid = osascript(
+      'tell application "System Events" to get unix id of process "Safari"',
+      2000,
+    )
+  } catch {
+    return () => "unavailable"
+  }
+  const child = spawn(process.env.SAFARI_RETURN, [pid], {
+    stdio: ["ignore", "pipe", "inherit"],
+  })
+  let output = ""
+  const ready = new Promise<void>((resolve) => {
+    child.stdout.on("data", (chunk) => {
+      output += chunk
+      if (output.includes("ready")) resolve()
+    })
+    child.once("error", () => resolve())
+    child.once("close", () => resolve())
+  })
+  const timeout = setTimeout(() => child.kill(), 7000)
+  child.once("close", () => clearTimeout(timeout))
+  await ready
+  return () => {
+    child.kill()
+    return output.startsWith("ready")
+      ? output.slice(5).trim() || "not observed"
+      : "unavailable"
+  }
 }
 
 // Every text in Safari's front window outside the page: the find bar's field and count.
@@ -356,9 +446,14 @@ const version = safariVersion()
 quitSafari()
 
 interface Result {
+  setupErrors: string[]
   steps: {
     keys?: string[]
     at?: number
+    focus?: string
+    delivered?: string
+    scrollTop?: number
+    observations?: number
     expected: number
     reached?: number
     via?: string
@@ -385,23 +480,38 @@ const results = {
 }
 
 for (const id of names) {
-  const entry: Result = { steps: [] }
+  const entry: Result = { setupErrors: [], steps: [] }
   results.scenarios[id] = entry
   const started = Date.now()
   try {
-    await open(scenarioUrl(id))
-    await sleep(id === "deep" ? 4000 : 800)
+    await setup(id, entry)
+    if (id === "deep") await sleep(4000)
     const script = scripts[id]
     for (let i = 0; i < script.length; i++) {
       const [actions, wait] = script[i]
-      const at = keys(actions)
+      const delivery = actions.some((a) => a.endsWith("Return"))
+        ? await watchReturn()
+        : undefined
+      const { at, focus } = keys(actions)
+      const before = entry.steps.at(-1)
+      console.log(
+        `safari ${id} step ${i + 1}: sent ${actions.join(", ")} at ${at}, focus ${focus}, previous count ${before?.count ?? "-"}`,
+      )
       await sleep(wait)
+      const delivered = delivery?.()
+      if (delivered)
+        console.log(
+          `safari ${id} step ${i + 1}: Return at Safari process: ${delivered}`,
+        )
       await waitIdle()
       let bar = findBar()
       // Safari can drop the first letter typed into a find bar that just opened.
       const typed = actions.find((a) => a.startsWith("type:"))?.slice(5)
       const retyped = typed !== undefined && bar.query !== typed
       if (retyped) {
+        console.log(
+          `safari ${id} step ${i + 1}: field read "${bar.query}", retyping "${typed}"`,
+        )
         keys(["key:ctrl+a", "type:" + typed])
         await sleep(wait)
         await waitIdle()
@@ -417,6 +527,10 @@ for (const id of names) {
       const step = {
         keys: actions,
         at,
+        focus,
+        delivered,
+        scrollTop: state.scrollTop,
+        observations: state.obs.length,
         expected: state.expected![i],
         reached: o?.row,
         via: o?.via,
@@ -428,7 +542,7 @@ for (const id of names) {
       }
       entry.steps.push(step)
       console.log(
-        `safari ${id} step ${i + 1}: expected ${step.expected} reached ${step.reached} (${step.via ?? "-"}${o && !o.inView ? ", off screen" : ""}); bar "${step.query}" ${step.count ?? "no count"}${step.expectedCount ? ", expected " + step.expectedCount : ""}${retyped ? "; retyped the query" : ""}`,
+        `safari ${id} step ${i + 1}: expected ${step.expected} reached ${step.reached} (${step.via ?? "-"}${o && !o.inView ? ", off screen" : ""}); observations ${state.obs.length}, scrollTop ${state.scrollTop}; bar "${step.query}" ${step.count ?? "no count"}${step.expectedCount ? ", expected " + step.expectedCount : ""}${retyped ? "; retyped the query" : ""}`,
       )
     }
     if (id === "deep") {
@@ -473,6 +587,9 @@ fs.writeFileSync(
   JSON.stringify(results, null, 2),
 )
 server.close()
+const retries = Object.values(results.scenarios).filter(
+  (s) => s.setupErrors.length,
+).length
 const retypes = Object.values(results.scenarios).filter((s) =>
   s.steps.some((st) => st.retyped),
 ).length
@@ -480,6 +597,6 @@ const failed = Object.entries(results.scenarios).filter(
   ([, s]) => s.verdict !== "pass",
 )
 console.log(
-  `Safari ${version} at ${N} rows (${list} list${extra ? ", " + extra : ""}): ${names.length - failed.length}/${names.length} passed${failed.length ? "; not passed: " + failed.map(([k, s]) => k + "=" + s.verdict).join(", ") : ""}${retypes ? `; retyped the query in ${retypes} scenario(s)` : ""}`,
+  `Safari ${version} at ${N} rows (${list} list${extra ? ", " + extra : ""}): ${names.length - failed.length}/${names.length} passed${failed.length ? "; not passed: " + failed.map(([k, s]) => k + "=" + s.verdict).join(", ") : ""}${retries ? `; retried setup in ${retries} scenario(s)` : ""}${retypes ? `; retyped the query in ${retypes} scenario(s)` : ""}`,
 )
 process.exitCode = failed.length ? 1 : 0

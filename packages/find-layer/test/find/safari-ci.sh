@@ -14,6 +14,13 @@ limit 20 screencapture -x results/find/diag/start.png && echo "screencapture wor
 limit 20 osascript -e 'tell application "System Events" to get name of every process whose background only is false'
 echo "System Events answered with status $?"
 
+mkdir -p bench/tmp
+if limit 60 xcrun swiftc test/find/safari-return.swift -o bench/tmp/safari-return; then
+  export SAFARI_RETURN="$PWD/bench/tmp/safari-return"
+else
+  echo "Safari Return delivery diagnostics unavailable"
+fi
+
 SECONDS=0
 node test/find/safari.ts "${ROWS:-100000}" "${SCENARIOS:-order,drawn,edges,deep,handoff}"
 status=$?

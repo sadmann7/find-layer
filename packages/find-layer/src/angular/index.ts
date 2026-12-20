@@ -1,9 +1,10 @@
 import {
+  afterEveryRender,
   afterRenderEffect,
+  untracked,
   DestroyRef,
   inject,
   signal,
-  untracked,
   type ElementRef,
   type Signal,
 } from "@angular/core"
@@ -54,9 +55,11 @@ function injectLayer(source: Source) {
   const layer = signal<TextLayer | null>(null)
   const binding = bindLayer(source, layer.set)
   afterRenderEffect(() => {
-    const count = source.count()
-    untracked(() => binding.sync(count))
+    const next = binding.read()
+    untracked(() => binding.sync(next))
   })
+  // Decorator-based view queries are plain fields, so they don't notify the effect.
+  afterEveryRender(() => binding.sync(binding.read()))
   inject(DestroyRef).onDestroy(binding.destroy)
   return layer.asReadonly()
 }
