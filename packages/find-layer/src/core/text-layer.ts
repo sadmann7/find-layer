@@ -1,3 +1,4 @@
+import { injectStyles } from "./styles"
 import { supportsUntilFound } from "./support"
 
 export type RowText = string | readonly string[]
@@ -12,8 +13,22 @@ export interface TextLayerOptions {
   scrollElement: HTMLElement | Window
   /** How many rows the list has. */
   count: number
-  /** The text of a row: one string, or one string per cell. */
-  getText: (index: number) => RowText
+  /**
+   * The text of a row: one string, or one string per cell. With `wrap`, it can
+   * also be a node with the markup the app draws, which the layer copies.
+   */
+  getText: (index: number) => RowText | Node
+  /**
+   * Pass `wrapText` from `find-layer/wrap` for rows whose text wraps, such as
+   * chat messages. The options for cells and groups don't apply then.
+   */
+  wrap?: (options: TextLayerOptions) => TextLayer
+  /** With `wrap`, the class that gives a row the app's font, padding and width. */
+  getRowClass?: (index: number) => string
+  /** With `wrap`, an `id` for a row's text, so the app's row can point to it with `aria-owns`. */
+  getRowId?: (index: number) => string
+  /** With `wrap`, tells the list the height of a row it hasn't drawn yet, before Find scrolls there. */
+  setRowSize?: (index: number, size: number) => void
   /** Every row's height in pixels, when rows share one height. */
   rowHeight?: number
   /** Where a row starts, in pixels from the container's top, for rows of different heights. */
@@ -174,7 +189,6 @@ const STRUT = "fl-st"
 const STYLE_ID = "find-layer-styles"
 const STEP_SETTLE_MS = 1000
 const ROWS_PER_PARENT = 100
-const sheets = new WeakMap<Document, CSSStyleSheet>()
 
 // The layer sits above the rows so their backgrounds never cover the text.
 // Groups skip style containment: with it, Firefox 162 doesn't lay out a group's
@@ -193,42 +207,6 @@ export const textLayerCss = `
 .fl-ruler{display:grid!important;visibility:hidden;height:0;top:0;left:0;right:0}
 .fl-group:focus{outline:none}
 `
-
-function injectStyles(container: HTMLElement) {
-  const doc = container.ownerDocument
-  const win = doc.defaultView
-  const root = container.getRootNode()
-  const shadow =
-    win?.ShadowRoot && root instanceof win.ShadowRoot ? root : undefined
-  if ((shadow ?? doc).getElementById(STYLE_ID)) return
-  if (
-    shadow &&
-    win &&
-    "adoptedStyleSheets" in shadow &&
-    typeof win.CSSStyleSheet?.prototype.replaceSync === "function"
-  ) {
-    try {
-      // A constructed sheet can only be adopted in its own document.
-      let sheet = sheets.get(doc)
-      if (!sheet) {
-        sheet = new win.CSSStyleSheet()
-        sheet.replaceSync(textLayerCss)
-        sheets.set(doc, sheet)
-      }
-      if (!shadow.adoptedStyleSheets.includes(sheet)) {
-        shadow.adoptedStyleSheets = [...shadow.adoptedStyleSheets, sheet]
-      }
-      return
-    } catch {
-      // Some implementations expose the API but reject adoption.
-    }
-  }
-  const style = doc.createElement("style")
-  style.id = STYLE_ID
-  style.textContent = textLayerCss
-  const parent = shadow ?? doc.head
-  parent.append(style)
-}
 
 function cleanCell(text: string): string {
   if (
@@ -327,10 +305,10 @@ function commonEnds(a: string, b: string): [number, number] {
 }
 
 export function createTextLayer(options: TextLayerOptions): TextLayer {
+  if (options.wrap) return options.wrap(options)
   const {
     container,
     scrollElement,
-    getText,
     groupSize: requestedGroupSize = 100,
     overscan = 3,
     cellPadding = 0,
@@ -338,6 +316,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     split = "view",
     onReveal,
   } = options
+  const getText = options.getText as (index: number) => RowText
   const groupSize = Math.max(1, Math.floor(requestedGroupSize) || 1)
   const cutAll = split === "all"
   const merge = cutAll ? "never" : (options.merge ?? "lazy")
@@ -390,7 +369,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   let hasSpacing: boolean | undefined
   let destroyed = false
 
-  if (options.injectStyles !== false) injectStyles(container)
+  if (options.injectStyles !== false)
+    injectStyles(container, STYLE_ID, textLayerCss)
 
   const layer = doc.createElement("div")
   layer.className = "fl-layer"
@@ -595,6 +575,10 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     oversized.clear()
     incomplete.clear()
     const sample = count ? getText(0) : ""
+    if (typeof sample === "object" && "nodeType" in sample)
+      throw new Error(
+        "find-layer: getText can only return a node with the wrap option",
+      )
     allCells = typeof sample === "string" ? 1 : sample.length
     kept =
       options.searchable && (allCells > 1 || options.searchable[0] === false)

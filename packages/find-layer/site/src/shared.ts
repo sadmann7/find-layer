@@ -1,10 +1,17 @@
 import type { TextLayer, TextLayerOptions } from "find-layer"
 
+export interface RowBox {
+  row: number
+  top: number
+  bottom: number
+}
+
 export interface ListOptions extends Pick<
   TextLayerOptions,
   "count" | "getText" | "columns" | "onReveal" | "scrollToRow" | "split"
 > {
   ROW: number
+  rows?: readonly { id: string; customer: string; note: string }[]
   measured?: boolean
   paddingEnd?: (count: number) => number
 }
@@ -12,6 +19,16 @@ export interface MountedList {
   scroller: HTMLElement
   layer: TextLayer
   setCount(count: number): void
+  /** Set by lists whose rows differ in height and that edit the layer themselves. */
+  chat?: {
+    /** Redraws after the page's rows changed. */
+    refresh(): void
+    /** Each row in view, with its edges from the top of the scroller. */
+    rowsInView(): RowBox[]
+    isWordInView(row: number, word: string): boolean
+    scrollToRow(row: number): void
+    getText(row: number): string
+  }
   destroy?(): void | Promise<void>
 }
 
@@ -53,7 +70,7 @@ export function mountListApp(
   host: HTMLElement,
   start: (ready: Ready) => () => void | Promise<void>,
 ) {
-  return new Promise<Required<MountedList>>((resolve) => {
+  return new Promise<Required<Omit<MountedList, "chat">>>((resolve) => {
     const destroy = start((layer, setCount) => {
       resolve({ scroller: host, layer, setCount, destroy: () => destroy() })
     })

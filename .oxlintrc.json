@@ -46,7 +46,7 @@
   },
   "overrides": [
     {
-      "files": ["packages/find-layer/test/**"],
+      "files": ["packages/find-layer/site/**", "packages/find-layer/test/**"],
       "rules": { "react/incompatible-library": "off" }
     }
   ]
