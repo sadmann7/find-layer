@@ -215,8 +215,8 @@
 }
 
 [data-enhanced] .list-heading,
-.track > .line[data-sample],
-.track > .message[data-sample]::before {
+.rows > .line[data-sample],
+.rows > .message[data-sample]::before {
   background: var(--highlight);
 }
 
@@ -239,7 +239,7 @@
 }
 
 .fields,
-.track > .line {
+.rows > .line {
   display: grid;
   grid-template-columns: var(--columns);
   align-items: center;
@@ -287,7 +287,7 @@
   padding-inline-start: var(--pad);
 }
 
-.track > .line {
+.rows > .line {
   position: absolute;
   inset-inline: 0;
 }
@@ -305,7 +305,7 @@
     sans-serif;
 }
 
-.track > .message,
+.rows > .message,
 [data-example="Chat"] .fl-group {
   position: absolute;
   inset-inline: var(--pad) calc(15% + var(--pad));
@@ -313,16 +313,16 @@
   white-space: normal;
 }
 
-.track > .message[data-reply],
+.rows > .message[data-reply],
 [data-example="Chat"] .fl-group[data-reply] {
   inset-inline: calc(15% + var(--pad)) var(--pad);
 }
 
-.track > .message {
+.rows > .message {
   isolation: isolate;
 }
 
-.track > .message::before {
+.rows > .message::before {
   content: attr(data-author);
   position: absolute;
   z-index: -1;
@@ -334,7 +334,7 @@
   font-weight: 600;
 }
 
-.track > .message[data-reply]::before {
+.rows > .message[data-reply]::before {
   border-radius: 12px 12px 3px 12px;
 }
 
