@@ -1,5 +1,25 @@
 # find-layer
 
+## 0.5.0
+
+### Minor Changes
+
+- f25b142: Add `cellPadding` so text and Find highlights line up with padded cells. Leaving out leading columns with `searchable` no longer makes the list scroll sideways.
+- 0085b0f: Let people select a list's text with the mouse and copy it, including rows that scrolled out of view. Import `mouseSelection` from `find-layer/mouse-selection` and pass it as `selectable`. Apps that don't import it don't load its code.
+
+### Patch Changes
+
+- 2acddc9: Highlight the first match every time when a typed query lands near an edge of the rows in view in Chromium.
+- 1d6a6b9: Speed up inserts and removals in Chromium and Firefox for fixed-height lists with whole-pixel rows at standard zoom and integer pixel density.
+- d26ab68: Speed up the first Find in wrapping lists with `groupSize: 1` by skipping line wrapping and absolute positioning inside hidden blocks.
+- d86dd3f: Make app search inserts and removals faster. Keep counts accurate when rows are inserted, removed or updated during a search.
+- 0300172: Open and resize wrapping lists faster in Chromium and Firefox. When a single column has varying row heights, `groupSize: 1` and the default `split: "view"`, a hidden wrapper now groups rows until they scroll into view or Find reveals them. If you style those rows with `.fl-layer > .fl-group`, use `.fl-layer .fl-group` to match through the wrapper. Selectors that pick rows by position, such as `:nth-child()`, no longer match the same rows; mark the rows yourself instead.
+- 781dfaf: Let Find reach fixed-height lists with one searchable column in older browsers that support `content-visibility: auto`.
+- c5e3701: Keep the page responsive after scrolling a list while Find has tens of thousands of matches open.
+- a3628e3: Align text in WebKit with the column edges after scrolling, edits and inserts.
+- 75d83d4: Avoid a resize loop error when a virtualizer mounts the layer inside a resize callback in Safari 26.2 and later.
+- a838944: Continue app search from the selected row inside a shadow root in WebKit.
+
 ## 0.4.1
 
 ### Patch Changes
