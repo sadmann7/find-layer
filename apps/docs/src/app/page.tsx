@@ -6,12 +6,18 @@ import { HomeInstall } from "@/components/home-install"
 import { SiteHeader } from "@/components/site-header"
 import { Button } from "@/components/ui/button"
 import { focusRing } from "@/lib/focus-ring"
+import { homeTheme } from "@/lib/home-theme"
 import { cn } from "@/lib/utils"
 import "@/styles/home.css"
 
 export default function Home() {
   return (
-    <div className="home flex min-h-dvh flex-col lg:h-dvh lg:min-h-[620px]">
+    <div
+      className={cn(
+        homeTheme,
+        "flex min-h-dvh flex-col lg:h-dvh lg:min-h-[620px]",
+      )}
+    >
       <SiteHeader />
       <main id="main" className="contents">
         <Comparison

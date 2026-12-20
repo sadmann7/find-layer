@@ -15,6 +15,7 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { installPrompts } from "@/lib/install-prompts.mjs"
 import { focusRing } from "@/lib/focus-ring"
+import { homeTheme } from "@/lib/home-theme"
 import { cn } from "@/lib/utils"
 
 const commands = {
@@ -126,7 +127,12 @@ function AgentPrompt() {
         </Dialog.Trigger>
         <Dialog.Portal>
           <Dialog.Backdrop className="fixed inset-0 z-50 bg-black/45" />
-          <Dialog.Popup className="home fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100dvh-2rem)] w-[min(36rem,100%-2rem)] -translate-1/2 flex-col gap-4 rounded-2xl border bg-background p-5 text-foreground shadow-xl outline-none">
+          <Dialog.Popup
+            className={cn(
+              homeTheme,
+              "fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100dvh-2rem)] w-[min(36rem,100%-2rem)] -translate-1/2 flex-col gap-4 rounded-2xl border bg-background p-5 text-foreground shadow-xl outline-none",
+            )}
+          >
             <div className="flex items-center justify-between gap-2">
               <Dialog.Title className="font-semibold tracking-tight">
                 {prompt.name} install prompt
@@ -150,7 +156,10 @@ function AgentPrompt() {
               readOnly
               value={prompt.text}
               rows={14}
-              className="field-sizing-content min-h-0 w-full resize-none rounded-lg border bg-card p-3 text-sm leading-6 wrap-anywhere pointer-coarse:text-base focus-visible:border-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+              className={cn(
+                "field-sizing-content min-h-0 w-full resize-none rounded-lg border bg-card p-3 text-sm leading-6 wrap-anywhere pointer-coarse:text-base",
+                focusRing,
+              )}
             />
             <CopyButton text={prompt.text} label="Copy prompt" />
           </Dialog.Popup>
@@ -194,21 +203,23 @@ function CopyButton({
   }
 
   return (
-    <Button
-      variant={isIcon ? "ghost" : "outline"}
-      size={isIcon ? "icon" : "default"}
-      className={cn(
-        isIcon ? "pointer-coarse:size-11" : "h-11 min-w-34 px-3.5",
-        focusRing,
-      )}
-      aria-label={isIcon ? label : undefined}
-      onClick={onCopy}
-    >
-      {isCopied ? <Check aria-hidden /> : <Copy aria-hidden />}
-      {!isIcon && (isCopied ? "Copied" : label)}
+    <>
+      <Button
+        variant={isIcon ? "ghost" : "outline"}
+        size={isIcon ? "icon" : "default"}
+        className={cn(
+          isIcon ? "pointer-coarse:size-11" : "h-11 min-w-34 px-3.5",
+          focusRing,
+        )}
+        aria-label={isIcon ? label : undefined}
+        onClick={onCopy}
+      >
+        {isCopied ? <Check aria-hidden /> : <Copy aria-hidden />}
+        {!isIcon && (isCopied ? "Copied" : label)}
+      </Button>
       <span role="status" className="sr-only">
         {isCopied ? "Copied" : ""}
       </span>
-    </Button>
+    </>
   )
 }

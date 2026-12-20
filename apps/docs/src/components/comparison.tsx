@@ -233,13 +233,13 @@ function Pane({
       <div className="shrink-0 border-b px-5 py-3">
         <h3 className="text-[15px] font-semibold tracking-tight">{title}</h3>
         <p
-          role="status"
           className={cn(
             "mt-0.5 truncate text-sm tabular-nums",
             isFull ? "text-foreground" : "text-(--subtle)",
           )}
         >
-          {result ?? reach}
+          <span hidden={result !== undefined}>{reach}</span>
+          <span role="status">{result}</span>
         </p>
       </div>
       <div className="flex min-h-0 flex-1">
@@ -304,12 +304,18 @@ function DemoList({
   const label = hasLayer ? "with find-layer" : "without find-layer"
   return (
     <div
-      className={cn("demo flex min-h-0 flex-col", className)}
+      className={cn(
+        "@container flex min-h-0 flex-col [--pad:20px]",
+        example.name === "Invoices"
+          ? "[--columns:35cqw_34cqw_1fr]"
+          : "[--columns:10ch_7ch_1fr]",
+        className,
+      )}
       data-example={example.name}
     >
       {example.fields && (
         <div
-          className="fields grid shrink-0 grid-cols-(--columns) border-b py-2 ps-(--pad) text-xs font-medium text-(--subtle)"
+          className="grid shrink-0 grid-cols-(--columns) border-b py-2 ps-(--pad) text-xs font-medium text-(--subtle)"
           aria-hidden
         >
           {example.fields.map((field) => (
@@ -321,14 +327,23 @@ function DemoList({
         <div
           ref={viewport}
           className={cn(
-            "viewport h-full outline-none focus-visible:inset-ring-2 focus-visible:inset-ring-ring",
-            example.rowHeight && "max-h-[round(down,100%,var(--row))]",
+            "viewport relative h-full overflow-y-scroll overscroll-contain outline-none [overflow-anchor:none] [scrollbar-width:thin] [--row-line:color-mix(in_srgb,var(--color-fd-border)_65%,transparent)] focus-visible:inset-ring-2 focus-visible:inset-ring-ring",
+            example.rowHeight && example.name !== "Invoices"
+              ? "font-mono text-[13px]"
+              : "font-sans text-sm",
+            example.name === "Invoices" && "tabular-nums",
+            example.rowHeight
+              ? "max-h-[round(down,100%,var(--row))] leading-(--row)"
+              : "leading-5",
           )}
           role="list"
           tabIndex={0}
           onWheel={onBrowse}
           onPointerDown={onBrowse}
-          onKeyDown={onBrowse}
+          onKeyDown={(event) => {
+            if (event.key !== "Tab" && !event.ctrlKey && !event.metaKey)
+              onBrowse?.()
+          }}
           aria-label={`${example.name} ${label}`}
           data-example={example.name}
           data-rows={example.rowHeight}
@@ -339,7 +354,7 @@ function DemoList({
             } as React.CSSProperties
           }
         >
-          <div className="track">
+          <div className="track relative">
             <div className="rows" />
           </div>
         </div>
