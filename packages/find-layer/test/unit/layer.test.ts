@@ -1866,6 +1866,127 @@ for (const [name, type] of engines) {
     )
 
     await context.test(
+      "edits keep later blocks in place without rewriting their styles",
+      async () => {
+        await open(page)
+        const out = await page.evaluate(() => {
+          const { layer, rows } = t
+          const match = t.rangeOn("ID-1800")
+          const node = match.startContainer
+          const group = node.parentElement!
+          const styles = new MutationObserver(() => {})
+          styles.observe(group, {
+            attributes: true,
+            attributeFilter: ["style"],
+          })
+          const checks: number[] = []
+          function check() {
+            const start =
+              group.getBoundingClientRect().top -
+              layer.element.getBoundingClientRect().top
+            const row = layer.rowOf(node, match.startOffset)!
+            checks.push(start - row * 20)
+          }
+          for (let i = 0; i < 20; i++) {
+            rows.splice(1, 0, ["new", "row", "text"])
+            t.options.container.style.height = rows.length * 20 + "px"
+            layer.insert(1)
+          }
+          check()
+          rows.splice(65, 114)
+          t.options.container.style.height = rows.length * 20 + "px"
+          layer.remove(65, 114)
+          check()
+          const writes = styles.takeRecords().length
+          styles.disconnect()
+          const row = layer.rowOf(node, match.startOffset)
+          group.dispatchEvent(new Event("beforematch", { bubbles: true }))
+          group.removeAttribute("hidden")
+          const top =
+            group.getBoundingClientRect().top -
+            layer.element.getBoundingClientRect().top
+          return {
+            checks,
+            writes,
+            row,
+            top,
+            text: match.toString(),
+            same: match.startContainer === node,
+          }
+        })
+        assert.deepEqual(out.checks, [0, 0])
+        assert.equal(out.row, 1706)
+        assert.equal(out.top, 1706 * 20)
+        assert.equal(out.text, "ID-1800")
+        assert.equal(out.same, true)
+        if (name !== "webkit") assert.equal(out.writes, 0)
+      },
+    )
+
+    await context.test(
+      "a hidden reset keeps scrolled rows in place",
+      async () => {
+        await open(page)
+        await page.addStyleTag({
+          content: "[hidden] { display: none !important }",
+        })
+        const out = await page.evaluate(() => {
+          t.scroller.scrollTop = 1000 * 20
+          t.layer.sync()
+          const group = t.rangeOn("ID-1000").startContainer.parentElement!
+          const top = () =>
+            group.getBoundingClientRect().top -
+            t.layer.element.getBoundingClientRect().top
+          const before = top()
+          t.rows.splice(1, 0, ["new", "row", "text"])
+          t.layer.insert(1)
+          return [before, top(), getComputedStyle(group).contentVisibility]
+        })
+        assert.deepEqual(out, [20000, 20020, "visible"])
+      },
+    )
+
+    await context.test(
+      "fractional heights and zoom do not accumulate rounding across blocks",
+      async () => {
+        await open(page)
+        const result = await page.evaluate(() => {
+          t.layer.destroy()
+          const { container } = t.options
+          const reference = document.createElement("div")
+          reference.style.position = "absolute"
+          container.append(reference)
+          const errors = []
+          for (const height of [15.1, 22]) {
+            const layer = window.lib.createTextLayer({
+              container,
+              scrollElement: t.scroller,
+              count: 10000,
+              groupSize: 3,
+              rowHeight: height,
+              getText: (i) => "word" + i,
+            })
+            const last = layer.element.lastElementChild!
+            reference.style.top = 9999 * height + "px"
+            for (const zoom of ["1", "1.1"]) {
+              t.scroller.style.zoom = zoom
+              layer.sync()
+              errors.push(
+                last.getBoundingClientRect().top -
+                  reference.getBoundingClientRect().top,
+              )
+            }
+            t.scroller.style.zoom = ""
+            layer.destroy()
+          }
+          return errors
+        })
+        for (const error of result)
+          assert.ok(Math.abs(error) < 0.5, String(result))
+      },
+    )
+
+    await context.test(
       "resizing the tail leaves earlier groups in place",
       async () => {
         await open(page, "", { variable: true })

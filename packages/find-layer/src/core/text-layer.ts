@@ -156,6 +156,8 @@ const sheets = new WeakMap<Document, CSSStyleSheet>()
 export const textLayerCss = `
 .fl-layer{position:absolute;top:0;left:0;right:0;z-index:1;contain:strict;pointer-events:none}
 .fl-group{position:absolute;left:var(--fl-left,0);right:calc(-1*var(--fl-left,0px));contain:size layout paint;white-space:pre;tab-size:0;-moz-tab-size:0}
+.fl-flow>.fl-group:not(.fl-ruler){position:relative;box-sizing:border-box}
+.fl-flow>.fl-group[hidden]{display:block!important}
 .fl-group[aria-hidden=true]:not(.fl-ruler){color:transparent;content-visibility:auto}
 .fl-layer [hidden]>.fl-group{position:static;text-wrap:nowrap}
 .fl-sp{display:inline}
@@ -307,6 +309,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
 
   const layer = doc.createElement("div")
   layer.className = "fl-layer"
+  let inFlow = fixed && reaches && !isWebKit && Number.isInteger(rowHeight)
+  if (inFlow) layer.classList.add("fl-flow")
   if (options.ariaHidden) layer.setAttribute("aria-hidden", "true")
   if (fixed) layer.style.lineHeight = rowHeight + "px"
   const ruler = doc.createElement("div")
@@ -328,7 +332,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   function placeGroup(g: Group) {
     const top = rowStart(g.first)
     const last = g.first + g.count - 1
-    g.el.style.top = top + "px"
+    if (!inFlow) g.el.style.top = top + "px"
     g.el.style.height = (g.count ? rowStart(last) + rowSize(last) - top : 0) + "px"
   }
 
@@ -860,6 +864,12 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   function sync() {
     if (destroyed || !count || !groups.length) return
     const view = viewport()
+    // Rounding each block at fractional zoom can add up to a whole row.
+    if (inFlow && ((layer.currentCSSZoom || 1) !== 1 || !Number.isInteger(win.devicePixelRatio))) {
+      inFlow = false
+      layer.classList.remove("fl-flow")
+      for (const g of groups) placeGroup(g)
+    }
     if (!warned) {
       // Browser zoom lowers Chromium's Find limit. High-density displays
       // also raise devicePixelRatio, so the warning can come early.
@@ -1257,7 +1267,9 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     if (nestGroups) {
       for (const g of shown) if (g.first >= from) measureGroup(g)
     } else {
-      for (let k = from; k < groups.length; k++) placeGroup(groups[k])
+      // In normal flow only the partial blocks at the two edges can change height.
+      const end = inFlow ? Math.min(groups.length, from + 2) : groups.length
+      for (let k = from; k < end; k++) placeGroup(groups[k])
     }
     layer.style.height = totalSize() + "px"
     sync()
