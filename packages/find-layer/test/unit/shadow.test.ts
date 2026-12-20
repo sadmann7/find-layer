@@ -1,7 +1,7 @@
 import { after, before, test } from "node:test"
 import assert from "node:assert/strict"
 import path from "node:path"
-import { engines, knownIssue } from "./engines.ts"
+import { engines } from "./engines.ts"
 import { serve } from "../../bench/lib.ts"
 
 let server: import("node:http").Server, base: string
@@ -10,7 +10,7 @@ before(async () => {
 })
 after(() => server.close())
 
-for (const [name, engine] of engines) {
+for (const [, engine] of engines) {
   test(engine.name() + " shadow roots", async (t) => {
     const browser = await engine.launch()
     t.after(() => browser.close())
@@ -130,7 +130,7 @@ for (const [name, engine] of engines) {
 
     await t.test(
       "keeps the selection and handles shortcuts and local reveals",
-      async (check) => {
+      async () => {
         const result = await page.evaluate(async () => {
           const { createAppSearch, createLocalSource, onFindHint } =
             (await import(
@@ -138,6 +138,12 @@ for (const [name, engine] of engines) {
             )) as typeof import("find-layer/search")
           const root = makeRoot()
           const layer = mount(root)
+          const wrapper = document.createElement("div")
+          const late = mount(wrapper, false)
+          root.append(wrapper)
+          late.select(201, 1, 0, 5)
+          const attachedRow = late.rowOfSelection()
+          late.destroy()
           const hints: string[] = []
           const stop = onFindHint(root, (reason) => hints.push(reason))
           const search = createAppSearch({
@@ -149,7 +155,14 @@ for (const [name, engine] of engines) {
               mainThread: true,
             }),
           })
-          layer.select(201, 1, 0, 5)
+          const scroller = layer.element.parentElement!
+          scroller.scrollTop = 201 * 24
+          const target = layer.select(201, 1, 0, 5)!.startContainer
+          layer.sync()
+          scroller.scrollTop = 0
+          layer.sync()
+          const kept =
+            !target.parentElement?.hasAttribute("hidden") && target.isConnected
           await search.search("value")
           const match = await search.next()
           const group = layer.element.lastElementChild!
@@ -167,6 +180,8 @@ for (const [name, engine] of engines) {
           group.dispatchEvent(new Event("beforematch", { bubbles: true }))
           search.destroy()
           return {
+            kept,
+            attachedRow,
             hints,
             focused,
             match: match!.row,
@@ -174,28 +189,15 @@ for (const [name, engine] of engines) {
             text: document.getSelection()!.toString(),
           }
         })
-        const { hints, focused, ...selection } = result
-        assert.deepEqual(
-          { hints, focused },
-          {
-            hints: ["reveal", "shortcut"],
-            focused: true,
-          },
-        )
-        await check.test(
-          "search continues from the selection",
-          knownIssue(
-            name,
-            "webkit",
-            "WebKit's document selection doesn't reach into a shadow root",
-          ),
-          () =>
-            assert.deepEqual(selection, {
-              match: 202,
-              row: 202,
-              text: "value",
-            }),
-        )
+        assert.deepEqual(result, {
+          hints: ["reveal", "shortcut"],
+          focused: true,
+          match: 202,
+          row: 202,
+          text: "value",
+          kept: true,
+          attachedRow: 201,
+        })
       },
     )
   })
