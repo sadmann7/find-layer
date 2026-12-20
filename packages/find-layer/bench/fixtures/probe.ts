@@ -10,6 +10,7 @@ interface ProbeOptions {
   label: string
 }
 interface ProbeEvent {
+  row?: number
   t: number
   wall: number
   kind: string
@@ -20,6 +21,9 @@ declare global {
     __page: {
       timings: Record<string, number>
       layer?: import("find-layer").TextLayer
+      rows?: ReturnType<typeof import("./data.ts").makeRows>
+      resizeTrack?: () => void
+      rowEl?: (i: number) => HTMLElement | undefined
     }
   }
 }

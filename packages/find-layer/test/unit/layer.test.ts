@@ -21,7 +21,7 @@ async function open(
   extra: Partial<
     Pick<
       TextLayerOptions,
-      "count" | "columns" | "split" | "merge" | "searchable"
+      "count" | "groupSize" | "columns" | "split" | "merge" | "searchable"
     >
   > & { variable?: boolean } = {},
 ) {
@@ -90,6 +90,115 @@ for (const [name, type] of engines) {
     context.after(() => browser.close())
 
     await context.test(
+      "a track past the native Find limit warns once per layer",
+      async () => {
+        await open(page)
+        const warnings = await page.evaluate(() => {
+          const messages: string[] = []
+          const warn = console.warn
+          const ratio = Object.getOwnPropertyDescriptor(
+            window,
+            "devicePixelRatio",
+          )
+          console.warn = (text) => messages.push(text)
+          try {
+            let height = 2 ** 24
+            const makeLayer = (count: number) =>
+              window.lib.createTextLayer({
+                ...t.options,
+                count,
+                getRowSize: () => height,
+                getRowStart: (i) => i * height,
+              })
+            const layer = makeLayer(1)
+            const safe = messages.length
+            layer.setCount(2)
+            layer.measure()
+            layer.reset()
+            layer.destroy()
+            const growth = messages.length
+            const initial = window.lib.createTextLayer({
+              ...t.options,
+              count: 2,
+              rowHeight: height,
+            })
+            initial.destroy()
+            const fixed = messages.length
+            const resized = makeLayer(1)
+            height++
+            resized.measure()
+            resized.destroy()
+            const measured = messages.length
+            height = 2 ** 23 + 1
+            const zoomed = makeLayer(1)
+            const normal = messages.length
+            Object.defineProperty(window, "devicePixelRatio", {
+              configurable: true,
+              value: 2,
+            })
+            window.dispatchEvent(new Event("resize"))
+            zoomed.destroy()
+            return { safe, growth, fixed, measured, normal, messages }
+          } finally {
+            if (ratio) Object.defineProperty(window, "devicePixelRatio", ratio)
+            else Reflect.deleteProperty(window, "devicePixelRatio")
+            console.warn = warn
+          }
+        })
+        assert.equal(warnings.safe, 0)
+        assert.equal(warnings.growth, 1)
+        assert.equal(warnings.fixed, 2)
+        assert.equal(warnings.measured, 3)
+        assert.equal(warnings.normal, 3)
+        assert.equal(warnings.messages.length, 4)
+        assert.match(warnings.messages[0], /33554432px.*wrong row/)
+        assert.match(warnings.messages[1], /33554432px/)
+        assert.match(warnings.messages[2], /16777217px/)
+      },
+    )
+
+    await context.test(
+      "the Find limit includes a leading header and CSS zoom when scrolled",
+      async () => {
+        await open(page)
+        const result = await page.evaluate(() => {
+          const { options, scroller } = t
+          const warn = console.warn
+          let warnings = 0
+          console.warn = () => warnings++
+          try {
+            options.container.style.marginTop = "100px"
+            const layer = window.lib.createTextLayer({
+              ...options,
+              count: 1,
+              rowHeight: 2 ** 24,
+            })
+            layer.destroy()
+            const header = warnings
+            options.container.style.marginTop = ""
+            scroller.style.zoom = "2"
+            const list = window.lib.createTextLayer({
+              ...options,
+              count: 8,
+              rowHeight: 1000000,
+            })
+            scroller.scrollTop = 7000000
+            list.sync()
+            const scrolled = warnings
+            list.setCount(9)
+            list.destroy()
+            return { header, scrolled, warnings, zoom: scroller.currentCSSZoom }
+          } finally {
+            console.warn = warn
+          }
+        })
+        assert.equal(result.header, 1)
+        assert.equal(result.scrolled, 1)
+        if (result.zoom === 2) assert.equal(result.warnings, 2)
+      },
+    )
+
+    await context.test(
       "lazy merging bounds single-column rows of different heights",
       async () => {
         await open(page)
@@ -149,6 +258,134 @@ for (const [name, type] of engines) {
         assert.deepEqual(totals, [45, 46, 44])
       },
     )
+
+    await context.test(
+      "updating the last row after removing its neighbor",
+      async () => {
+        await open(page, "", { variable: true, count: 2 })
+        const result = await page.evaluate(() => {
+          t.rows.splice(1, 1)
+          t.layer.remove(1)
+          t.rows[0] = ["x", "y", "z"]
+          t.layer.update(0)
+          t.options.getRowSize = () => 32
+          t.layer.measure()
+          return {
+            text: t.layer.element.textContent,
+            heights: Array.from(
+              t.layer.element.querySelectorAll<HTMLElement>(".fl-st"),
+              (el) => el.style.height,
+            ),
+            extra: !!t.layer.select(0, 3, 0, 1),
+          }
+        })
+        assert.deepEqual(result, {
+          text: "x\ty\tz",
+          heights: ["32px"],
+          extra: false,
+        })
+      },
+    )
+
+    await context.test(
+      "an empty first row stays editable on its own",
+      async () => {
+        for (const variable of [false, true]) {
+          await open(page, "", { variable, count: 2 })
+          const text = await page.evaluate(() => {
+            t.rows[0] = [""]
+            t.layer.reset()
+            t.rows.splice(1, 1)
+            t.layer.remove(1)
+            t.rows[0] = ["filled"]
+            t.layer.update(0)
+            return t.layer.element.textContent
+          })
+          assert.equal(text, "filled")
+        }
+      },
+    )
+
+    for (const variable of [false, true]) {
+      for (const split of ["view", "all"] as const) {
+        await context.test(
+          `random edits preserve rows and a live range (variable=${variable}, split=${split})`,
+          async () => {
+            await open(page, "", { variable, split, count: 300, groupSize: 10 })
+            await page.evaluate(() => {
+              const { layer, rows, scroller } = t
+              rows.length = layer.count
+              const anchor = rows[150]
+              const match = t.rangeOn("word150")
+              const seed = 17
+              let state = seed
+              function random(n: number) {
+                state = (Math.imul(state, 1664525) + 1013904223) >>> 0
+                return Math.floor((state / 2 ** 32) * n)
+              }
+              let id = rows.length
+              function row() {
+                const key = id++
+                return Array.from(
+                  { length: 1 + random(3) },
+                  (_, c) => `r${key}c${c}`,
+                )
+              }
+              for (let step = 0; step < 400; step++) {
+                const i = random(rows.length)
+                const n = 1 + random(4)
+                const op = random(5)
+                try {
+                  if (op === 0) {
+                    rows.splice(i, 0, ...Array.from({ length: n }, row))
+                    layer.insert(i, n)
+                  } else if (
+                    op === 1 &&
+                    !rows.slice(i, i + n).includes(anchor)
+                  ) {
+                    rows.splice(i, n)
+                    layer.remove(i, n)
+                  } else if (op === 2 && rows[i] !== anchor) {
+                    rows[i] = row()
+                    layer.update(i)
+                  } else if (op === 3) {
+                    scroller.scrollTop = i * 20
+                    layer.sync()
+                  } else {
+                    const c = random(rows[i].length)
+                    const value = rows[i][c]
+                    if (
+                      layer.select(i, c, 0, value.length)?.toString() !== value
+                    )
+                      throw new Error(`wrong cell ${c}`)
+                  }
+                  const groups = layer.element.querySelectorAll(
+                    ".fl-group:not(.fl-ruler)",
+                  )
+                  let index = 0
+                  for (const group of groups) {
+                    for (const line of group.textContent.split("\n")) {
+                      if (line !== rows[index]?.join("\t"))
+                        throw new Error(
+                          `row ${index}: ${line} instead of ${rows[index]}`,
+                        )
+                      index++
+                    }
+                  }
+                  if (index !== rows.length || match.toString() !== "word150")
+                    throw new Error(`${index} rows, match "${match}"`)
+                } catch (error) {
+                  throw new Error(
+                    `seed ${seed}, step ${step}, op ${op}, row ${i}: ${error}`,
+                    { cause: error },
+                  )
+                }
+              }
+            })
+          },
+        )
+      }
+    }
 
     await context.test(
       "dropping cells removes their tabs without moving nearby matches",
@@ -373,6 +610,129 @@ for (const [name, type] of engines) {
         assert.deepEqual(out, { a: "word42", b: "word43", has: true })
       },
     )
+
+    if (name === "chromium") {
+      await context.test(
+        "Blink keeps a hidden match through a large insert until another reveal",
+        async () => {
+          for (const revealed of [true, false]) {
+            await open(page, "?insecure", { merge: "eager" })
+            const out = await page.evaluate(async (revealed) => {
+              const { layer, rows, scroller } = t
+              const groups = () =>
+                layer.element.querySelectorAll<HTMLElement>(
+                  ".fl-group:not(.fl-ruler)",
+                )
+              const target = groups()[10]
+              if (revealed) {
+                target.dispatchEvent(
+                  new Event("beforematch", { bubbles: true }),
+                )
+                target.removeAttribute("hidden")
+              }
+              scroller.scrollTop = 500 * 20
+              layer.sync()
+              if (!revealed)
+                document.dispatchEvent(
+                  new KeyboardEvent("keydown", { key: "f", ctrlKey: true }),
+                )
+              const range = t.rangeOn("word510")
+              const node = range.startContainer
+              rows.splice(
+                520,
+                0,
+                ...Array.from({ length: 2000 }, () => [
+                  "new",
+                  "person",
+                  "note",
+                ]),
+              )
+              t.options.container.style.height = rows.length * 20 + "px"
+              layer.insert(520, 2000)
+              scroller.scrollTop = 0
+              layer.sync()
+              const text = range.toString()
+              const row = layer.rowOf(range.startContainer, range.startOffset)
+              const hidden = target.hasAttribute("hidden")
+              const sameNode = range.startContainer === node
+              await t.frame()
+              const next = groups()[25]
+              next.dispatchEvent(new Event("beforematch", { bubbles: true }))
+              next.removeAttribute("hidden")
+              layer.sync()
+              const largest = Math.max(
+                ...Array.from(
+                  groups(),
+                  (g) => g.textContent.split("\n").length,
+                ),
+              )
+              return { text, row, hidden, largest, sameNode }
+            }, revealed)
+            assert.deepEqual(out, {
+              text: "word510",
+              row: 510,
+              hidden: true,
+              sameNode: true,
+              largest: 50,
+            })
+          }
+        },
+      )
+
+      await context.test(
+        "a new query can step into already cut rows after an insert",
+        async () => {
+          await open(page)
+          const cells = await page.evaluate(async () => {
+            const { layer, rows } = t
+            await new Promise<void>((resolve) =>
+              requestIdleCallback(() => resolve()),
+            )
+            const idle: IdleRequestCallback[] = []
+            window.requestIdleCallback = (run) => idle.push(run)
+            rows.splice(
+              10,
+              0,
+              ...Array.from({ length: 200 }, () => ["ID", "user", "needle"]),
+            )
+            layer.insert(10, 200)
+            for (const run of idle)
+              run({ timeRemaining: () => 50, didTimeout: false })
+            return layer.element
+              .querySelector(".fl-group:not(.fl-ruler)")!
+              .querySelectorAll(".fl-sp").length
+          })
+          assert.equal(cells, 500)
+        },
+      )
+
+      await context.test(
+        "a large insert in a shown block stays bounded without Find",
+        async () => {
+          await open(page)
+          const result = await page.evaluate(async () => {
+            const { layer, rows, scroller } = t
+            rows.splice(
+              5,
+              0,
+              ...Array.from({ length: 10000 }, () => [
+                "new",
+                "customer",
+                "note",
+              ]),
+            )
+            t.options.container.style.height = rows.length * 20 + "px"
+            layer.insert(5, 10000)
+            scroller.scrollTop = 11000 * 20
+            layer.sync()
+            await t.frame()
+            return layer.stats()
+          })
+          assert.ok(result.nodes < 1000, JSON.stringify(result))
+          assert.equal(result.groups, 240)
+        },
+      )
+    }
 
     await context.test(
       "insert and remove keep rows in order and a range in place",

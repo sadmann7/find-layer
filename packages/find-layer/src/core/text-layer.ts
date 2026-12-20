@@ -278,6 +278,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   let splitTotal = 0
   let pinned: Group | undefined
   let pendingMatch: Group | undefined
+  let findGroups = new WeakSet<Group>()
   let lastRevealAt = -Infinity
   let lastScrollAt = -Infinity
   let mergeQueued = false
@@ -305,7 +306,13 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
 
   const rowStart = (i: number) => (fixed ? i * rowHeight : options.getRowStart!(i))
   const rowSize = (i: number) => (fixed ? rowHeight : options.getRowSize!(i))
-  const totalSize = () => (count ? rowStart(count - 1) + rowSize(count - 1) : 0)
+  let height = 0
+  let warned = false
+
+  function totalSize() {
+    height = count ? rowStart(count - 1) + rowSize(count - 1) : 0
+    return height
+  }
 
   function placeGroup(g: Group) {
     const top = rowStart(g.first)
@@ -584,7 +591,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       if (node.nodeType === 1) node.remove()
       node = next
     }
-    g.el.normalize()
+    // Normalizing and then cutting again drops Blink's current highlight.
+    if (!oversized.has(g) || !findGroups.has(g)) g.el.normalize()
     splitTotal -= g.splitRows
     g.splitRows = 0
     g.splitFrom = 0
@@ -743,9 +751,27 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     return lo
   }
 
+  // Blink keeps its match private and skips beforematch for visible text.
+  function onFindKey(e: KeyboardEvent) {
+    if (e.key === "F3" || ((e.ctrlKey || e.metaKey) && !e.altKey && /^[fg]$/i.test(e.key))) {
+      for (const g of shown) findGroups.add(g)
+    }
+  }
+
   function sync() {
     if (destroyed || !count || !groups.length) return
     const view = viewport()
+    if (!warned) {
+      // Browser zoom lowers Chromium's Find limit. High-density displays
+      // also raise devicePixelRatio, so the warning can come early.
+      const el = scrollElement as HTMLElement
+      const scroll = isWindow ? win.scrollY : el === container ? view.top : el.scrollTop * (el.currentCSSZoom || 1)
+      const end = height * (layer.currentCSSZoom || 1) + scroll - view.top
+      if (end * Math.max(1, win.devicePixelRatio) > 2 ** 24) {
+        warned = true
+        console.warn(`find-layer: at ${height}px, native Find may scroll to the wrong row or miss matches. Paginate or reduce row heights.`)
+      }
+    }
     const a = Math.max(0, rowAt(Math.max(0, view.top)) - overscan)
     const b = Math.min(count - 1, rowAt(Math.max(0, view.top + view.height)) + overscan)
     const ga = groupIndexOfRow(a)
@@ -850,6 +876,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   function onBeforeMatch(event: Event) {
     const g = groupOfElement(event.target as Element)
     if (!g) return
+    if (completeShown) findGroups = new WeakSet([g])
     lastRevealAt = now()
     pinned = g
     shown.add(g)
@@ -943,7 +970,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   // Rebuilding drops the find bar's ranges in the group, so it waits until
   // the group is hidden and holds neither the current match nor the selection.
   function canRebuild(g: Group): boolean {
-    return !shown.has(g) && g !== pinned && g !== pendingMatch && g.el !== selectionGroupEl() && !(isWebKit && g.el.matches(":target"))
+    return !findGroups.has(g) && !shown.has(g) && g !== pinned && g !== pendingMatch && g.el !== selectionGroupEl() && !(isWebKit && g.el.matches(":target"))
   }
 
   function rebuildGroup(g: Group) {
@@ -1046,7 +1073,9 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
           range.setEnd(end.node, end.offset + 1)
         } else {
           const start = rowSpan(g, a)!.start
-          range.setStart(start.node, start.offset)
+          // Starting inside a fully deleted node leaves an empty cell after the surviving row.
+          if (start.offset === 0) range.setStartBefore(start.node)
+          else range.setStart(start.node, start.offset)
           if (b === g.count) range.setEndAfter(g.el.lastChild!)
           else {
             const end = rowSpan(g, b)!.start
@@ -1054,7 +1083,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
           }
         }
         range.deleteContents()
-        if (b === g.count && g.hasStruts && !isElement(g.el.lastChild, STRUT)) g.el.append(makeStrut(index - 1))
+        if (!g.el.firstChild || isElement(g.el.firstChild, STRUT)) g.el.prepend("")
         if (a === 0) g.first = index
         g.count -= removed
         if (fixed) {
@@ -1176,7 +1205,9 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   build()
   const scrollTarget: EventTarget = isWindow ? win : scrollElement
   scrollTarget.addEventListener("scroll", onScroll, { passive: true })
+  win.addEventListener("resize", sync)
   layer.addEventListener("beforematch", onBeforeMatch)
+  if (completeShown) doc.addEventListener("keydown", onFindKey, true)
   if (isWebKit) doc.addEventListener("selectionchange", onSelectionChange)
   resizeObserver?.observe(layer)
   if (!isWindow) resizeObserver?.observe(scrollElement as HTMLElement)
@@ -1212,7 +1243,9 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     destroy() {
       destroyed = true
       scrollTarget.removeEventListener("scroll", onScroll)
+      win.removeEventListener("resize", sync)
       layer.removeEventListener("beforematch", onBeforeMatch)
+      if (completeShown) doc.removeEventListener("keydown", onFindKey, true)
       if (isWebKit) doc.removeEventListener("selectionchange", onSelectionChange)
       resizeObserver?.disconnect()
       doc.fonts?.removeEventListener?.("loadingdone", onFonts)
