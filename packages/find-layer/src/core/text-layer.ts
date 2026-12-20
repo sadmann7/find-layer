@@ -43,6 +43,8 @@ export interface TextLayerOptions {
    * every row at build time and avoid text changes while scrolling (`"all"`).
    */
   split?: "view" | "all"
+  /** Lets people select and copy the layer's text. Pass `mouseSelection` from `find-layer/mouse-selection`. */
+  selectable?: (host: SelectionHost) => () => void
   /** Scrolls a row into view; defaults to centering it in the scroll element. */
   scrollToRow?: (index: number) => void
   /** Find in page or a text fragment revealed a row, or a group when the row isn't known yet. */
@@ -63,6 +65,24 @@ export interface RevealDetail {
   groupStart: number
   /** The number of rows in the revealed group. */
   groupCount: number
+}
+
+export interface CellSpan {
+  node: Text
+  start: number
+  end: number
+}
+
+/** What a layer hands `mouseSelection`. It's internal and can change in any release. */
+export interface SelectionHost {
+  container: HTMLElement
+  scrollElement: HTMLElement | Window
+  layer: HTMLElement
+  rowAt(y: number): number
+  cellsOf(row: number): CellSpan[] | undefined
+  rowOf(node: Node, offset: number): number | undefined
+  sync(): void
+  onStart(): void
 }
 
 export interface TextLayerStats {
@@ -131,12 +151,6 @@ interface Spacer extends HTMLElement {
 interface Pos {
   node: Text
   offset: number
-}
-
-interface CellSpan {
-  node: Text
-  start: number
-  end: number
 }
 
 const TAB = 9
@@ -800,6 +814,13 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     }, ms)
   }
 
+  function holdsSelection(g: Group): boolean {
+    const sel = doc.getSelection()
+    if (!sel) return false
+    const range = shadowSelection(sel)
+    return g.el.contains(range ? range.startContainer : sel.anchorNode) || g.el.contains(range ? range.endContainer : sel.focusNode)
+  }
+
   function scheduleMerge() {
     if (destroyed || merge !== "lazy" || mergeQueued || splitTotal <= maxSplitRows) return
     mergeQueued = true
@@ -819,9 +840,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
         retryMerge(5000)
         return
       }
-      const selected = selectionGroupEl()
       const candidates = groups
-        .filter((g) => !shown.has(g) && g.splitRows > 0 && g !== pinned && g.el !== selected)
+        .filter((g) => !shown.has(g) && g.splitRows > 0 && g !== pinned && !holdsSelection(g))
         .sort((x, y) => x.lastShown - y.lastShown)
       for (const g of candidates) {
         if (splitTotal <= maxSplitRows * 0.75) break
@@ -904,7 +924,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     for (const g of [...shown]) {
       if (inWindow.has(g) || g === pinned || g.el === selected) continue
       hideGroup(g)
-      if (merge === "eager") mergeGroup(g)
+      if (merge === "eager" && !holdsSelection(g)) mergeGroup(g)
     }
     if (completeShown) {
       for (const g of shown) {
@@ -1119,7 +1139,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   // Rebuilding drops the find bar's ranges in the group, so it waits until
   // the group is hidden and holds neither the current match nor the selection.
   function canRebuild(g: Group): boolean {
-    return !findGroups.has(g) && !shown.has(g) && g !== pinned && g !== pendingMatch && g.el !== selectionGroupEl() && !(isWebKit && g.el.matches(":target"))
+    return !findGroups.has(g) && !shown.has(g) && g !== pinned && g !== pendingMatch && !holdsSelection(g) && !(isWebKit && g.el.matches(":target"))
   }
 
   function rebuildGroup(g: Group) {
@@ -1388,6 +1408,19 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     else observe()
   }
   doc.fonts?.addEventListener?.("loadingdone", onFonts)
+  const removeSelection = options.selectable?.({
+    container,
+    scrollElement,
+    layer,
+    rowAt: (y) => (count ? rowAt(Math.max(0, y)) : 0),
+    cellsOf(i) {
+      const g = groups[groupIndexOfRow(i)]
+      return g && shown.has(g) ? rowSpan(g, i - g.first)?.cells : undefined
+    },
+    rowOf,
+    sync,
+    onStart: () => (pendingMatch = undefined),
+  })
   sync()
 
   return {
@@ -1420,6 +1453,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     stats,
     destroy() {
       destroyed = true
+      removeSelection?.()
       scrollTarget.removeEventListener("scroll", onScroll)
       win.removeEventListener("resize", sync)
       layer.removeEventListener("beforematch", onBeforeMatch)
