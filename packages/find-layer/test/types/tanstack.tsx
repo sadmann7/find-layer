@@ -3,6 +3,7 @@ import { useRef } from "react"
 import { useVirtualizer, useWindowVirtualizer } from "@tanstack/react-virtual"
 import { useTanstackTextLayer } from "find-layer/react"
 import { createTanstackTextLayer } from "find-layer/tanstack-virtual"
+import { wrapText } from "find-layer/wrap"
 
 const items = [{ id: "a", text: "alpha" }]
 
@@ -24,5 +25,18 @@ export function WindowList() {
   const containerRef = useRef<HTMLDivElement>(null)
   const virtualizer = useWindowVirtualizer({ count: items.length, estimateSize: () => 28 })
   useTanstackTextLayer(virtualizer, { containerRef, getText: (i) => [items[i].id, items[i].text], columns: "120px 1fr" })
+  return <div ref={containerRef} />
+}
+
+export function Chat() {
+  const containerRef = useRef<HTMLDivElement>(null)
+  const virtualizer = useWindowVirtualizer({ count: items.length, estimateSize: () => 90 })
+  useTanstackTextLayer(virtualizer, {
+    containerRef,
+    wrap: wrapText,
+    getText: () => document.createElement("p"),
+    getRowClass: (i) => `message ${items[i].id}`,
+    getRowId: (i) => `text-${items[i].id}`,
+  })
   return <div ref={containerRef} />
 }

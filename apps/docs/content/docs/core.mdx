@@ -74,6 +74,20 @@ Keep the original column numbers when calling `layer.select`. The customer
 is still cell `1`. The mask only affects the text layer. [App search](/docs/app-search)
 uses the values you return from its own source.
 
+## Wrap long text
+
+Rows are one line by default. For messages, transcripts and logs, pass
+`wrapText` from `find-layer/wrap` as the `wrap` option.
+
+| Option                   | What it does                                                             |
+| ------------------------ | ------------------------------------------------------------------------ |
+| `getText(i)`             | Can also return a node with the markup the app draws.                    |
+| `getRowClass(i)`         | Returns the class that sets the row’s font, padding and width.           |
+| `getRowId(i)`            | Returns an ID for the row’s text, for `aria-owns`.                       |
+| `setRowSize(i, size)`    | Tells your list a row’s real height just before Find scrolls to the row. |
+
+[Chats and logs](/docs/chat) shows a full example with Markdown and streaming.
+
 ## Update the data
 
 Change the underlying rows first. Keep the track height in sync with the data.
