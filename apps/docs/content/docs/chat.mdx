@@ -30,9 +30,31 @@ copies the same way. Find highlights the layer’s copy.
 ## Match the app’s text
 
 Keep your own text in each row so the row keeps its height, and hide it with
-`visibility: hidden`. Find then counts each word once.
+`visibility: hidden`. Find then counts each word once. Keep the bubble’s
+background on a wrapper, so it stays visible.
+
+```tsx
+<article className="message">
+  <div className={message.isMine ? "bubble mine" : "bubble"}>
+    <div className="message-text">{message.text}</div>
+  </div>
+</article>
+```
+
+The layer’s copy is one element with both classes, `bubble` and `message-text`.
 
 ```css
+.message {
+  padding-block: 28px 8px;
+}
+
+.bubble {
+  box-sizing: border-box;
+  width: fit-content;
+  max-width: 78%;
+  background: #e9e9ef;
+}
+
 .message-text {
   padding: 8px 14px;
   overflow-wrap: break-word;
@@ -42,8 +64,9 @@ Keep your own text in each row so the row keeps its height, and hide it with
   visibility: hidden;
 }
 
-/* The layer’s copy starts at the top of the row, so it repeats the row’s padding. */
-.fl-row {
+/* The layer’s copy starts at the top of .message, so its margin matches the
+   space around the bubble. */
+.fl-layer .fl-row {
   margin-block: 28px 8px;
   background: none;
 }
@@ -73,6 +96,8 @@ function toNode(text: string) {
 }
 ```
 
+Pass it as `getText: (i) => toNode(messages[i].text)`.
+
 Sanitize the HTML as you would for the row itself. Leave out parts that need
 JavaScript, such as a copy button, and keep their space with an empty element.
 
@@ -97,8 +122,10 @@ then gets no hover, click or right-click while the pointer is over the text.
 To handle those, listen on the list and look the row up.
 
 ```ts
-list.addEventListener("click", (event) => {
-  const row = layer.rowOf(event.target as Node)
+scrollElement.addEventListener("click", (event) => {
+  const target = event.target as Element
+  if (target.closest("a") || !getSelection()?.isCollapsed) return
+  const row = layer?.rowOf(target)
   if (row !== undefined) openMessage(row)
 })
 ```
