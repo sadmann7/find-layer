@@ -83,6 +83,45 @@ for (const [name, type] of engines) {
     const errors: string[] = []
     page.on("pageerror", (e) => errors.push(e.message))
     context.after(() => browser.close())
+    let label = ""
+    context.beforeEach((t) => {
+      label = t.name
+    })
+    if (name === "webkit") {
+      page.on("console", (msg) => {
+        if (msg.text().startsWith("resize-trace"))
+          context.diagnostic(label + " " + msg.text())
+      })
+      page.on("pageerror", (e) =>
+        context.diagnostic(label + " " + page.url() + " " + e.message),
+      )
+      await page.addInitScript(() => {
+        const delivered: unknown[] = []
+        window.ResizeObserver = new Proxy(window.ResizeObserver, {
+          construct(original, [callback]) {
+            const stack = new Error().stack?.split("\n").slice(0, 5).join(" ")
+            return new original((entries, observer) => {
+              const status = () =>
+                entries.map(({ target }) => [
+                  target.id || target.className,
+                  target.getAttribute("style")?.slice(0, 100),
+                ])
+              const start = status()
+              callback(entries, observer)
+              delivered.push({ stack, start, end: status() })
+              if (delivered.length > 6) delivered.shift()
+            })
+          },
+        })
+        addEventListener("error", (e) => {
+          if (e.message.includes("ResizeObserver"))
+            console.log(
+              "resize-trace",
+              JSON.stringify({ url: location.href, delivered }),
+            )
+        })
+      })
+    }
 
     await context.test(
       "a track past the native Find limit warns once per layer",
