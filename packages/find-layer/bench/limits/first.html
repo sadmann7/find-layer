@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>First search prototypes</title>
+<style>
+  body { margin: 0; padding: 12px 16px; font: 14px/1.4 system-ui, sans-serif; }
+  #scroller { position: relative; height: 560px; width: 760px; overflow: auto; border: 1px solid #bbb; overflow-anchor: none; }
+  #track { position: relative; }
+  .fl-layer { font: 11px ui-monospace, Menlo, monospace; }
+</style>
+</head>
+<body>
+<div id="scroller"><div id="track"></div></div>
+<script type="module">
+const proto = new URLSearchParams(location.search).has("proto")
+const { createTextLayer } = await import(proto ? "../fixtures/lib-limits/find-layer.js" : "../fixtures/lib/find-layer.js")
+import { makeRows } from "../fixtures/lib/data.js"
+
+const params = new URLSearchParams(location.search)
+const N = +(params.get("n") || 100000)
+const ROW = +(params.get("row") || 16)
+const G = +(params.get("group") || 100)
+const hiddenCss = params.get("css")
+const warm = params.get("warm")
+const font = params.get("font")
+
+if (params.has("blank")) {
+  // A font built from bytes loads at once and needs no font-src permission.
+  const bytes = Uint8Array.from(atob(await (await fetch("blank-font.txt")).text()), (c) => c.charCodeAt(0))
+  document.fonts.add(new FontFace("fl-blank", bytes.buffer))
+  document.querySelector("style").append(".fl-group[hidden]{font-family:fl-blank!important}")
+}
+const style = document.createElement("style")
+if (font) document.querySelector("style").append(`.fl-layer{font-family:${font}!important}`)
+if (hiddenCss) style.textContent = `.fl-group[hidden]{${hiddenCss}}`
+document.head.append(style)
+
+const scroller = document.getElementById("scroller")
+const track = document.getElementById("track")
+const rows = makeRows(N)
+if (params.get("text") === "cjk") for (const r of rows) r.customer = "東京都港区" + r.customer
+if (params.has("odd")) {
+  const odd = ["two  spaces", " lead", "trail ", "soft\u00adhyphen", "caf\u00e9 Caf\u0065\u0301", "\u0645\u0631\u062d\u0628\u0627 \u0628\u0627\u0644\u0639\u0627\u0644\u0645", "\u6771\u4eac\u90fd \u6e2f\u533a", "\ud83d\udc69\u200d\ud83d\udcbb dev", "nb\u00a0sp", "zw\u200cnj", "zero\u200bwidth", "\ufb01ne office", "it\u2019s \u201cquoted\u201d", "tab\tinside", "line\ninside", ""]
+  for (let i = 0; i < N; i += 50) rows[i].note = odd[(i / 50) % odd.length]
+}
+track.style.height = N * ROW + "px"
+const log = []
+const push = (kind, data) => log.push({ kind, wall: Date.now(), ...data })
+// Extra text that keeps Find from matching across cells once white space collapses.
+const guard = params.get("guard")
+const join = params.get("join")
+const cells = (i) => {
+  const r = rows[i]
+  if (join) return r.id + join + r.customer + join + r.note + (guard ?? "")
+  if (params.has("both")) return [r.id + guard, guard + r.customer + guard, guard + r.note + guard]
+  return guard ? [r.id + guard, r.customer + guard, r.note + guard] : [r.id, r.customer, r.note]
+}
+let t = performance.now()
+const layer = createTextLayer({
+  container: track,
+  scrollElement: scroller,
+  count: N,
+  getText: cells,
+  rowHeight: ROW,
+  columns: "130px 90px minmax(0, 1fr)",
+  groupSize: G,
+  cheap: params.get("cheap") ?? undefined,
+  chunkSize: +(params.get("chunk") || 0),
+  warm: proto ? (warm ?? undefined) : undefined,
+})
+if (params.has("rowsep")) {
+  // One untypable separator everywhere, so a block is one text run with no control items.
+  for (const el of layer.element.querySelectorAll(".fl-group[hidden]")) el.firstChild.data = el.firstChild.data.replace(/[\t\n]/g, params.get("rowsep"))
+}
+const timings = { build: performance.now() - t }
+document.addEventListener("beforematch", (e) => {
+  const first = Math.round(parseFloat(e.target.style.top) / ROW)
+  push("beforematch", { first })
+  requestAnimationFrame(() => requestAnimationFrame(() => push("shown", { first, top: scroller.scrollTop })))
+}, true)
+
+// Lays out hidden blocks ahead of the first search. Measuring a range inside a
+// locked block makes Blink lay that block out and keep the result.
+const blocks = Array.from(layer.element.querySelectorAll(".fl-group:not(.fl-ruler)"))
+const range = document.createRange()
+const batch = +(params.get("batch") || 0)
+const span = +(params.get("span") || 1)
+const warmed = { blocks: 0, ms: 0, longest: 0, done: 0 }
+function warmBlocks(hasTime) {
+  const start = performance.now()
+  while (warmed.blocks < blocks.length && hasTime()) {
+    const t0 = performance.now()
+    if (batch) {
+      // Unlocking a few blocks together costs one layout pass instead of one per block.
+      const some = blocks.slice(warmed.blocks, (warmed.blocks += batch)).filter((el) => el.hidden)
+      for (const el of some) el.style.contentVisibility = "visible"
+      some[0]?.offsetHeight
+      for (const el of some) el.style.removeProperty("content-visibility")
+      warmed.longest = Math.max(warmed.longest, performance.now() - t0)
+      continue
+    }
+    // One range over several blocks lays them all out in a single pass.
+    const from = blocks[warmed.blocks]
+    warmed.blocks = Math.min(blocks.length, warmed.blocks + span)
+    const to = blocks[warmed.blocks - 1]
+    if (from.firstChild && to.firstChild) {
+      range.setStart(from.firstChild, 0)
+      range.setEnd(to.firstChild, 1)
+      range.getBoundingClientRect()
+    }
+    warmed.longest = Math.max(warmed.longest, performance.now() - t0)
+  }
+  warmed.ms += performance.now() - start
+  if (warmed.blocks < blocks.length) return false
+  warmed.done = Date.now()
+  range.detach()
+  return true
+}
+function warmIdle(deadline) {
+  if (!warmBlocks(() => deadline.timeRemaining() > 2)) requestIdleCallback(warmIdle)
+}
+if (proto) Object.defineProperty(window, "__warmed", { get: () => layer.warmed })
+else if (warm === "sync") warmBlocks(() => true)
+if (!proto && warm === "idle") requestIdleCallback(warmIdle)
+if (!proto && warm === "key") addEventListener("keydown", (e) => {
+  if (e.ctrlKey && e.key === "f") requestIdleCallback(warmIdle)
+}, { once: true })
+
+const longTasks = []
+new PerformanceObserver((list) => {
+  for (const e of list.getEntries()) longTasks.push({ ms: Math.round(e.duration), wall: Math.round(performance.timeOrigin + e.startTime) })
+}).observe({ type: "longtask", buffered: true })
+
+window.__first = { log, layer, timings, warmed: proto ? layer.warmed : warmed, longTasks, scroller, rows, ROW }
+requestAnimationFrame(() => requestAnimationFrame(() => { document.documentElement.dataset.ready = "1" }))
+</script>
+</body>
+</html>

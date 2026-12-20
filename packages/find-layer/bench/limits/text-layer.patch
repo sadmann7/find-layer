@@ -1,0 +1,339 @@
+--- a/text-layer.ts
++++ b/text-layer.ts
+@@ -52,6 +52,12 @@
+    * the text as `aria-label`s. Find in page still searches it.
+    */
+   ariaHidden?: boolean
++  /** Prototype: how hidden text avoids one layout item per tab and line break in Blink. */
++  cheap?: "separators" | "collapse"
++  /** Prototype: blocks per nested container, so one block's layout doesn't visit every other block. */
++  chunkSize?: number
++  /** Prototype: lays out hidden blocks ahead of the first search. */
++  warm?: "idle" | "key"
+ }
+ 
+ export interface RevealDetail {
+@@ -106,6 +112,8 @@
+   /** Changes where cells sit. */
+   setColumns(columns: string | readonly number[] | undefined): void
+   stats(): TextLayerStats
++  /** Prototype: what laying out ahead of the first search cost. */
++  readonly warmed: { blocks: number; ms: number; longest: number; passes: number; done: number }
+   destroy(): void
+ }
+ 
+@@ -137,8 +145,6 @@
+   end: number
+ }
+ 
+-const TAB = 9
+-const NEWLINE = 10
+ const SPACER = "fl-sp"
+ const STRUT = "fl-st"
+ const STYLE_ID = "find-layer-styles"
+@@ -153,6 +159,8 @@
+ export const textLayerCss = `
+ .fl-layer{position:absolute;top:0;left:0;right:0;z-index:1;contain:strict;pointer-events:none}
+ .fl-group{position:absolute;left:0;right:0;contain:size layout paint;white-space:pre;tab-size:0;-moz-tab-size:0}
++.fl-chunk{position:absolute;inset:0;contain:strict}
++.fl-cheap[hidden]{white-space:nowrap}
+ .fl-sp{display:inline}
+ .fl-st{display:inline-block;width:0;vertical-align:middle}
+ .fl-ruler{display:grid!important;visibility:hidden;height:0;top:0}
+@@ -190,20 +198,10 @@
+ }
+ 
+ function cleanCell(text: string): string {
+-  if (text.indexOf("\t") < 0 && text.indexOf("\n") < 0 && text.indexOf("\r") < 0) return text
+-  return text.replace(/[\t\n\r]/g, " ")
++  return /[\t\n\r\v\x85]/.test(text) ? text.replace(/[\t\n\r\v\x85]/g, " ") : text
+ }
+ 
+-function lineOf(text: RowText): string {
+-  if (typeof text === "string") return cleanCell(text)
+-  let line = ""
+-  for (let c = 0; c < text.length; c++) line += (c ? "\t" : "") + cleanCell(text[c])
+-  return line
+-}
+ 
+-function cellsOf(text: RowText): string[] {
+-  return typeof text === "string" ? [cleanCell(text)] : text.map(cleanCell)
+-}
+ 
+ const isElement = (node: Node | null, className: string): node is HTMLElement =>
+   !!node && node.nodeType === 1 && (node as Element).classList.contains(className)
+@@ -225,7 +223,7 @@
+     const data = texts[ti].data
+     for (let i = Math.min(offset, data.length) - 1; i >= 0; i--) {
+       const c = data.charCodeAt(i)
+-      if (c === TAB || c === NEWLINE) {
++      if (c === 9 || c === 10) {
+         range.setStart(texts[ti], i)
+         range.setEnd(texts[ti], i + 1)
+         return
+@@ -290,8 +288,26 @@
+   // has ::search-text, and unlike navigator.userAgentData it's also there on
+   // plain-http pages.
+   const completeShown = !isWebKit && reaches && !!win.CSS?.supports?.("selector(::search-text)")
++  const separators = completeShown && options.cheap === "separators"
++  const collapse = completeShown && options.cheap === "collapse"
++  // Find can't type these, treats them as text that differs from a space, and
++  // Blink draws them with no width and no layout item of their own.
++  const TAB = separators ? 0x0b : 9
++  const NEWLINE = separators ? 0x85 : 10
++  const CELL = separators ? "\v" : "\t"
++  const ROW = separators ? "\x85" : "\n"
++  const breakRows = separators
++  const clean = (text: string) => (collapse ? text : cleanCell(text))
++  const cellsOf = (text: RowText): string[] => (typeof text === "string" ? [clean(text)] : text.map(clean))
+   let destroyed = false
+ 
++  function lineOf(text: RowText): string {
++    if (typeof text === "string") return clean(text)
++    let line = ""
++    for (let c = 0; c < text.length; c++) line += (c ? CELL : "") + clean(text[c])
++    return line
++  }
++
+   if (options.injectStyles !== false) injectStyles(container)
+ 
+   const layer = doc.createElement("div")
+@@ -336,7 +352,10 @@
+   function makeGroup(first: number, lines: string[]): Group {
+     const el = doc.createElement("div")
+     el.className = "fl-group"
+-    el.append(lines.join("\n"))
++    const body = lines.join(ROW)
++    el.append(body)
++    // Text with spaces that would collapse keeps the exact layout.
++    if (collapse && !/ {2}|\v | \v/.test(body)) el.classList.add("fl-cheap")
+     const g: Group = { el, first, count: lines.length, splitFrom: 0, splitRows: 0, hasStruts: false, holdsFind: false, lastShown: 0, measured: true }
+     el.setAttribute("hidden", reaches ? "until-found" : "")
+     placeGroup(g)
+@@ -346,6 +365,7 @@
+ 
+   function build() {
+     for (const g of groups) g.el.remove()
++    for (const el of Array.from(layer.querySelectorAll(".fl-chunk"))) el.remove()
+     groups = []
+     shown.clear()
+     splitTotal = 0
+@@ -358,13 +378,20 @@
+     kept = options.searchable && (allCells > 1 || options.searchable[0] === false) ? Array.from({ length: allCells }, (_, c) => c).filter((c) => options.searchable![c] !== false) : undefined
+     cellCount = kept ? kept.length : allCells
+     const fragment = doc.createDocumentFragment()
++    const chunkSize = options.chunkSize ?? 0
++    let chunk: ParentNode & Node = fragment
+     for (let first = 0; first < count; first += groupSize) {
++      if (chunkSize && groups.length % chunkSize === 0) {
++        const el = doc.createElement("div")
++        el.className = "fl-chunk"
++        chunk = fragment.appendChild(el)
++      }
+       const n = Math.min(groupSize, count - first)
+       const lines = new Array<string>(n)
+       for (let j = 0; j < n; j++) lines[j] = lineOf(textOf(first + j))
+       const g = makeGroup(first, lines)
+       groups.push(g)
+-      fragment.append(g.el)
++      chunk.append(g.el)
+     }
+     layer.append(fragment)
+     layer.style.height = totalSize() + "px"
+@@ -384,13 +411,21 @@
+ 
+   function groupOfElement(el: Element | null): Group | undefined {
+     const groupEl = el?.closest(".fl-group")
+-    if (!groupEl || groupEl.parentNode !== layer) return undefined
++    if (!groupEl || !layer.contains(groupEl)) return undefined
+     for (const g of shown) if (g.el === groupEl) return g
+     for (const g of groups) if (g.el === groupEl) return g
+     return undefined
+   }
+ 
++  // The guards on both sides of every separator keep Find from matching
++  // across cells once the separator collapses to a space.
+   function textOf(i: number): RowText {
++    const text = rawTextOf(i)
++    if (!collapse) return text
++    return typeof text === "string" ? "\v" + cleanCell(text) + "\v" : text.map((c) => "\v" + cleanCell(c) + "\v")
++  }
++
++  function rawTextOf(i: number): RowText {
+     const text = getText(i)
+     if (!kept) return text
+     if (typeof text === "string") return kept[0] === 0 ? text : ""
+@@ -430,7 +465,7 @@
+       let found = false
+       for (; ti < texts.length && !found; ti++) {
+         const data = texts[ti].data
+-        for (let nl = data.indexOf("\n"); nl >= 0; nl = data.indexOf("\n", nl + 1)) {
++        for (let nl = data.indexOf(ROW); nl >= 0; nl = data.indexOf(ROW, nl + 1)) {
+           if (++row === j) {
+             k = nl
+             found = true
+@@ -482,7 +517,7 @@
+   function splitRows(g: Group, a: number, b: number, spacers: Spacer[]) {
+     a = Math.max(0, a)
+     b = Math.min(g.count - 1, b)
+-    const wantStruts = !fixed && !g.hasStruts
++    const wantStruts = (!fixed || breakRows) && !g.hasStruts
+     if (cellCount < 2 && !wantStruts) return
+     let row = 0
+     let cell = 0
+@@ -524,11 +559,16 @@
+           splitTotal++
+         }
+       } else {
+-        g.el.insertBefore(makeStrut(g.first + cut.row - 1), tail)
++        if (!fixed) g.el.insertBefore(makeStrut(g.first + cut.row - 1), tail)
++        if (breakRows) {
++          const br = doc.createElement("br")
++          br.className = STRUT
++          g.el.insertBefore(br, tail)
++        }
+       }
+     }
+     if (wantStruts) {
+-      if (!isElement(g.el.lastChild, STRUT)) g.el.append(makeStrut(g.first + g.count - 1))
++      if (!fixed && !isElement(g.el.lastChild, STRUT)) g.el.append(makeStrut(g.first + g.count - 1))
+       // Struts cut every row in the group, including rows with column spacers.
+       splitTotal += g.count - g.splitRows
+       g.splitRows = g.count
+@@ -564,7 +604,7 @@
+       if (!prev || prev.nodeType !== 3) continue
+       const text = prev as Text
+       const data = text.data
+-      const nl = data.lastIndexOf("\n")
++      const nl = data.lastIndexOf(ROW)
+       range.setStart(text, nl >= 0 ? nl + 1 : data.charCodeAt(0) === TAB ? 1 : 0)
+       range.setEnd(text, data.length)
+       spacer._width = range.getBoundingClientRect().width
+@@ -600,7 +640,7 @@
+   }
+ 
+   function needsSplit(g: Group): boolean {
+-    return (cellCount > 1 && g.splitFrom < g.count) || (!fixed && !g.hasStruts)
++    return (cellCount > 1 && g.splitFrom < g.count) || ((!fixed || breakRows) && !g.hasStruts)
+   }
+ 
+   // In "all" mode a group is cut while it's detached or before find holds
+@@ -817,7 +857,7 @@
+       }
+       const data = (n as Text).data
+       const upto = n === node ? Math.min(offset, data.length) : data.length
+-      for (let k = data.indexOf("\n"); k >= 0 && k < upto; k = data.indexOf("\n", k + 1)) row++
++      for (let k = data.indexOf(ROW); k >= 0 && k < upto; k = data.indexOf(ROW, k + 1)) row++
+       if (n === node) break
+     }
+     return g.first + Math.min(row, g.count - 1)
+@@ -851,7 +891,7 @@
+   }
+ 
+   function scrollToMatch(g: Group) {
+-    if (destroyed || g.el.parentNode !== layer) return
++    if (destroyed || !layer.contains(g.el)) return
+     if (isWebKit && pendingMatch !== g) return
+     const row = selectedMatch(g)
+     if (row === undefined) return
+@@ -935,7 +975,7 @@
+         continue
+       }
+       const old = cell.node.data.slice(cell.start, cell.end)
+-      const value = c === span.cells.length - 1 ? next.slice(c).join("\t") : (next[c] ?? "")
++      const value = c === span.cells.length - 1 ? next.slice(c).join(CELL) : (next[c] ?? "")
+       if (old === value) continue
+       // Only the changed middle is replaced, so a match elsewhere in the cell
+       // keeps its range.
+@@ -963,7 +1003,7 @@
+       added.push(g)
+       fragment.append(g.el)
+     }
+-    layer.insertBefore(fragment, before)
++    ;(before?.parentNode ?? groups.at(-1)?.el.parentNode ?? layer).insertBefore(fragment, before)
+     groups.splice(at, 0, ...added)
+   }
+ 
+@@ -989,7 +1029,7 @@
+   function appendRows(g: Group, lines: string[]) {
+     const texts = textNodes(g.el)
+     const last = texts[texts.length - 1]
+-    last.insertData(last.data.length, "\n" + lines.join("\n"))
++    last.insertData(last.data.length, ROW + lines.join(ROW))
+   }
+ 
+   function insert(index: number, n = 1) {
+@@ -1021,10 +1061,10 @@
+       if (j === 0) {
+         // A range that starts at offset 0 would grow over data inserted
+         // there, so rows added at a group's start get their own text node.
+-        g.el.insertBefore(doc.createTextNode(lines.join("\n") + "\n"), g.el.firstChild)
++        g.el.insertBefore(doc.createTextNode(lines.join(ROW) + ROW), g.el.firstChild)
+       } else {
+         const span = rowSpan(g, j)!
+-        span.start.node.insertData(span.start.offset, "\n" + lines.join("\n"))
++        span.start.node.insertData(span.start.offset, ROW + lines.join(ROW))
+       }
+       shiftGroups(k + 1, n)
+       if (g.count + n > groupSize * 2) oversized.add(g)
+@@ -1130,7 +1170,7 @@
+         if (isElement(node, STRUT)) node.style.height = rowSize(g.first + row) + "px"
+         else if (node.nodeType === 3) {
+           const data = (node as Text).data
+-          for (let k = data.indexOf("\n"); k >= 0; k = data.indexOf("\n", k + 1)) row++
++          for (let k = data.indexOf(ROW); k >= 0; k = data.indexOf(ROW, k + 1)) row++
+         }
+       }
+     }
+@@ -1211,7 +1251,40 @@
+     measureSpacers(spacers)
+   }
+ 
++  const warmed = { blocks: 0, ms: 0, longest: 0, passes: 0, done: 0 }
++  const warmRange = doc.createRange()
++  let span = 2
++
++  // Measuring a range makes Blink lay out every locked block it touches, in one
++  // pass, and keep the result for the first search.
++  function warmSome(deadline: IdleDeadline) {
++    if (destroyed) return
++    while (warmed.blocks < groups.length && deadline.timeRemaining() > 4 && now() - lastScrollAt > 200) {
++      const t0 = now()
++      const from = groups[warmed.blocks].el
++      warmed.blocks = Math.min(groups.length, warmed.blocks + span)
++      const to = groups[warmed.blocks - 1].el
++      if (from.lastChild && to.firstChild) {
++        warmRange.setStart(from.lastChild, (from.lastChild as Text).length ?? 0)
++        warmRange.setEnd(to.firstChild, 0)
++        warmRange.getBoundingClientRect()
++      }
++      const ms = now() - t0
++      span = Math.max(1, Math.min(50, Math.round((span * 8) / Math.max(1, ms))))
++      warmed.ms += ms
++      warmed.passes++
++      warmed.longest = Math.max(warmed.longest, ms)
++    }
++    if (warmed.blocks < groups.length) win.requestIdleCallback(warmSome)
++    else warmed.done = Date.now()
++  }
++  function onOpenFind(e: KeyboardEvent) {
++    if ((e.ctrlKey || e.metaKey) && e.key === "f" && !warmed.passes) win.requestIdleCallback(warmSome)
++  }
++
+   build()
++  if (completeShown && options.warm === "idle") win.requestIdleCallback(warmSome)
++  if (completeShown && options.warm === "key") doc.addEventListener("keydown", onOpenFind, true)
+   const scrollTarget: EventTarget = isWindow ? win : scrollElement
+   scrollTarget.addEventListener("scroll", onScroll, { passive: true })
+   win.addEventListener("resize", sync)
+@@ -1249,8 +1322,10 @@
+     focusRow,
+     setColumns,
+     stats,
++    warmed,
+     destroy() {
+       destroyed = true
++      doc.removeEventListener("keydown", onOpenFind, true)
+       scrollTarget.removeEventListener("scroll", onScroll)
+       win.removeEventListener("resize", sync)
+       layer.removeEventListener("beforematch", onBeforeMatch)
