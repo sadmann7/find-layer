@@ -3,6 +3,7 @@
 import { test, before, after } from "node:test"
 import assert from "node:assert/strict"
 import path from "node:path"
+import { build } from "esbuild"
 import { engines, knownIssue } from "./engines.ts"
 import type { Page } from "playwright"
 import { serve } from "../../bench/lib.ts"
@@ -37,7 +38,7 @@ async function open(page: Page, selectable: boolean) {
       rowHeight: 20,
       columns: [0, 120, 240],
       groupSize: 50,
-      selectable,
+      selectable: selectable ? window.mouseSelection : undefined,
     })
     Object.assign(window, { list: { layer, scroller, log } })
   }, selectable)
@@ -60,6 +61,24 @@ async function copied(page: Page) {
     return event.clipboardData!.getData("text/plain")
   })
 }
+
+test("a text layer without mouse selection doesn't bundle it", async () => {
+  const bundle = async (contents: string) => {
+    const { metafile } = await build({
+      stdin: { contents, resolveDir: root },
+      bundle: true,
+      format: "esm",
+      write: false,
+      metafile: true,
+    })
+    const [{ inputs }] = Object.values(metafile.outputs)
+    return Object.keys(inputs).some((file) => file.includes("mouse-selection"))
+  }
+  const core = 'export { createTextLayer } from "find-layer"\n'
+  const select = 'export { mouseSelection } from "find-layer/mouse-selection"'
+  assert.equal(await bundle(core), false)
+  assert.equal(await bundle(core + select), true)
+})
 
 test("mouse selection", { concurrency: false }, async (context) => {
   for (const [name, engine] of engines) {
@@ -222,7 +241,7 @@ test("mouse selection", { concurrency: false }, async (context) => {
               getText: (i) => `row ${i}`,
               rowHeight: 20,
               groupSize: 50,
-              selectable: true,
+              selectable: window.mouseSelection,
             })
           }, mode)
           await page.mouse.move(1, 10)
@@ -324,7 +343,7 @@ test("mouse selection", { concurrency: false }, async (context) => {
             count: 100,
             getText: (i) => `inner ${i}`,
             rowHeight: 20,
-            selectable,
+            selectable: selectable ? window.mouseSelection : undefined,
           })
           return container
         }
@@ -358,7 +377,7 @@ test("mouse selection", { concurrency: false }, async (context) => {
           getText: (i) => (i === 303 ? "שלום עולם" : `row ${i}`),
           rowHeight: 20,
           groupSize: 50,
-          selectable: true,
+          selectable: window.mouseSelection,
         })
         container.scrollTop = 6000
       })

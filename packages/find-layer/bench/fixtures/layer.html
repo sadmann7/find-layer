@@ -135,7 +135,7 @@ installProbe({
   label: "find-layer",
   rowOfStandIn: (el) => {
     const g = el.closest(".fl-group")
-    return g ? Math.round(parseFloat(g.style.top) / ROW) : undefined
+    return g?.firstChild ? layer.rowOf(g.firstChild) : undefined
   },
   drawnRange: () => window0.join("-"),
   foundRow,

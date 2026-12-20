@@ -47,6 +47,11 @@ Give `columns` a CSS grid template or the left edge of each cell in pixels,
 such as `[0, 140, 320]`. Match the column widths in your grid. Change them
 with `layer.setColumns(columns)`.
 
+If your cells have left padding, pass the same number of pixels as
+`cellPadding` so the text and its highlights line up. Use one number for
+every cell, or an array with one number per cell, such as `[12, 8, 8]`.
+This option requires find-layer 0.5.0 or later.
+
 ## Choose searchable columns
 
 The `searchable` option requires find-layer 0.2.0 or later.
@@ -103,9 +108,23 @@ stays offscreen. The default centers the row.
 ## Let people select text
 
 Clicks pass through the layer to your rows, so its text can't be selected
-with the mouse by default. Set `selectable: true` to let people drag over text,
-double-click a word or triple-click a row, then copy it. This option requires
-find-layer 0.5.0 or later.
+with the mouse by default. Pass `mouseSelection` as `selectable` to let people
+drag over text, double-click a word or triple-click a row, then copy it.
+The adapters take the same option. It requires find-layer 0.5.0 or later.
+
+```ts
+import { createTextLayer } from "find-layer"
+import { mouseSelection } from "find-layer/mouse-selection"
+
+const layer = createTextLayer({
+  container,
+  scrollElement,
+  count: rows.length,
+  rowHeight: 24,
+  getText: (i) => rows[i],
+  selectable: mouseSelection,
+})
+```
 
 Clicks, links and buttons in your rows keep working. Rows that people drag to
 reorder should call `preventDefault()` on `mousedown`. Touch selection isn't
@@ -125,5 +144,5 @@ supported, and neither is a list in a shadow root in Safari.
 
 `layer.element` is the layer’s root. `layer.count` is the current row count.
 `layer.stats()` reports groups, shown groups, split rows, and nodes.
-Use `layer.reachesHiddenRows` or the exported `supportsUntilFound()` to check
-[browser support](/docs/browser-support).
+After rows load, use `layer.reachesHiddenRows` to check whether the
+[browser can find offscreen rows](/docs/browser-support).

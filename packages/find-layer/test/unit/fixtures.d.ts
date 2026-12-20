@@ -4,6 +4,7 @@ declare global {
   interface Window {
     ready: boolean
     lib: typeof import("find-layer")
+    mouseSelection: typeof import("find-layer/mouse-selection").mouseSelection
     workerLib: typeof import("find-layer/search")
     app: { layer: TextLayer | null; rows: number }
   }
