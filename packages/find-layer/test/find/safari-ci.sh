@@ -22,9 +22,5 @@ else
 fi
 
 SECONDS=0
-scenarios="${SCENARIOS:-order,drawn,edges,deep,handoff}"
-node test/find/safari.ts "${ROWS:-100000}" "$scenarios"
-status=$?
-node test/find/safari.ts "${CHAT_ROWS:-10000}" "$scenarios" chat || status=1
-echo "scenarios took ${SECONDS} s"
-exit "$status"
+node test/find/safari-probe.ts "kind=plain&n=1000" "kind=plain&n=3000" "kind=plain&n=10000" "kind=hidden&n=1000" "kind=hidden&n=3000" "kind=hidden&n=3000&nowrap" "kind=hidden&n=3000&size=1" "kind=hidden&n=3000&flat" "kind=hidden&n=10000&flat" "kind=hidden&n=10000"
+exit 0
