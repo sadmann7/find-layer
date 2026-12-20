@@ -366,7 +366,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
 
   function makeGroup(first: number, lines: string[]): Group {
     const el = groupTemplate.cloneNode(false) as HTMLElement
-    el.append(lines.length === 1 ? lines[0] : lines.join("\n"))
+    el.append(lines.join("\n"))
     const g: Group = { el, first, count: lines.length, splitFrom: 0, splitRows: 0, hasStruts: false, holdsFind: false, lastShown: 0, measured: true }
     if (!nestGroups) placeGroup(g)
     if (cutAll) cutWhole(g)
