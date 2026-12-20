@@ -121,3 +121,15 @@ test("destroy stops a sliced load even with a restart pending", async () => {
   assert.equal(reads, initial)
   assert.equal(await pending, "AbortError")
 })
+
+test("case folding keeps match offsets accurate after length-changing characters", async () => {
+  const rows = ["\u0130stanbul needle"]
+  const source = createLocalSource({
+    mainThread: true,
+    count: rows.length,
+    getText: (i) => rows[i],
+  })
+  const match = await source.at("needle", { matchCase: false }, 0, signal)
+  assert.deepEqual(match, { row: 0, cell: 0, start: 9, end: 15 })
+  assert.equal(rows[0].slice(match!.start, match!.end), "needle")
+})
