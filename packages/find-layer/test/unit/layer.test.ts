@@ -1281,7 +1281,8 @@ for (const [name, type] of engines) {
           const offsets = []
           for (const word of ["start40", "end60"]) {
             const range = t.rangeOn(word)
-            const group = range.startContainer.parentElement!
+            const group =
+              range.startContainer.parentElement!.closest("[hidden]")!
             const selection = getSelection()!
             selection.removeAllRanges()
             selection.addRange(range)
