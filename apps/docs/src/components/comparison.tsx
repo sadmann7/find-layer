@@ -3,18 +3,12 @@
 import * as React from "react"
 import { useTheme } from "next-themes"
 import { Check, Copy, Layers, Moon, RotateCcw, Rows3, Sun } from "lucide-react"
-import { createTextLayer, supportsUntilFound } from "find-layer"
+import { supportsUntilFound } from "find-layer"
 import { Button } from "@/components/ui/button"
-import {
-  makeRows,
-  plantedTokens,
-} from "../../../../packages/find-layer/site/data"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { examples, type Example } from "@/components/comparison-data"
+import { mountList } from "@/components/comparison-list"
 
-const count = 100_000
-const rowHeight = 38
-const sample = plantedTokens(count).find(({ rows }) => rows.length === 3)!
-const term = sample.token
-const columns = "var(--id-width) var(--customer-width) 1fr"
 const format = new Intl.NumberFormat("en-US")
 
 export function ThemeToggle() {
@@ -25,16 +19,16 @@ export function ThemeToggle() {
       aria-label="Toggle color theme"
       variant="ghost"
       size="icon"
-      className="-me-2 size-11 [&_svg]:size-[18px]"
+      className="-me-2 size-11"
       onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}
     >
-      <Sun size={18} className="dark:hidden" aria-hidden />
-      <Moon size={18} className="hidden dark:block" aria-hidden />
+      <Sun className="size-4.5 dark:hidden" aria-hidden />
+      <Moon className="hidden size-4.5 dark:block" aria-hidden />
     </Button>
   )
 }
 
-function SearchTerm() {
+function SearchTerm({ term }: { term: string }) {
   const [status, setStatus] = React.useState("")
   const canvas = React.useRef<HTMLCanvasElement>(null)
   React.useEffect(() => {
@@ -44,7 +38,7 @@ function SearchTerm() {
     context.font = "600 28px monospace"
     context.fillStyle = "#261b03"
     context.fillText(term, 0, 28, context.canvas.width)
-  }, [])
+  }, [term])
 
   React.useEffect(() => {
     if (!status) return
@@ -101,6 +95,31 @@ function getShortcut() {
 const subscribe = () => () => {}
 
 export function Comparison() {
+  return (
+    <section aria-label="Try find-layer">
+      <Tabs defaultValue="Chat">
+        <TabsList
+          aria-label="Example"
+          activateOnFocus
+          className="pointer-coarse:group-data-horizontal/tabs:h-11"
+        >
+          {examples.map(({ name }) => (
+            <TabsTrigger key={name} value={name} className="px-4">
+              {name}
+            </TabsTrigger>
+          ))}
+        </TabsList>
+        {examples.map((example) => (
+          <TabsContent key={example.name} value={example.name} tabIndex={-1}>
+            <Demo example={example} />
+          </TabsContent>
+        ))}
+      </Tabs>
+    </section>
+  )
+}
+
+function Demo({ example }: { example: Example }) {
   const plain = React.useRef<HTMLDivElement>(null)
   const enhanced = React.useRef<HTMLDivElement>(null)
   const [hasPlainMatch, setHasPlainMatch] = React.useState(false)
@@ -113,21 +132,15 @@ export function Comparison() {
   )
 
   React.useEffect(() => {
-    const rows = makeRows(count).map(({ id, customer, note }) => [
-      id,
-      customer,
-      note.slice(note.lastIndexOf(" ") + 1),
-    ])
-    const getText = (index: number) => rows[index]
-    const left = mountList(plain.current!, getText, setHasPlainMatch)
-    const right = mountList(enhanced.current!, getText, setHasLayerMatch, () =>
+    const left = mountList(plain.current!, example, setHasPlainMatch)
+    const right = mountList(enhanced.current!, example, setHasLayerMatch, () =>
       setHasRevealedSample(true),
     )
     return () => {
-      left.destroy()
-      right.destroy()
+      left()
+      right()
     }
-  }, [])
+  }, [example])
 
   function onReset() {
     setHasRevealedSample(false)
@@ -137,12 +150,14 @@ export function Comparison() {
 
   const showResults = shortcut && hasRevealedSample && hasLayerMatch
   const searchable = shortcut ? "All rows searchable" : "Visible rows only"
-  const matches = sample.rows.length
+  const matches = example.matches.length
 
   return (
-    <section aria-labelledby="demo">
+    <>
       <div className="demo-header">
-        <h2 id="demo">Try it on {format.format(count)} rows</h2>
+        <h2>
+          Try it on {format.format(example.count)} {example.unit}
+        </h2>
         <Button
           type="button"
           variant="ghost"
@@ -161,7 +176,7 @@ export function Comparison() {
       ) : (
         <div className="instructions">
           <div className="sample">
-            <SearchTerm />
+            <SearchTerm term={example.term} />
           </div>
           <p className="keyboard">
             Press <kbd>{shortcut}</kbd> and paste the word. Use <kbd>Enter</kbd>{" "}
@@ -173,31 +188,32 @@ export function Comparison() {
           </p>
         </div>
       )}
-      <div
-        className="comparison"
-        style={{ "--row": `${rowHeight}px` } as React.CSSProperties}
-      >
-        <InvoiceList
+      <div className="comparison">
+        <ExampleList
+          example={example}
           ref={plain}
           result={
             showResults ? `Found ${Number(hasPlainMatch)}` : "Visible rows only"
           }
         />
-        <InvoiceList
+        <ExampleList
+          example={example}
           ref={enhanced}
           hasLayer
           result={showResults ? `Found all ${matches}` : searchable}
         />
       </div>
-    </section>
+    </>
   )
 }
 
-function InvoiceList({
+function ExampleList({
+  example,
   ref,
   hasLayer = false,
   result,
 }: {
+  example: Example
   ref: React.Ref<HTMLDivElement>
   hasLayer?: boolean
   result: string
@@ -205,7 +221,16 @@ function InvoiceList({
   const label = hasLayer ? "With find-layer" : "Without find-layer"
   const Icon = hasLayer ? Layers : Rows3
   return (
-    <section className="invoices" data-enhanced={hasLayer || undefined}>
+    <section
+      className="example"
+      data-example={example.name}
+      style={
+        {
+          "--row": example.rowHeight && `${example.rowHeight}px`,
+        } as React.CSSProperties
+      }
+      data-enhanced={hasLayer || undefined}
+    >
       <div className="list-heading">
         <h3>
           <Icon size={17} aria-hidden />
@@ -215,117 +240,25 @@ function InvoiceList({
           {result}
         </span>
       </div>
-      <div className="fields" aria-hidden="true">
-        <span>Invoice</span>
-        <span>Customer</span>
-        <span>Note</span>
-      </div>
+      {example.fields && (
+        <div className="fields" aria-hidden="true">
+          {example.fields.map((field) => (
+            <span key={field}>{field}</span>
+          ))}
+        </div>
+      )}
       <div
         ref={ref}
         className="viewport"
         role="list"
         tabIndex={0}
-        aria-label={`Invoices ${label.toLowerCase()}`}
+        aria-label={`${example.name} ${label.toLowerCase()}`}
         data-layer={hasLayer || undefined}
         data-plain={!hasLayer || undefined}
       >
-        <div className="track" style={{ height: count * rowHeight }} />
+        <div className="track" />
       </div>
       <div className="range" aria-hidden="true" />
     </section>
   )
-}
-
-function mountList(
-  viewport: HTMLElement,
-  getText: (index: number) => string[],
-  onMatchChange: (hasMatch: boolean) => void,
-  onRevealSample?: () => void,
-) {
-  const track = viewport.firstElementChild as HTMLElement
-  const range = viewport.nextElementSibling as HTMLElement
-  const drawn = new Map<number, HTMLElement>()
-  const layer = onRevealSample
-    ? createTextLayer({
-        container: track,
-        scrollElement: viewport,
-        count,
-        rowHeight,
-        columns,
-        getText,
-        ariaHidden: true,
-        onReveal({ row, groupStart, groupCount }) {
-          // Chromium reports the group without a row.
-          if (
-            sample.rows.some((index) =>
-              row === undefined
-                ? index >= groupStart && index < groupStart + groupCount
-                : index === row,
-            )
-          )
-            onRevealSample()
-        },
-      })
-    : undefined
-
-  let hasMatch = false
-  function render() {
-    const first = Math.max(0, Math.floor(viewport.scrollTop / rowHeight))
-    const end = Math.min(
-      count,
-      Math.ceil((viewport.scrollTop + viewport.clientHeight) / rowHeight),
-    )
-    const isVisible = sample.rows.some((index) => index >= first && index < end)
-    if (isVisible !== hasMatch) {
-      hasMatch = isVisible
-      onMatchChange(hasMatch)
-    }
-    const startRow = Math.max(0, Math.round(viewport.scrollTop / rowHeight))
-    const endRow = Math.min(
-      count,
-      startRow + Math.round(viewport.clientHeight / rowHeight),
-    )
-    range.textContent = `Rows ${format.format(startRow + 1)}–${format.format(endRow)} of ${format.format(count)}`
-    for (const [index, row] of drawn) {
-      if (index >= first && index < end) continue
-      row.remove()
-      drawn.delete(index)
-    }
-    for (let i = end - 1; i >= first; i--) {
-      if (drawn.has(i)) continue
-      const row = document.createElement("div")
-      row.className = "invoice"
-      row.setAttribute("role", "listitem")
-      row.setAttribute("aria-posinset", String(i + 1))
-      row.setAttribute("aria-setsize", String(count))
-      row.style.top = i * rowHeight + "px"
-      const cells = getText(i)
-      if (cells[2] === term) row.dataset.sample = ""
-      row.setAttribute(
-        "aria-label",
-        `Invoice ${cells[0]}, customer ${cells[1]}, note ${cells[2]}`,
-      )
-      if (!layer)
-        for (const text of cells) {
-          const cell = document.createElement("span")
-          cell.textContent = text
-          row.append(cell)
-        }
-      track.insertBefore(row, drawn.get(i + 1) ?? null)
-      drawn.set(i, row)
-    }
-  }
-
-  const observer = new ResizeObserver(render)
-  observer.observe(viewport)
-  viewport.addEventListener("scroll", render, { passive: true })
-  render()
-  return {
-    destroy() {
-      observer.disconnect()
-      viewport.removeEventListener("scroll", render)
-      layer?.destroy()
-      for (const row of drawn.values()) row.remove()
-    },
-  }
 }
