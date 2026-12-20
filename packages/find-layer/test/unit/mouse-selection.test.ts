@@ -111,8 +111,10 @@ test("mouse selection", { concurrency: false }, async (context) => {
       assert.equal(await selection(page), "")
       await page.mouse.click(125, 30)
       assert.equal(
-        await page.evaluate(() => document.activeElement?.tabIndex),
-        -1,
+        await page.evaluate(() =>
+          document.activeElement?.getAttribute("tabindex"),
+        ),
+        "-1",
       )
     })
     await context.test(`${name}: double and triple clicks`, async () => {
@@ -154,6 +156,222 @@ test("mouse selection", { concurrency: false }, async (context) => {
         .forEach((line, i) =>
           assert.equal(line, `ID-${i}\tAcme Corp${i}\tnote`),
         )
+    })
+    await context.test(
+      `${name}: a drag keeps whole words and rows`,
+      async () => {
+        await open(page, true)
+        await page.mouse.move(165, 30)
+        await page.mouse.down()
+        await page.mouse.up()
+        await page.mouse.down({ clickCount: 2 })
+        assert.equal(await selection(page), "Corp1")
+        await page.mouse.move(130, 30, { steps: 3 })
+        assert.equal(await selection(page), "Acme Corp1")
+        await page.mouse.up()
+        await page.waitForTimeout(600)
+        await page.mouse.move(125, 50)
+        for (const clickCount of [1, 2, 3]) {
+          await page.mouse.down({ clickCount })
+          if (clickCount < 3) await page.mouse.up({ clickCount })
+        }
+        await page.mouse.move(125, 70, { steps: 3 })
+        assert.equal(
+          await selection(page),
+          "ID-2\tAcme Corp2\tnote\nID-3\tAcme Corp3\tnote",
+        )
+        await page.mouse.up()
+      },
+    )
+    await context.test(`${name}: a press clears other selections`, async () => {
+      await open(page, true)
+      await page.evaluate(() => {
+        const p = document.createElement("p")
+        p.textContent = "elsewhere"
+        document.body.append(p)
+        getSelection()!.selectAllChildren(p)
+      })
+      assert.equal(await selection(page), "elsewhere")
+      await page.mouse.click(300, 150)
+      assert.equal(await selection(page), "")
+    })
+    await context.test(`${name}: a field copies its own text`, async () => {
+      await open(page, true)
+      await page.mouse.move(1, 10)
+      await page.mouse.down()
+      await page.mouse.move(380, 50, { steps: 5 })
+      await page.mouse.up()
+      const isLeftAlone = await page.evaluate(() => {
+        const input = document.createElement("input")
+        document.body.append(input)
+        getSelection()!.selectAllChildren(document.querySelector(".fl-group")!)
+        return input.dispatchEvent(
+          new ClipboardEvent("copy", {
+            bubbles: true,
+            cancelable: true,
+            clipboardData: new DataTransfer(),
+          }),
+        )
+      })
+      assert.ok(isLeftAlone)
+    })
+    await context.test(`${name}: a blur handler can edit rows`, async () => {
+      await open(page, true)
+      await page.evaluate(() => {
+        const { layer } = (
+          window as unknown as {
+            list: { layer: { update(i: number): void; reset(): void } }
+          }
+        ).list
+        const input = document.createElement("input")
+        document.body.append(input)
+        input.focus({ preventScroll: true })
+        input.onblur = () => layer.reset()
+      })
+      await page.mouse.move(1, 10)
+      await page.mouse.down()
+      await page.mouse.move(380, 10, { steps: 3 })
+      await page.mouse.up()
+      assert.equal(await selection(page), "ID-0\tAcme Corp0\tnote")
+    })
+    await context.test(`${name}: icons, nested lists and roots`, async () => {
+      await open(page, true)
+      const result = await page.evaluate(() => {
+        const press = (el: Element) => {
+          const { left, top } = el.getBoundingClientRect()
+          return el.dispatchEvent(
+            new MouseEvent("mousedown", {
+              bubbles: true,
+              cancelable: true,
+              composed: true,
+              detail: 1,
+              clientX: left + 2,
+              clientY: top + 5,
+            }),
+          )
+        }
+        const list = (root: ParentNode, selectable: boolean) => {
+          const container = document.createElement("div")
+          container.style.cssText =
+            "position:relative;height:100px;width:300px;overflow:auto"
+          root.append(container)
+          window.lib.createTextLayer({
+            container,
+            scrollElement: container,
+            count: 100,
+            getText: (i) => `inner ${i}`,
+            rowHeight: 20,
+            selectable,
+          })
+          return container
+        }
+        const rows = document.querySelectorAll<HTMLElement>("#track > div")
+        const icon = document.createElement("span")
+        rows[1].querySelector("button")!.append(icon)
+        const svg = document.createElement("i")
+        icon.attachShadow({ mode: "open" }).append(svg)
+        const host = document.createElement("div")
+        document.body.append(host)
+        const closed = list(host.attachShadow({ mode: "closed" }), true)
+        return {
+          icon: press(svg),
+          nested: press(list(rows[2], false)),
+          closed: press(closed),
+        }
+      })
+      assert.deepEqual(result, { icon: true, nested: true, closed: false })
+    })
+    await context.test(`${name}: a list that scrolls itself`, async () => {
+      await page.goto(`${base}test/unit/fixture.html`)
+      await page.waitForFunction(() => window.ready)
+      await page.evaluate(() => {
+        const container = document.getElementById("scroller")!
+        const track = document.getElementById("track")!
+        track.style.height = "20000px"
+        window.lib.createTextLayer({
+          container,
+          scrollElement: container,
+          count: 1000,
+          getText: (i) => (i === 303 ? "שלום עולם" : `row ${i}`),
+          rowHeight: 20,
+          groupSize: 50,
+          selectable: true,
+        })
+        container.scrollTop = 6000
+      })
+      await page.waitForTimeout(100)
+      await page.mouse.move(1, 10)
+      await page.mouse.down()
+      await page.mouse.move(200, 30, { steps: 4 })
+      await page.mouse.up()
+      assert.equal(await selection(page), "row 300\nrow 301")
+      const box = await page.evaluate(() => {
+        const find = document.createTreeWalker(
+          document.querySelector(".fl-layer")!,
+          NodeFilter.SHOW_TEXT,
+        )
+        while (find.nextNode()) {
+          const at = find.currentNode.textContent!.indexOf("שלום")
+          if (at < 0) continue
+          const range = document.createRange()
+          range.setStart(find.currentNode, at)
+          range.setEnd(find.currentNode, at + 4)
+          const { left, right } = range.getBoundingClientRect()
+          return { left, right }
+        }
+      })
+      await page.mouse.move(box!.right - 1, 70)
+      await page.mouse.down()
+      await page.mouse.move(box!.left + 1, 70, { steps: 4 })
+      await page.mouse.up()
+      assert.equal(await selection(page), "שלום")
+      const top = () =>
+        page.evaluate(() => document.getElementById("scroller")!.scrollTop)
+      const before = await top()
+      await page.keyboard.press("PageDown")
+      await page.waitForTimeout(500)
+      assert.ok((await top()) > before, "PageDown scrolls the pressed list")
+    })
+    await context.test(`${name}: rows added to the selected end`, async () => {
+      await open(page, true)
+      const text = await page.evaluate(async () => {
+        const { layer, scroller } = (
+          window as unknown as {
+            list: {
+              layer: {
+                insert(index: number, count: number): void
+                remove(index: number, count: number): void
+              }
+              scroller: HTMLElement
+            }
+          }
+        ).list
+        const groups = document.querySelectorAll(".fl-group:not(.fl-ruler)")
+        const last = groups[2].lastChild as Text
+        getSelection()!.setBaseAndExtent(
+          groups[0].firstChild!,
+          0,
+          last,
+          last.length,
+        )
+        scroller.scrollTop = 15000
+        await new Promise((r) => setTimeout(r, 100))
+        layer.insert(120, 120)
+        await new Promise((r) => setTimeout(r, 100))
+        const isKept = groups[2].isConnected
+        layer.remove(100, 170)
+        const event = new ClipboardEvent("copy", {
+          bubbles: true,
+          cancelable: true,
+          clipboardData: new DataTransfer(),
+        })
+        document.dispatchEvent(event)
+        return {
+          isKept,
+          lines: event.clipboardData!.getData("text/plain").split("\n").length,
+        }
+      })
+      assert.deepEqual(text, { isKept: true, lines: 100 })
     })
     await context.test(`${name}: the layer's markup is the same`, async () => {
       const read = () =>

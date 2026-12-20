@@ -3,6 +3,8 @@ import { supportsUntilFound } from "./support"
 
 export type RowText = string | readonly string[]
 
+const RTL_LETTER = /(?=\p{L})[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufeff\u{10800}-\u{10fff}\u{1e800}-\u{1efff}]/u
+
 export interface TextLayerOptions {
   /**
    * The element whose top edge is row 0's top edge, such as a virtualizer's
@@ -709,6 +711,11 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     return el?.closest(".fl-group") ?? null
   }
 
+  function holdsSelection(g: Group): boolean {
+    const sel = doc.getSelection()
+    return !!sel && (g.el.contains(sel.anchorNode) || g.el.contains(sel.focusNode))
+  }
+
   function scheduleMerge() {
     if (merge !== "lazy" || mergeQueued || splitTotal <= maxSplitRows) return
     mergeQueued = true
@@ -722,9 +729,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
         setTimeout(scheduleMerge, 1000)
         return
       }
-      const selected = selectionGroupEl()
       const candidates = groups
-        .filter((g) => !shown.has(g) && g.splitRows > 0 && g !== pinned && g.el !== selected)
+        .filter((g) => !shown.has(g) && g.splitRows > 0 && g !== pinned && !holdsSelection(g))
         .sort((x, y) => x.lastShown - y.lastShown)
       for (const g of candidates) {
         if (splitTotal <= maxSplitRows * 0.75) break
@@ -798,7 +804,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     for (const g of [...shown]) {
       if (inWindow.has(g) || g === pinned || g.el === selected) continue
       hideGroup(g)
-      if (merge === "eager") mergeGroup(g)
+      if (merge === "eager" && !holdsSelection(g)) mergeGroup(g)
     }
     measureSpacers(spacers)
     if (completeShown) for (let k = ga; k <= gb; k++) if (needsSplit(groups[k])) incomplete.add(groups[k])
@@ -927,7 +933,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     if (!count || !groups.length) return undefined
     const [top, bottom] = viewEdges()
     const inView = Math.max(top, Math.min(y, bottom - 1))
-    const i = rowAt(Math.max(0, inView - container.getBoundingClientRect().top))
+    const i = rowAt(Math.max(0, viewport().top + inView - top))
     const g = groups[groupIndexOfRow(i)]
     const cells = shown.has(g) ? rowSpan(g, i - g.first)?.cells : undefined
     if (!cells) return undefined
@@ -937,15 +943,31 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       range.setEnd(node, end)
       return range.getBoundingClientRect()
     }
+    const distanceTo = (rect: DOMRect) => Math.max(rect.left - x, x - rect.right, 0)
     let cell = cells[0]
-    for (const next of cells) if (next.end > next.start && rectOf(next.node, next.start, next.end).left <= x) cell = next
-    const { node, start, end } = cell
-    const stops = [...new Intl.Segmenter().segment(node.data.slice(start, end))].map((s) => start + s.index)
-    for (let k = 0; k < stops.length; k++) {
-      const rect = rectOf(node, stops[k], stops[k + 1] ?? end)
-      if (x < rect.left + (isUnder ? rect.width : rect.width / 2)) return { node, offset: stops[k] }
+    let nearest = Infinity
+    for (const next of cells) {
+      if (next.end === next.start) continue
+      const distance = distanceTo(rectOf(next.node, next.start, next.end))
+      if (distance <= nearest) [cell, nearest] = [next, distance]
     }
-    return { node, offset: end }
+    const { node, start } = cell
+    const point = { node, offset: start }
+    let previousLeft = -Infinity
+    nearest = Infinity
+    for (const { segment, index } of new Intl.Segmenter().segment(node.data.slice(start, cell.end))) {
+      const from = start + index
+      const rect = rectOf(node, from, from + segment.length)
+      const distance = distanceTo(rect)
+      if (distance < nearest) {
+        nearest = distance
+        const isRtl = RTL_LETTER.test(segment) || (rect.left < previousLeft && !/[\p{L}\p{N}]/u.test(segment))
+        const isPastMiddle = x >= rect.left + rect.width / 2
+        point.offset = !isUnder && isPastMiddle !== isRtl ? from + segment.length : from
+      }
+      previousLeft = rect.left
+    }
+    return point
   }
 
   function spanAt(point: TextPoint, unit: "word" | "row"): [TextPoint, TextPoint] | undefined {
@@ -978,16 +1000,13 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
 
   // Hidden groups don't render, so the browser would leave them out of a copy.
   function textOfRange(range: Range): string {
-    const first = groupOfElement(range.startContainer.parentElement)
-    const last = groupOfElement(range.endContainer.parentElement)
-    if (!first || !last) return range.toString()
     return groups
-      .slice(groups.indexOf(first), groups.indexOf(last) + 1)
+      .filter((g) => range.intersectsNode(g.el))
       .map((g) => {
         const part = doc.createRange()
         part.selectNodeContents(g.el)
-        if (g === first) part.setStart(range.startContainer, range.startOffset)
-        if (g === last) part.setEnd(range.endContainer, range.endOffset)
+        if (g.el.contains(range.startContainer)) part.setStart(range.startContainer, range.startOffset)
+        if (g.el.contains(range.endContainer)) part.setEnd(range.endContainer, range.endOffset)
         return part.toString()
       })
       .join("\n")
@@ -1055,7 +1074,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   // Rebuilding drops the find bar's ranges in the group, so it waits until
   // the group is hidden and holds neither the current match nor the selection.
   function canRebuild(g: Group): boolean {
-    return !findGroups.has(g) && !shown.has(g) && g !== pinned && g !== pendingMatch && g.el !== selectionGroupEl() && !(isWebKit && g.el.matches(":target"))
+    return !findGroups.has(g) && !shown.has(g) && g !== pinned && g !== pendingMatch && !holdsSelection(g) && !(isWebKit && g.el.matches(":target"))
   }
 
   function rebuildGroup(g: Group) {
@@ -1307,7 +1326,15 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   if (!isWindow) resizeObserver?.observe(scrollElement as HTMLElement)
   doc.fonts?.addEventListener?.("loadingdone", onFonts)
   const removeSelection = options.selectable
-    ? addMouseSelection({ container, layer, pointAt, spanAt, scrollTowards, textOf: textOfRange })
+    ? addMouseSelection({
+        container,
+        layer,
+        pointAt,
+        spanAt,
+        scrollTowards,
+        textOf: textOfRange,
+        onStart: () => (pendingMatch = undefined),
+      })
     : undefined
   sync()
 

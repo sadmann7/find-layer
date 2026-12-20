@@ -14,6 +14,7 @@ export interface MouseSelectionOptions {
   scrollTowards: (y: number) => boolean
   /** The selected text, with hidden rows included. */
   textOf: (range: Range) => string
+  onStart: () => void
 }
 
 const DRAG_THRESHOLD = 3
@@ -23,11 +24,14 @@ const INTERACTIVE =
 // Clicks pass through the layer to the rows, so the browser never starts a
 // selection in it. The rows keep every event; only the selection is set here.
 export function addMouseSelection(options: MouseSelectionOptions): () => void {
-  const { container, layer, pointAt, spanAt, scrollTowards, textOf } = options
+  const { container, layer, pointAt, spanAt, scrollTowards, textOf, onStart } = options
   const doc = container.ownerDocument
   const win = doc.defaultView!
+  // A closed shadow root hides its nodes from listeners outside it.
+  const root = container.getRootNode() instanceof win.ShadowRoot ? (container.getRootNode() as ShadowRoot) : doc
   // A live range follows the text when the layer cuts or joins its nodes.
   let anchor: Range | undefined
+  let unit: "word" | "row" | undefined
   let start = { x: 0, y: 0 }
   let last = { x: 0, y: 0 }
   let isDragging = false
@@ -48,9 +52,13 @@ export function addMouseSelection(options: MouseSelectionOptions): () => void {
   }
 
   function extend() {
-    const point = anchor && pointAt(last.x, last.y)
+    const point = anchor && pointAt(last.x, last.y, unit === "word")
     if (!anchor || !point) return
-    doc.getSelection()?.setBaseAndExtent(anchor.startContainer, anchor.startOffset, point.node, point.offset)
+    const [from, to] = (unit && spanAt(point, unit)) ?? [point, point]
+    const selection = doc.getSelection()
+    if (anchor.comparePoint(from.node, from.offset) < 0)
+      selection?.setBaseAndExtent(anchor.endContainer, anchor.endOffset, from.node, from.offset)
+    else selection?.setBaseAndExtent(anchor.startContainer, anchor.startOffset, to.node, to.offset)
   }
 
   function autoScroll() {
@@ -74,15 +82,26 @@ export function addMouseSelection(options: MouseSelectionOptions): () => void {
     stop()
     const path = event.composedPath()
     const target = path[0] as Element
-    if (event.button !== 0 || event.defaultPrevented || !path.includes(container) || target.closest(INTERACTIVE)) return
+    if (event.button !== 0 || event.ctrlKey || event.defaultPrevented || !path.includes(container)) return
+    // `closest()` stops at a shadow root, and the path doesn't.
+    const elements = path.filter((node): node is HTMLElement => (node as Node).nodeType === 1)
+    if (elements.some((el) => el.matches(INTERACTIVE))) return
+    const inside = elements.slice(0, elements.indexOf(container))
+    if (inside.some((el) => el.querySelector(":scope > .fl-layer"))) return
+    if (target === container && isOnScrollbar(event)) return
     // Text the rows draw themselves keeps the browser's own selection.
     if (Array.from(target.childNodes).some((node) => node.nodeType === 3 && (node as Text).data.trim())) return
-    const point = pointAt(event.clientX, event.clientY, event.detail === 2)
-    if (!point) return
+    const press = () => pointAt(event.clientX, event.clientY, event.detail === 2)
+    if (!press()) return
     // The browser would otherwise put its own selection in the empty rows.
     event.preventDefault()
-    moveFocus(target)
+    moveFocus(elements)
+    // A focus or blur handler can change the rows.
+    const point = press()
+    if (!point) return
+    onStart()
     const selection = selected()
+    unit = undefined
     anchor = doc.createRange()
     if (event.shiftKey && selection) anchor.setStart(selection.anchorNode!, selection.anchorOffset)
     else anchor.setStart(point.node, point.offset)
@@ -92,23 +111,33 @@ export function addMouseSelection(options: MouseSelectionOptions): () => void {
     doc.addEventListener("mouseup", stop)
     win.addEventListener("blur", stop)
     if (event.shiftKey && selection) return extend()
-    selection?.removeAllRanges()
-    const span = event.detail > 1 && spanAt(point, event.detail === 2 ? "word" : "row")
+    doc.getSelection()?.removeAllRanges()
+    if (event.detail < 2) return
+    unit = event.detail === 2 ? "word" : "row"
+    const span = spanAt(point, unit)
     if (!span) return
-    const [from, to] = span
-    doc.getSelection()?.setBaseAndExtent(from.node, from.offset, to.node, to.offset)
-    anchor.setStart(from.node, from.offset)
-    anchor.collapse(true)
+    anchor.setStart(span[0].node, span[0].offset)
+    anchor.setEnd(span[1].node, span[1].offset)
+    extend()
+  }
+
+  function isOnScrollbar(event: MouseEvent) {
+    const rect = container.getBoundingClientRect()
+    const x = event.clientX - rect.left - container.clientLeft
+    const y = event.clientY - rect.top - container.clientTop
+    return x < 0 || y < 0 || x >= container.clientWidth || y >= container.clientHeight
   }
 
   // Preventing the default also stops the browser from moving focus.
-  function moveFocus(target: Element) {
-    const focusable = target.closest<HTMLElement>("[tabindex]")
+  function moveFocus(elements: HTMLElement[]) {
+    const focusable = elements.find((el) => el.matches("[tabindex]"))
     if (focusable) focusable.focus({ preventScroll: true })
     else (doc.activeElement as HTMLElement | null)?.blur()
   }
 
   function onCopy(event: ClipboardEvent) {
+    // Firefox keeps a field's selection apart from the document's.
+    if ((event.composedPath()[0] as Element).matches?.("input,textarea")) return
     const selection = selected()
     if (event.defaultPrevented || !selection || selection.isCollapsed || !event.clipboardData) return
     if (!layer.contains(selection.focusNode)) return
@@ -116,12 +145,12 @@ export function addMouseSelection(options: MouseSelectionOptions): () => void {
     event.preventDefault()
   }
 
-  // On the document, so handlers in the rows run first and can prevent this.
-  doc.addEventListener("mousedown", onMouseDown)
+  // On the root, so handlers in the rows run first and can prevent this.
+  root.addEventListener("mousedown", onMouseDown as EventListener)
   doc.addEventListener("copy", onCopy)
   return () => {
     stop()
-    doc.removeEventListener("mousedown", onMouseDown)
+    root.removeEventListener("mousedown", onMouseDown as EventListener)
     doc.removeEventListener("copy", onCopy)
   }
 }
