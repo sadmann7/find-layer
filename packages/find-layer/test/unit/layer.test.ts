@@ -1389,6 +1389,27 @@ for (const [name, type] of engines) {
     )
 
     await context.test(
+      "right-to-left lists keep the text in its column when leading columns are left out",
+      async () => {
+        await open(page)
+        const out = await page.evaluate(async () => {
+          t.layer.destroy()
+          const { container } = t.options
+          container.dir = "rtl"
+          t.layer = window.lib.createTextLayer({
+            ...t.options,
+            columns: "120px 120px 120px",
+            searchable: [false, true, false],
+          })
+          await t.frame()
+          const { right } = container.getBoundingClientRect()
+          return right - t.rangeOn("name4").getBoundingClientRect().right
+        })
+        assert.equal(Math.round(out), 120)
+      },
+    )
+
+    await context.test(
       "a window resize moves fluid columns without a page error",
       async () => {
         await page.goto("about:blank")
