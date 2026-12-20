@@ -4,7 +4,7 @@ import { makeRows, plantedTokens } from "./data.ts"
 import { traceSafari } from "./safari.ts"
 import type { RevealDetail } from "find-layer"
 import type { AppSearch, AppSearchState, LocalSource } from "find-layer/search"
-import type { MountedList, MountList } from "./src/shared.ts"
+import type { MountedList, MountList, RowBox } from "./src/shared.ts"
 
 interface Scenario {
   title: string
@@ -221,7 +221,7 @@ const SCENARIOS: Record<string, Scenario> = {
     actions: {
       1: () => {
         rows[m2] = { ...rows[m2], note: "no fruit here" }
-        layer.update(m2)
+        redrawRow(m2)
         banner(`Removed the word from row ${fmt(m2)}. Press Enter.`)
       },
       2: () => {
@@ -423,6 +423,7 @@ if (LIST === "own" || LIST === "shadow") {
   const [framework, adapter] = LIST.split("-")
   const entries: Record<string, string> = {
     lit: "lit",
+    chat: "chat-list",
     vue: "vue",
     svelte: "svelte",
     solid: adapter === "virtua" ? "solid-virtua" : "solid-tanstack",
@@ -433,6 +434,7 @@ if (LIST === "own" || LIST === "shadow") {
   const { mountList }: { mountList: MountList } = await import(bundle)
   list = await mountList(entry ? adapter : LIST, host, {
     count: rows.length,
+    rows,
     getText,
     ROW,
     columns,
@@ -447,9 +449,17 @@ const buildMs = Math.round(performance.now() - t0)
 
 function insertTop(row: (typeof rows)[number]) {
   rows.unshift(row)
-  list.setCount(rows.length)
-  layer.insert(0, 1)
+  if (list.chat) list.chat.refresh()
+  else {
+    list.setCount(rows.length)
+    layer.insert(0, 1)
+  }
   observer.shift(1)
+}
+
+function redrawRow(i: number) {
+  if (list.chat) list.chat.refresh()
+  else layer.update(i)
 }
 
 // Event log, for the report.
@@ -504,7 +514,18 @@ function visibleRows() {
     Math.floor((scroller.scrollTop + scroller.clientHeight) / ROW) - 1,
   ]
 }
+function rowsInView(): RowBox[] {
+  if (list.chat) return list.chat.rowsInView()
+  const [a, b] = visibleRows()
+  const boxes = []
+  for (let row = a - 1; row <= b + 1; row++) {
+    const top = row * ROW - scroller.scrollTop
+    boxes.push({ row, top, bottom: top + ROW })
+  }
+  return boxes
+}
 function rowInView(i: number) {
+  if (list.chat) return list.chat.isWordInView(i, scenario.query)
   const [a, b] = visibleRows()
   if (LIST === "lit" && !scroller.querySelector(`[data-row="${i}"]`))
     return false
@@ -535,8 +556,12 @@ function currentMatch(query: string) {
   }
   const [a, b] = visibleRows()
   const hits = []
-  for (let i = Math.max(0, a); i <= Math.min(rows.length - 1, b); i++)
-    if (lineOf(i).includes(query)) hits.push(i)
+  if (list.chat) {
+    for (const { row } of list.chat.rowsInView())
+      if (list.chat.isWordInView(row, query)) hits.push(row)
+  } else
+    for (let i = Math.max(0, a); i <= Math.min(rows.length - 1, b); i++)
+      if (lineOf(i).includes(query)) hits.push(i)
   if (hits.length === 1) return { row: hits[0], via: "view" }
   return { row: undefined, via: hits.length ? "ambiguous" : "none" }
 }
@@ -1076,13 +1101,17 @@ let sourceMs: number | undefined
 function appSearch() {
   if (search) return search
   const t = performance.now()
-  source = createLocalSource({ count: rows.length, getText })
+  source = createLocalSource({
+    count: rows.length,
+    getText: list.chat?.getText ?? getText,
+  })
   sourceMs = Math.round(performance.now() - t)
   let countStart = 0
   search = createAppSearch({
     source,
     layer,
     scrollToRow: (i) => {
+      if (list.chat) return list.chat.scrollToRow(i)
       const view = scroller.clientHeight
       scroller.scrollTop = i * ROW - (view - ROW) / 2
     },
@@ -1164,7 +1193,7 @@ $("as-edit").addEventListener("click", () => {
         .filter((w) => !w.toLowerCase().includes(s.state.query.toLowerCase()))
         .join(" "),
   }
-  layer.update(row)
+  redrawRow(row)
   source.update(row)
   s.invalidate()
 })
@@ -1211,6 +1240,7 @@ const testPage = {
   scenario: SCENARIO,
   layer,
   rows,
+  rowsInView,
   state: () => ({
     obs: observer.obs,
     expected: scenario?.expected,

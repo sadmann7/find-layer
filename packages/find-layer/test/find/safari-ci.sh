@@ -22,7 +22,9 @@ else
 fi
 
 SECONDS=0
-node test/find/safari.ts "${ROWS:-100000}" "${SCENARIOS:-order,drawn,edges,deep,handoff}"
+scenarios="${SCENARIOS:-order,drawn,edges,deep,handoff}"
+node test/find/safari.ts "${ROWS:-100000}" "$scenarios"
 status=$?
+node test/find/safari.ts "${CHAT_ROWS:-10000}" "$scenarios" chat || status=1
 echo "scenarios took ${SECONDS} s"
 exit "$status"

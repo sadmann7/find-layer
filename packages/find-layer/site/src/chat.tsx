@@ -22,6 +22,8 @@ export interface ChatProps {
   onReady?: (layer: TextLayer) => void
   onReveal?: (row: number | undefined) => void
   onCopy?: (message: Message) => void
+  /** Hands out a function that scrolls to a row. */
+  onScroller?: (scrollTo: (index: number) => void) => void
 }
 
 const cache = new Map<string, string>()
@@ -39,7 +41,7 @@ function toHtml(text: string) {
 
 const template = document.createElement("template")
 
-function toNode(text: string) {
+export function toNode(text: string) {
   template.innerHTML = toHtml(text)
   return template.content
 }
@@ -51,6 +53,7 @@ export function Chat({
   onReady,
   onReveal,
   onCopy,
+  onScroller,
 }: ChatProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   const virtualizer = useVirtualizer({
@@ -68,6 +71,9 @@ export function Chat({
       messages[i].isMine ? "bubble message-text mine" : "bubble message-text",
     getRowId: (i) => `text-${messages[i].id}`,
     onReveal: (detail) => onReveal?.(detail.row),
+  })
+  useEffect(() => {
+    onScroller?.((i) => virtualizer.scrollToIndex(i, { align: "center" }))
   })
   useEffect(() => {
     if (layer) onReady?.(layer)

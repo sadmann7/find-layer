@@ -111,3 +111,8 @@
   background-color: rgb(255, 0, 255);
   color: #000;
 }
+
+#scroller.chat .fl-layer {
+  min-width: 0;
+  font: inherit;
+}
