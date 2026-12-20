@@ -21,7 +21,7 @@ async function open(
   extra: Partial<
     Pick<
       TextLayerOptions,
-      "count" | "columns" | "split" | "merge" | "searchable"
+      "count" | "groupSize" | "columns" | "split" | "merge" | "searchable"
     >
   > & { variable?: boolean } = {},
 ) {
@@ -149,6 +149,134 @@ for (const [name, type] of engines) {
         assert.deepEqual(totals, [45, 46, 44])
       },
     )
+
+    await context.test(
+      "updating the last row after removing its neighbor",
+      async () => {
+        await open(page, "", { variable: true, count: 2 })
+        const result = await page.evaluate(() => {
+          t.rows.splice(1, 1)
+          t.layer.remove(1)
+          t.rows[0] = ["x", "y", "z"]
+          t.layer.update(0)
+          t.options.getRowSize = () => 32
+          t.layer.measure()
+          return {
+            text: t.layer.element.textContent,
+            heights: Array.from(
+              t.layer.element.querySelectorAll<HTMLElement>(".fl-st"),
+              (el) => el.style.height,
+            ),
+            extra: !!t.layer.select(0, 3, 0, 1),
+          }
+        })
+        assert.deepEqual(result, {
+          text: "x\ty\tz",
+          heights: ["32px"],
+          extra: false,
+        })
+      },
+    )
+
+    await context.test(
+      "an empty first row stays editable on its own",
+      async () => {
+        for (const variable of [false, true]) {
+          await open(page, "", { variable, count: 2 })
+          const text = await page.evaluate(() => {
+            t.rows[0] = [""]
+            t.layer.reset()
+            t.rows.splice(1, 1)
+            t.layer.remove(1)
+            t.rows[0] = ["filled"]
+            t.layer.update(0)
+            return t.layer.element.textContent
+          })
+          assert.equal(text, "filled")
+        }
+      },
+    )
+
+    for (const variable of [false, true]) {
+      for (const split of ["view", "all"] as const) {
+        await context.test(
+          `random edits preserve rows and a live range (variable=${variable}, split=${split})`,
+          async () => {
+            await open(page, "", { variable, split, count: 300, groupSize: 10 })
+            await page.evaluate(() => {
+              const { layer, rows, scroller } = t
+              rows.length = layer.count
+              const anchor = rows[150]
+              const match = t.rangeOn("word150")
+              const seed = 17
+              let state = seed
+              function random(n: number) {
+                state = (Math.imul(state, 1664525) + 1013904223) >>> 0
+                return Math.floor((state / 2 ** 32) * n)
+              }
+              let id = rows.length
+              function row() {
+                const key = id++
+                return Array.from(
+                  { length: 1 + random(3) },
+                  (_, c) => `r${key}c${c}`,
+                )
+              }
+              for (let step = 0; step < 400; step++) {
+                const i = random(rows.length)
+                const n = 1 + random(4)
+                const op = random(5)
+                try {
+                  if (op === 0) {
+                    rows.splice(i, 0, ...Array.from({ length: n }, row))
+                    layer.insert(i, n)
+                  } else if (
+                    op === 1 &&
+                    !rows.slice(i, i + n).includes(anchor)
+                  ) {
+                    rows.splice(i, n)
+                    layer.remove(i, n)
+                  } else if (op === 2 && rows[i] !== anchor) {
+                    rows[i] = row()
+                    layer.update(i)
+                  } else if (op === 3) {
+                    scroller.scrollTop = i * 20
+                    layer.sync()
+                  } else {
+                    const c = random(rows[i].length)
+                    const value = rows[i][c]
+                    if (
+                      layer.select(i, c, 0, value.length)?.toString() !== value
+                    )
+                      throw new Error(`wrong cell ${c}`)
+                  }
+                  const groups = layer.element.querySelectorAll(
+                    ".fl-group:not(.fl-ruler)",
+                  )
+                  let index = 0
+                  for (const group of groups) {
+                    for (const line of group.textContent.split("\n")) {
+                      if (line !== rows[index]?.join("\t"))
+                        throw new Error(
+                          `row ${index}: ${line} instead of ${rows[index]}`,
+                        )
+                      index++
+                    }
+                  }
+                  if (index !== rows.length || match.toString() !== "word150")
+                    throw new Error(`${index} rows, match "${match}"`)
+                } catch (error) {
+                  throw new Error(
+                    `seed ${seed}, step ${step}, op ${op}, row ${i}: ${error}`,
+                    { cause: error },
+                  )
+                }
+              }
+            })
+          },
+        )
+      }
+    }
 
     await context.test(
       "dropping cells removes their tabs without moving nearby matches",
