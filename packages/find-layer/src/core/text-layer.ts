@@ -157,6 +157,7 @@ export const textLayerCss = `
 .fl-layer{position:absolute;top:0;left:0;right:0;z-index:1;contain:strict;pointer-events:none}
 .fl-group{position:absolute;left:var(--fl-left,0);right:calc(-1*var(--fl-left,0px));contain:size layout paint;white-space:pre;tab-size:0;-moz-tab-size:0}
 .fl-group[aria-hidden=true]:not(.fl-ruler){color:transparent;content-visibility:auto}
+.fl-layer [hidden]>.fl-group{position:static;text-wrap:nowrap}
 .fl-sp{display:inline}
 .fl-st{display:inline-block;width:0;vertical-align:middle}
 .fl-ruler{display:grid!important;visibility:hidden;height:0;top:0;left:0;right:0}
