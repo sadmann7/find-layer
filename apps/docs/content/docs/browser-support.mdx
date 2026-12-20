@@ -18,7 +18,7 @@ Before creating a layer, `supportsUntilFound()` from `find-layer` checks for
 the `beforematch` event. Browsers with this event can reveal groups marked
 `hidden="until-found"` when Find reaches a match.
 
-| Browser         | Until found    | Scrolling                                        |
+| Browser         | `beforematch`  | Scrolling                                        |
 | --------------- | -------------- | ------------------------------------------------ |
 | Chrome and Edge | 102 and later  | The browser scrolls to the match.                |
 | Firefox         | 139 and later  | The layer helps before Firefox 148.              |
@@ -26,14 +26,16 @@ the `beforematch` event. Browsers with this event can reveal groups marked
 
 ## Older browsers
 
-In older Chromium and Firefox, Find can still reach every row in a fixed-height
-list with **one searchable column**. This requires `content-visibility: auto`.
-The layer keeps offscreen text in place and hides it from screen readers.
-The browser scrolls to the match without firing `onReveal`.
+With `content-visibility: auto`, older Chromium and Firefox can search
+every row in a fixed-height list with **one searchable column**.
+In that case, `layer.reachesHiddenRows` is `true`. The layer keeps
+offscreen text in place and hides it from screen readers. The browser
+scrolls to the match without firing `onReveal`.
 
-For older Safari, multiple searchable columns or variable row heights, use
-[app search](/docs/app-search). Find can miss the highlight when the layer
-splits a row into cells after scrolling to it.
+When `layer.reachesHiddenRows` is `false`, offer [app search](/docs/app-search).
+This includes older Safari and lists with multiple searchable columns or
+variable row heights in browsers without `beforematch`. Find can lose the
+highlight when the layer splits a row into cells after scrolling to it.
 
 **Checked** with native Find in Chromium 100 and Firefox 135 on Linux at
 10,000 and 100,000 rows. Both stepped through three matches and wrapped to
