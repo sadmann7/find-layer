@@ -1361,6 +1361,62 @@ for (const [name, type] of engines) {
     )
 
     await context.test(
+      "a match stays in view in a row taller than the list",
+      { skip: name === "webkit" },
+      async () => {
+        await open(page)
+        const offsets = await page.evaluate(async () => {
+          t.layer.destroy()
+          const style = document.createElement("style")
+          style.textContent =
+            ".fl-group { white-space: pre-wrap; line-height: 20px !important }"
+          document.head.append(style)
+          const size = 900
+          const text = "filler ".repeat(400)
+          document.getElementById("track")!.style.height = `${100 * size}px`
+          t.layer = window.lib.createTextLayer({
+            ...t.options,
+            count: 100,
+            groupSize: 1,
+            columns: undefined,
+            rowHeight: undefined,
+            getRowStart: (i) => i * size,
+            getRowSize: () => size,
+            getText: (i) => `start${i} ${text} end${i}`,
+          })
+          const offsets = []
+          for (const word of ["start40", "end60"]) {
+            const range = t.rangeOn(word)
+            const group =
+              range.startContainer.parentElement!.closest("[hidden]")!
+            const selection = getSelection()!
+            selection.removeAllRanges()
+            selection.addRange(range)
+            group.dispatchEvent(new Event("beforematch", { bubbles: true }))
+            group.removeAttribute("hidden")
+            const view = t.scroller.getBoundingClientRect()
+            const middle = () => {
+              const box = selection.getRangeAt(0).getBoundingClientRect()
+              return Math.abs(
+                (box.top + box.bottom) / 2 - view.top - view.height / 2,
+              )
+            }
+            t.scroller.scrollTop +=
+              selection.getRangeAt(0).getBoundingClientRect().top -
+              view.top -
+              view.height / 2
+            await t.frame()
+            await t.frame()
+            offsets.push(middle())
+          }
+          style.remove()
+          return offsets
+        })
+        for (const offset of offsets) assert.ok(offset < 100, `${offset}`)
+      },
+    )
+
+    await context.test(
       "WebKit path keeps the original match through dispatch and measures after reveal",
       async (check) => {
         await open(page, "?apple", { merge: "eager" })
