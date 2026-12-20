@@ -1349,12 +1349,19 @@ for (const [name, type] of engines) {
           const before = lefts()
           container.style.width = "450px"
           await t.frame()
+          const after = lefts()
+          container.style.width = "150px"
           await t.frame()
-          return { before, after: lefts(), errors }
+          const narrow = lefts()
+          container.style.width = "600px"
+          await t.frame()
+          return { before, after, narrow, wide: lefts(), errors }
         })
         assert.deepEqual(out, {
           before: [212, 412],
           after: [162, 312],
+          narrow: [62, 112],
+          wide: [212, 412],
           errors: [],
         })
       },

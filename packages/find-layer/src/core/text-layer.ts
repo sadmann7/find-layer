@@ -154,10 +154,10 @@ const sheets = new WeakMap<Document, CSSStyleSheet>()
 // hidden="until-found" is removed, until something inside it changes.
 export const textLayerCss = `
 .fl-layer{position:absolute;top:0;left:0;right:0;z-index:1;contain:strict;pointer-events:none}
-.fl-group{position:absolute;left:0;right:0;contain:size layout paint;white-space:pre;tab-size:0;-moz-tab-size:0}
+.fl-group{position:absolute;left:var(--fl-left,0);right:0;contain:size layout paint;white-space:pre;tab-size:0;-moz-tab-size:0}
 .fl-sp{display:inline}
 .fl-st{display:inline-block;width:0;vertical-align:middle}
-.fl-ruler{display:grid!important;visibility:hidden;height:0;top:0}
+.fl-ruler{display:grid!important;visibility:hidden;height:0;top:0;left:0}
 .fl-group:focus{outline:none}
 `
 
@@ -416,13 +416,12 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       const base = kids[0].offsetLeft
       edges = kids.map((k) => k.offsetLeft - base)
     }
-    // The layer moves to the first kept cell's text. A margin narrows it by as
-    // much, so it never overflows the list, and the ruler keeps the full width.
+    // The groups start at the first kept cell's text. The layer and the ruler
+    // keep the list's width, so a resize never resizes them again from here.
     const cells = kept ?? Array.from({ length: allCells }, (_, c) => c)
     const starts = cells.map((c) => (edges[Math.min(c, edges.length - 1)] ?? 0) + paddingOf(c))
     const offset = starts[0] ?? 0
-    layer.style.marginLeft = offset ? offset + "px" : ""
-    ruler.style.marginLeft = offset ? -offset + "px" : ""
+    layer.style.setProperty("--fl-left", offset ? offset + "px" : "")
     columnEdges = cellCount < 2 ? [] : starts.map((x) => x - offset)
   }
 
@@ -1226,8 +1225,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   layer.addEventListener("beforematch", onBeforeMatch)
   if (completeShown) doc.addEventListener("keydown", onFindKey, true)
   if (isWebKit) doc.addEventListener("selectionchange", onSelectionChange)
-  // readColumns() resizes the layer, but never the ruler.
-  resizeObserver?.observe(ruler)
+  resizeObserver?.observe(layer)
   if (!isWindow) resizeObserver?.observe(scrollElement as HTMLElement)
   doc.fonts?.addEventListener?.("loadingdone", onFonts)
   sync()
