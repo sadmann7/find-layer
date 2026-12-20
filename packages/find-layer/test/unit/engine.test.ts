@@ -73,6 +73,25 @@ test("inserting 150,000 rows preserves the rows on both sides", async () => {
   assert.equal((await source.at("row 5", {}, 0, signal))?.row, 150005)
 })
 
+test("a removal past the end keeps the last remaining row editable", async () => {
+  const rows = Array<string>(10).fill("hit")
+  const source = createLocalSource({
+    mainThread: true,
+    count: rows.length,
+    getText: (i) => rows[i],
+  })
+  const search = createAppSearch({ source, scrollToRow() {} })
+  rows.splice(8, 5)
+  source.remove(8, 5)
+  rows[7] = "miss"
+  source.update(7)
+  await search.find("hit")
+  assert.equal(search.state.total, 8)
+  assert.equal(search.state.scanned, 8)
+  assert.equal(search.state.count, 7)
+  search.destroy()
+})
+
 test("late cancels leave no IDs behind after requests finish", () => {
   const replies: EngineReply[] = []
   const receive = engine((reply) => replies.push(reply))
@@ -85,6 +104,38 @@ test("late cancels leave no IDs behind after requests finish", () => {
   assert.equal(replies.at(-1)?.type, "done")
   assert.equal(replies.at(-1)?.count, 1)
 })
+
+for (const continuous of [false, true]) {
+  test(`a count finishes on one revision through ${continuous ? "continuous edits" : "a prepend"}`, async (t) => {
+    let time = 0
+    t.mock.method(Date, "now", () => (time += 20))
+    const lines = Array<string>(40000).fill("")
+    lines[8] = lines[20008] = "hit"
+    let edits = 0
+    const result = await new Promise<EngineReply>((resolve) => {
+      const receive = engine((reply) => {
+        if (reply.type === "done") resolve(reply)
+        if (reply.type !== "progress") return
+        if (!edits || (continuous && edits < 10)) {
+          const added = edits ? ["hit"] : Array<string>(20000).fill("")
+          edits++
+          receive({ type: "splice", start: 0, removed: 0, lines: added })
+        }
+      })
+      receive({ type: "load", lines })
+      receive({ type: "count", id: 1, query: "hit" })
+    })
+    assert.equal(edits, continuous ? 2 : 1)
+    assert.deepEqual(result, {
+      id: 1,
+      type: "done",
+      count: continuous ? 3 : 2,
+      revision: 1 + edits,
+      scanned: continuous ? 60001 : 60000,
+      total: continuous ? 60001 : 60000,
+    })
+  })
+}
 
 test("cancel during the last progress event stops completion", async (t) => {
   let time = 0
@@ -132,4 +183,19 @@ test("case folding keeps match offsets accurate after length-changing characters
   const match = await source.at("needle", { matchCase: false }, 0, signal)
   assert.deepEqual(match, { row: 0, cell: 0, start: 9, end: 15 })
   assert.equal(rows[0].slice(match!.start, match!.end), "needle")
+})
+
+test("a final sigma still matches when an edit changes its chunk neighbors", async () => {
+  const rows = Array<string>(20001).fill("")
+  rows[10001] = "ΟΣ"
+  rows[20000] = "\u0130"
+  const source = createLocalSource({
+    mainThread: true,
+    count: rows.length,
+    getText: (i) => rows[i],
+  })
+  assert.equal((await source.at("ος", {}, 0, signal))?.row, 10001)
+  rows.shift()
+  source.remove(0)
+  assert.equal((await source.at("ος", {}, 0, signal))?.row, 10000)
 })

@@ -1,6 +1,6 @@
 # find-layer
 
-Make **Cmd+F** and **Ctrl+F** find rows your virtual list hasn’t rendered yet.
+Make **Cmd+F** find rows your virtual list hasn’t rendered yet.
 Your virtualizer draws the visible rows. A searchable text layer covers the full list.
 
 [Try 100,000 rows](https://find-layer.vercel.app/) · [Docs](https://find-layer.vercel.app/docs) · [Browser support](https://find-layer.vercel.app/docs/browser-support)
