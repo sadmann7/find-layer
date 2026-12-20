@@ -210,8 +210,22 @@ for (const [name, type] of engines) {
           }, row)
         const last = state.length - 1
         for (const row of [
-          5003, 5010, 7009, 7010, 7011, 7012, 7101, 7102, 7103, 9019, 9020,
-          9021, 9300, last - 2, last - 1, last,
+          5003,
+          5010,
+          7009,
+          7010,
+          7011,
+          7012,
+          7101,
+          7102,
+          7103,
+          9019,
+          9020,
+          9021,
+          9300,
+          last - 2,
+          last - 1,
+          last,
         ]) {
           const got = await read(row)
           assert.equal(got.line, got.expected, `row ${row}`)

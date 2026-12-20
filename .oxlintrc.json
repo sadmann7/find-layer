@@ -43,5 +43,11 @@
     "find-layer/no-low-value-comments": "error",
     "no-underscore-dangle": "off",
     "no-useless-concat": "off"
-  }
+  },
+  "overrides": [
+    {
+      "files": ["packages/find-layer/test/**"],
+      "rules": { "react/incompatible-library": "off" }
+    }
+  ]
 }

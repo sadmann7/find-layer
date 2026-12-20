@@ -1,13 +1,23 @@
-import { createTextLayer, type TextLayer, type TextLayerOptions } from "../core/text-layer"
+import {
+  createTextLayer,
+  type TextLayer,
+  type TextLayerOptions,
+} from "../core/text-layer"
 
 /** The parts of react-window 2's `ListImperativeAPI` the layer reads. */
 export interface ReactWindowListApi {
   readonly element: HTMLDivElement | null
-  scrollToRow(config: { index: number; align?: "auto" | "center" | "end" | "smart" | "start"; behavior?: "auto" | "instant" | "smooth" }): void
+  scrollToRow(config: {
+    index: number
+    align?: "auto" | "center" | "end" | "smart" | "start"
+    behavior?: "auto" | "instant" | "smooth"
+  }): void
 }
 
-export interface ReactWindowTextLayerOptions
-  extends Omit<TextLayerOptions, "container" | "scrollElement" | "rowHeight" | "getRowStart" | "getRowSize"> {
+export interface ReactWindowTextLayerOptions extends Omit<
+  TextLayerOptions,
+  "container" | "scrollElement" | "rowHeight" | "getRowStart" | "getRowSize"
+> {
   /** The `rowHeight` given to `List`: a number, or a function of the index. */
   rowHeight: number | ((index: number) => number)
 }
@@ -23,7 +33,10 @@ export interface ReactWindowTextLayer {
  * Feeds a text layer from a react-window 2 `List`. The list element is both
  * the scroller and the container, since `List` places rows inside it.
  */
-export function createReactWindowTextLayer(list: ReactWindowListApi, options: ReactWindowTextLayerOptions): ReactWindowTextLayer {
+export function createReactWindowTextLayer(
+  list: ReactWindowListApi,
+  options: ReactWindowTextLayerOptions,
+): ReactWindowTextLayer {
   const element = list.element
   if (!element) throw new Error("find-layer: the list isn't mounted yet")
   const { rowHeight } = options
@@ -42,8 +55,14 @@ export function createReactWindowTextLayer(list: ReactWindowListApi, options: Re
     scrollElement: element,
     rowHeight: typeof rowHeight === "number" ? rowHeight : undefined,
     getRowStart: typeof rowHeight === "number" ? undefined : (i) => starts![i],
-    getRowSize: typeof rowHeight === "number" ? undefined : (i) => starts![i + 1] - starts![i],
-    scrollToRow: options.scrollToRow ?? ((index) => list.scrollToRow({ index, align: "center", behavior: "instant" })),
+    getRowSize:
+      typeof rowHeight === "number"
+        ? undefined
+        : (i) => starts![i + 1] - starts![i],
+    scrollToRow:
+      options.scrollToRow ??
+      ((index) =>
+        list.scrollToRow({ index, align: "center", behavior: "instant" })),
   })
 
   return {

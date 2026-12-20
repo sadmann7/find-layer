@@ -14,15 +14,34 @@ export function List() {
     getScrollElement: () => scrollRef.current,
     estimateSize: () => 28,
   })
-  const layer = useTanstackTextLayer(virtualizer, { containerRef, getText: (i) => items[i].text, rowHeight: 28 })
+  const layer = useTanstackTextLayer(virtualizer, {
+    containerRef,
+    getText: (i) => items[i].text,
+    rowHeight: 28,
+  })
   const inner = containerRef.current
-  if (inner) createTanstackTextLayer(virtualizer, { container: inner, getText: (i) => items[i].text }).destroy()
-  return layer ? null : <div ref={scrollRef}><div ref={containerRef} /></div>
+  if (inner)
+    createTanstackTextLayer(virtualizer, {
+      container: inner,
+      getText: (i) => items[i].text,
+    }).destroy()
+  return layer ? null : (
+    <div ref={scrollRef}>
+      <div ref={containerRef} />
+    </div>
+  )
 }
 
 export function WindowList() {
   const containerRef = useRef<HTMLDivElement>(null)
-  const virtualizer = useWindowVirtualizer({ count: items.length, estimateSize: () => 28 })
-  useTanstackTextLayer(virtualizer, { containerRef, getText: (i) => [items[i].id, items[i].text], columns: "120px 1fr" })
+  const virtualizer = useWindowVirtualizer({
+    count: items.length,
+    estimateSize: () => 28,
+  })
+  useTanstackTextLayer(virtualizer, {
+    containerRef,
+    getText: (i) => [items[i].id, items[i].text],
+    columns: "120px 1fr",
+  })
   return <div ref={containerRef} />
 }

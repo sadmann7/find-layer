@@ -1,79 +1,183 @@
 <!doctype html>
 <html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Plain virtual list (no find support)</title>
-<style>
-  :root { color-scheme: light; --row: 28px; --font: 13px; }
-  body { margin: 0; padding: 12px 16px; font: 14px/1.4 system-ui, sans-serif; background: #fff; color: #111; }
-  h1 { font-size: 16px; margin: 0 0 6px; }
-  .note { color: #555; margin: 0 0 8px; max-width: 90ch; }
-  #scroller { position: relative; height: 560px; width: 760px; overflow: auto; border: 1px solid #bbb; overflow-anchor: none; }
-  #track { position: relative; }
-  .d { position: absolute; left: 0; right: 0; height: var(--row); box-sizing: border-box; border-bottom: 1px solid #e8e8e8; display: grid; grid-template-columns: 130px 90px minmax(0, 1fr); padding-left: 22px; font: var(--font)/var(--row) ui-monospace, Menlo, monospace; white-space: pre; }
-  .d.odd { background: #f6f7f9; }
-  .d::before { content: ""; position: absolute; left: 7px; top: calc(50% - 4px); width: 8px; height: 8px; border-radius: 50%; background: var(--dot); }
-</style>
-</head>
-<body>
-<h1>Plain virtual list</h1>
-<p class="note">Rows are drawn only while on screen, with their text inside them, and nothing else. Find in page sees only the drawn rows. The baseline for cost.</p>
-<div id="scroller"><div id="track"></div></div>
-<script type="module">
-import { makeRows } from "./lib/data.js"
-import { installProbe } from "./lib/probe.js"
-const params = new URLSearchParams(location.search)
-const N = +(params.get("n") || 100000)
-const ROW = +(params.get("row") || 28)
-const OVERSCAN = 6
-if (ROW < 20) document.documentElement.style.setProperty("--font", Math.max(9, ROW - 5) + "px")
-document.documentElement.style.setProperty("--row", ROW + "px")
-const scroller = document.getElementById("scroller")
-const track = document.getElementById("track")
-const timings = {}
-let t = performance.now()
-const rows = makeRows(N)
-timings.dataMs = Math.round(performance.now() - t)
-t = performance.now()
-track.style.height = rows.length * ROW + "px"
-const DOTS = ["#3b82f6", "#10b981", "#f59e0b", "#ef4444", "#8b5cf6", "#14b8a6", "#64748b", "#ec4899"]
-const pool = []
-const drawn = new Map()
-let window0 = [0, -1]
-function render() {
-  const top = scroller.scrollTop
-  const h = scroller.clientHeight
-  const a = Math.max(0, Math.floor(top / ROW) - OVERSCAN)
-  const b = Math.min(rows.length - 1, Math.ceil((top + h) / ROW) + OVERSCAN)
-  window0 = [a, b]
-  for (const [i, el] of drawn) if (i < a || i > b) { drawn.delete(i); pool.push(el); el.hidden = true }
-  for (let i = a; i <= b; i++) {
-    if (drawn.has(i)) continue
-    let el = pool.pop()
-    if (!el) {
-      el = track.appendChild(document.createElement("div"))
-      el.className = "d"
-      el.append(document.createElement("span"), document.createElement("span"), document.createElement("span"))
-    }
-    el.hidden = false
-    el.style.top = i * ROW + "px"
-    el.dataset.row = i
-    el.classList.toggle("odd", i % 2 === 1)
-    el.style.setProperty("--dot", DOTS[i % DOTS.length])
-    const r = rows[i]
-    el.children[0].textContent = r.id
-    el.children[1].textContent = r.customer
-    el.children[2].textContent = r.note
-    drawn.set(i, el)
-  }
-}
-scroller.addEventListener("scroll", render, { passive: true })
-render()
-timings.buildMs = Math.round(performance.now() - t)
-installProbe({ scroller, label: "plain", drawnRange: () => window0.join("-"), foundRow: () => Math.floor((scroller.scrollTop + scroller.clientHeight / 2) / ROW) })
-window.__page = { get N() { return rows.length }, rows, timings, editRow(i, note) { rows[i] = { ...rows[i], note }; render() } }
-requestAnimationFrame(() => requestAnimationFrame(() => { timings.firstFrameMs = Math.round(performance.now()); document.documentElement.dataset.ready = "1" }))
-</script>
-</body>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Plain virtual list (no find support)</title>
+    <style>
+      :root {
+        color-scheme: light;
+        --row: 28px;
+        --font: 13px;
+      }
+      body {
+        margin: 0;
+        padding: 12px 16px;
+        font:
+          14px/1.4 system-ui,
+          sans-serif;
+        background: #fff;
+        color: #111;
+      }
+      h1 {
+        font-size: 16px;
+        margin: 0 0 6px;
+      }
+      .note {
+        color: #555;
+        margin: 0 0 8px;
+        max-width: 90ch;
+      }
+      #scroller {
+        position: relative;
+        height: 560px;
+        width: 760px;
+        overflow: auto;
+        border: 1px solid #bbb;
+        overflow-anchor: none;
+      }
+      #track {
+        position: relative;
+      }
+      .d {
+        position: absolute;
+        left: 0;
+        right: 0;
+        height: var(--row);
+        box-sizing: border-box;
+        border-bottom: 1px solid #e8e8e8;
+        display: grid;
+        grid-template-columns: 130px 90px minmax(0, 1fr);
+        padding-left: 22px;
+        font:
+          var(--font)/var(--row) ui-monospace,
+          Menlo,
+          monospace;
+        white-space: pre;
+      }
+      .d.odd {
+        background: #f6f7f9;
+      }
+      .d::before {
+        content: "";
+        position: absolute;
+        left: 7px;
+        top: calc(50% - 4px);
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: var(--dot);
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Plain virtual list</h1>
+    <p class="note">
+      Rows are drawn only while on screen, with their text inside them, and
+      nothing else. Find in page sees only the drawn rows. The baseline for
+      cost.
+    </p>
+    <div id="scroller"><div id="track"></div></div>
+    <script type="module">
+      import { makeRows } from "./lib/data.js"
+      import { installProbe } from "./lib/probe.js"
+      const params = new URLSearchParams(location.search)
+      const N = +(params.get("n") || 100000)
+      const ROW = +(params.get("row") || 28)
+      const OVERSCAN = 6
+      if (ROW < 20)
+        document.documentElement.style.setProperty(
+          "--font",
+          Math.max(9, ROW - 5) + "px",
+        )
+      document.documentElement.style.setProperty("--row", ROW + "px")
+      const scroller = document.getElementById("scroller")
+      const track = document.getElementById("track")
+      const timings = {}
+      let t = performance.now()
+      const rows = makeRows(N)
+      timings.dataMs = Math.round(performance.now() - t)
+      t = performance.now()
+      track.style.height = rows.length * ROW + "px"
+      const DOTS = [
+        "#3b82f6",
+        "#10b981",
+        "#f59e0b",
+        "#ef4444",
+        "#8b5cf6",
+        "#14b8a6",
+        "#64748b",
+        "#ec4899",
+      ]
+      const pool = []
+      const drawn = new Map()
+      let window0 = [0, -1]
+      function render() {
+        const top = scroller.scrollTop
+        const h = scroller.clientHeight
+        const a = Math.max(0, Math.floor(top / ROW) - OVERSCAN)
+        const b = Math.min(
+          rows.length - 1,
+          Math.ceil((top + h) / ROW) + OVERSCAN,
+        )
+        window0 = [a, b]
+        for (const [i, el] of drawn)
+          if (i < a || i > b) {
+            drawn.delete(i)
+            pool.push(el)
+            el.hidden = true
+          }
+        for (let i = a; i <= b; i++) {
+          if (drawn.has(i)) continue
+          let el = pool.pop()
+          if (!el) {
+            el = track.appendChild(document.createElement("div"))
+            el.className = "d"
+            el.append(
+              document.createElement("span"),
+              document.createElement("span"),
+              document.createElement("span"),
+            )
+          }
+          el.hidden = false
+          el.style.top = i * ROW + "px"
+          el.dataset.row = i
+          el.classList.toggle("odd", i % 2 === 1)
+          el.style.setProperty("--dot", DOTS[i % DOTS.length])
+          const r = rows[i]
+          el.children[0].textContent = r.id
+          el.children[1].textContent = r.customer
+          el.children[2].textContent = r.note
+          drawn.set(i, el)
+        }
+      }
+      scroller.addEventListener("scroll", render, { passive: true })
+      render()
+      timings.buildMs = Math.round(performance.now() - t)
+      installProbe({
+        scroller,
+        label: "plain",
+        drawnRange: () => window0.join("-"),
+        foundRow: () =>
+          Math.floor((scroller.scrollTop + scroller.clientHeight / 2) / ROW),
+      })
+      window.__page = {
+        get N() {
+          return rows.length
+        },
+        rows,
+        timings,
+        editRow(i, note) {
+          rows[i] = { ...rows[i], note }
+          render()
+        },
+      }
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => {
+          timings.firstFrameMs = Math.round(performance.now())
+          document.documentElement.dataset.ready = "1"
+        }),
+      )
+    </script>
+  </body>
 </html>
