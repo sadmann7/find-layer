@@ -29,7 +29,7 @@ function createLayer(source: Source) {
   const layer = writable<TextLayer | null>(null)
   onMount(() => {
     const binding = bindLayer(source, layer.set)
-    const unsubscribe = toStore(source.count).subscribe(binding.sync)
+    const unsubscribe = toStore(binding.read).subscribe(binding.sync)
     return () => {
       unsubscribe()
       binding.destroy()

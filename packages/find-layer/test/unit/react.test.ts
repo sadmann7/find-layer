@@ -72,7 +72,15 @@ for (const [name, type] of engines) {
           })
           assert.equal(commits, 1)
           await page.getByRole("button", { name: "Mount list" }).click()
+          const first = await page.waitForSelector(".fl-layer", {
+            timeout: 3000,
+          })
+          await page.getByRole("button", { name: "Replace list" }).click()
           await page.waitForSelector(".fl-layer", { timeout: 3000 })
+          assert.equal(
+            await first.evaluate((el) => el.parentNode === null),
+            true,
+          )
           assert.deepEqual(await page.locator(".fl-layer").allTextContents(), [
             "ready",
           ])

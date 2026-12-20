@@ -14,7 +14,8 @@ pnpm add find-layer virtua
 ```
 
 Call the binding in the component script. It returns a readable store that
-starts at `null`. The layer mounts once and is removed on unmount.
+starts at `null`. When the container or scroll element changes, the store
+provides a new layer. Svelte removes the layer on unmount.
 
 ## TanStack Virtual
 

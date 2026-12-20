@@ -15,8 +15,9 @@ pnpm add find-layer @tanstack/solid-virtual
 pnpm add find-layer virtua @solidjs/web
 ```
 
-The accessor returns `null` until the refs are ready. The primitive creates
-one layer and destroys it when the component is disposed.
+The accessor returns `null` until the refs are ready. For elements that can
+change, use signal getters for the container and scroll element. The primitive
+replaces the layer when either changes and destroys it on disposal.
 
 ## TanStack Virtual
 
