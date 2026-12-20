@@ -3,7 +3,7 @@ import { compile } from "svelte/compiler"
 import fs from "node:fs/promises"
 import { packageDir } from "./package.ts"
 
-const svelte: Plugin = {
+export const svelte: Plugin = {
   name: "svelte",
   setup(builder) {
     builder.onLoad({ filter: /\.svelte$/ }, async ({ path: filename }) => {

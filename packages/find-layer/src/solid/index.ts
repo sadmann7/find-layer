@@ -30,12 +30,12 @@ function createLayer(source: Source) {
   const binding = bindLayer(source, setLayer)
   const { createEffect } = Solid
   // Solid 2 separates the tracked read from the untracked effect.
-  if ("onSettled" in Solid) createEffect(source.count, binding.sync)
+  if ("onSettled" in Solid) createEffect(binding.read, binding.sync)
   else {
     const effect = createEffect as unknown as (fn: () => void) => void
     effect(() => {
-      const count = source.count()
-      Solid.untrack(() => binding.sync(count))
+      const next = binding.read()
+      Solid.untrack(() => binding.sync(next))
     })
   }
   Solid.onCleanup(binding.destroy)

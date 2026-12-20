@@ -14,7 +14,8 @@ pnpm add find-layer virtua
 ```
 
 Call the binding in a component field initializer or constructor. It returns
-a read-only signal that starts at `null`. The layer mounts once after render.
+a read-only signal that starts at `null`. The layer mounts after render and
+is replaced when the container or scroll element changes.
 `DestroyRef` removes it when Angular destroys the component.
 
 ## TanStack Virtual

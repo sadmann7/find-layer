@@ -14,7 +14,8 @@ pnpm add find-layer virtua
 ```
 
 Each composable returns a shallow ref. Its value is `null` until the elements
-are ready. The component owns one layer and removes it on unmount.
+are ready. Replacing the container or scroll element creates a new layer.
+Read the current layer from the ref. Vue removes it on unmount.
 
 ## TanStack Virtual
 

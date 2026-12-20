@@ -50,12 +50,16 @@ interface Handle {
 
 export interface Source {
   count(): number
+  container: Getter<HTMLElement>
+  scrollElement: Getter<Element | Window>
   mount(): Handle | undefined
 }
 
 export function textSource(options: LayerOptions): Source {
   return {
     count: options.count,
+    container: options.container,
+    scrollElement: options.scrollElement,
     mount() {
       const container = options.container()
       const scrollElement = options.scrollElement()
@@ -76,15 +80,28 @@ export function tanstackSource(
   virtualizer: () => TanstackVirtualizer,
   options: TanstackOptions,
 ): Source {
+  function scrollElement() {
+    if (options.scrollElement) return options.scrollElement
+    const instance = virtualizer()
+    const config = instance.options as {
+      getScrollElement?: Getter<HTMLElement | Window>
+    }
+    return config.getScrollElement
+      ? config.getScrollElement()
+      : (instance.scrollElement as HTMLElement | Window | null)
+  }
   return {
     count: () => virtualizer().options.count,
+    container: options.container,
+    scrollElement,
     mount() {
       const container = options.container()
       const instance = virtualizer()
-      if (!container || !(options.scrollElement ?? instance.scrollElement))
-        return
+      const scroller = scrollElement()
+      if (!container || !scroller) return
       const handle = createTanstackTextLayer(instance, {
         ...options,
+        scrollElement: scroller,
         container,
         getText: (i) => options.getText(i),
       })
@@ -107,6 +124,8 @@ export function tanstackSource(
 export function virtuaSource(options: VirtuaOptions): Source {
   return {
     count: options.count,
+    container: options.container,
+    scrollElement: options.scrollElement,
     mount() {
       const handle = options.handle()
       const container = options.container()
@@ -128,21 +147,45 @@ export function bindLayer(
   publish: (layer: TextLayer | null) => void,
 ) {
   let handle: Handle | undefined
-  let previousCount: number | undefined
+  let previous: ReturnType<typeof read> | undefined
   let frame = 0
 
-  function sync(count: number) {
-    if (handle && count === previousCount) return
-    previousCount = count
+  function read() {
+    return {
+      count: source.count(),
+      container: source.container(),
+      scrollElement: source.scrollElement(),
+    }
+  }
+
+  function sync(next: ReturnType<typeof read>) {
+    if (
+      handle &&
+      (next.container !== previous?.container ||
+        next.scrollElement !== previous?.scrollElement)
+    ) {
+      handle.destroy()
+      handle = undefined
+      publish(null)
+    }
+    const { count } = next
+    if (handle && count === previous?.count) return
+    previous = next
     if (!handle) {
       handle = source.mount()
-      if (handle) publish(handle.layer)
-      // Virtualizers can fill their scroll element a frame after mount.
-      else if (!frame)
+      if (handle) {
+        // Solid can assign plain DOM refs between the tracked read and mount.
+        previous = read()
+        if (frame) cancelAnimationFrame(frame)
+        frame = 0
+        publish(handle.layer)
+      } else if (!frame) {
+        // Virtualizers can fill their scroll element a frame after mount.
         frame = requestAnimationFrame(() => {
           frame = 0
-          sync(source.count())
+          sync(read())
         })
+      }
       return
     }
     // A middle edit can update the layer count before the virtualizer measures the new rows.
@@ -156,5 +199,5 @@ export function bindLayer(
     publish(null)
   }
 
-  return { sync, destroy }
+  return { read, sync, destroy }
 }

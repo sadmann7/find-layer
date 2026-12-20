@@ -16,7 +16,8 @@ framework renders on the server.
 | [useReactWindowTextLayer](/docs/react-window)  | A react-window 2 list       |
 
 Each hook returns `null` until the refs are ready, then a [text layer](/docs/core).
-The hook removes the layer on unmount.
+The hook keeps the layer across renders, replaces it when the container or
+scroll element changes, and removes it on unmount.
 
 ## Connect a custom list
 
