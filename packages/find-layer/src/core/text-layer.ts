@@ -265,6 +265,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   const rowHeight = options.rowHeight ?? 24
   const reaches = supportsUntilFound()
   const isWebKit = reaches && win.navigator.vendor === "Apple Computer, Inc."
+  const root = isWebKit ? container.getRootNode() : undefined
+  const shadow = root && root instanceof win.ShadowRoot ? root : undefined
   // iPadOS reports a Mac user agent, so touch points tell iOS Safari apart.
   const isIOS = isWebKit && win.navigator.maxTouchPoints > 0
   let count = options.count
@@ -825,8 +827,10 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
 
   function rowOfSelection(): number | undefined {
     const sel = doc.getSelection()
-    if (!sel || !sel.rangeCount || !sel.anchorNode || !layer.contains(sel.anchorNode)) return undefined
-    const range = sel.getRangeAt(0)
+    if (!sel || !sel.rangeCount) return undefined
+    // WebKit retargets both endpoints to the host's parent in a shadow tree.
+    const range = shadow ? sel.getComposedRanges({ shadowRoots: [shadow] })[0] : sel.getRangeAt(0)
+    if (!range || !layer.contains(range.startContainer)) return undefined
     return rowOf(range.startContainer, range.startOffset)
   }
 
@@ -1155,7 +1159,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     range.setEnd(target.node, Math.min(target.end, target.start + end))
     const sel = doc.getSelection()
     sel?.removeAllRanges()
-    sel?.addRange(range)
+    if (shadow) sel?.setBaseAndExtent(target.node, range.startOffset, target.node, range.endOffset)
+    else sel?.addRange(range)
     return range
   }
 
