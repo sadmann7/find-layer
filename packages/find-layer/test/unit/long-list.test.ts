@@ -25,7 +25,7 @@ async function open(
   await page.goto(`${base}test/unit/fixture.html`)
   await page.waitForFunction(() => window.ready)
   await page.evaluate(
-    ({ cells = 3, variable, isSelectable, count = 12000, ...extra }) => {
+    ({ cells = 3, variable, isSelectable, count = 22000, ...extra }) => {
       const rows = Array.from({ length: count }, (_, i) =>
         [`ID-${i}`, `name${i % 7}`, `note ${i} word${i}`].slice(0, cells),
       )
@@ -254,27 +254,27 @@ for (const [name, type] of engines) {
     )
 
     await context.test(
-      "lists under 10,000 rows keep their tabs, and grow into lighter blocks",
+      "lists under 20,000 rows keep their tabs, and grow into lighter blocks",
       async () => {
-        await open(page, { count: 9960 })
+        await open(page, { count: 19960 })
         const state = await page.evaluate(async () => {
           const { rows, layer } = t
           const light = () => layer.element.querySelectorAll(".fl-light").length
           const before = light()
-          for (let i = 9960; i < 10200; i++)
+          for (let i = 19960; i < 20200; i++)
             rows.push([`ID-${i}`, `name${i % 7}`, `note ${i} word${i}`])
           layer.setCount(rows.length)
           const after = light()
-          t.scroller.scrollTop = 10100 * 20
+          t.scroller.scrollTop = 20100 * 20
           await t.frame()
-          const range = layer.select(10120, 2, 0, 4)!
+          const range = layer.select(20120, 2, 0, 4)!
           return {
             before,
             after,
             text: range.toString(),
             row: layer.rowOfSelection(),
             block: range.startContainer.parentElement!.textContent.includes(
-              "ID-10120\tname5\tnote 10120 word10120\nID-10121",
+              "ID-20120\tname2\tnote 20120 word20120\nID-20121",
             ),
           }
         })
@@ -282,7 +282,7 @@ for (const [name, type] of engines) {
         assert.equal(state.after, isBlink ? 4 : 0)
         assert.deepEqual(
           [state.text, state.row, state.block],
-          ["note", 10120, true],
+          ["note", 20120, true],
         )
       },
     )
