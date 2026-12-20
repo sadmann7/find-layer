@@ -206,9 +206,12 @@ export function Comparison() {
           ))}
         </TabsList>
         {examples.map((example) => (
-          <TabsContent key={example.name} value={example.name} tabIndex={-1}>
-            <Demo example={example} />
-          </TabsContent>
+          // WebKit restyles every message when its panel becomes the last child.
+          <div key={example.name} className="contents">
+            <TabsContent value={example.name} tabIndex={-1}>
+              <Demo example={example} />
+            </TabsContent>
+          </div>
         ))}
       </Tabs>
     </section>
@@ -354,7 +357,9 @@ function ExampleList({
         data-layer={hasLayer || undefined}
         data-plain={!hasLayer || undefined}
       >
-        <div className="track" />
+        <div className="track">
+          <div className="rows" />
+        </div>
       </div>
       <div className="range" aria-hidden="true" />
     </section>

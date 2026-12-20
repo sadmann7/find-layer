@@ -191,6 +191,7 @@ export const textLayerCss = `
 .fl-flow>.fl-group[hidden]{display:block!important}
 .fl-group[aria-hidden=true]:not(.fl-ruler){color:transparent;content-visibility:auto}
 .fl-layer [hidden]>.fl-group{position:static;text-wrap:nowrap}
+.fl-group[hidden]{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 .fl-sp{display:inline}
 .fl-st{display:inline-block;width:0;vertical-align:middle}
 .fl-ruler{display:grid!important;visibility:hidden;height:0;top:0;left:0;right:0}
@@ -474,14 +475,9 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       hiddenValue = render ? "true" : ""
     }
     // Wrapping rows need separate boxes. A hidden parent lets the browser skip
-    // their layout together. WebKit scrolls before it reveals a match.
+    // their layout together.
     nestGroups =
-      groupSize === 1 &&
-      allCells === 1 &&
-      !fixed &&
-      !cutAll &&
-      reaches &&
-      !isWebKit
+      groupSize === 1 && allCells === 1 && !fixed && !cutAll && reaches
     groupTemplate = doc.createElement("div")
     groupTemplate.className = "fl-group"
     groupTemplate.setAttribute(hiddenAttribute, hiddenValue)
@@ -1149,12 +1145,25 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     return top >= view.top && top + rowSize(i) <= view.top + view.height
   }
 
+  function scrollBy(delta: number) {
+    if (isWindow) win.scrollBy(0, delta)
+    else (scrollElement as HTMLElement).scrollTop += delta
+  }
+
   function scrollToRow(i: number) {
     if (options.scrollToRow) return options.scrollToRow(i)
     const view = viewport()
-    const delta = rowStart(i) - (view.height - rowSize(i)) / 2 - view.top
-    if (isWindow) win.scrollBy(0, delta)
-    else (scrollElement as HTMLElement).scrollTop += delta
+    scrollBy(rowStart(i) - (view.height - rowSize(i)) / 2 - view.top)
+  }
+
+  // Centering a row taller than the view can push its match out of view.
+  function showMatchInTallRow() {
+    const box = doc.getSelection()!.getRangeAt(0).getBoundingClientRect()
+    const el = scrollElement as HTMLElement
+    const top = isWindow ? 0 : el.getBoundingClientRect().top + el.clientTop
+    const { height } = viewport()
+    if (box.top < top || box.bottom > top + height)
+      scrollBy((box.top + box.bottom - height) / 2 - top)
   }
 
   function selectedMatch(g: Group): number | undefined {
@@ -1175,7 +1184,9 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     const row = selectedMatch(g)
     if (row === undefined) return
     pendingMatch = undefined
-    if (!rowInView(row)) scrollToRow(row)
+    // WebKit can get here before its rows are cut, so the word's place isn't final.
+    if (!isWebKit && rowSize(row) > viewport().height) showMatchInTallRow()
+    else if (!rowInView(row)) scrollToRow(row)
   }
 
   function onSelectionChange() {
