@@ -65,12 +65,20 @@ const bridge = `<script>
 
 let nav = 0
 let rpcId = 0
+let navStats = { html: 0, polls: 0, lastPollAt: 0 }
 const waiting: http.ServerResponse[] = []
 const queue: { id: number; expr: string; nav: number }[] = []
 const replies = new Map<
   number,
   (out: { value?: unknown; error?: string }) => void
 >()
+
+function formatStats() {
+  const age = navStats.lastPollAt
+    ? `${Date.now() - navStats.lastPollAt} ms ago`
+    : "never"
+  return `html=${navStats.html}, polls=${navStats.polls} (last ${age})`
+}
 
 function deliver() {
   for (const res of waiting) {
@@ -88,7 +96,12 @@ function deliver() {
 const server = http.createServer((req, res) => {
   const url = new URL(req.url!, "http://x")
   if (url.pathname === "/__rpc" && req.method === "GET") {
-    Object.assign(res, { nav: Number(url.searchParams.get("nav")) })
+    const reqNav = Number(url.searchParams.get("nav"))
+    if (reqNav === nav) {
+      navStats.polls++
+      navStats.lastPollAt = Date.now()
+    }
+    Object.assign(res, { nav: reqNav })
     waiting.push(res)
     const timer = setTimeout(() => {
       const i = waiting.indexOf(res)
@@ -123,6 +136,7 @@ const server = http.createServer((req, res) => {
     res.writeHead(404).end()
     return
   }
+  if (url.pathname === "/index.html") navStats.html++
   const type = types[path.extname(file)] || "application/octet-stream"
   res.writeHead(200, { "content-type": type, "cache-control": "no-store" })
   if (type === "text/html")
@@ -146,7 +160,7 @@ async function evaluate<T>(expr: string, timeout = 30000): Promise<T> {
         ).length
         reject(
           new Error(
-            `no answer from the page in ${timeout} ms (${polls} polls from it waiting): ${expr}`,
+            `no answer from the page in ${timeout} ms (${polls} polls from it waiting; ${formatStats()}): ${expr}`,
           ),
         )
       }, timeout)
@@ -204,25 +218,36 @@ async function waitForWindow() {
   )
 }
 
-function sizeWindow() {
-  try {
-    osascript(`tell application "System Events" to tell process "Safari"
-      set position of front window to {0, 25}
-      set size of front window to {1400, 1000}
-    end tell`)
-  } catch (error) {
-    console.log("couldn't size the window:", String(error).split("\n")[0])
+async function sizeWindow() {
+  let lastError: unknown
+  for (let tries = 0; tries < 5; tries++) {
+    try {
+      osascript(
+        `tell application "System Events" to tell process "Safari"
+        set position of front window to {0, 25}
+        set size of front window to {1400, 1000}
+      end tell`,
+        2000,
+      )
+      return
+    } catch (error) {
+      lastError = error
+      await sleep(250)
+    }
   }
+  console.log("couldn't size the window:", String(lastError).split("\n")[0])
 }
 
 async function open(url: string) {
   nav++
+  navStats = { html: 0, polls: 0, lastPollAt: 0 }
   const full = url.replace(/(#|$)/, `&nav=${nav}$1`)
   if (hasTab) keys(["key:Escape", "sleep:200", "key:ctrl+w", "sleep:300"])
   execFileSync("open", ["-a", "Safari", full], { timeout: 20000 })
   await waitForWindow()
-  if (!hasTab) sizeWindow()
+  if (!hasTab) await sizeWindow()
   hasTab = true
+  const stallLimit = N <= 100000 ? 15000 : 120000
   const end = Date.now() + (N <= 100000 ? 60000 : 300000)
   let lastError: unknown
   while (Date.now() < end) {
@@ -238,10 +263,16 @@ async function open(url: string) {
     } catch (error) {
       lastError = error
     }
+    // Safari sometimes stops running the page mid-load, and only a restart recovers it.
+    if (navStats.polls > 0 && Date.now() - navStats.lastPollAt > stallLimit) {
+      throw new Error(
+        `Safari stopped polling while loading: ${full} (${formatStats()})`,
+      )
+    }
     await sleep(250)
   }
   throw new Error(
-    `the page didn't get ready: ${full} (${lastError ?? "not visible or still loading"})`,
+    `the page didn't get ready: ${full} (${lastError ?? "not visible or still loading"}; ${formatStats()})`,
   )
 }
 
