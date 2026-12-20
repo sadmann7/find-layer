@@ -52,14 +52,15 @@ jobs:
       - name: Checkout repo
         uses: actions/checkout@v7
       - uses: ./.github/setup
+        id: setup
 
       - run: pnpm format:check
 
       - run: pnpm lint
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
 
       - run: pnpm typecheck
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
 
   test:
     runs-on: ubuntu-latest
