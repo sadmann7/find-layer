@@ -50,8 +50,11 @@ export function createReactWindowTextLayer(list: ReactWindowListApi, options: Re
     layer,
     refresh(count = layer.count) {
       offsets(count)
-      if (count !== layer.count) layer.setCount(count)
-      else layer.measure()
+      if (count !== layer.count) {
+        layer.setCount(count)
+        if (typeof rowHeight === "number") return
+      }
+      layer.measure()
     },
     destroy() {
       layer.destroy()

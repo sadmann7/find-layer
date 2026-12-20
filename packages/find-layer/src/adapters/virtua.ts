@@ -37,7 +37,7 @@ export function createVirtuaTextLayer(handle: VirtuaHandle, options: VirtuaTextL
   let frame = 0
   function refresh(count?: number) {
     if (count !== undefined && count !== layer.count) layer.setCount(count)
-    else if (!fixed && !frame) {
+    if (!fixed && !frame) {
       frame = requestAnimationFrame(() => {
         frame = 0
         layer.measure()

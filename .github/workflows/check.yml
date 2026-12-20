@@ -28,12 +28,15 @@ jobs:
         with:
           fetch-depth: 2
 
-      # The docs site and Markdown can't change what the browser jobs test.
+      # The docs site, Markdown and version bumps can't change what the browser
+      # jobs test. The push to main has already run them on the release PR's code.
       - name: Check whether the browser jobs need to run
         id: changes
         run: |
           browsers=true
-          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+          if [ "$GITHUB_HEAD_REF" = changeset-release/main ]; then
+            browsers=false
+          elif [ "$GITHUB_EVENT_NAME" = pull_request ]; then
             files=$(git diff --name-only --no-renames HEAD^1 HEAD)
             echo "$files"
             if [ -n "$files" ] && ! grep -qvE '^apps/docs/|\.md$' <<< "$files"; then
@@ -95,10 +98,14 @@ jobs:
         group:
           - name: core
             lists: own shadow lit
-          - name: vue, svelte
-            lists: vue-tanstack vue-virtua svelte-tanstack svelte-virtua
-          - name: solid, angular
-            lists: solid-tanstack solid-virtua angular-tanstack angular-virtua
+          - name: vue
+            lists: vue-tanstack vue-virtua
+          - name: svelte
+            lists: svelte-tanstack svelte-virtua
+          - name: solid
+            lists: solid-tanstack solid-virtua
+          - name: angular
+            lists: angular-tanstack angular-virtua
     steps:
       - name: Checkout repo
         uses: actions/checkout@v7
