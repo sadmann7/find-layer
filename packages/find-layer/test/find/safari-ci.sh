@@ -26,5 +26,18 @@ node test/find/safari.ts "${ROWS:-100000}" "${SCENARIOS:-order,drawn,edges,deep,
 status=$?
 # Rows of different heights, so hidden rows share parents as in a long chat.
 node test/find/safari.ts "${CHAT_ROWS:-10000}" "${CHAT_SCENARIOS:-order,drawn,edges,mutate,scrollaway,deep,handoff}" own heights=1 || status=1
+core=src/core/text-layer.ts
+cp "$core" bench/tmp/core.ts
+try() {
+  echo "=== variant $1"
+  git diff --stat "$core"
+  (cd ../.. && pnpm turbo build --filter=find-layer >/dev/null 2>&1) || echo "build failed"
+  node test/find/safari.ts 10000 "$2" own heights=1
+  cp bench/tmp/core.ts "$core"
+}
+perl -0pi -e 's/!fixed && !cutAll && reaches\b/!fixed && !cutAll && reaches && !isWebKit/' "$core"
+try "layout of main" order,drawn,edges,mutate,scrollaway,deep,handoff
+perl -pi -e 's/if \(!rowInView\(row\)\) scrollToRow\(row\)/if (!rowInView(row)) scrollToRow(row - (row % ROWS_PER_PARENT))/' "$core"
+try "wrong landing" order,drawn,edges,scrollaway,deep,handoff
 echo "scenarios took ${SECONDS} s"
 exit "$status"
