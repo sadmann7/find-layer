@@ -155,7 +155,14 @@ for (const [, engine] of engines) {
               mainThread: true,
             }),
           })
-          layer.select(201, 1, 0, 5)
+          const scroller = layer.element.parentElement!
+          scroller.scrollTop = 201 * 24
+          const target = layer.select(201, 1, 0, 5)!.startContainer
+          layer.sync()
+          scroller.scrollTop = 0
+          layer.sync()
+          const kept =
+            !target.parentElement?.hasAttribute("hidden") && target.isConnected
           await search.search("value")
           const match = await search.next()
           const group = layer.element.lastElementChild!
@@ -173,6 +180,7 @@ for (const [, engine] of engines) {
           group.dispatchEvent(new Event("beforematch", { bubbles: true }))
           search.destroy()
           return {
+            kept,
             attachedRow,
             hints,
             focused,
@@ -187,6 +195,7 @@ for (const [, engine] of engines) {
           match: 202,
           row: 202,
           text: "value",
+          kept: true,
           attachedRow: 201,
         })
       },
