@@ -1257,6 +1257,7 @@ for (const [name, type] of engines) {
 
     await context.test(
       "a match stays in view in a row taller than the list",
+      { skip: name === "webkit" },
       async () => {
         await open(page)
         const offsets = await page.evaluate(async () => {

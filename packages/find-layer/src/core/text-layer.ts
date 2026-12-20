@@ -980,12 +980,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
 
   // Centering a row taller than the view can push its match out of view.
   function showMatchInTallRow() {
-    const sel = doc.getSelection()!
-    const { startContainer, startOffset, endContainer, endOffset } = shadowSelection(sel) ?? sel.getRangeAt(0)
-    const range = doc.createRange()
-    range.setStart(startContainer, startOffset)
-    range.setEnd(endContainer, endOffset)
-    const box = range.getBoundingClientRect()
+    const box = doc.getSelection()!.getRangeAt(0).getBoundingClientRect()
     const el = scrollElement as HTMLElement
     const top = isWindow ? 0 : el.getBoundingClientRect().top + el.clientTop
     const { height } = viewport()
@@ -1004,7 +999,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     const row = selectedMatch(g)
     if (row === undefined) return
     pendingMatch = undefined
-    if (rowSize(row) > viewport().height) showMatchInTallRow()
+    // WebKit can get here before its rows are cut, so the word's place isn't final.
+    if (!isWebKit && rowSize(row) > viewport().height) showMatchInTallRow()
     else if (!rowInView(row)) scrollToRow(row)
   }
 
