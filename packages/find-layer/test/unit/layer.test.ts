@@ -4,7 +4,7 @@
 import { test, before, after } from "node:test"
 import assert from "node:assert/strict"
 import path from "node:path"
-import { engines, knownIssue } from "./engines.ts"
+import { engines } from "./engines.ts"
 import type { Page } from "playwright"
 import type { TextLayerOptions } from "find-layer"
 import { serve } from "../../bench/lib.ts"
@@ -76,11 +76,6 @@ async function open(
 
 for (const [name, type] of engines) {
   test(name, async (context) => {
-    const columnsOff = knownIssue(
-      name,
-      "webkit",
-      "WebKit places the second and third cells at 119 and 246 px instead of 120 and 240",
-    )
     const browser = await type.launch()
     const page = await browser.newPage({
       viewport: { width: 800, height: 600 },
@@ -505,7 +500,6 @@ for (const [name, type] of engines) {
 
     await context.test(
       "a hidden row can regain its column spacers",
-      columnsOff,
       async () => {
         await open(page, "?apple", { merge: "never" })
         const left = await page.evaluate(() => {
@@ -633,28 +627,24 @@ for (const [name, type] of engines) {
       },
     )
 
-    await context.test(
-      "cells line up with their columns",
-      columnsOff,
-      async () => {
-        await open(page)
-        const lefts = await page.evaluate(async () => {
-          t.scroller.scrollTop = 300 * 20
-          await t.frame()
-          const base = t.layer.element.getBoundingClientRect().left
-          const out = []
-          for (const row of [300, 301, 305]) {
-            for (const word of [`ID-${row}`, `name${row % 7}`, `note ${row}`]) {
-              const r = t.rangeOn(word.replace(" ", "\\s"))
-              out.push(Math.round(r.getBoundingClientRect().left - base))
-            }
+    await context.test("cells line up with their columns", async () => {
+      await open(page)
+      const lefts = await page.evaluate(async () => {
+        t.scroller.scrollTop = 300 * 20
+        await t.frame()
+        const base = t.layer.element.getBoundingClientRect().left
+        const out = []
+        for (const row of [300, 301, 305]) {
+          for (const word of [`ID-${row}`, `name${row % 7}`, `note ${row}`]) {
+            const r = t.rangeOn(word.replace(" ", "\\s"))
+            out.push(Math.round(r.getBoundingClientRect().left - base))
           }
-          return out
-        })
-        for (let i = 0; i < lefts.length; i += 3)
-          assert.deepEqual(lefts.slice(i, i + 3), [0, 120, 240])
-      },
-    )
+        }
+        return out
+      })
+      for (let i = 0; i < lefts.length; i += 3)
+        assert.deepEqual(lefts.slice(i, i + 3), [0, 120, 240])
+    })
 
     await context.test(
       "update replaces only the changed text and keeps a range elsewhere in the row",
@@ -940,7 +930,7 @@ for (const [name, type] of engines) {
           text: "word1234",
           backwards: true,
         })
-        await check.test("measures the note's column", columnsOff, () =>
+        await check.test("measures the note's column", () =>
           assert.equal(left, 240),
         )
       },
@@ -1121,7 +1111,6 @@ for (const [name, type] of engines) {
 
     await context.test(
       "split all: cells line up, and scrolling changes no text",
-      columnsOff,
       async () => {
         await page.goto("about:blank")
         await open(page, "", { split: "all" })
@@ -1162,29 +1151,24 @@ for (const [name, type] of engines) {
       },
     )
 
-    await context.test(
-      "split all: edits and inserts are cut too",
-      columnsOff,
-      async () => {
-        await page.goto("about:blank")
-        await open(page, "", { split: "all" })
-        const out = await page.evaluate(async () => {
-          t.rows.splice(305, 0, ["NEW-1", "fresh", "inserted row"])
-          t.layer.insert(305, 1)
-          t.scroller.scrollTop = 300 * 20
-          await t.frame()
-          const base = t.layer.element.getBoundingClientRect().left
-          return ["NEW-1", "fresh", "inserted\\srow"].map((w) =>
-            Math.round(t.rangeOn(w).getBoundingClientRect().left - base),
-          )
-        })
-        assert.deepEqual(out, [0, 120, 240])
-      },
-    )
+    await context.test("split all: edits and inserts are cut too", async () => {
+      await page.goto("about:blank")
+      await open(page, "", { split: "all" })
+      const out = await page.evaluate(async () => {
+        t.rows.splice(305, 0, ["NEW-1", "fresh", "inserted row"])
+        t.layer.insert(305, 1)
+        t.scroller.scrollTop = 300 * 20
+        await t.frame()
+        const base = t.layer.element.getBoundingClientRect().left
+        return ["NEW-1", "fresh", "inserted\\srow"].map((w) =>
+          Math.round(t.rangeOn(w).getBoundingClientRect().left - base),
+        )
+      })
+      assert.deepEqual(out, [0, 120, 240])
+    })
 
     await context.test(
       "columns line up when rows arrive after an empty start",
-      columnsOff,
       async () => {
         for (const columns of [[0, 120, 240], "120px 120px 1fr"]) {
           await page.goto("about:blank")
@@ -1210,7 +1194,6 @@ for (const [name, type] of engines) {
 
     await context.test(
       "searchable leaves cells out and keeps the rest in their columns",
-      columnsOff,
       async () => {
         for (const columns of [[0, 120, 240], "120px 120px 1fr"]) {
           await page.goto("about:blank")
@@ -1232,6 +1215,7 @@ for (const [name, type] of engines) {
               note: left("note\\s4"),
               sel,
               renamed: left("renamed"),
+              afterEdit: left("note\\s3"),
               noId: t.layer.select(3, 0, 0, 2) === undefined,
             }
           })
@@ -1243,6 +1227,7 @@ for (const [name, type] of engines) {
               note: 240,
               sel: "note",
               renamed: 120,
+              afterEdit: 240,
               noId: true,
             },
             String(columns),
