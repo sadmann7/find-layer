@@ -292,17 +292,12 @@
   inset-inline: 0;
 }
 
-[data-example="Logs"] {
-  --columns: 10ch 7ch 1fr;
-}
-
 [data-example="Logs"] .viewport {
+  --columns: 10ch 7ch 1fr;
   height: calc(var(--row) * 8);
-  white-space: pre;
 }
 
 [data-example="Chat"] .viewport {
-  --inset: calc(var(--pad) + 12px);
   height: 225px;
   font:
     14px/20px var(--font-geist-sans),
@@ -312,46 +307,35 @@
 .track > .message,
 [data-example="Chat"] .fl-group {
   position: absolute;
-  inset-inline: 0;
-  padding: 37px calc(15% + var(--inset)) 8px var(--inset);
+  inset-inline: var(--pad) calc(15% + var(--pad));
+  padding: 37px 12px 8px;
   white-space: normal;
 }
 
-.track > .message::before {
-  content: "";
-  position: absolute;
-  z-index: -1;
-  inset: 10px calc(15% + var(--pad)) 0 var(--pad);
-  border-radius: 12px 12px 12px 3px;
-  background: var(--color-fd-muted);
+/* The layer's ruler is the first child, so odd children hold the replies. */
+.track > .message[data-reply],
+[data-example="Chat"] .fl-group:nth-child(odd) {
+  inset-inline: calc(15% + var(--pad)) var(--pad);
 }
 
 .track > .message {
   isolation: isolate;
 }
 
-.track > .message::after {
+.track > .message::before {
   content: attr(data-author);
   position: absolute;
-  top: 17px;
-  left: var(--inset);
+  z-index: -1;
+  inset: 10px 0 0;
+  padding: 7px 12px;
+  border-radius: 12px 12px 12px 3px;
+  background: var(--color-fd-muted);
   font-size: 12px;
   font-weight: 600;
 }
 
-.track > .message[data-reply],
-[data-example="Chat"]
-  .fl-group:not([hidden]):nth-child(even of .fl-group:not(.fl-ruler)) {
-  padding-inline: calc(15% + var(--inset)) var(--inset);
-}
-
 .track > .message[data-reply]::before {
-  inset-inline: calc(15% + var(--pad)) var(--pad);
   border-radius: 12px 12px 3px 12px;
-}
-
-.track > .message[data-reply]::after {
-  left: calc(15% + var(--inset));
 }
 
 /* WebKit gives an unsplit group the full row height as its line height. */
@@ -369,10 +353,8 @@
   .range,
   .fields,
   .viewport {
-    --pad: 12px;
-  }
-  [data-example="Invoices"] :is(.fields, .viewport) {
     --columns: 35cqw 30cqw 1fr;
+    --pad: 12px;
   }
   [data-example="Chat"] .viewport {
     height: 245px;
@@ -391,11 +373,9 @@
     align-items: flex-start;
     flex-direction: column;
   }
-  [data-example="Invoices"] :is(.fields, .viewport) {
-    --columns: 36cqw 26cqw 1fr;
-  }
   .fields,
   .viewport {
+    --columns: 36cqw 26cqw 1fr;
     --pad: 8px;
     font-size: 12px;
   }

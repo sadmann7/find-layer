@@ -1,74 +1,98 @@
-import { createTextLayer, supportsUntilFound } from "find-layer"
+import { createTextLayer } from "find-layer"
 import type { Example } from "@/components/comparison-data"
 
 const format = new Intl.NumberFormat("en-US")
 
 export function mountList(
   viewport: HTMLElement,
-  example: Example,
-  getRow: (index: number) => string[],
+  { count, matches, rowHeight, fields, getRow }: Example,
   onMatchChange: (hasMatch: boolean) => void,
   onRevealSample?: () => void,
 ) {
   const track = viewport.firstElementChild as HTMLElement
   const range = viewport.nextElementSibling as HTMLElement
   const drawn = new Map<number, HTMLElement>()
-  const { count, matches, rowHeight } = example
-  const isVariable = rowHeight === "auto"
   const offsets = [0]
-  const messages = isVariable
-    ? Array.from({ length: count }, (_, i) => getRow(i)[1])
-    : []
-  const getRowStart = (i: number) => (isVariable ? offsets[i] : i * rowHeight)
+  const getRowStart = (i: number) => (rowHeight ? i * rowHeight : offsets[i])
   const getRowSize = (i: number) => getRowStart(i + 1) - getRowStart(i)
 
+  function rowAt(y: number) {
+    let low = 0
+    let high = count
+    while (low + 1 < high) {
+      const mid = Math.floor((low + high) / 2)
+      if (getRowStart(mid) <= y) low = mid
+      else high = mid
+    }
+    return low
+  }
+
+  function nearestRow(y: number) {
+    const row = rowAt(y)
+    return y - getRowStart(row) < getRowSize(row) / 2 ? row : row + 1
+  }
+
   function measure() {
-    if (isVariable) {
-      const heights = measureMessages(track, messages)
-      for (let i = 0; i < count; i++)
-        offsets[i + 1] = offsets[i] + heights.get(messages[i])!
+    if (!rowHeight) {
+      const heights = new Map<string, number>()
+      const probe = document.createElement("div")
+      probe.className = "message"
+      track.append(probe)
+      for (let i = 0; i < count; i++) {
+        const message = getRow(i)[1]
+        if (!heights.has(message)) {
+          probe.textContent = message
+          heights.set(message, probe.offsetHeight)
+        }
+        offsets[i + 1] = offsets[i] + heights.get(message)!
+      }
+      probe.remove()
     }
     track.style.height = `${getRowStart(count)}px`
   }
 
   measure()
-  const layer =
-    onRevealSample && supportsUntilFound()
-      ? createTextLayer({
-          container: track,
-          scrollElement: viewport,
-          count,
-          ...(isVariable
-            ? { getRowStart, getRowSize, groupSize: 1 }
-            : { rowHeight, columns: "var(--columns)", groupSize: 250 }),
-          getText: (i) => (isVariable ? messages[i] : getRow(i)),
-          ariaHidden: true,
-          onReveal({ row, groupStart, groupCount }) {
-            // Chromium reports the group without a row.
-            if (
-              matches.some((i) =>
-                row === undefined
-                  ? i >= groupStart && i < groupStart + groupCount
-                  : i === row,
-              )
+  const layer = onRevealSample
+    ? createTextLayer({
+        container: track,
+        scrollElement: viewport,
+        count,
+        ...(rowHeight
+          ? {
+              rowHeight,
+              columns: "var(--columns)",
+              groupSize: 250,
+              getText: getRow,
+            }
+          : {
+              getRowStart,
+              getRowSize,
+              groupSize: 1,
+              getText: (i) => getRow(i)[1],
+            }),
+        ariaHidden: true,
+        onReveal({ row, groupStart, groupCount }) {
+          // Chromium reports the group without a row.
+          if (
+            matches.some((index) =>
+              row === undefined
+                ? index >= groupStart && index < groupStart + groupCount
+                : index === row,
             )
-              onRevealSample()
-          },
-        })
-      : undefined
+          )
+            onRevealSample()
+        },
+      })
+    : undefined
 
   function render() {
-    const top = Math.max(0, viewport.scrollTop)
+    const top = viewport.scrollTop
     const bottom = top + viewport.clientHeight
-    const first = isVariable ? rowAt(offsets, top) : Math.floor(top / rowHeight)
+    const first = rowAt(top)
     let end = first
     while (end < count && getRowStart(end) < bottom) end++
     onMatchChange(matches.some((index) => index >= first && index < end))
-    const startRow =
-      top - getRowStart(first) > getRowSize(first) / 2 ? first + 1 : first
-    const endRow =
-      getRowStart(end) - bottom > getRowSize(end - 1) / 2 ? end - 1 : end
-    range.textContent = `Rows ${format.format(startRow + 1)}–${format.format(endRow)} of ${format.format(count)}`
+    range.textContent = `Rows ${format.format(nearestRow(top) + 1)}–${format.format(nearestRow(bottom))} of ${format.format(count)}`
     for (const [index, row] of drawn) {
       if (index >= first && index < end) continue
       row.remove()
@@ -78,15 +102,20 @@ export function mountList(
       if (drawn.has(i)) continue
       const cells = getRow(i)
       const row = document.createElement("div")
-      row.className = isVariable ? "message" : "line"
+      row.className = rowHeight ? "line" : "message"
       row.setAttribute("role", "listitem")
       row.setAttribute("aria-posinset", String(i + 1))
       row.setAttribute("aria-setsize", String(count))
-      row.style.top = getRowStart(i) + "px"
-      row.style.height = getRowSize(i) + "px"
+      row.setAttribute(
+        "aria-label",
+        cells
+          .map((text, c) => (fields ? `${fields[c]} ${text}` : text))
+          .join(", "),
+      )
+      row.style.top = `${getRowStart(i)}px`
+      row.style.height = `${getRowSize(i)}px`
       if (matches.includes(i)) row.dataset.sample = ""
-      row.setAttribute("aria-label", example.label(cells))
-      if (isVariable) {
+      if (!rowHeight) {
         row.dataset.author = cells[0]
         if (i % 2) row.dataset.reply = ""
         if (!layer) row.textContent = cells[1]
@@ -102,15 +131,12 @@ export function mountList(
     }
   }
 
-  let width = viewport.clientWidth
-  let height = viewport.clientHeight
   function onResize() {
-    if (isVariable) {
-      const first = rowAt(offsets, viewport.scrollTop)
-      const inset = viewport.scrollTop - offsets[first]
+    if (!rowHeight) {
+      const first = rowAt(viewport.scrollTop)
+      const inset = viewport.scrollTop - getRowStart(first)
       measure()
-      viewport.scrollTop =
-        offsets[first] + Math.min(inset, getRowSize(first) - 1)
+      viewport.scrollTop = getRowStart(first) + inset
       layer?.measure()
       for (const row of drawn.values()) row.remove()
       drawn.clear()
@@ -118,13 +144,7 @@ export function mountList(
     render()
   }
 
-  const observer = new ResizeObserver(() => {
-    if (width === viewport.clientWidth && height === viewport.clientHeight)
-      return
-    width = viewport.clientWidth
-    height = viewport.clientHeight
-    onResize()
-  })
+  const observer = new ResizeObserver(onResize)
   observer.observe(viewport)
   document.fonts.addEventListener("loadingdone", onResize)
   viewport.addEventListener("scroll", render, { passive: true })
@@ -136,31 +156,4 @@ export function mountList(
     layer?.destroy()
     for (const row of drawn.values()) row.remove()
   }
-}
-
-function rowAt(offsets: number[], top: number) {
-  let low = 0
-  let high = offsets.length - 1
-  while (low + 1 < high) {
-    const mid = Math.floor((low + high) / 2)
-    if (offsets[mid] <= top) low = mid
-    else high = mid
-  }
-  return low
-}
-
-function measureMessages(track: HTMLElement, messages: string[]) {
-  const probes = Array.from(new Set(messages), (message) => {
-    const probe = document.createElement("div")
-    probe.className = "message"
-    probe.style.visibility = "hidden"
-    probe.textContent = message
-    track.append(probe)
-    return { message, probe }
-  })
-  const heights = new Map(
-    probes.map(({ message, probe }) => [message, probe.offsetHeight]),
-  )
-  for (const { probe } of probes) probe.remove()
-  return heights
 }
