@@ -1,8 +1,9 @@
 import * as React from "react"
 import Link from "next/link"
-import { ArrowUpRight, ArrowRight } from "lucide-react"
+import { ArrowRight } from "lucide-react"
 import { Brand, repository } from "@/components/brand"
 import { Comparison, ThemeToggle } from "@/components/comparison"
+import { GitHubIcon } from "@/components/github-icon"
 import { InstallPrompt } from "@/components/install-prompt"
 import { InstallCommand } from "@/components/package-manager-tabs"
 import { Button } from "@/components/ui/button"
@@ -23,10 +24,20 @@ export default function Home() {
             <Brand />
           </Link>
           <Link href="/docs">Docs</Link>
-          <a href={repository} className="inline-flex items-center gap-1">
-            GitHub <ArrowUpRight size={15} aria-hidden />
-          </a>
-          <ThemeToggle />
+          <div className="flex items-center gap-1">
+            <Button
+              variant="ghost"
+              size="icon"
+              className="size-11"
+              aria-label="GitHub"
+              nativeButton={false}
+              role="link"
+              render={<a href={repository} />}
+            >
+              <GitHubIcon className="size-4.5" />
+            </Button>
+            <ThemeToggle />
+          </div>
         </nav>
       </header>
       <main id="main" className="wrap">

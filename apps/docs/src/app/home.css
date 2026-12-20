@@ -177,13 +177,12 @@
   display: none;
 }
 
-.invoices {
+.example {
   container-type: inline-size;
   border: 1px solid var(--line);
   border-radius: 12px;
   overflow: hidden;
-  --id-width: 35cqw;
-  --customer-width: 34cqw;
+  --columns: 35cqw 34cqw 1fr;
   --pad: 18px;
 }
 
@@ -216,7 +215,8 @@
 }
 
 [data-enhanced] .list-heading,
-.invoice[data-sample] {
+.track > .line[data-sample],
+.track > .message[data-sample]::before {
   background: var(--highlight);
 }
 
@@ -239,9 +239,9 @@
 }
 
 .fields,
-.invoice {
+.track > .line {
   display: grid;
-  grid-template-columns: var(--id-width) var(--customer-width) 1fr;
+  grid-template-columns: var(--columns);
   align-items: center;
   padding-inline-start: var(--pad);
   height: var(--row);
@@ -256,7 +256,7 @@
 
 .viewport {
   height: calc(var(--row) * 5);
-  overflow-y: auto;
+  overflow-y: scroll;
   overflow-anchor: none;
   scrollbar-width: thin;
   position: relative;
@@ -287,9 +287,66 @@
   padding-inline-start: var(--pad);
 }
 
-.invoice {
+.track > .line {
   position: absolute;
   inset-inline: 0;
+}
+
+[data-example="Logs"] .viewport {
+  --columns: 10ch 7ch 1fr;
+  height: calc(var(--row) * 8);
+}
+
+[data-example="Chat"] .viewport {
+  height: 225px;
+  padding-bottom: 10px;
+  font:
+    14px/20px var(--font-geist-sans),
+    sans-serif;
+}
+
+.track > .message,
+[data-example="Chat"] .fl-group {
+  position: absolute;
+  inset-inline: var(--pad) calc(15% + var(--pad));
+  padding: 37px 12px 8px;
+  white-space: normal;
+}
+
+/* The layer's ruler is the first child, so odd children hold the replies. */
+.track > .message[data-reply],
+[data-example="Chat"] .fl-group:nth-child(odd) {
+  inset-inline: calc(15% + var(--pad)) var(--pad);
+}
+
+.track > .message {
+  isolation: isolate;
+}
+
+.track > .message::before {
+  content: attr(data-author);
+  position: absolute;
+  z-index: -1;
+  inset: 10px 0 0;
+  padding: 7px 12px;
+  border-radius: 12px 12px 12px 3px;
+  background: var(--color-fd-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.track > .message[data-reply]::before {
+  border-radius: 12px 12px 3px 12px;
+}
+
+/* WebKit gives an unsplit group the full row height as its line height. */
+[data-example="Chat"] .fl-group {
+  line-height: inherit !important;
+}
+
+/* Each message has its own positioned group, so its strut must not stretch the last line. */
+[data-example="Chat"] .fl-st {
+  position: absolute;
 }
 
 @container (max-width: 415px) {
@@ -297,9 +354,11 @@
   .range,
   .fields,
   .viewport {
+    --columns: 35cqw 30cqw 1fr;
     --pad: 12px;
-    --id-width: 35cqw;
-    --customer-width: 30cqw;
+  }
+  [data-example="Chat"] .viewport {
+    height: 245px;
   }
   .list-heading h3 {
     font-size: 14px;
@@ -314,10 +373,8 @@
   }
   .fields,
   .viewport {
-    --id-width: 36cqw;
-    --customer-width: 26cqw;
+    --columns: 36cqw 26cqw 1fr;
     --pad: 8px;
-    font-size: 12px;
   }
 }
 
