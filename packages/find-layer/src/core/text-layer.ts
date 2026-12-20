@@ -706,7 +706,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   function selectionGroupEl(): Element | null {
     const sel = doc.getSelection()
     if (!sel || !sel.rangeCount || !sel.anchorNode) return null
-    const el = sel.anchorNode.nodeType === 1 ? (sel.anchorNode as Element) : sel.anchorNode.parentElement
+    const node = shadowSelection(sel)?.startContainer ?? sel.anchorNode
+    const el = node.nodeType === 1 ? (node as Element) : node.parentElement
     return el?.closest(".fl-group") ?? null
   }
 
@@ -830,10 +831,24 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     return g.first + Math.min(row, g.count - 1)
   }
 
+  function webKitShadowRoot() {
+    if (!isWebKit) return
+    const root = layer.getRootNode()
+    return root instanceof win.ShadowRoot ? root : undefined
+  }
+
+  function shadowSelection(sel: Selection) {
+    // WebKit retargets both selection endpoints to the host's parent.
+    const shadow = webKitShadowRoot()
+    return shadow && sel.getComposedRanges({ shadowRoots: [shadow] })[0]
+  }
+
   function rowOfSelection(): number | undefined {
     const sel = doc.getSelection()
-    if (!sel || !sel.rangeCount || !sel.anchorNode || !layer.contains(sel.anchorNode)) return undefined
-    const range = sel.getRangeAt(0)
+    if (!sel || !sel.rangeCount) return undefined
+    const composed = shadowSelection(sel)
+    if (!layer.contains(composed?.startContainer ?? sel.anchorNode)) return undefined
+    const range = composed ?? sel.getRangeAt(0)
     return rowOf(range.startContainer, range.startOffset)
   }
 
@@ -1162,7 +1177,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     range.setEnd(target.node, Math.min(target.end, target.start + end))
     const sel = doc.getSelection()
     sel?.removeAllRanges()
-    sel?.addRange(range)
+    if (webKitShadowRoot()) sel?.setBaseAndExtent(target.node, range.startOffset, target.node, range.endOffset)
+    else sel?.addRange(range)
     return range
   }
 
