@@ -6,7 +6,7 @@ import assert from "node:assert/strict"
 import path from "node:path"
 import { engines, knownIssue } from "./engines.ts"
 import type { Page } from "playwright"
-import type { TextLayerOptions } from "find-layer"
+import type { TextLayer, TextLayerOptions } from "find-layer"
 import { serve } from "../../bench/lib.ts"
 
 const root = path.resolve(import.meta.dirname, "../..")
@@ -1574,13 +1574,43 @@ for (const [name, type] of engines) {
       },
     )
 
-    await context.test("no page errors", () =>
-      assert.deepEqual(
-        name === "webkit"
-          ? errors.filter((e) => !e.startsWith("ResizeObserver loop"))
-          : errors,
-        [],
-      ),
+    await context.test(
+      "a layer mounted during a WebKit resize keeps observing its scroller",
+      async () => {
+        await page.goto(base + "test/unit/fixture.html?apple")
+        await page.waitForFunction(() => window.ready)
+        const result = await page.evaluate(async () => {
+          const errors: string[] = []
+          window.addEventListener("error", (e) => errors.push(e.message))
+          const scroller = document.getElementById("scroller")!
+          const layer = await new Promise<TextLayer>((resolve) => {
+            new ResizeObserver((_, observer) => {
+              observer.disconnect()
+              resolve(
+                window.lib.createTextLayer({
+                  container: scroller,
+                  scrollElement: scroller,
+                  count: 100,
+                  groupSize: 10,
+                  rowHeight: 24,
+                  getText: String,
+                }),
+              )
+            }).observe(scroller)
+          })
+          const frame = () =>
+            new Promise<number>((r) => requestAnimationFrame(r))
+          await frame()
+          await frame()
+          scroller.style.height = "720px"
+          await frame()
+          await frame()
+          return { shown: layer.stats().shownGroups, errors }
+        })
+        assert.deepEqual(result, { shown: 4, errors: [] })
+      },
     )
+
+    await context.test("no page errors", () => assert.deepEqual(errors, []))
   })
 }
