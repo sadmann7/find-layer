@@ -296,7 +296,7 @@ for (const [name, type] of engines) {
           // thousands of matches does.
           t.scroller.scrollTop = 2000 * 20
           await t.frame()
-          const quick = t.layer.select(2001, 1, 0, 5)!.getBoundingClientRect()
+          const quick = t.layer.select(2003, 1, 0, 5)!.getBoundingClientRect()
           const held: Range[] = []
           for (let i = 0; i < 150000; i++) held.push(document.createRange())
           t.scroller.scrollTop = 6020 * 20
@@ -305,8 +305,11 @@ for (const [name, type] of engines) {
           const el = range.startContainer.parentElement!
           const lines = el.textContent.split("\n")
           return {
-            left: range.getBoundingClientRect().left,
-            quick: quick.left,
+            box: [
+              range.getBoundingClientRect().left,
+              range.getBoundingClientRect().width,
+            ],
+            quick: [quick.left, quick.width],
             held: held.length,
             count: lines.length,
             drawn: lines[21].replace(/\v/g, "\t"),
@@ -320,9 +323,9 @@ for (const [name, type] of engines) {
         assert.equal(state.count, 50)
         assert.equal(state.drawn, state.expected)
         assert.equal(state.text, "name1")
-        assert.equal(state.left, state.quick)
+        assert.deepEqual(state.box, state.quick)
         assert.equal(state.below, state.last)
-        assert.equal(state.isLight, false)
+        assert.equal(state.isLight, isBlink)
       },
     )
 

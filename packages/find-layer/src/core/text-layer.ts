@@ -480,28 +480,36 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   }
 
   // Each edit walks every live range, and the find bar keeps one per match.
-  function editsAreSlow(): boolean {
+  // Putting a block's tabs back takes two edits per tab, so it waits when
+  // that would take most of a frame.
+  function restoreIsSlow(g: Group): boolean {
     const t = now()
     if (t - slowEditsAt < 1000) return true
-    if (removalMs() <= 0.5) return false
-    slowEditsAt = t
-    return true
+    const limit = (8 * 50) / (2 * g.count * (cellCount - 1))
+    for (let i = 0; i < 50; i++) {
+      ruler.appendChild(doc.createTextNode("")).remove()
+      if (now() - t <= limit) continue
+      slowEditsAt = t
+      return true
+    }
+    return false
   }
 
   // Puts tabs back before a block is drawn. Inserting the tab before deleting
   // the separator keeps a range that starts right after it in place. While
-  // edits are slow the separators stay, drawn with no width by a font put
+  // that is slow the separators stay, drawn with no width by a font put
   // before the list's own, until the block is shown again.
   function restore(g: Group) {
     if (!g.hasLightTabs) return
     const style = g.el.style
-    if (editsAreSlow()) {
+    if (restoreIsSlow(g)) {
       if (style.fontFamily) return
       g.el.classList.remove(LIGHT)
       const computed = win.getComputedStyle(g.el)
       // A lone generic monospace family has its own default size.
       style.fontSize = computed.fontSize
       style.fontFamily = "fl-tab," + computed.fontFamily
+      g.el.classList.add(LIGHT)
       return
     }
     g.el.classList.remove(LIGHT)
