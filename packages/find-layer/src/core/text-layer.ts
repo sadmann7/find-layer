@@ -154,6 +154,7 @@ const sheets = new WeakMap<Document, CSSStyleSheet>()
 export const textLayerCss = `
 .fl-layer{position:absolute;top:0;left:0;right:0;z-index:1;contain:strict;pointer-events:none}
 .fl-group{position:absolute;left:0;right:0;contain:size layout paint;white-space:pre;tab-size:0;-moz-tab-size:0}
+.fl-layer [hidden]>.fl-group{position:static;text-wrap:nowrap}
 .fl-sp{display:inline}
 .fl-st{display:inline-block;width:0;vertical-align:middle}
 .fl-ruler{display:grid!important;visibility:hidden;height:0;top:0}

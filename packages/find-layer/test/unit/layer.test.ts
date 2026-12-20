@@ -202,6 +202,9 @@ for (const [name, type] of engines) {
       "single-row groups measure offscreen rows when shown or found",
       async () => {
         await open(page)
+        await page.addStyleTag({
+          content: ".fl-layer .fl-group { white-space: normal }",
+        })
         const result = await page.evaluate(() => {
           t.layer.destroy()
           let height = 20
@@ -226,8 +229,11 @@ for (const [name, type] of engines) {
           const match = t.rangeOn("word1521")
           const node = match.startContainer
           const group = node.parentElement!
+          const style = getComputedStyle(group)
+          const offscreen = [style.position, style.whiteSpace]
           t.scroller.scrollTop = start(1521)
           layer.sync()
+          const visible = [style.position, style.whiteSpace]
           t.scroller.scrollTop = 0
           layer.sync()
           height = 32
@@ -241,6 +247,8 @@ for (const [name, type] of engines) {
           return {
             build,
             resize,
+            offscreen,
+            visible,
             reveals,
             top,
             strut,
@@ -255,7 +263,9 @@ for (const [name, type] of engines) {
         if (name !== "webkit") {
           assert.ok(result.build < 100, JSON.stringify(result))
           assert.ok(result.resize < 100, JSON.stringify(result))
+          assert.deepEqual(result.offscreen, ["static", "nowrap"])
         }
+        assert.deepEqual(result.visible, ["absolute", "normal"])
         assert.deepEqual(result.reveals, [1521])
         assert.equal(result.top, "49432px")
         assert.equal(result.strut, "33px")
