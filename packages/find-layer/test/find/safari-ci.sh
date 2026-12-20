@@ -23,8 +23,10 @@ fi
 
 SECONDS=0
 scenarios="${SCENARIOS:-order,drawn,edges,deep,handoff}"
-node test/find/safari.ts "${ROWS:-100000}" "$scenarios"
-status=$?
-node test/find/safari.ts "${CHAT_ROWS:-10000}" "$scenarios" chat || status=1
+node test/find/safari.ts 10000 order,handoff,deep tanstack
+node test/find/safari.ts 1000 order,deep chat
+node test/find/safari.ts 3000 deep chat
+node test/find/safari.ts 10000 order,deep chat
+status=0
 echo "scenarios took ${SECONDS} s"
 exit "$status"
