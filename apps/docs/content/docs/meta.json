@@ -17,6 +17,7 @@
     "app-search",
     "worker",
     "---Reference---",
-    "browser-support"
+    "browser-support",
+    "performance"
   ]
 }

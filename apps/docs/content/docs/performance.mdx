@@ -1,0 +1,125 @@
+---
+title: Performance and limits
+description: Estimate native Find latency, memory use and the scroll height your list can use.
+---
+
+With a million 16 px rows, Chromium took 426 ms to build the layer in
+[the benchmark](#how-to-compare-your-list). The first match took 10.48 seconds
+to appear. Building the layer puts the text in the page. The browser still
+has to search it and can lay out hidden text before it tells the layer
+which block to reveal.
+
+## Check the scroll height
+
+Multiply the row count by the row height, or add up the measured heights.
+Include any space above the list in the same scroller. At 32 px per row,
+524,288 rows already use 16,777,216 px.
+
+- **Chromium 160.0.8195.19** stopped centering Find results at 16,777,216 px.
+  The element could reach 33,554,428 px. Find could count a match farther
+  down and leave it outside the viewport.
+- **Firefox 162.0** reached a match at 17,894,000 px. An element 17,895,696 px
+  tall kept its height. At 17,895,698 px it collapsed to zero.
+
+These measurements used Linux at 100% zoom. At 200% browser or CSS zoom,
+Chromium’s Find limit fell to 8,388,608 CSS px. Each layer warns once
+when a list may be too tall. It estimates browser zoom from the device
+pixel ratio, so a high-density display can trigger an early warning.
+[Browser support](/docs/browser-support) covers other engines. Safari’s
+height limit hasn’t been measured here.
+
+Leave room for zoom. Split long lists into pages or load a smaller range
+around the result of an [app search](/docs/app-search). Native Find can
+only search the loaded text. Stacking shorter elements in one scroller
+still hit the same limits in both browsers.
+
+## Build and Find times
+
+Times are in milliseconds. **First** runs from the last character of a
+query with three matches to the frame with the first matching row in view.
+**Next** runs from Enter to the next matching row. **MiB** is the resident
+memory of the largest content process with Find open after Enter.
+Fixed rows are 16 px high. Mixed rows alternate between 14 and 18 px.
+
+### Chromium
+
+| Rows       | Build |  First | Next |   MiB |
+| ---------- | ----: | -----: | ---: | ----: |
+| 10k fixed  |    23 |    196 |   34 |   212 |
+| 10k mixed  |    21 |    205 |   33 |   217 |
+| 100k fixed |    62 |  1,082 |   90 |   557 |
+| 100k mixed |    68 |  1,089 |   71 |   563 |
+| 1M fixed   |   426 | 10,483 |  843 | 3,860 |
+| 1M mixed   |   417 | 10,344 |  825 | 3,882 |
+
+At one million fixed rows, the first visible match took 10.13–11.66 seconds
+across the four runs. The first `beforematch` event alone took a median
+of 10.08 seconds.
+
+### Firefox
+
+| Rows       | Build | First | Next | MiB |
+| ---------- | ----: | ----: | ---: | --: |
+| 10k fixed  |    22 |    38 |   30 | 138 |
+| 10k mixed  |    22 |    44 |   33 | 140 |
+| 100k fixed |    79 |   121 |  123 | 190 |
+| 100k mixed |    80 |   127 |  129 | 192 |
+| 1M fixed   |   552 | 1,005 |  992 | 386 |
+| 1M mixed   |   550 |   979 |  989 | 391 |
+
+At one million fixed rows, the first visible match took 0.98–1.04 seconds.
+Pressing Enter can take nearly as long as the first search.
+
+## Inserting rows
+
+After closing Find, the benchmark added 1,000 rows to a list of one
+million 16 px rows. The insert landed 50 rows past the 90% mark. The
+append started in a partially filled block at the end. Times cover the
+layer call in milliseconds, with the median and range across four runs.
+
+| Browser  |           Insert |           Append |
+| -------- | ---------------: | ---------------: |
+| Chromium | 35.2 (28.1–42.1) | 25.9 (24.2–29.8) |
+| Firefox  |       16 (15–19) |       10 (10–11) |
+
+Changing the data array, resizing the virtualizer and painting the next
+frame take additional time.
+
+## Reduce the work
+
+- [Choose searchable columns](/docs/core#choose-searchable-columns) if readers
+  only need a few fields. In a separate million-row Chromium comparison,
+  searching just the notes reduced the median time to the first visible
+  match from 10.15 to 5.03 seconds. The largest content process went
+  from 3,861 to 1,719 MiB. The app drew the IDs and customer names, so
+  Find could no longer reach those values offscreen.
+- [Update one row](/docs/core#update-the-data) when its text changes.
+  Inserting near the top moves more blocks than appending. Pasting many
+  rows into the block with Chrome’s current match can keep that block
+  large until Find reveals a match in another block. Insert at a block
+  boundary when possible.
+- Keep [lazy merging](/docs/core#tune-the-layer) for long lists. A separate
+  single-column test scrolled through 10,000 variable-height rows in
+  groups of 100. With `maxSplitRows: 100`, cleanup left 399 layer nodes.
+  The browser still has to search the text in every group.
+
+## How to compare your list
+
+The insertion table shows times with [incremental group placement](https://github.com/sadmann7/find-layer/commit/99a514921a5aa6616d7cc374caf3e907ab60ea84).
+Each run was paired with a run [before the change](https://github.com/sadmann7/find-layer/commit/4259c895955a206c970e15ce7e01a6d89d81bd6d).
+
+The build, Find and memory tables use [the original baseline](https://github.com/sadmann7/find-layer/commit/e397c9e0c9573651b08be4ac69db6ab43a61505b)
+with [group placement](https://github.com/sadmann7/find-layer/commit/36d57e56a4bdddbe95d22baf593db9f73710b054),
+[height warnings](https://github.com/sadmann7/find-layer/commit/95c42e403acaa5b23ac6721f7b5f1fd1d0bd0636)
+and [Chrome highlights](https://github.com/sadmann7/find-layer/commit/551fb3cf59d6268c4d76cd5a7bd7274d2130bc40).
+Later changes to the text layer affect edits, which run after these
+measurements. Both sides of the notes comparison used the original
+baseline.
+
+Each table shows medians from four runs per build. The builds took
+turns running first in each pair. The [benchmark](https://github.com/sadmann7/find-layer/blob/4259c895955a206c970e15ce7e01a6d89d81bd6d/packages/find-layer/bench/README.md)
+used fresh browsers under Xvfb on a shared Ubuntu 26.04.1 machine with
+eight AMD EPYC 9354P vCPUs and 31 GiB of RAM. It used three searchable
+columns, 100 rows per group and a 560 px viewport. Build times exclude
+data generation. Try your longest rows and a common query as well as
+a rare one.
