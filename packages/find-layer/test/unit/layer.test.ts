@@ -739,7 +739,13 @@ for (const [name, type] of engines) {
               const next = read(groups[16])
               while (idle.length)
                 idle.shift()!({ didTimeout: false, timeRemaining: () => 50 })
-              return { before, revealed, next, settled: read(groups[16]), reveals }
+              return {
+                before,
+                revealed,
+                next,
+                settled: read(groups[16]),
+                reveals,
+              }
             })
             assert.equal(out.before.hidden, "until-found")
             assert.equal(out.before.drawn, true)
