@@ -153,6 +153,7 @@ const sheets = new WeakMap<Document, CSSStyleSheet>()
 export const textLayerCss = `
 .fl-layer{position:absolute;top:0;left:0;right:0;z-index:1;contain:strict;pointer-events:none}
 .fl-group{position:absolute;left:0;right:0;contain:size layout paint;white-space:pre;tab-size:0;-moz-tab-size:0}
+.fl-group[aria-hidden=true]:not(.fl-ruler){color:transparent;content-visibility:auto}
 .fl-sp{display:inline}
 .fl-st{display:inline-block;width:0;vertical-align:middle}
 .fl-ruler{display:grid!important;visibility:hidden;height:0;top:0}
@@ -264,11 +265,14 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   const fixed = options.getRowStart === undefined
   const rowHeight = options.rowHeight ?? 24
   const reaches = supportsUntilFound()
-  const isWebKit = reaches && win.navigator.vendor === "Apple Computer, Inc."
+  const isApple = win.navigator.vendor === "Apple Computer, Inc."
+  const isWebKit = reaches && isApple
   // iPadOS reports a Mac user agent, so touch points tell iOS Safari apart.
   const isIOS = isWebKit && win.navigator.maxTouchPoints > 0
   let count = options.count
   let columns = options.columns
+  let hiddenAttribute = "hidden"
+  let hiddenValue = reaches ? "until-found" : ""
   let cellCount = 1
   let allCells = 1
   let kept: number[] | undefined
@@ -322,14 +326,14 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   }
 
   function hideGroup(g: Group) {
-    g.el.setAttribute("hidden", reaches ? "until-found" : "")
+    g.el.setAttribute(hiddenAttribute, hiddenValue)
     g.holdsFind = false
     shown.delete(g)
     if (pendingMatch === g) pendingMatch = undefined
   }
 
   function showGroup(g: Group) {
-    if (g.el.hasAttribute("hidden")) g.el.removeAttribute("hidden")
+    if (g.el.hasAttribute(hiddenAttribute)) g.el.removeAttribute(hiddenAttribute)
     shown.add(g)
   }
 
@@ -338,7 +342,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     el.className = "fl-group"
     el.append(lines.join("\n"))
     const g: Group = { el, first, count: lines.length, splitFrom: 0, splitRows: 0, hasStruts: false, holdsFind: false, lastShown: 0, measured: true }
-    el.setAttribute("hidden", reaches ? "until-found" : "")
+    el.setAttribute(hiddenAttribute, hiddenValue)
     placeGroup(g)
     if (cutAll) cutWhole(g)
     return g
@@ -357,6 +361,12 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     allCells = typeof sample === "string" ? 1 : sample.length
     kept = options.searchable && (allCells > 1 || options.searchable[0] === false) ? Array.from({ length: allCells }, (_, c) => c).filter((c) => options.searchable![c] !== false) : undefined
     cellCount = kept ? kept.length : allCells
+    // Without beforematch, cutting cells after Find scrolls loses its highlight.
+    if (!reaches && !isApple && fixed && win.CSS?.supports?.("content-visibility", "auto")) {
+      const render = count > 0 && cellCount === 1
+      hiddenAttribute = render ? "aria-hidden" : "hidden"
+      hiddenValue = render ? "true" : ""
+    }
     const fragment = doc.createDocumentFragment()
     for (let first = 0; first < count; first += groupSize) {
       const n = Math.min(groupSize, count - first)
@@ -1071,7 +1081,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
         span.start.node.insertData(span.start.offset, "\n" + lines.join("\n"))
       }
       shiftGroups(k + 1, n)
-      if (g.count + n > groupSize * 2) oversized.add(g)
+      if (g.count + n > groupSize * 2 && hiddenAttribute === "hidden") oversized.add(g)
     }
     if (grown) {
       g.count += grown
@@ -1277,7 +1287,9 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
 
   return {
     element: layer,
-    reachesHiddenRows: reaches,
+    get reachesHiddenRows() {
+      return reaches || hiddenAttribute === "aria-hidden"
+    },
     get count() {
       return count
     },

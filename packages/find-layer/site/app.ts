@@ -1022,7 +1022,7 @@ function report() {
 $("ua").textContent = browserName()
 $("rows").textContent =
   `${fmt(N)} rows, ${LIST === "own" ? "built" : LIST + " list built"} in ${buildMs} ms`
-$("support").textContent = supportsUntilFound()
+$("support").textContent = layer.reachesHiddenRows
   ? "find reaches undrawn rows here"
   : 'this browser lacks hidden="until-found", so find sees only drawn rows'
 for (const a of document.querySelectorAll<HTMLAnchorElement>(".sizes a")) {
