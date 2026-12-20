@@ -79,22 +79,37 @@ export function mouseSelection(host: SelectionHost): () => void {
     const { node, start } = cell
     const point = { node, offset: start }
     let previousLeft = -Infinity
+    let previousLine = Infinity
+    // The middle of the text line nearest the pointer, since rows can wrap.
+    let line = Infinity
     nearest = Infinity
     for (const { segment, index } of new Intl.Segmenter().segment(
       node.data.slice(start, cell.end),
     )) {
       const from = start + index
       const rect = rectOf(node, from, from + segment.length)
+      // Collapsed white space has no box.
+      if (!rect.height) continue
+      const middle = rect.top + rect.height / 2
+      const isSameLine = (other: number) =>
+        Math.abs(middle - other) < rect.height / 2
+      if (!isSameLine(previousLine)) previousLeft = -Infinity
+      previousLine = middle
       const distance = distanceTo(rect)
-      if (distance < nearest) {
+      if (
+        isSameLine(line)
+          ? distance < nearest
+          : Math.abs(inView - middle) < Math.abs(inView - line)
+      ) {
         nearest = distance
+        line = middle
         const isRtl =
           RTL_LETTER.test(segment) ||
           (rect.left < previousLeft && !/[\p{L}\p{N}]/u.test(segment))
         const isPastMiddle = x >= rect.left + rect.width / 2
         point.offset =
           !isUnder && isPastMiddle !== isRtl ? from + segment.length : from
-        if (!distance) break
+        if (!distance && inView >= rect.top && inView < rect.bottom) break
       }
       previousLeft = rect.left
     }
@@ -174,6 +189,8 @@ export function mouseSelection(host: SelectionHost): () => void {
   }
 
   function extend() {
+    // A reset removes the text the drag started in.
+    if (anchor?.startContainer === layer) return stop()
     const point = anchor && pointAt(last.x, last.y, unit === "word")
     if (!anchor || !point) return
     const [from, to] = (unit && spanAt(point, unit)) ?? [point, point]

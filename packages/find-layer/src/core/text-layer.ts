@@ -73,6 +73,7 @@ export interface CellSpan {
   end: number
 }
 
+/** What a layer hands `mouseSelection`. It's internal and can change in any release. */
 export interface SelectionHost {
   container: HTMLElement
   scrollElement: HTMLElement | Window

@@ -145,6 +145,68 @@ test("mouse selection", { concurrency: false }, async (context) => {
       await page.mouse.click(125, 50, { clickCount: 3 })
       assert.equal(await selection(page), "ID-2\tAcme Corp2\tnote")
     })
+    await context.test(
+      `${name}: wrapped rows use the line under the mouse`,
+      async () => {
+        await page.goto(`${base}test/unit/fixture.html`)
+        await page.waitForFunction(() => window.ready)
+        await page.addStyleTag({
+          content: ".fl-layer .fl-group { white-space: normal }",
+        })
+        const words = await page.evaluate(() => {
+          const container = document.getElementById("track")!
+          container.style.cssText = "height:8000px;width:200px"
+          const layer = window.lib.createTextLayer({
+            container,
+            scrollElement: document.getElementById("scroller")!,
+            count: 100,
+            getText: () =>
+              "alpha bravo  charlie delta echo foxtrot golf (hotel) india",
+            groupSize: 1,
+            getRowStart: (i) => i * 80,
+            getRowSize: () => 80,
+            selectable: window.mouseSelection,
+          })
+          const node = document
+            .createTreeWalker(
+              layer.element.querySelector(".fl-group:not(.fl-ruler)")!,
+              NodeFilter.SHOW_TEXT,
+            )
+            .nextNode() as Text
+          return node.data.match(/\w+/g)!.map((word) => {
+            const range = document.createRange()
+            range.setStart(node, node.data.indexOf(word))
+            range.setEnd(node, node.data.indexOf(word) + word.length)
+            const { left, right, top, bottom } = range.getBoundingClientRect()
+            return { word, left, right, y: (top + bottom) / 2 }
+          })
+        })
+        assert.ok(new Set(words.map((word) => word.y)).size > 1)
+        for (const { word, left, right, y } of words) {
+          await page.mouse.dblclick((left + right) / 2, y)
+          assert.equal(await selection(page), word)
+          await page.mouse.move(left + 1, y)
+          await page.mouse.down()
+          await page.mouse.move(right - 1, y, { steps: 4 })
+          await page.mouse.up()
+          assert.equal(await selection(page), word)
+        }
+      },
+    )
+    await context.test(`${name}: a reset ends the drag`, async () => {
+      await open(page, true)
+      await page.mouse.move(1, 110)
+      await page.mouse.down()
+      await page.mouse.move(100, 150, { steps: 4 })
+      await page.evaluate(() =>
+        (
+          window as unknown as { list: { layer: { reset(): void } } }
+        ).list.layer.reset(),
+      )
+      await page.mouse.move(100, 170, { steps: 4 })
+      await page.mouse.up()
+      assert.equal((await selection(page)).trim(), "")
+    })
     await context.test(`${name}: clicks still reach the rows`, async () => {
       await open(page, true)
       await page.mouse.click(125, 30)

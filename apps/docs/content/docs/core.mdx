@@ -110,7 +110,7 @@ stays offscreen. The default centers the row.
 Clicks pass through the layer to your rows, so its text can't be selected
 with the mouse by default. Pass `mouseSelection` as `selectable` to let people
 drag over text, double-click a word or triple-click a row, then copy it.
-The adapters take the same option. It requires find-layer 0.5.0 or later.
+The adapters take the same option, and read it once when the layer is created. It requires find-layer 0.5.0 or later.
 
 ```ts
 import { createTextLayer } from "find-layer"
