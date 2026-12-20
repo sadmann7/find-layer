@@ -1,0 +1,140 @@
+---
+title: Chats and logs
+description: Let Find reach text that wraps, such as messages, transcripts and agent logs.
+---
+
+## Turn on wrapping
+
+By default, each row is one line of plain text. When rows wrap, import
+`wrapText` and pass it as the `wrap` option. It works with `createTextLayer`,
+every adapter and every framework hook. Apps that don’t import it don’t load it.
+
+```tsx
+import { useTanstackTextLayer } from "find-layer/react"
+import { wrapText } from "find-layer/wrap"
+
+const layer = useTanstackTextLayer(virtualizer, {
+  containerRef,
+  wrap: wrapText,
+  getText: (i) => messages[i].text,
+  getRowClass: (i) =>
+    messages[i].isMine ? "bubble message-text mine" : "bubble message-text",
+  getRowId: (i) => `text-${messages[i].id}`,
+})
+```
+
+The layer draws its own copy of each message, and the browser wraps both
+copies the same way. Find highlights the layer’s copy.
+
+## Match the app’s text
+
+Keep your own text in each row so the row keeps its height, and hide it with
+`visibility: hidden`. Find then counts each word once.
+
+```css
+.message-text {
+  padding: 8px 14px;
+  overflow-wrap: break-word;
+}
+
+.message .message-text {
+  visibility: hidden;
+}
+
+/* The layer’s copy starts at the top of the row, so it repeats the row’s padding. */
+.fl-row {
+  margin-block: 28px 8px;
+  background: none;
+}
+```
+
+`getRowClass(i)` returns the classes that set the font, padding and width.
+Your rules win over the layer’s, apart from `position` and `top`. If the font
+comes from an outer element, put it on the class too.
+
+In development, the console warns once when a row’s height in the layer
+differs from its height in the list. The usual cause is missing markup or a
+missing font rule.
+
+## Draw Markdown
+
+For bold text, code, links and lists, return a node with the same markup as
+your row. The layer copies the node, so it can come from a cache or the page.
+Strings are always plain text and are never parsed as HTML.
+
+```ts
+const template = document.createElement("template")
+
+function toNode(text: string) {
+  template.innerHTML = sanitize(markdownToHtml(text))
+  return template.content
+}
+```
+
+Sanitize the HTML as you would for the row itself. Leave out parts that need
+JavaScript, such as a copy button, and keep their space with an empty element.
+
+## Stream a reply
+
+Call `layer.update(i)` after React commits the new text. Only the changed
+letters are replaced, so a highlight stays on its word as the reply grows.
+
+```tsx
+useLayoutEffect(() => {
+  layer?.update(messages.length - 1)
+}, [layer, lastMessage.text])
+```
+
+Use `insert` and `remove` for messages added or removed above the end, as in
+[Update rows](/docs/react#update-rows).
+
+## Keep rows clickable
+
+People can select the layer’s text and follow its links. The row underneath
+then gets no hover, click or right-click while the pointer is over the text.
+To handle those, listen on the list and look the row up.
+
+```ts
+list.addEventListener("click", (event) => {
+  const row = layer.rowOf(event.target as Node)
+  if (row !== undefined) openMessage(row)
+})
+```
+
+To send the pointer to your rows instead, add `pointer-events: none` to the
+class. Text can’t be selected then, and links in the message stop working.
+
+Keep the class as narrow as the text. A class that fills the row also covers
+its buttons.
+
+## Support screen readers
+
+Your own copy is hidden, so a screen reader reads the layer’s. Give each row’s
+text an ID with `getRowId`, then point to it from the row. The text is then
+read between the author and the buttons instead of apart from them.
+
+```tsx
+<article aria-labelledby={`author-${message.id}`}>
+  <h3 id={`author-${message.id}`}>{message.author}</h3>
+  <div aria-owns={`text-${message.id}`} />
+  {/* The hidden text and the buttons. */}
+</article>
+```
+
+## Use other lists
+
+The TanStack Virtual adapter tells the virtualizer a message’s real height
+just before Find scrolls to it. With your own list, pass `getRowStart`,
+`getRowSize` and `setRowSize(index, size)`. Without `setRowSize`, as with
+virtua, the match can take a few frames to settle while the list measures it.
+
+Mount the hook in the component that renders the scroll element, or wait for
+that element before you render the list. A virtualizer reads it before a
+parent’s ref is set.
+
+## Know the limits
+
+- `columns`, `searchable`, `split`, `merge` and `groupSize` don’t apply.
+- If the window narrows while a match is deep in a very tall message, the word
+  can leave the view. The next Enter brings it back.
+- Images and late content need the same size in both copies.
