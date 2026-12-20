@@ -17,6 +17,31 @@ env:
   FORCE_COLOR: 3
 
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    name: Changes
+    outputs:
+      browsers: ${{ steps.changes.outputs.browsers }}
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+
+      # The docs site and Markdown can't change what the browser jobs test.
+      - name: Check whether the browser jobs need to run
+        id: changes
+        run: |
+          browsers=true
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            files=$(git diff --name-only --no-renames HEAD^1 HEAD)
+            echo "$files"
+            if [ -n "$files" ] && ! grep -qvE '^apps/docs/|\.md$' <<< "$files"; then
+              browsers=false
+            fi
+          fi
+          echo "browsers=$browsers" | tee -a "$GITHUB_OUTPUT"
+
   typecheck:
     runs-on: ubuntu-latest
     name: Typecheck
@@ -55,16 +80,25 @@ jobs:
       - run: pnpm build
 
   find-bar:
+    needs: changes
+    if: needs.changes.outputs.browsers == 'true'
     # The real find bar needs a headed browser on an X server with keys sent
     # through XTEST, and its timing checks are sensitive to a busy runner.
     continue-on-error: true
     runs-on: ubuntu-latest
-    name: Find bar (${{ matrix.browser }})
+    name: Find bar (${{ matrix.browser }}, ${{ matrix.group.name }})
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         browser: [chromium, firefox]
+        group:
+          - name: core
+            lists: own shadow lit
+          - name: vue, svelte
+            lists: vue-tanstack vue-virtua svelte-tanstack svelte-virtua
+          - name: solid, angular
+            lists: solid-tanstack solid-virtua angular-tanstack angular-virtua
     steps:
       - name: Checkout repo
         uses: actions/checkout@v7
@@ -78,30 +112,31 @@ jobs:
       - run: pnpm turbo build --filter=find-layer
 
       - name: Run the find bar scenarios
-        run: >-
-          xvfb-run -a -s "-screen 0 1400x1000x24"
-          node packages/find-layer/test/find/run.ts ${{ matrix.browser }} 10000
-          order,drawn,edges,deep,handoff
-
-      - name: Run the framework lists
         run: |
           status=0
-          for list in {vue,svelte,solid,angular}-{tanstack,virtua} shadow lit; do
+          for list in $LISTS; do
+            rows=100000
+            if [ "$list" = own ]; then rows=10000; fi
             xvfb-run -a -s "-screen 0 1400x1000x24" \
-              node packages/find-layer/test/find/run.ts ${{ matrix.browser }} 100000 \
+              node packages/find-layer/test/find/run.ts "$BROWSER" "$rows" \
               order,drawn,edges,deep,handoff "$list" || status=1
           done
           exit "$status"
+        env:
+          BROWSER: ${{ matrix.browser }}
+          LISTS: ${{ matrix.group.lists }}
 
       - name: Upload captures
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: find-bar-${{ matrix.browser }}
+          name: find-bar-${{ matrix.browser }}-${{ strategy.job-index }}
           path: packages/find-layer/results/find
           retention-days: 7
 
   safari:
+    needs: changes
+    if: needs.changes.outputs.browsers == 'true'
     # Safari's find bar takes keys through System Events in the runner's
     # logged-in session, and its timing checks are as sensitive as the X
     # server jobs'.
@@ -128,6 +163,8 @@ jobs:
           retention-days: 7
 
   webkit:
+    needs: changes
+    if: needs.changes.outputs.browsers == 'true'
     runs-on: macos-26
     name: Test (webkit)
     timeout-minutes: 20
