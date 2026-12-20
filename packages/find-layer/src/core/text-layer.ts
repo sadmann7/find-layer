@@ -1242,7 +1242,14 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   if (completeShown) doc.addEventListener("keydown", onFindKey, true)
   if (isWebKit) doc.addEventListener("selectionchange", onSelectionChange)
   resizeObserver?.observe(layer)
-  if (!isWindow) resizeObserver?.observe(scrollElement as HTMLElement)
+  if (!isWindow && resizeObserver) {
+    // Virtua can mount the layer while WebKit is delivering this scroller's resize.
+    const observe = () => {
+      if (!destroyed) resizeObserver.observe(scrollElement as HTMLElement)
+    }
+    if (isWebKit) win.requestAnimationFrame(observe)
+    else observe()
+  }
   doc.fonts?.addEventListener?.("loadingdone", onFonts)
   sync()
 
