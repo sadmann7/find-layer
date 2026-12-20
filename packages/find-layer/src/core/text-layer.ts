@@ -22,6 +22,8 @@ export interface TextLayerOptions {
   getRowSize?: (index: number) => number
   /** Where cells sit: a CSS `grid-template-columns` value, or each cell's left edge in pixels. */
   columns?: string | readonly number[]
+  /** Space between a cell's left edge and its text, in pixels: one number, or one per cell. */
+  cellPadding?: number | readonly number[]
   /** Rows per hidden group. */
   groupSize?: number
   /**
@@ -143,6 +145,7 @@ const SPACER = "fl-sp"
 const STRUT = "fl-st"
 const STYLE_ID = "find-layer-styles"
 const STEP_SETTLE_MS = 1000
+const ROWS_PER_PARENT = 100
 const sheets = new WeakMap<Document, CSSStyleSheet>()
 
 // The layer sits above the list's rows (z-index 1), so row backgrounds never
@@ -152,12 +155,13 @@ const sheets = new WeakMap<Document, CSSStyleSheet>()
 // hidden="until-found" is removed, until something inside it changes.
 export const textLayerCss = `
 .fl-layer{position:absolute;top:0;left:0;right:0;z-index:1;contain:strict;pointer-events:none}
-.fl-group{position:absolute;left:0;right:0;contain:size layout paint;white-space:pre;tab-size:0;-moz-tab-size:0}
+.fl-group{position:absolute;left:var(--fl-left,0);right:calc(-1*var(--fl-left,0px));contain:size layout paint;white-space:pre;tab-size:0;-moz-tab-size:0}
 .fl-flow>.fl-group:not(.fl-ruler){position:relative;box-sizing:border-box}
 .fl-flow>.fl-group[hidden]{display:block!important}
+.fl-group[aria-hidden=true]:not(.fl-ruler){color:transparent;content-visibility:auto}
 .fl-sp{display:inline}
 .fl-st{display:inline-block;width:0;vertical-align:middle}
-.fl-ruler{display:grid!important;visibility:hidden;height:0;top:0}
+.fl-ruler{display:grid!important;visibility:hidden;height:0;top:0;left:0;right:0}
 .fl-group:focus{outline:none}
 `
 
@@ -253,6 +257,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     getText,
     groupSize: requestedGroupSize = 100,
     overscan = 3,
+    cellPadding = 0,
     maxSplitRows = 1500,
     split = "view",
     onReveal,
@@ -266,11 +271,16 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   const fixed = options.getRowStart === undefined
   const rowHeight = options.rowHeight ?? 24
   const reaches = supportsUntilFound()
-  const isWebKit = reaches && win.navigator.vendor === "Apple Computer, Inc."
+  const isApple = win.navigator.vendor === "Apple Computer, Inc."
+  const isWebKit = reaches && isApple
   // iPadOS reports a Mac user agent, so touch points tell iOS Safari apart.
   const isIOS = isWebKit && win.navigator.maxTouchPoints > 0
+  let nestGroups = false
   let count = options.count
   let columns = options.columns
+  let hiddenAttribute = "hidden"
+  let hiddenValue = reaches ? "until-found" : ""
+  let groupTemplate: HTMLElement
   let cellCount = 1
   let allCells = 1
   let kept: number[] | undefined
@@ -325,31 +335,54 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     g.el.style.height = (g.count ? rowStart(last) + rowSize(last) - top : 0) + "px"
   }
 
+  function appendGroup(fragment: DocumentFragment, g: Group, offset: number) {
+    if (!nestGroups) return fragment.append(g.el)
+    if (offset % ROWS_PER_PARENT === 0) {
+      const parent = doc.createElement("div")
+      parent.setAttribute("hidden", "until-found")
+      fragment.append(parent)
+    }
+    fragment.lastElementChild!.append(g.el)
+  }
+
+  function hideParent(parent: HTMLElement) {
+    while (parent !== layer) {
+      const outer = parent.parentElement!
+      if (!parent.firstChild) parent.remove()
+      else if (parent.hidden || parent.querySelector(":scope > :not([hidden])")) return
+      else parent.setAttribute("hidden", "until-found")
+      parent = outer
+    }
+  }
+
   function hideGroup(g: Group) {
-    g.el.setAttribute("hidden", reaches ? "until-found" : "")
+    g.el.setAttribute(hiddenAttribute, hiddenValue)
+    if (nestGroups) hideParent(g.el.parentElement!)
     g.holdsFind = false
     shown.delete(g)
     if (pendingMatch === g) pendingMatch = undefined
   }
 
   function showGroup(g: Group) {
-    if (g.el.hasAttribute("hidden")) g.el.removeAttribute("hidden")
+    if (nestGroups && !shown.has(g)) {
+      measureGroup(g)
+      for (let parent = g.el.parentElement!; parent !== layer; parent = parent.parentElement!) parent.removeAttribute("hidden")
+    }
+    if (g.el.hasAttribute(hiddenAttribute)) g.el.removeAttribute(hiddenAttribute)
     shown.add(g)
   }
 
   function makeGroup(first: number, lines: string[]): Group {
-    const el = doc.createElement("div")
-    el.className = "fl-group"
+    const el = groupTemplate.cloneNode(false) as HTMLElement
     el.append(lines.join("\n"))
     const g: Group = { el, first, count: lines.length, splitFrom: 0, splitRows: 0, hasStruts: false, holdsFind: false, lastShown: 0, measured: true }
-    el.setAttribute("hidden", reaches ? "until-found" : "")
-    placeGroup(g)
+    if (!nestGroups) placeGroup(g)
     if (cutAll) cutWhole(g)
     return g
   }
 
   function build() {
-    for (const g of groups) g.el.remove()
+    while (ruler.nextSibling) ruler.nextSibling.remove()
     groups = []
     shown.clear()
     splitTotal = 0
@@ -361,6 +394,18 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     allCells = typeof sample === "string" ? 1 : sample.length
     kept = options.searchable && (allCells > 1 || options.searchable[0] === false) ? Array.from({ length: allCells }, (_, c) => c).filter((c) => options.searchable![c] !== false) : undefined
     cellCount = kept ? kept.length : allCells
+    // Without beforematch, cutting cells after Find scrolls loses its highlight.
+    if (!reaches && !isApple && fixed && win.CSS?.supports?.("content-visibility", "auto")) {
+      const render = count > 0 && cellCount === 1
+      hiddenAttribute = render ? "aria-hidden" : "hidden"
+      hiddenValue = render ? "true" : ""
+    }
+    // Wrapping rows need separate boxes. A hidden parent lets the browser skip
+    // their layout together. WebKit scrolls before it reveals a match.
+    nestGroups = groupSize === 1 && allCells === 1 && !fixed && !cutAll && reaches && !isWebKit
+    groupTemplate = doc.createElement("div")
+    groupTemplate.className = "fl-group"
+    groupTemplate.setAttribute(hiddenAttribute, hiddenValue)
     const fragment = doc.createDocumentFragment()
     for (let first = 0; first < count; first += groupSize) {
       const n = Math.min(groupSize, count - first)
@@ -368,7 +413,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       for (let j = 0; j < n; j++) lines[j] = lineOf(textOf(first + j))
       const g = makeGroup(first, lines)
       groups.push(g)
-      fragment.append(g.el)
+      appendGroup(fragment, g, first)
     }
     layer.append(fragment)
     layer.style.height = totalSize() + "px"
@@ -388,7 +433,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
 
   function groupOfElement(el: Element | null): Group | undefined {
     const groupEl = el?.closest(".fl-group")
-    if (!groupEl || groupEl.parentNode !== layer) return undefined
+    if (!groupEl || !layer.contains(groupEl)) return undefined
     for (const g of shown) if (g.el === groupEl) return g
     for (const g of groups) if (g.el === groupEl) return g
     return undefined
@@ -400,6 +445,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     if (typeof text === "string") return kept[0] === 0 ? text : ""
     return kept.map((c) => text[c] ?? "")
   }
+
+  const paddingOf = (c: number) => (typeof cellPadding === "number" ? cellPadding : (cellPadding[c] ?? 0))
 
   function readColumns() {
     let edges: number[]
@@ -415,11 +462,13 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       const base = kids[0].offsetLeft
       edges = kids.map((k) => k.offsetLeft - base)
     }
-    // Left-out leading cells move the whole layer to the first kept column.
-    const offset = kept?.length ? (edges[kept[0]] ?? 0) : 0
-    if (offset || layer.style.transform) layer.style.transform = offset ? `translateX(${offset}px)` : ""
-    if (kept) edges = kept.map((c) => (edges[c] ?? 0) - offset)
-    columnEdges = cellCount < 2 ? [] : edges
+    // The groups start at the first kept cell's text. The layer and the ruler
+    // keep the list's width, so a resize never resizes them again from here.
+    const cells = kept ?? Array.from({ length: allCells }, (_, c) => c)
+    const starts = cells.map((c) => (edges[Math.min(c, edges.length - 1)] ?? 0) + paddingOf(c))
+    const offset = starts[0] ?? 0
+    layer.style.setProperty("--fl-left", offset ? offset + "px" : "")
+    columnEdges = cellCount < 2 ? [] : starts.map((x) => x - offset)
   }
 
   // The cells of row j, as spans of text nodes, plus where the row starts
@@ -519,6 +568,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       if (cut.tab) {
         const spacer = doc.createElement("b") as unknown as Spacer
         spacer.className = SPACER
+        if (isWebKit) spacer.style.display = "inline-block"
         spacer._cell = cut.cell
         spacer._width = 0
         g.el.insertBefore(spacer, tail)
@@ -566,6 +616,12 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     for (const spacer of spacers) {
       const prev = spacer.previousSibling
       if (!prev || prev.nodeType !== 3) continue
+      if (isWebKit) {
+        // A range starting after a tab can miss part of WebKit's inline advance.
+        const start = spacer._cell === 1 ? spacer.parentElement! : spacer.previousElementSibling!
+        spacer._width = spacer.getBoundingClientRect().left - start.getBoundingClientRect().left - (parseFloat(spacer.style.marginLeft) || 0)
+        continue
+      }
       const text = prev as Text
       const data = text.data
       const nl = data.lastIndexOf("\n")
@@ -703,12 +759,29 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   function selectionGroupEl(): Element | null {
     const sel = doc.getSelection()
     if (!sel || !sel.rangeCount || !sel.anchorNode) return null
-    const el = sel.anchorNode.nodeType === 1 ? (sel.anchorNode as Element) : sel.anchorNode.parentElement
+    const node = shadowSelection(sel)?.startContainer ?? sel.anchorNode
+    const el = node.nodeType === 1 ? (node as Element) : node.parentElement
     return el?.closest(".fl-group") ?? null
   }
 
+  // Timed in the layer: Firefox only visits ranges for nodes in the page.
+  function removalMs(): number {
+    const node = ruler.appendChild(doc.createTextNode(""))
+    const t = now()
+    node.remove()
+    return now() - t
+  }
+
+  function retryMerge(ms: number) {
+    mergeQueued = true
+    setTimeout(() => {
+      mergeQueued = false
+      scheduleMerge()
+    }, ms)
+  }
+
   function scheduleMerge() {
-    if (merge !== "lazy" || mergeQueued || splitTotal <= maxSplitRows) return
+    if (destroyed || merge !== "lazy" || mergeQueued || splitTotal <= maxSplitRows) return
     mergeQueued = true
     const run = (deadline?: IdleDeadline) => {
       mergeQueued = false
@@ -717,7 +790,13 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       // Every merge walks each live range in the document, and the find bar
       // keeps one per match, so merging waits until find looks idle.
       if (t - lastRevealAt < 3000 || t - lastScrollAt < 1000) {
-        setTimeout(scheduleMerge, 1000)
+        retryMerge(1000)
+        return
+      }
+      // A merge removes hundreds of nodes, which freezes the page for seconds
+      // while a query with many matches is open.
+      if (removalMs() > 0.5) {
+        retryMerge(5000)
         return
       }
       const selected = selectionGroupEl()
@@ -729,7 +808,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
         mergeGroup(g)
         if (deadline && deadline.timeRemaining() < 4) break
       }
-      if (splitTotal > maxSplitRows) setTimeout(scheduleMerge, 1000)
+      if (splitTotal > maxSplitRows) retryMerge(1000)
     }
     if (typeof win.requestIdleCallback === "function") win.requestIdleCallback(run, { timeout: 5000 })
     else setTimeout(run, 300)
@@ -833,10 +912,24 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     return g.first + Math.min(row, g.count - 1)
   }
 
+  function webKitShadowRoot() {
+    if (!isWebKit) return
+    const root = layer.getRootNode()
+    return root instanceof win.ShadowRoot ? root : undefined
+  }
+
+  function shadowSelection(sel: Selection) {
+    // WebKit retargets both selection endpoints to the host's parent.
+    const shadow = webKitShadowRoot()
+    return shadow && sel.getComposedRanges({ shadowRoots: [shadow] })[0]
+  }
+
   function rowOfSelection(): number | undefined {
     const sel = doc.getSelection()
-    if (!sel || !sel.rangeCount || !sel.anchorNode || !layer.contains(sel.anchorNode)) return undefined
-    const range = sel.getRangeAt(0)
+    if (!sel || !sel.rangeCount) return undefined
+    const composed = shadowSelection(sel)
+    if (!layer.contains(composed?.startContainer ?? sel.anchorNode)) return undefined
+    const range = composed ?? sel.getRangeAt(0)
     return rowOf(range.startContainer, range.startOffset)
   }
 
@@ -861,7 +954,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   }
 
   function scrollToMatch(g: Group) {
-    if (destroyed || g.el.parentNode !== layer) return
+    if (destroyed || !layer.contains(g.el)) return
     if (isWebKit && pendingMatch !== g) return
     const row = selectedMatch(g)
     if (row === undefined) return
@@ -886,6 +979,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   function onBeforeMatch(event: Event) {
     const g = groupOfElement(event.target as Element)
     if (!g) return
+    if (nestGroups) measureGroup(g)
     if (completeShown) findGroups = new WeakSet([g])
     lastRevealAt = now()
     pinned = g
@@ -965,15 +1059,31 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   }
 
   function addGroups(first: number, lines: string[], at: number) {
-    const before = groups[at]?.el ?? null
+    let next: HTMLElement | undefined = groups[at]?.el
+    let inside: HTMLElement | undefined
+    if (nestGroups) {
+      const prev = groups[at - 1]?.el
+      if (prev && !prev.nextSibling && prev.parentElement!.childElementCount + lines.length <= ROWS_PER_PARENT) {
+        inside = prev.parentElement!
+        next = undefined
+      } else if (next) {
+        const parent = next.parentElement!
+        // Splitting a full parent would move live matches. Only the new
+        // rows get a wrapper, nested for a middle insert.
+        if (parent.childElementCount + lines.length <= ROWS_PER_PARENT) inside = parent
+        else if (!next.previousSibling) next = parent
+      }
+    }
     const fragment = doc.createDocumentFragment()
     const added: Group[] = []
     for (let off = 0; off < lines.length; off += groupSize) {
       const g = makeGroup(first + off, lines.slice(off, off + groupSize))
       added.push(g)
-      fragment.append(g.el)
+      if (inside) fragment.append(g.el)
+      else appendGroup(fragment, g, off)
     }
-    layer.insertBefore(fragment, before)
+    if (next) next.before(fragment)
+    else (inside ?? layer).append(fragment)
     groups.splice(at, 0, ...added)
   }
 
@@ -1023,7 +1133,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       grown = Math.min(n, Math.max(0, groupSize - g.count))
       if (grown) appendRows(g, lines.slice(0, grown))
       if (grown < n) addGroups(index + grown, lines.slice(grown), k + 1)
-    } else if (j === 0 && g.count + n > groupSize * 2) {
+    } else if (j === 0 && (nestGroups || g.count + n > groupSize * 2)) {
       addGroups(index, lines, k)
       shiftGroups(k + Math.ceil(n / groupSize), n)
     } else {
@@ -1037,7 +1147,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
         span.start.node.insertData(span.start.offset, "\n" + lines.join("\n"))
       }
       shiftGroups(k + 1, n)
-      if (g.count + n > groupSize * 2) oversized.add(g)
+      if (g.count + n > groupSize * 2 && hiddenAttribute === "hidden") oversized.add(g)
     }
     if (grown) {
       g.count += grown
@@ -1076,7 +1186,9 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       const removed = b - a
       splitTotal -= g.splitRows
       if (a === 0 && b === g.count) {
+        const parent = g.el.parentElement!
         g.el.remove()
+        if (nestGroups) hideParent(parent)
         shown.delete(g)
         if (pinned === g) pinned = undefined
         if (pendingMatch === g) pendingMatch = undefined
@@ -1123,29 +1235,35 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   }
 
   function afterResize(from: number) {
-    // In normal flow only the partial blocks at the two edges can change height.
-    const end = inFlow ? Math.min(groups.length, from + 2) : groups.length
-    for (let k = from; k < end; k++) placeGroup(groups[k])
+    if (nestGroups) {
+      for (const g of shown) if (g.first >= from) measureGroup(g)
+    } else {
+      // In normal flow only the partial blocks at the two edges can change height.
+      const end = inFlow ? Math.min(groups.length, from + 2) : groups.length
+      for (let k = from; k < end; k++) placeGroup(groups[k])
+    }
     layer.style.height = totalSize() + "px"
     sync()
+  }
+
+  function measureGroup(g: Group) {
+    placeGroup(g)
+    if (!g.hasStruts) return
+    let row = 0
+    for (let node = g.el.firstChild; node; node = node.nextSibling) {
+      if (isElement(node, STRUT)) node.style.height = rowSize(g.first + row) + "px"
+      else if (node.nodeType === 3) {
+        const data = (node as Text).data
+        for (let k = data.indexOf("\n"); k >= 0; k = data.indexOf("\n", k + 1)) row++
+      }
+    }
   }
 
   function measure() {
     const before = columnEdges.join()
     readColumns()
     if (columnEdges.join() !== before) for (const spacer of spacersIn(layer)) placeSpacer(spacer)
-    for (const g of groups) {
-      placeGroup(g)
-      if (!g.hasStruts) continue
-      let row = 0
-      for (let node = g.el.firstChild; node; node = node.nextSibling) {
-        if (isElement(node, STRUT)) node.style.height = rowSize(g.first + row) + "px"
-        else if (node.nodeType === 3) {
-          const data = (node as Text).data
-          for (let k = data.indexOf("\n"); k >= 0; k = data.indexOf("\n", k + 1)) row++
-        }
-      }
-    }
+    for (const g of nestGroups ? shown : groups) measureGroup(g)
     layer.style.height = totalSize() + "px"
     sync()
   }
@@ -1167,7 +1285,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     range.setEnd(target.node, Math.min(target.end, target.start + end))
     const sel = doc.getSelection()
     sel?.removeAllRanges()
-    sel?.addRange(range)
+    if (webKitShadowRoot()) sel?.setBaseAndExtent(target.node, range.startOffset, target.node, range.endOffset)
+    else sel?.addRange(range)
     return range
   }
 
@@ -1202,7 +1321,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   }
 
   function stats(): TextLayerStats {
-    let nodes = 0
+    let nodes = nestGroups ? layer.querySelectorAll("div:not(.fl-group)").length : 0
     for (const g of groups) nodes += 1 + g.el.childNodes.length
     return { groups: groups.length, shownGroups: shown.size, splitRows: splitTotal, nodes }
   }
@@ -1231,13 +1350,22 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   if (completeShown) doc.addEventListener("keydown", onFindKey, true)
   if (isWebKit) doc.addEventListener("selectionchange", onSelectionChange)
   resizeObserver?.observe(layer)
-  if (!isWindow) resizeObserver?.observe(scrollElement as HTMLElement)
+  if (!isWindow && resizeObserver) {
+    // Virtua can mount the layer while WebKit is delivering this scroller's resize.
+    const observe = () => {
+      if (!destroyed) resizeObserver.observe(scrollElement as HTMLElement)
+    }
+    if (isWebKit) win.requestAnimationFrame(observe)
+    else observe()
+  }
   doc.fonts?.addEventListener?.("loadingdone", onFonts)
   sync()
 
   return {
     element: layer,
-    reachesHiddenRows: reaches,
+    get reachesHiddenRows() {
+      return reaches || hiddenAttribute === "aria-hidden"
+    },
     get count() {
       return count
     },
