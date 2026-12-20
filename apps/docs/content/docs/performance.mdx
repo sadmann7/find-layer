@@ -43,14 +43,14 @@ Fixed rows are 16 px high. Mixed rows alternate between 14 and 18 px.
 
 ### Chromium
 
-| Rows       | Build |  First | Next |   MiB |
-| ---------- | ----: | -----: | ---: | ----: |
-| 10k fixed  |    21 |    210 |   29 |   213 |
-| 10k mixed  |    22 |    224 |   32 |   218 |
-| 100k fixed |    70 |    804 |   72 |   370 |
-| 100k mixed |    86 |    809 |   88 |   369 |
-| 1M fixed   |   372 |  6,619 |  653 | 1,757 |
-| 1M mixed   |   480 |  7,133 |  761 | 1,792 |
+| Rows       | Build | First | Next |   MiB |
+| ---------- | ----: | ----: | ---: | ----: |
+| 10k fixed  |    21 |   210 |   29 |   213 |
+| 10k mixed  |    22 |   224 |   32 |   218 |
+| 100k fixed |    70 |   804 |   72 |   370 |
+| 100k mixed |    86 |   809 |   88 |   369 |
+| 1M fixed   |   372 | 6,619 |  653 | 1,757 |
+| 1M mixed   |   480 | 7,133 |  761 | 1,792 |
 
 At one million fixed rows, the first visible match took 6.35–7.14 seconds
 across the four runs. The first `beforematch` event alone took a median
