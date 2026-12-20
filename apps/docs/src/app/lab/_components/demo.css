@@ -1,0 +1,119 @@
+/* Rows come from mount-list.ts and the text groups from find-layer, so neither can carry utilities. */
+.lab {
+  --subtle: color-mix(
+    in srgb,
+    var(--color-fd-muted-foreground) 84%,
+    var(--color-fd-foreground)
+  );
+  --match: #ffdf77;
+  --match-ink: #261b03;
+  --color-fd-ring: #5c5c66;
+}
+
+.dark .lab {
+  --color-fd-ring: #b9b9c4;
+}
+
+.viewport {
+  --row-line: color-mix(in srgb, var(--color-fd-border) 65%, transparent);
+  position: relative;
+  overflow-y: scroll;
+  overflow-anchor: none;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+.viewport[data-rows] {
+  font:
+    13px/var(--row) var(--font-geist-mono),
+    monospace;
+}
+
+.viewport[data-example="Invoices"] {
+  font:
+    14px/var(--row) var(--font-geist-sans),
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+
+.viewport[data-example="Chat"] {
+  font:
+    14px/20px var(--font-geist-sans),
+    sans-serif;
+}
+
+.demo {
+  container-type: inline-size;
+  --pad: 20px;
+  --columns: 10ch 7ch 1fr;
+}
+
+.demo[data-example="Invoices"] {
+  --columns: 35cqw 34cqw 1fr;
+}
+
+.track {
+  position: relative;
+}
+
+.track .fl-group {
+  padding-inline-start: var(--pad);
+}
+
+.rows > .line {
+  position: absolute;
+  inset-inline: 0;
+  display: grid;
+  grid-template-columns: var(--columns);
+  align-items: center;
+  padding-inline-start: var(--pad);
+  border-bottom: 1px solid var(--row-line);
+}
+
+.rows > .line[data-sample],
+.rows > .message[data-sample]::before {
+  background: color-mix(in srgb, #ffd24c 22%, var(--color-fd-background));
+}
+
+.rows > .message,
+[data-example="Chat"] .fl-group {
+  position: absolute;
+  inset-inline: var(--pad) calc(15% + var(--pad));
+  padding: 37px 12px 8px;
+  white-space: normal;
+}
+
+.rows > .message[data-reply],
+[data-example="Chat"] .fl-group[data-reply] {
+  inset-inline: calc(15% + var(--pad)) var(--pad);
+}
+
+.rows > .message {
+  isolation: isolate;
+}
+
+.rows > .message::before {
+  content: attr(data-author);
+  position: absolute;
+  z-index: -1;
+  inset: 10px 0 0;
+  padding: 7px 12px;
+  border-radius: 12px 12px 12px 3px;
+  background: var(--color-fd-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.rows > .message[data-reply]::before {
+  border-radius: 12px 12px 3px 12px;
+}
+
+/* WebKit gives an unsplit group the full row height as its line height. */
+[data-example="Chat"] .fl-group {
+  line-height: inherit !important;
+}
+
+/* Each message has its own positioned group, so its strut must not stretch the last line. */
+[data-example="Chat"] .fl-st {
+  position: absolute;
+}
