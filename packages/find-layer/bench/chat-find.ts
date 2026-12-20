@@ -3,9 +3,9 @@
 // highlight isn't on the word.
 //
 // Usage: xvfb-run -a -s "-screen 0 1400x1000x24" node bench/chat-find.ts <chromium|firefox> <out-dir> <flow>...
-// Flows: steps, tall, known, stream (the React chat), and main or wrap (the
-// same plain chat on the build in lib-base and on this one). RECORD=1 also
-// saves a video of each flow.
+// Flows: steps, tall, known, stream (the React chat), and main, wrap, main-tall
+// or wrap-tall (the same plain chat on the build in lib-base and on this one).
+// RECORD=1 also saves a video of each flow.
 import { spawn } from "node:child_process"
 import { once } from "node:events"
 import { mkdirSync, readFileSync } from "node:fs"
@@ -13,18 +13,24 @@ import { join } from "node:path"
 import { PNG } from "pngjs"
 import { capture, launch, serve, sleep, x } from "./lib.ts"
 
+const isPlain = (flow: string) => /^(main|wrap)/.test(flow)
 const [name = "chromium", out = ".", ...flows] = process.argv.slice(2)
 const root = join(import.meta.dirname, "..")
 mkdirSync(out, { recursive: true })
 const { server, base } = await serve(root)
 
+// CHAT points the React flows at another build of the chat page.
+const chat = process.env.CHAT ?? "site/chat.html"
+const plain = "bench/fixtures/chat.html?n=10000"
 const pages: Record<string, string> = {
-  steps: "site/chat.html?n=10000",
-  tall: "site/chat.html?n=10000&tall=1",
-  known: "site/chat.html?n=10000&tall=1&heights=known",
-  stream: "site/chat.html?n=10000",
-  main: "bench/fixtures/chat.html?n=10000&variant=main",
-  wrap: "bench/fixtures/chat.html?n=10000&variant=wrap",
+  steps: `${chat}?n=10000`,
+  tall: `${chat}?n=10000&tall=1`,
+  known: `${chat}?n=10000&tall=1&heights=known`,
+  stream: `${chat}?n=10000`,
+  main: `${plain}&variant=main`,
+  wrap: `${plain}&variant=wrap`,
+  "main-tall": `${plain}&variant=main&tall=1`,
+  "wrap-tall": `${plain}&variant=wrap&tall=1`,
 }
 
 // The pages style Chromium's current match magenta. Firefox paints its own green.
@@ -141,7 +147,7 @@ for (const flow of flows) {
     await check("1-first", 0)
     await press("key:Return")
     await check("2-next", 1)
-    if (flow !== "main" && flow !== "wrap") {
+    if (!isPlain(flow)) {
       await page.evaluate(() => {
         void window.__chat.resize(430)
       })
@@ -154,7 +160,7 @@ for (const flow of flows) {
     await check("5-wrapped", 0)
     await press("key:shift+Return")
     await check("6-back", 2)
-    if (flow !== "main" && flow !== "wrap") {
+    if (!isPlain(flow)) {
       x("key:ctrl+equal", "key:ctrl+equal", "key:ctrl+equal")
       await sleep(1500)
       await press("key:Return")
