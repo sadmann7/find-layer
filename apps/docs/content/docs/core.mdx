@@ -47,6 +47,11 @@ Give `columns` a CSS grid template or the left edge of each cell in pixels,
 such as `[0, 140, 320]`. Match the column widths in your grid. Change them
 with `layer.setColumns(columns)`.
 
+If your cells have left padding, pass the same number of pixels as
+`cellPadding` so the text and its highlights line up. Use one number for
+every cell, or an array with one number per cell, such as `[12, 8, 8]`.
+This option requires find-layer 0.5.0 or later.
+
 ## Choose searchable columns
 
 The `searchable` option requires find-layer 0.2.0 or later.
