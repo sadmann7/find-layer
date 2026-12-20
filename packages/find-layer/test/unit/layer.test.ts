@@ -766,26 +766,23 @@ for (const [name, type] of engines) {
         "a new query can step into already cut rows after an insert",
         async () => {
           await open(page)
-          const cells = await page.evaluate(async () => {
+          await page.evaluate(() => {
             const { layer, rows } = t
-            await new Promise<void>((resolve) =>
-              requestIdleCallback(() => resolve()),
-            )
-            const idle: IdleRequestCallback[] = []
-            window.requestIdleCallback = (run) => idle.push(run)
             rows.splice(
               10,
               0,
               ...Array.from({ length: 200 }, () => ["ID", "user", "needle"]),
             )
             layer.insert(10, 200)
-            for (const run of idle)
-              run({ timeRemaining: () => 50, didTimeout: false })
-            return layer.element
-              .querySelector(".fl-group:not(.fl-ruler)")!
-              .querySelectorAll(".fl-sp").length
           })
-          assert.equal(cells, 500)
+          await page.waitForFunction(
+            () =>
+              t.layer.element
+                .querySelector(".fl-group:not(.fl-ruler)")!
+                .querySelectorAll(".fl-sp").length === 500,
+            undefined,
+            { timeout: 5000 },
+          )
         },
       )
 
