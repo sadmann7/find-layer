@@ -251,10 +251,19 @@ function cellsOf(text: RowText): string[] {
   return typeof text === "string" ? [cleanCell(text)] : text.map(cleanCell)
 }
 
-// Stands in for a tab in blocks that were never drawn.
-function lighten(text: string): string {
-  const clean = text.indexOf("\v") < 0 ? text : text.replaceAll("\v", " ")
-  return clean.replaceAll("\t", "\v")
+const UNCLEAN = /[\t\n\r\v]/
+
+// A row of a block that was never drawn, with U+000B in place of each tab.
+function lightLineOf(text: RowText): string {
+  const cells = typeof text === "string" ? [text] : text
+  let line = ""
+  for (let c = 0; c < cells.length; c++) {
+    const cell = cells[c]
+    line +=
+      (c ? "\v" : "") +
+      (UNCLEAN.test(cell) ? cell.replace(/[\t\n\r\v]/g, " ") : cell)
+  }
+  return line
 }
 
 // A font made from bytes needs no request and no font-src permission.
@@ -348,6 +357,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   let hiddenAttribute = "hidden"
   let hiddenValue = reaches ? "until-found" : ""
   let groupTemplate: HTMLElement
+  let lightTemplate: HTMLElement
   let cellCount = 1
   let allCells = 1
   let kept: number[] | undefined
@@ -544,23 +554,18 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
 
   const tabOf = (g: Group) => (g.hasLightTabs ? "\v" : "\t")
 
-  function linesOf(first: number, n: number): string[] {
+  function linesOf(first: number, n: number, isLight: boolean): string[] {
+    const line = isLight ? lightLineOf : lineOf
     // oxlint-disable-next-line unicorn/no-new-array -- Array.from is slower here.
     const lines = new Array<string>(n)
-    for (let j = 0; j < n; j++) lines[j] = lineOf(textOf(first + j))
+    for (let j = 0; j < n; j++) lines[j] = line(textOf(first + j))
     return lines
   }
 
-  function textFor(g: Group, lines: string[]): string {
-    const text = lines.join("\n")
-    return g.hasLightTabs ? lighten(text) : text
-  }
-
   function makeGroup(first: number, lines: string[], isLight: boolean): Group {
-    const el = groupTemplate.cloneNode(false) as HTMLElement
-    if (isLight) el.classList.add(LIGHT)
-    const text = lines.join("\n")
-    el.append(isLight ? lighten(text) : text)
+    const template = isLight ? lightTemplate : groupTemplate
+    const el = template.cloneNode(false) as HTMLElement
+    el.append(lines.join("\n"))
     const g: Group = {
       el,
       first,
@@ -619,12 +624,14 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     groupTemplate = doc.createElement("div")
     groupTemplate.className = "fl-group"
     groupTemplate.setAttribute(hiddenAttribute, hiddenValue)
+    lightTemplate = groupTemplate.cloneNode(false) as HTMLElement
+    lightTemplate.classList.add(LIGHT)
     const fragment = doc.createDocumentFragment()
     const isLight = isLightNow(count)
     for (let first = 0; first < count; first += groupSize) {
       const g = makeGroup(
         first,
-        linesOf(first, Math.min(groupSize, count - first)),
+        linesOf(first, Math.min(groupSize, count - first), isLight),
         isLight,
       )
       groups.push(g)
@@ -1375,7 +1382,9 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     const span = rowSpan(g, index - g.first)
     if (!span) return
     const cells = cellsOf(textOf(index))
-    const next = g.hasLightTabs ? cells.map(lighten) : cells
+    const next = g.hasLightTabs
+      ? cells.map((cell) => cell.replaceAll("\v", " "))
+      : cells
     const remeasure: Spacer[] = []
     for (let c = span.cells.length - 1; c >= 0; c--) {
       const cell = span.cells[c]
@@ -1451,7 +1460,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     for (let off = 0; off < n; off += groupSize) {
       const g = makeGroup(
         first + off,
-        linesOf(first + off, Math.min(groupSize, n - off)),
+        linesOf(first + off, Math.min(groupSize, n - off), isLight),
         isLight,
       )
       added.push(g)
@@ -1490,7 +1499,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   function appendRows(g: Group, lines: string[]) {
     const texts = textNodes(g.el)
     const last = texts[texts.length - 1]
-    last.insertData(last.data.length, "\n" + textFor(g, lines))
+    last.insertData(last.data.length, "\n" + lines.join("\n"))
   }
 
   function insert(index: number, n = 1) {
@@ -1510,14 +1519,14 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     let grown = 0
     if (index === count) {
       grown = Math.min(n, Math.max(0, groupSize - g.count))
-      if (grown) appendRows(g, linesOf(index, grown))
+      if (grown) appendRows(g, linesOf(index, grown, g.hasLightTabs))
       if (grown < n) addGroups(index + grown, n - grown, k + 1, count + n)
     } else if (j === 0 && (nestGroups || g.count + n > groupSize * 2)) {
       addGroups(index, n, k, count + n)
       shiftGroups(k + Math.ceil(n / groupSize), n)
     } else {
       grown = n
-      const own = textFor(g, linesOf(index, n))
+      const own = linesOf(index, n, g.hasLightTabs).join("\n")
       if (j === 0) {
         // A range that starts at offset 0 would grow over data inserted
         // there, so rows added at a group's start get their own text node.
