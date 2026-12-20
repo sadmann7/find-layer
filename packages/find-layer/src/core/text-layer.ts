@@ -167,11 +167,9 @@ const STEP_SETTLE_MS = 1000
 const ROWS_PER_PARENT = 100
 const sheets = new WeakMap<Document, CSSStyleSheet>()
 
-// The layer sits above the list's rows (z-index 1), so row backgrounds never
-// cover the text; clicks pass through it to the rows.
-// Groups skip style containment: Firefox 162 never lays out the text of an
-// element with size, layout, paint and style containment after its
-// hidden="until-found" is removed, until something inside it changes.
+// The layer sits above the rows so their backgrounds never cover the text.
+// Groups skip style containment: with it, Firefox 162 doesn't lay out a group's
+// text after hidden="until-found" is removed until something inside changes.
 export const textLayerCss = `
 .fl-layer{position:absolute;top:0;left:0;right:0;z-index:1;contain:strict;pointer-events:none}
 .fl-group{position:absolute;left:var(--fl-left,0);right:calc(-1*var(--fl-left,0px));contain:size layout paint;white-space:pre;tab-size:0;-moz-tab-size:0}
@@ -506,6 +504,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     const fragment = doc.createDocumentFragment()
     for (let first = 0; first < count; first += groupSize) {
       const n = Math.min(groupSize, count - first)
+      // oxlint-disable-next-line unicorn/no-new-array -- Array.from is slower here.
       const lines = new Array<string>(n)
       for (let j = 0; j < n; j++) lines[j] = lineOf(textOf(first + j))
       const g = makeGroup(first, lines)
@@ -643,12 +642,9 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     }
   }
 
-  // Cuts rows [a, b] of a shown group into one text node per cell, with an
-  // element before each cell after the first. Only splitText() and element
-  // inserts: both keep live ranges, so the find bar's current match and the
-  // selection survive. Cuts go before each tab: a range that starts exactly
-  // at a cut stays in the earlier node, and Firefox's match index then misses
-  // it. Rows of different heights also get a strut before each newline.
+  // Uses only splitText() and element inserts, which keep live ranges, so the
+  // find bar's match and the selection survive. Cuts go before each tab: a range
+  // that starts at a cut stays in the earlier node, which Firefox's index misses.
   function splitRows(g: Group, a: number, b: number, spacers: Spacer[]) {
     a = Math.max(0, a)
     b = Math.min(g.count - 1, b)
@@ -1094,6 +1090,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       if (!deferCut(g, t)) layoutRows(g, a - g.first, b - g.first, spacers)
     }
     const selected = selectionGroupEl()
+    // oxlint-disable-next-line unicorn/no-useless-spread -- hideGroup() removes the group.
     for (const g of [...shown]) {
       if (inWindow.has(g) || g === pinned || g.el === selected) continue
       hideGroup(g)
@@ -1356,6 +1353,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     oversized.delete(g)
     const k = groups.indexOf(g)
     if (k < 0) return
+    // oxlint-disable-next-line unicorn/no-new-array -- Array.from is slower here.
     const lines = new Array<string>(g.count)
     for (let j = 0; j < g.count; j++) lines[j] = lineOf(textOf(g.first + j))
     groups.splice(k, 1)

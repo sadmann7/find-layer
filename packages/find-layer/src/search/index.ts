@@ -103,6 +103,7 @@ export function createLocalSource(options: LocalSourceOptions): LocalSource {
     const error = new Error(
       `find-layer: the search worker failed (${reason}); searching on the main thread from now on`,
     )
+    // oxlint-disable-next-line unicorn/no-useless-spread -- reject() removes the entry.
     for (const entry of [...waiting.values()]) entry.reject(error)
     if (loading) restart = true
     else load()
@@ -137,6 +138,7 @@ export function createLocalSource(options: LocalSourceOptions): LocalSource {
   }
 
   const lines = (from: number, n: number) => {
+    // oxlint-disable-next-line unicorn/no-new-array -- Array.from is slower here.
     const out: string[] = new Array(n)
     for (let i = 0; i < n; i++) out[i] = lineOf(getText(from + i))
     return out
