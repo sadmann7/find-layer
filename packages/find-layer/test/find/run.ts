@@ -41,12 +41,39 @@ const isChrome = browserName === "chromium"
 
 const { Q, scripts: SCRIPTS } = scenarios(N)
 
-function magentaRow(png: PNG, scrollTop: number, rowHeight: number) {
+type HighlightKind =
+  | "chrome-find"
+  | "chrome-deep"
+  | "firefox-find"
+  | "firefox-deep"
+
+function isHighlightPixel(
+  r: number,
+  g: number,
+  b: number,
+  kind: HighlightKind,
+) {
+  if (kind === "chrome-find") return r > 220 && g < 50 && b > 220
+  if (kind === "chrome-deep")
+    return r > 215 && r < 248 && g > 195 && g < 225 && b > 238 && b - g > 25
+  if (kind === "firefox-find") return r < 90 && g > 190 && b > 90 && b < 150
+  return r > 225 && g > 185 && g < 225 && b < 115 && r - b > 120
+}
+
+function highlightRow(
+  png: PNG,
+  scrollTop: number,
+  rowHeight: number,
+  kind: HighlightKind,
+) {
   const counts = new Map<number, number>()
   for (let y = 0; y < png.height; y++) {
-    for (let xx = 0; xx < png.width; xx++) {
+    // Row status dots sit left of .fl-group's 24 px padding.
+    for (let xx = 24; xx < png.width; xx++) {
       const i = (y * png.width + xx) * 4
-      if (png.data[i] > 220 && png.data[i + 1] < 50 && png.data[i + 2] > 220) {
+      if (
+        isHighlightPixel(png.data[i], png.data[i + 1], png.data[i + 2], kind)
+      ) {
         const row = Math.floor((y + scrollTop) / rowHeight)
         counts.set(row, (counts.get(row) || 0) + 1)
       }
@@ -54,11 +81,11 @@ function magentaRow(png: PNG, scrollTop: number, rowHeight: number) {
   }
   let best: number | undefined
   for (const [row, n] of counts)
-    if (n > 20 && (!best || n > counts.get(best)!)) best = row
+    if (n > 20 && (best === undefined || n > counts.get(best)!)) best = row
   return best
 }
 
-async function pixelMatch() {
+async function pixelMatch(kind: HighlightKind) {
   const info = await page.evaluate(() => {
     const s = window.__test.scroller
     const r = s.getBoundingClientRect()
@@ -74,7 +101,7 @@ async function pixelMatch() {
   const buf = await page.screenshot({
     clip: { x: info.x, y: info.y, width: info.w, height: info.h },
   })
-  return magentaRow(PNG.sync.read(buf), info.scrollTop, info.row)
+  return highlightRow(PNG.sync.read(buf), info.scrollTop, info.row, kind)
 }
 
 async function waitIdle(ms = 8000) {
@@ -143,18 +170,17 @@ for (const id of names) {
       await waitIdle()
       let state = await page.evaluate(() => window.__test.state())
       let pixel: number | undefined
-      if (isChrome) {
-        for (let tries = 0; tries < 6 && pixel === undefined; tries++) {
-          pixel = await pixelMatch()
-          if (pixel === undefined) await sleep(250)
-        }
-        if (state.obs.length < i + 1) {
-          await page.evaluate(
-            ([row, at]) => window.__test.observe(row, "pixel", at),
-            [pixel, i] as const,
-          )
-          state = await page.evaluate(() => window.__test.state())
-        }
+      const kind: HighlightKind = isChrome ? "chrome-find" : "firefox-find"
+      for (let tries = 0; tries < 6 && pixel === undefined; tries++) {
+        pixel = await pixelMatch(kind)
+        if (pixel === undefined) await sleep(250)
+      }
+      if (isChrome && state.obs.length < i + 1) {
+        await page.evaluate(
+          ([row, at]) => window.__test.observe(row, "pixel", at),
+          [pixel, i] as const,
+        )
+        state = await page.evaluate(() => window.__test.state())
       }
       const shot = capture(path.join(outDir, `${id}-${i}.png`))
       shots.push(shot)
@@ -170,10 +196,16 @@ for (const id of names) {
         shot: path.basename(shot),
       })
       console.log(
-        `${browserName} ${id} step ${i + 1}: expected ${state.expected[i]} reached ${o?.row} (${o?.via ?? "-"}${o && !o.inView ? ", off screen" : ""})${pixel !== undefined ? " pixel " + pixel : ""}`,
+        `${browserName} ${id} step ${i + 1}: expected ${state.expected[i]} reached ${o?.row} (${o?.via ?? "-"}${o && !o.inView ? ", off screen" : ""}) pixel ${pixel ?? "none"}`,
       )
     }
     if (id === "deep") {
+      const deepKind: HighlightKind = isChrome ? "chrome-deep" : "firefox-deep"
+      let pixel: number | undefined
+      for (let tries = 0; tries < 6 && pixel === undefined; tries++) {
+        pixel = await pixelMatch(deepKind)
+        if (pixel === undefined) await sleep(250)
+      }
       shots.push(capture(path.join(outDir, `${id}-0.png`)))
       const s = await page.evaluate(() => window.__test.state())
       entry.steps.push({
@@ -181,7 +213,11 @@ for (const id of names) {
         reached: s.obs[0]?.row,
         via: s.obs[0]?.via,
         inView: s.obs[0]?.inView,
+        pixel,
       })
+      console.log(
+        `${browserName} ${id} step 1: expected ${s.expected[0]} reached ${s.obs[0]?.row} (${s.obs[0]?.via ?? "-"}${s.obs[0] && !s.obs[0].inView ? ", off screen" : ""}) pixel ${pixel ?? "none"}`,
+      )
     }
     if (id === "many") {
       // JUMP_DELAY waits after the last step, so find's own background work
@@ -193,6 +229,9 @@ for (const id of names) {
     await page.evaluate(() => window.__test.finish())
     const final = await page.evaluate(() => window.__test.state())
     entry.verdict = final.verdict ?? "error"
+    for (const st of entry.steps) {
+      if (st.pixel !== st.expected) entry.verdict = "fail"
+    }
     if (list === "shadow" || list === "lit") {
       const { layout, reveals } = await page.evaluate(() => {
         const { layer, events } = window.__test
@@ -210,8 +249,6 @@ for (const id of names) {
       if (layout[0] !== "absolute" || layout[1] !== "pre")
         entry.verdict = "fail"
       if (!entry.reveals.some((e) => e.hidden === "until-found"))
-        entry.verdict = "fail"
-      if (isChrome && entry.steps.some((s) => s.keys && s.pixel !== s.expected))
         entry.verdict = "fail"
       console.log(
         browserName,

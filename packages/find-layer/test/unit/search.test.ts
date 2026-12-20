@@ -63,20 +63,29 @@ test("edits mark the count stale, then recount and keep the place", async () => 
     mainThread: true,
   })
   const states: import("find-layer/search").AppSearchState[] = []
+  let recounting = false
+  let doneRecounting!: () => void
+  const recounted = new Promise<void>((resolve) => {
+    doneRecounting = resolve
+  })
   const search = createAppSearch({
     source,
     scrollToRow() {},
     recountDelay: 10,
-    onChange: (s) => states.push(s),
+    onChange: (s) => {
+      states.push(s)
+      if (recounting && !s.stale && s.done && s.match) doneRecounting()
+    },
   })
   await search.find("tyrell")
   await search.goTo(2)
   assert.equal(search.state.match!.row, 23)
   data[3] = ["ID-3", "acme", "note 3"]
   source.update(3)
+  recounting = true
   search.invalidate()
   assert.equal(search.state.stale, true)
-  await new Promise((r) => setTimeout(r, 200))
+  await recounted
   assert.equal(search.state.stale, false)
   assert.equal(search.state.count, 4999)
   assert.equal(search.state.index, 1)

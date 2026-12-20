@@ -106,9 +106,13 @@ for (const [name, type] of engines) {
       for (let load = 0; load < 3; load++) {
         await page.goto(`${base}bench/tmp/react-test/index.html`)
         await page.waitForFunction(
-          () => window.app?.rows === 5000 && window.app.layer,
+          () =>
+            window.app?.rows === 5000 &&
+            window.app.layer?.count === 5000 &&
+            window.app.layer.element.textContent.includes("ID-4999\tname4999"),
+          undefined,
+          { timeout: 5000 },
         )
-        await page.waitForTimeout(300)
         const text = await page.evaluate(() => {
           const content = window.app.layer!.element.textContent
           return {
