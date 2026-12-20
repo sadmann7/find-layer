@@ -110,7 +110,7 @@ export function Comparison() {
           ))}
         </TabsList>
         {examples.map((example) => (
-          <TabsContent key={example.name} value={example.name}>
+          <TabsContent key={example.name} value={example.name} tabIndex={-1}>
             <Demo example={example} />
           </TabsContent>
         ))}

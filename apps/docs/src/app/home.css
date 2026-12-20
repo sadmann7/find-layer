@@ -299,6 +299,7 @@
 
 [data-example="Chat"] .viewport {
   height: 225px;
+  padding-bottom: 10px;
   font:
     14px/20px var(--font-geist-sans),
     sans-serif;
@@ -359,9 +360,6 @@
   [data-example="Chat"] .viewport {
     height: 245px;
   }
-  [data-example="Logs"] .viewport {
-    font-size: 12px;
-  }
   .list-heading h3 {
     font-size: 14px;
     gap: 5px;
@@ -377,7 +375,6 @@
   .viewport {
     --columns: 36cqw 26cqw 1fr;
     --pad: 8px;
-    font-size: 12px;
   }
 }
 
