@@ -13,6 +13,7 @@
   #track { position: relative; }
   #deco { position: absolute; inset: 0; contain: strict; }
   .d { position: absolute; left: 0; right: 0; height: var(--row); box-sizing: border-box; border-bottom: 1px solid #e8e8e8; }
+  .d[hidden] { display:none!important; }
   .d.odd { background: #f6f7f9; }
   .d::before { content: ""; position: absolute; left: 7px; top: calc(50% - 4px); width: 8px; height: 8px; border-radius: 50%; background: var(--dot); }
   .fl-layer { font: var(--font) ui-monospace, Menlo, monospace; }
@@ -31,6 +32,10 @@ import { installProbe } from "./lib/probe.js"
 const params = new URLSearchParams(location.search)
 const N0 = +(params.get("n") || 100000)
 const ROW = +(params.get("row") || 28)
+const notesOnly = params.get("searchable") === "0,0,1"
+const variable = params.has("variable")
+const start = (i) => i * ROW - (variable && i % 2 ? 2 : 0)
+const size = (i) => start(i + 1) - start(i)
 const G = +(params.get("group") || 100)
 const MERGE = params.get("merge") || "lazy"
 const OVERSCAN = 6
@@ -46,14 +51,17 @@ const rows = makeRows(N0)
 timings.dataMs = Math.round(performance.now() - t)
 const DOTS = ["#3b82f6", "#10b981", "#f59e0b", "#ef4444", "#8b5cf6", "#14b8a6", "#64748b", "#ec4899"]
 
+function resizeTrack() {
+  track.style.height = start(rows.length) + "px"
+}
 t = performance.now()
-track.style.height = rows.length * ROW + "px"
+resizeTrack()
 const layer = createTextLayer({
   container: track,
   scrollElement: scroller,
   count: rows.length,
   getText: (i) => [rows[i].id, rows[i].customer, rows[i].note],
-  rowHeight: ROW,
+  ...(variable ? { getRowStart: start, getRowSize: size } : { rowHeight: ROW }),
   columns: "130px 90px minmax(0, 1fr)",
   groupSize: G,
   merge: MERGE,
@@ -62,7 +70,8 @@ const layer = createTextLayer({
   searchable: params.get("searchable")?.split(",").map((c) => c === "1"),
   onReveal: (d) => { lastFound = d.row ?? lastFound },
 })
-timings.buildMs = Math.round(performance.now() - t)
+timings.buildMs = performance.now() - t
+if (variable) layer.element.style.lineHeight = "10px"
 
 const pool = []
 const drawn = new Map()
@@ -83,8 +92,15 @@ function render() {
   for (let i = a; i <= b; i++) {
     if (drawn.has(i)) continue
     const el = pool.pop() || deco.appendChild(Object.assign(document.createElement("div"), { className: "d" }))
+    if (notesOnly) {
+      el.style.cssText = "display:grid;grid-template-columns:130px 90px;padding-left:22px;font:var(--font) ui-monospace,Menlo,monospace;align-items:center"
+      if (!el.children.length) el.append(document.createElement("span"), document.createElement("span"))
+      el.children[0].textContent = rows[i].id
+      el.children[1].textContent = rows[i].customer
+    }
     el.hidden = false
-    el.style.top = i * ROW + "px"
+    el.style.top = start(i) + "px"
+    if (variable) el.style.height = size(i) + "px"
     el.classList.toggle("odd", i % 2 === 1)
     el.style.setProperty("--dot", DOTS[i % DOTS.length])
     drawn.set(i, el)
@@ -106,7 +122,7 @@ function insertTop(count, note) {
   const fresh = []
   for (let j = 0; j < count; j++) fresh.push({ id: "NEW-" + String(j + 1).padStart(7, "0"), customer: "Fresh", note })
   rows.unshift(...fresh)
-  track.style.height = rows.length * ROW + "px"
+  resizeTrack()
   layer.insert(0, count)
   for (const el of drawn.values()) { el.hidden = true; pool.push(el) }
   drawn.clear()
@@ -130,6 +146,7 @@ window.__page = {
   timings,
   editRow,
   insertTop,
+  resizeTrack,
   layer,
   rowEl: (i) => drawn.get(i),
 }
