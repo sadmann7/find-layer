@@ -1,16 +1,33 @@
 <!doctype html>
-<meta charset="utf-8">
+<meta charset="utf-8" />
 <style>
-  body { margin: 0; font: 13px/1 monospace; }
-  #scroller { position: relative; width: 600px; height: 300px; overflow: auto; }
-  #track { position: relative; }
+  body {
+    margin: 0;
+    font: 13px/1 monospace;
+  }
+  #scroller {
+    position: relative;
+    width: 600px;
+    height: 300px;
+    overflow: auto;
+  }
+  #track {
+    position: relative;
+  }
 </style>
 <div id="scroller"><div id="track"></div></div>
 <script type="module">
-  if (location.hash === "#no-until-found") delete HTMLElement.prototype.onbeforematch
+  if (location.hash === "#no-until-found")
+    delete HTMLElement.prototype.onbeforematch
   if (location.search === "?insecure") delete Navigator.prototype.userAgentData
-  if (location.search === "?apple") Object.defineProperty(navigator, "vendor", { value: "Apple Computer, Inc." })
+  if (location.search === "?apple")
+    Object.defineProperty(navigator, "vendor", {
+      value: "Apple Computer, Inc.",
+    })
   const lib = await import("/site/lib/find-layer.js")
   window.lib = lib
+  window.mouseSelection = (
+    await import("/site/lib/find-layer-mouse-selection.js")
+  ).mouseSelection
   window.ready = true
 </script>

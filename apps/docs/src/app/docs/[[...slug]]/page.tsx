@@ -44,7 +44,7 @@ export default async function DocPage(props: PageProps<"/docs/[[...slug]]">) {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <DocsTitle className="max-sm:text-2xl">{title}</DocsTitle>
         <MarkdownCopyButton
-          className="min-w-36"
+          className="min-w-36 pointer-coarse:min-h-11"
           markdownUrl={`${page.url}.md`}
         />
       </div>

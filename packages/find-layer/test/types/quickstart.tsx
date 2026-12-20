@@ -33,8 +33,17 @@ export function Orders({ load }: { load: () => Promise<Order[]> }) {
   })
 
   return (
-    <div ref={scrollRef} className="orders" role="grid" aria-label="Orders" aria-rowcount={rows.length}>
-      <div ref={innerRef} style={{ position: "relative", height: virtualizer.getTotalSize() }}>
+    <div
+      ref={scrollRef}
+      className="orders"
+      role="grid"
+      aria-label="Orders"
+      aria-rowcount={rows.length}
+    >
+      <div
+        ref={innerRef}
+        style={{ position: "relative", height: virtualizer.getTotalSize() }}
+      >
         {virtualizer.getVirtualItems().map((item) => {
           const row = rows[item.index]
           return (
