@@ -36,6 +36,10 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
+    "./wrap": {
+      "types": "./dist/wrap/index.d.ts",
+      "default": "./dist/wrap/index.js"
+    },
     "./search": {
       "types": "./dist/search/index.d.ts",
       "default": "./dist/search/index.js"
@@ -146,6 +150,7 @@
     "esbuild": "^0.28.2",
     "happy-dom": "^21.0.4",
     "lit": "^3.3.3",
+    "marked": "^18.4.2",
     "playwright": "1.66.0",
     "pngjs": "^7.0.0",
     "publint": "^0.3.25",

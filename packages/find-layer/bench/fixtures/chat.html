@@ -1,0 +1,401 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>Wrapped chat</title>
+<style>
+  * {
+    box-sizing: border-box;
+  }
+  body {
+    margin: 0;
+    background: #fff;
+    color: #1b1b1f;
+    font:
+      15px/1.5 "Liberation Sans",
+      sans-serif;
+  }
+  #scroller {
+    position: relative;
+    overflow: auto;
+    background: #fafafa;
+  }
+  #track {
+    position: relative;
+  }
+  .app-row {
+    position: absolute;
+    inset-inline: 0;
+    top: 0;
+    padding-block: 4px;
+  }
+  .side {
+    width: fit-content;
+    max-width: 78%;
+    margin-inline: 12px auto;
+  }
+  .side.mine {
+    margin-inline: auto 12px;
+  }
+  .bubble {
+    border-radius: 14px;
+    background: #ececf1;
+  }
+  .bubble.mine {
+    background: #d6e8ff;
+  }
+  .msg-text {
+    padding: 8px 14px;
+    white-space: pre-wrap;
+    overflow-wrap: break-word;
+  }
+  .msg-text code {
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: #0001;
+    font:
+      0.87em "Liberation Mono",
+      monospace;
+  }
+  .msg-text a {
+    color: #0b57d0;
+    text-decoration: underline;
+  }
+  .is-quiet .msg-text {
+    visibility: hidden;
+  }
+  ::search-text:current {
+    background: magenta;
+    color: #000;
+  }
+  body {
+    padding: 12px;
+  }
+  #scroller {
+    height: 640px;
+    width: 760px;
+    border: 1px solid #ddd;
+    border-radius: 8px;
+    overflow-anchor: none;
+  }
+  .app-row {
+    padding-top: 22px;
+  }
+  .app-row::before {
+    content: "Sam";
+    position: absolute;
+    top: 4px;
+    left: 16px;
+    font-size: 12px;
+    color: #667;
+  }
+  .app-row.by-me::before {
+    content: "You";
+    left: auto;
+    right: 16px;
+  }
+  .wrap .fl-row {
+    margin-block: 22px 4px;
+  }
+  .tuned .fl-group {
+    contain: layout !important;
+    height: auto !important;
+    line-height: inherit !important;
+    white-space: pre-wrap;
+    overflow-wrap: break-word;
+    margin-block: 22px 4px;
+  }
+  .tuned .fl-st {
+    position: absolute;
+  }
+  #probe {
+    position: absolute;
+    visibility: hidden;
+    contain: layout;
+    top: 0;
+    left: 0;
+  }
+</style>
+<div id="scroller" tabindex="-1"><div id="track"></div></div>
+<script type="module">
+  const params = new URLSearchParams(location.search)
+  const n = +(params.get("n") ?? 10000)
+  const variant = params.get("variant") ?? "wrap"
+  const isRich = params.get("rich") === "1"
+  if (params.get("fit") === "0")
+    document.head.append(
+      Object.assign(document.createElement("style"), {
+        textContent: ".side { width: auto }",
+      }),
+    )
+  const term = "mangotrio"
+  const matches = [0.305, 0.61, 0.9].map((part) => Math.floor(n * part) + 7)
+  const scroller = document.getElementById("scroller")
+  const track = document.getElementById("track")
+
+  const words =
+    "the list keeps every message in order while people scroll back to read what was decided about pricing and who agreed to ship it before Friday afternoon so nobody has to ask the same thing twice in one week".split(
+      " ",
+    )
+  let seed = 11
+  const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647
+  const say = (count) =>
+    Array.from(
+      { length: count },
+      () => words[Math.floor(random() * words.length)],
+    ).join(" ")
+  const POOL = 400
+  const length = () =>
+    random() < 0.6
+      ? 3 + Math.floor(random() * 14)
+      : 18 + Math.floor(random() * 60)
+  const isTall = params.get("tall") === "1"
+  const pool = Array.from({ length: POOL }, () => {
+    const total = length() * (isTall && random() < 0.3 ? 9 : 1)
+    return isRich
+      ? [
+          say(Math.ceil(total / 3)) + " ",
+          ["strong", say(2)],
+          " " + say(Math.ceil(total / 3)) + " ",
+          ["code", "pnpm build"],
+          " " + say(Math.ceil(total / 3)),
+        ]
+      : [say(total)]
+  })
+  pool.push([say(isTall ? 620 : 19) + " " + term + " " + say(isTall ? 90 : 24)])
+  const isMatch = new Set(matches)
+  const kindOf = (i) => (isMatch.has(i) ? POOL : i % POOL)
+  const isMine = (i) => i % 3 === 1
+  // Every id has the same width, so rows that share a body share a height.
+  const idOf = (i) => "#" + String(i).padStart(7, "0") + " "
+  const templates = pool.map((body) => {
+    const part = document.createDocumentFragment()
+    for (const piece of body)
+      part.append(
+        typeof piece === "string"
+          ? piece
+          : Object.assign(document.createElement(piece[0]), {
+              textContent: piece[1],
+            }),
+      )
+    return part
+  })
+  const strings = pool.map((body) =>
+    body
+      .map((piece) => (typeof piece === "string" ? piece : piece[1]))
+      .join(""),
+  )
+  const getString = (i) => idOf(i) + strings[kindOf(i)]
+  const getNode = (i) => {
+    const part = templates[kindOf(i)].cloneNode(true)
+    part.firstChild.insertData(0, idOf(i))
+    return part
+  }
+
+  function drawRow(i) {
+    const row = document.createElement("div")
+    row.className = isMine(i) ? "app-row by-me is-quiet" : "app-row is-quiet"
+    row.dataset.index = i
+    const bubble = document.createElement("div")
+    bubble.className = isMine(i) ? "bubble side mine" : "bubble side"
+    const text = document.createElement("div")
+    text.className = "msg-text"
+    text.append(getNode(i))
+    bubble.append(text)
+    row.append(bubble)
+    return row
+  }
+
+  const starts = new Float64Array(n + 1)
+  const sizes = new Float64Array(n)
+  let layer
+  const drawn = new Map()
+
+  function probeSizes() {
+    const probe = document.createElement("div")
+    probe.id = "probe"
+    probe.style.width = scroller.clientWidth + "px"
+    const rows = pool.map((_, k) => {
+      const row = drawRow(k === POOL ? matches[0] : k)
+      row.style.position = "relative"
+      return row
+    })
+    probe.append(...rows)
+    document.body.append(probe)
+    const kinds = rows.map((row) =>
+      Math.ceil(row.getBoundingClientRect().height),
+    )
+    probe.remove()
+    for (let i = 0; i < n; i++) {
+      sizes[i] = kinds[kindOf(i)]
+      starts[i + 1] = starts[i] + sizes[i]
+    }
+    track.style.height = starts[n] + "px"
+  }
+
+  function drawOwn() {
+    const top = scroller.scrollTop
+    let lo = 0,
+      hi = n - 1
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1
+      if (starts[mid] <= top) lo = mid
+      else hi = mid - 1
+    }
+    const a = Math.max(0, lo - 3)
+    let b = lo
+    while (b < n - 1 && starts[b] < top + scroller.clientHeight) b++
+    b = Math.min(n - 1, b + 3)
+    draw(a, b, (i) => starts[i])
+  }
+
+  function draw(a, b, startOf) {
+    for (const [i, row] of drawn)
+      if (i < a || i > b) {
+        row.remove()
+        drawn.delete(i)
+      }
+    for (let i = a; i <= b; i++) {
+      let row = drawn.get(i)
+      if (!row) {
+        row = drawRow(i)
+        drawn.set(i, row)
+        track.append(row)
+      }
+      row.style.top = startOf(i) + "px"
+    }
+  }
+
+  probeSizes()
+  drawOwn()
+  scroller.addEventListener("scroll", drawOwn, { passive: true })
+
+  const getRowStart = (i) => starts[i]
+  const getRowSize = (i) => sizes[i]
+  const rowClass = (i) => (isMine(i) ? "side mine msg-text" : "side msg-text")
+  const log = []
+  const wall = () => performance.timeOrigin + performance.now()
+  const longTasks = []
+  if (window.PerformanceObserver?.supportedEntryTypes.includes("longtask"))
+    new PerformanceObserver((list) =>
+      longTasks.push(...list.getEntries().map((e) => Math.round(e.duration))),
+    ).observe({ type: "longtask" })
+  const frames = () =>
+    new Promise((done) =>
+      requestAnimationFrame(() => requestAnimationFrame(done)),
+    )
+  await document.fonts.ready
+  await frames()
+
+  const options = {
+    container: track,
+    scrollElement: scroller,
+    count: n,
+    getRowStart,
+    getRowSize,
+  }
+  const lib = await import(
+    variant === "main" ? "./lib-base/find-layer.js" : "./lib/find-layer.js"
+  )
+  const { wrapText } =
+    variant === "wrap" ? await import("./lib/find-layer-wrap.js") : {}
+  track.className = variant === "wrap" ? "wrap" : "tuned"
+  let at = performance.now()
+  if (variant === "wrap")
+    layer = lib.createTextLayer({
+      ...options,
+      wrap: wrapText,
+      getText: isRich ? getNode : getString,
+      getRowClass: rowClass,
+    })
+  else if (variant !== "none") {
+    layer = lib.createTextLayer({
+      ...options,
+      groupSize: 1,
+      getText: getString,
+    })
+    let i = 0
+    for (const el of layer.element.querySelectorAll(".fl-group:not(.fl-ruler)"))
+      el.className += " " + rowClass(i++)
+  }
+  const create = performance.now() - at
+  void document.body.offsetHeight
+  const laidOut = performance.now() - at
+  await frames()
+  const toFrame = performance.now() - at
+
+  addEventListener(
+    "beforematch",
+    (event) => {
+      const entry = {
+        at: wall(),
+        row:
+          layer.rowOf(event.target) ??
+          layer.rowOf(event.target.querySelector(".fl-row") ?? event.target),
+      }
+      log.push(entry)
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => (entry.shown = wall())),
+      )
+    },
+    true,
+  )
+
+  window.__chatBench = {
+    n,
+    matches,
+    term,
+    log,
+    longTasks,
+    layer,
+    starts,
+    timings: { create, laidOut, toFrame },
+    async resize(width) {
+      const from = performance.now()
+      longTasks.length = 0
+      scroller.style.width = width + "px"
+      const middle = scroller.scrollTop + scroller.clientHeight / 2
+      let i = 0
+      while (i < n - 1 && starts[i + 1] <= middle) i++
+      const part = (middle - starts[i]) / sizes[i]
+      probeSizes()
+      scroller.scrollTop =
+        starts[i] + part * sizes[i] - scroller.clientHeight / 2
+      drawOwn()
+      const app = performance.now() - from
+      layer?.measure()
+      void document.body.offsetHeight
+      const own = performance.now() - from - app
+      await frames()
+      return {
+        app,
+        layer: own,
+        toFrame: performance.now() - from,
+        longest: Math.max(0, ...longTasks),
+      }
+    },
+    // The app's own copy of a match, as a box on the page.
+    truth(index) {
+      const row = drawn.get(matches[index])
+      if (!row) return null
+      const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT)
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const k = node.data.indexOf(term)
+        if (k < 0) continue
+        const range = document.createRange()
+        range.setStart(node, k)
+        range.setEnd(node, k + term.length)
+        const { x, y, width, height } = range.getBoundingClientRect()
+        const box = scroller.getBoundingClientRect()
+        return {
+          x,
+          y,
+          width,
+          height,
+          isInView: y > box.top && y + height < box.bottom,
+          offCenter: Math.round(y + height / 2 - box.top - box.height / 2),
+        }
+      }
+      return null
+    },
+  }
+  document.documentElement.dataset.ready = 1
+</script>

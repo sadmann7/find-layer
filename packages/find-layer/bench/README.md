@@ -47,3 +47,15 @@ whole milliseconds here, so treat small differences at 10,000 rows as noise.
 `contentMiB` estimates the largest renderer or content process using the
 command-line filter in `memory.ts`. The native count can still be changing at
 the second memory sample.
+
+# Wrapped text
+
+`bench/chat.ts` times a plain chat with `wrapText` against the build in
+`lib-base`, where every message is its own one-row block. `bench/chat-find.ts`
+searches the React chat with the real find bar and fails when the highlight's
+pixels aren't on the app's word.
+
+```sh
+xvfb-run -a -s "-screen 0 1400x1000x24" node bench/chat.ts chromium results/chat.jsonl 4 "main=variant=main&n=10000" "wrap=variant=wrap&n=10000"
+xvfb-run -a -s "-screen 0 1400x1000x24" node bench/chat-find.ts chromium results/chat steps tall known stream
+```

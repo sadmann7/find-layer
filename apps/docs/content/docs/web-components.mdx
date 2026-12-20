@@ -10,7 +10,8 @@ adds its base styles once per root. Roots in the same document share a
 constructed stylesheet where supported. Otherwise each root gets a
 `<style>` element. Preserve the layer’s sheet if you replace
 `adoptedStyleSheets` to change themes. To manage styles yourself, set
-`injectStyles: false` and include the exported `textLayerCss` in the same root.
+`injectStyles: false` and include the exported `textLayerCss` in the same root. With
+`wrap`, include `wrapCss` from `find-layer/wrap` instead.
 
 ```js
 import { createTextLayer } from "find-layer"
