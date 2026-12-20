@@ -42,6 +42,7 @@ export const wrapCss = `
 .fl-block>.fl-row{position:absolute;left:0;right:0}
 .fl-block[hidden]>.fl-row{position:static}
 .fl-block[hidden] *,.fl-row[hidden],.fl-row[hidden] *{text-wrap:nowrap!important}
+.fl-block[hidden]{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 `
 
 function warnHeight(index: number, app: number, own: number) {
