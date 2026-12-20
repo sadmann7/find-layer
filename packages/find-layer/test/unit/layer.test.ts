@@ -1416,6 +1416,29 @@ for (const [name, type] of engines) {
     )
 
     await context.test(
+      "a hidden reset keeps scrolled rows in place",
+      async () => {
+        await open(page)
+        await page.addStyleTag({
+          content: "[hidden] { display: none !important }",
+        })
+        const out = await page.evaluate(() => {
+          t.scroller.scrollTop = 1000 * 20
+          t.layer.sync()
+          const group = t.rangeOn("ID-1000").startContainer.parentElement!
+          const top = () =>
+            group.getBoundingClientRect().top -
+            t.layer.element.getBoundingClientRect().top
+          const before = top()
+          t.rows.splice(1, 0, ["new", "row", "text"])
+          t.layer.insert(1)
+          return [before, top(), !!group.hidden]
+        })
+        assert.deepEqual(out, [20000, 20020, false])
+      },
+    )
+
+    await context.test(
       "fractional heights and zoom do not accumulate rounding across blocks",
       async () => {
         await open(page)
