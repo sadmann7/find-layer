@@ -1182,7 +1182,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     const el = scrollElement as HTMLElement
     const top = isWindow ? 0 : el.getBoundingClientRect().top + el.clientTop
     const { height } = viewport()
-    if (box.top < top || box.bottom > top + height) scrollBy((box.top + box.bottom - height) / 2 - top)
+    if (box.top < top || box.bottom > top + height)
+      scrollBy((box.top + box.bottom - height) / 2 - top)
   }
 
   function selectedMatch(g: Group): number | undefined {
