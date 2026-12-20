@@ -206,6 +206,14 @@ test("mouse selection", { concurrency: false }, async (context) => {
       await page.mouse.move(100, 170, { steps: 4 })
       await page.mouse.up()
       assert.equal((await selection(page)).trim(), "")
+      await page.keyboard.down("Shift")
+      await page.mouse.click(1, 30)
+      await page.mouse.click(380, 50)
+      await page.keyboard.up("Shift")
+      assert.equal(
+        await selection(page),
+        "ID-1\tAcme Corp1\tnote\nID-2\tAcme Corp2\tnote",
+      )
     })
     await context.test(`${name}: clicks still reach the rows`, async () => {
       await open(page, true)

@@ -265,18 +265,19 @@ export function mouseSelection(host: SelectionHost): () => void {
     const point = press()
     if (!point) return
     onStart()
-    const selection = selected()
+    const selection = event.shiftKey ? selected() : undefined
+    // A reset leaves the old selection on the layer itself.
+    const extended = selection?.anchorNode === layer ? undefined : selection
     unit = undefined
     anchor = doc.createRange()
-    if (event.shiftKey && selection)
-      anchor.setStart(selection.anchorNode!, selection.anchorOffset)
+    if (extended) anchor.setStart(extended.anchorNode!, extended.anchorOffset)
     else anchor.setStart(point.node, point.offset)
     anchor.collapse(true)
     start = last = { x: event.clientX, y: event.clientY }
     doc.addEventListener("mousemove", onMouseMove)
     doc.addEventListener("mouseup", stop)
     win.addEventListener("blur", stop)
-    if (event.shiftKey && selection) return extend()
+    if (extended) return extend()
     // A later shift-click extends from here.
     doc.getSelection()?.collapse(point.node, point.offset)
     if (event.detail < 2) return
