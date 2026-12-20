@@ -97,6 +97,7 @@
     scrollElement: scroller,
     count: n,
     flat: true,
+    mode: "rows",
     getText: (i) => (i === n - 1 ? reply() : old(i)),
     getRowStart: (i) => starts[i],
     getRowSize: (i) => sizes[i],

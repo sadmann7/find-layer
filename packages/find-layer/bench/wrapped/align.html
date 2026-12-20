@@ -76,7 +76,7 @@
 </style>
 <div id="scroller"><div id="track"></div></div>
 <script type="module">
-  import { createWrappedLayer } from "../tmp/wrapped/wrapped.js"
+  import { createWrappedLayer } from "../tmp/wrapped-next/wrapped.js"
   import { createTextLayer } from "../tmp/wrapped/today.js"
 
   const words =
@@ -274,7 +274,7 @@
     } else
       layer = createWrappedLayer({
         ...shared,
-        mode: mode === "text" ? "text" : "nested",
+        mode: mode === "text" ? "text" : "rows",
         getText: mode === "nodes" ? nodeOf : plain,
         getRowClass: rowClass(name),
         overscan: ROWS,

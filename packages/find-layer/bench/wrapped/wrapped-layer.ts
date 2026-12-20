@@ -1,7 +1,8 @@
 // Prototype of a text layer for rows that wrap. Not part of the library.
 //
 // "nested": a hidden parent per block, and inside it one hidden box per row.
-// "rows": a hidden parent per block, with plain boxes inside.
+// "rows": a hidden parent per block, with plain boxes inside. Only rows out of
+// view in an open block are hidden one by one.
 // "text": one text node per block, cut into rows when the block is shown.
 
 export interface WrappedLayerOptions {
@@ -20,8 +21,8 @@ export interface WrappedLayerOptions {
   flat?: boolean
   onReveal?: (row: number | undefined, block: number) => void
   scrollToRow?: (index: number) => void
-  /** A row's real height, sent before the browser scrolls to a match in it. */
-  onRowSize?: (index: number, size: number) => void
+  /** Real heights from a row on, sent before the browser scrolls to a match there. */
+  onRowSize?: (first: number, sizes: number[]) => void
 }
 
 interface Block {
@@ -88,6 +89,7 @@ export function createWrappedLayer(options: WrappedLayerOptions) {
   const shownRows = new Map<number, HTMLElement>()
   let pinned = -1
   let revealed = -1
+  let revealedBlock: Block | undefined
   let anchor: { index: number; y: number } | undefined
 
   const hiddenBox = doc.createElement("div")
@@ -216,6 +218,11 @@ export function createWrappedLayer(options: WrappedLayerOptions) {
     return rowOf(selection.anchorNode!, selection.anchorOffset) ?? -1
   }
 
+  function setHidden(row: Element, isHidden: boolean) {
+    if (isHidden) row.setAttribute("hidden", "until-found")
+    else row.removeAttribute("hidden")
+  }
+
   function sync() {
     if (!count) return
     const top = scrollElement.scrollTop
@@ -235,9 +242,24 @@ export function createWrappedLayer(options: WrappedLayerOptions) {
         continue
       block.el.setAttribute("hidden", "until-found")
       shownBlocks.delete(block)
+      if (mode === "rows")
+        for (const row of Array.from(block.el.children))
+          row.removeAttribute("hidden")
     }
     for (let k = Math.floor(a / blockSize); k <= Math.floor(b / blockSize); k++)
       showBlock(blocks[k])
+    if (mode === "rows")
+      for (const block of shownBlocks) {
+        if (block === revealedBlock) continue
+        let i = block.first
+        for (
+          let row = block.el.firstElementChild;
+          row;
+          row = row.nextElementSibling
+        )
+          if (row.hasAttribute("hidden") === isKept(i++))
+            setHidden(row, !isKept(i - 1))
+      }
     if (mode !== "nested") return
     for (const [index, row] of shownRows) {
       if (isKept(index)) continue
@@ -273,30 +295,49 @@ export function createWrappedLayer(options: WrappedLayerOptions) {
     return block.first + Array.prototype.indexOf.call(block.el.children, row)
   }
 
+  function reportSizes(first: number, rows: Element[]) {
+    if (!options.onRowSize) return
+    const { marginTop, marginBottom } = getComputedStyle(rows[0])
+    const margin = parseFloat(marginTop) + parseFloat(marginBottom)
+    const sizes = rows.map((row) => (row as HTMLElement).offsetHeight + margin)
+    if (sizes.some((size, j) => Math.abs(size - getRowSize(first + j)) > 1))
+      options.onRowSize(first, sizes)
+  }
+
+  // Rows kept open out of view are not drawn by the virtualizer, so only the
+  // layer knows their height. A guess would let them cover the rows below.
+  function reportKeptRows() {
+    for (const index of new Set([pinned, selectedRow()])) {
+      if (index < 0 || mode === "text") continue
+      const block = blocks[Math.floor(index / blockSize)]
+      const row = block.el.children[index - block.first]
+      if (shownBlocks.has(block) && !row.hasAttribute("hidden"))
+        reportSizes(index, [row])
+    }
+  }
+
   // Fires once per hidden box around the match: the row's, then its block's.
   function onBeforeMatch(event: Event) {
     const el = event.target as HTMLElement
     const block = blocks.find((item) => item.el.contains(el))!
     showBlock(block)
     if (el === block.el) {
-      if (mode !== "nested") options.onReveal?.(undefined, block.first)
+      if (mode === "nested") return
+      pinned = block.first
+      anchor = undefined
+      revealedBlock = block
+      if (mode === "rows")
+        reportSizes(block.first, Array.from(block.el.children))
+      options.onReveal?.(undefined, block.first)
       return
     }
     const index = rowOf(el)!
-    showRow(index)
+    if (mode === "rows") el.removeAttribute("hidden")
+    else showRow(index)
     pinned = index
     options.onReveal?.(index, block.first)
     anchor = undefined
-    if (options.onRowSize) {
-      const row = shownRows.get(index)!
-      const style = getComputedStyle(row)
-      options.onRowSize(
-        index,
-        row.offsetHeight +
-          parseFloat(style.marginTop) +
-          parseFloat(style.marginBottom),
-      )
-    }
+    reportSizes(index, [el])
     revealed = index
     requestAnimationFrame(() => {
       const top = getRowStart(index)
@@ -313,10 +354,21 @@ export function createWrappedLayer(options: WrappedLayerOptions) {
   // The browser has just centered the match using estimated heights. Runs
   // before the virtualizer's own scroll listener, which may move the row.
   function onNativeScroll() {
+    if (revealedBlock) {
+      // The browser centers the match, so the row under the middle holds it.
+      const middle = scrollElement.scrollTop + scrollElement.clientHeight / 2
+      const index = rowAt(middle)
+      const { first, count: n } = revealedBlock
+      revealedBlock = undefined
+      if (index < first || index >= first + n) return
+      pinned = index
+      anchor = { index, y: getRowStart(index) - scrollElement.scrollTop }
+      return
+    }
     if (revealed < 0) return
     const block = blocks[Math.floor(revealed / blockSize)]
-    const row = shownRows.get(revealed)
-    if (row)
+    const row = block.el.children[revealed - block.first] as HTMLElement
+    if (shownBlocks.has(block))
       anchor = {
         index: revealed,
         y:
@@ -337,6 +389,7 @@ export function createWrappedLayer(options: WrappedLayerOptions) {
   function dropAnchor() {
     anchor = undefined
     revealed = -1
+    revealedBlock = undefined
   }
 
   function resize() {
@@ -349,6 +402,7 @@ export function createWrappedLayer(options: WrappedLayerOptions) {
     for (const [index, row] of shownRows) placeRow(index, row)
     holdAnchor()
     sync()
+    reportKeptRows()
   }
 
   function editChildren(el: Node, next: Node) {

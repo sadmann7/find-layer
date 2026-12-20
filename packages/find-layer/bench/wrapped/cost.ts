@@ -38,6 +38,21 @@ async function trial(query: string) {
     const ready = contentMiB()
     const build = await page.evaluate(() => window.__chat.timings)
     if (query.includes("variant=none")) return { version, ready, build }
+    const wheel = () =>
+      page.evaluate(async () => {
+        const scroller = document.getElementById("scroller")!
+        const times: number[] = []
+        let last = performance.now()
+        for (let i = 0; i < 120; i++) {
+          scroller.scrollTop += 150
+          await new Promise(requestAnimationFrame)
+          times.push(performance.now() - last)
+          last = performance.now()
+        }
+        times.sort((a, b) => a - b)
+        return { p50: times[60], p95: times[114], max: times[119] }
+      })
+    const closed = process.env.PRESCROLL ? await wheel() : undefined
     x("move:1150,700", "key:ctrl+f", "sleep:500")
     const reach = async (action: string, index: number) => {
       const at = Number(x(action, "stamp")) - 20
@@ -68,19 +83,7 @@ async function trial(query: string) {
     const resize = await page.evaluate(() => window.__chat.resize(430))
     await sleep(1000)
     const nextNarrow = await reach("key:Return", 2)
-    const scroll = await page.evaluate(async () => {
-      const scroller = document.getElementById("scroller")!
-      const times: number[] = []
-      let last = performance.now()
-      for (let i = 0; i < 120; i++) {
-        scroller.scrollTop -= 150
-        await new Promise(requestAnimationFrame)
-        times.push(performance.now() - last)
-        last = performance.now()
-      }
-      times.sort((a, b) => a - b)
-      return { p50: times[60], p95: times[114], max: times[119] }
-    })
+    const scroll = await wheel()
     return {
       version,
       ready,
@@ -91,6 +94,7 @@ async function trial(query: string) {
       nextNarrow,
       resize,
       scroll,
+      closed,
     }
   } finally {
     await browser.close()
@@ -111,7 +115,7 @@ for (let round = start; round < start + Number(rounds); round++)
       console.log(
         `${round} ${label.padEnd(18)} build ${ms(r.build.laidOut)} frame ${ms(r.build.toFrame)}`,
         r.first
-          ? `| first ${r.first.shown} next ${r.next.shown} narrow ${r.nextNarrow.shown} | resize ${ms(r.resize.layer)} frame ${ms(r.resize.toFrame)} app ${ms(r.resize.app)} | scroll ${ms(r.scroll.p95)}`
+          ? `| first ${r.first.shown} next ${r.next.shown} narrow ${r.nextNarrow.shown} | resize ${ms(r.resize.layer)} frame ${ms(r.resize.toFrame)} app ${ms(r.resize.app)} | scroll ${ms(r.scroll.p95)} closed ${r.closed ? ms(r.closed.p95) : "-"}`
           : "",
         `| MiB ${r.ready} ${r.searching ?? ""}`,
       )
