@@ -22,6 +22,8 @@ export interface TextLayerOptions {
   getRowSize?: (index: number) => number
   /** Where cells sit: a CSS `grid-template-columns` value, or each cell's left edge in pixels. */
   columns?: string | readonly number[]
+  /** Space between a cell's left edge and its text, in pixels: one number, or one per cell. */
+  cellPadding?: number | readonly number[]
   /** Rows per hidden group. */
   groupSize?: number
   /**
@@ -153,11 +155,11 @@ const sheets = new WeakMap<Document, CSSStyleSheet>()
 // hidden="until-found" is removed, until something inside it changes.
 export const textLayerCss = `
 .fl-layer{position:absolute;top:0;left:0;right:0;z-index:1;contain:strict;pointer-events:none}
-.fl-group{position:absolute;left:0;right:0;contain:size layout paint;white-space:pre;tab-size:0;-moz-tab-size:0}
+.fl-group{position:absolute;left:var(--fl-left,0);right:calc(-1*var(--fl-left,0px));contain:size layout paint;white-space:pre;tab-size:0;-moz-tab-size:0}
 .fl-group[aria-hidden=true]:not(.fl-ruler){color:transparent;content-visibility:auto}
 .fl-sp{display:inline}
 .fl-st{display:inline-block;width:0;vertical-align:middle}
-.fl-ruler{display:grid!important;visibility:hidden;height:0;top:0}
+.fl-ruler{display:grid!important;visibility:hidden;height:0;top:0;left:0;right:0}
 .fl-group:focus{outline:none}
 `
 
@@ -253,6 +255,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     getText,
     groupSize: requestedGroupSize = 100,
     overscan = 3,
+    cellPadding = 0,
     maxSplitRows = 1500,
     split = "view",
     onReveal,
@@ -439,6 +442,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     return kept.map((c) => text[c] ?? "")
   }
 
+  const paddingOf = (c: number) => (typeof cellPadding === "number" ? cellPadding : (cellPadding[c] ?? 0))
+
   function readColumns() {
     let edges: number[]
     if (allCells < 2) edges = []
@@ -453,11 +458,13 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       const base = kids[0].offsetLeft
       edges = kids.map((k) => k.offsetLeft - base)
     }
-    // Left-out leading cells move the whole layer to the first kept column.
-    const offset = kept?.length ? (edges[kept[0]] ?? 0) : 0
-    if (offset || layer.style.transform) layer.style.transform = offset ? `translateX(${offset}px)` : ""
-    if (kept) edges = kept.map((c) => (edges[c] ?? 0) - offset)
-    columnEdges = cellCount < 2 ? [] : edges
+    // The groups start at the first kept cell's text. The layer and the ruler
+    // keep the list's width, so a resize never resizes them again from here.
+    const cells = kept ?? Array.from({ length: allCells }, (_, c) => c)
+    const starts = cells.map((c) => (edges[Math.min(c, edges.length - 1)] ?? 0) + paddingOf(c))
+    const offset = starts[0] ?? 0
+    layer.style.setProperty("--fl-left", offset ? offset + "px" : "")
+    columnEdges = cellCount < 2 ? [] : starts.map((x) => x - offset)
   }
 
   // The cells of row j, as spans of text nodes, plus where the row starts

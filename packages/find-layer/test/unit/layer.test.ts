@@ -21,7 +21,13 @@ async function open(
   extra: Partial<
     Pick<
       TextLayerOptions,
-      "count" | "groupSize" | "columns" | "split" | "merge" | "searchable"
+      | "count"
+      | "groupSize"
+      | "columns"
+      | "cellPadding"
+      | "split"
+      | "merge"
+      | "searchable"
     >
   > & { variable?: boolean } = {},
 ) {
@@ -1523,6 +1529,121 @@ for (const [name, type] of engines) {
             String(columns),
           )
         }
+      },
+    )
+
+    await context.test(
+      "cell padding moves text into padded cells",
+      async () => {
+        const cases = [
+          { cellPadding: 12, lefts: [12, 132, 252] },
+          { cellPadding: [8, 16, 24], lefts: [8, 136, 264] },
+          { cellPadding: 12, lefts: [12, 132, 252], variable: true },
+          {
+            cellPadding: [8, 16, 24],
+            lefts: [136, 264],
+            searchable: [false, true, true],
+          },
+        ]
+        for (const columns of [[0, 120, 240], "120px 120px 1fr"]) {
+          for (const { lefts, ...options } of cases) {
+            await page.goto("about:blank")
+            await open(page, "", { columns, ...options })
+            const out = await page.evaluate(async (hasId) => {
+              await t.frame()
+              const base = t.options.container.getBoundingClientRect().left
+              const left = (w: string) =>
+                Math.round(t.rangeOn(w).getBoundingClientRect().left - base)
+              const words = ["name4", "note\\s4"]
+              if (hasId) words.unshift("ID-4")
+              const before = words.map(left)
+              t.layer.setColumns([0, 150, 300])
+              const { scrollWidth, clientWidth } = t.scroller
+              return {
+                before,
+                after: words.map(left),
+                overflow: scrollWidth - clientWidth,
+              }
+            }, lefts.length === 3)
+            const moved = [0, 30, 60].slice(-lefts.length)
+            assert.deepEqual(
+              out,
+              {
+                before: lefts,
+                after: lefts.map((left, i) => left + moved[i]),
+                overflow: 0,
+              },
+              JSON.stringify({ columns, ...options }),
+            )
+          }
+        }
+      },
+    )
+
+    await context.test(
+      "right-to-left lists keep the text in its column when leading columns are left out",
+      async () => {
+        await open(page)
+        const out = await page.evaluate(async () => {
+          t.layer.destroy()
+          const { container } = t.options
+          container.dir = "rtl"
+          t.layer = window.lib.createTextLayer({
+            ...t.options,
+            columns: "120px 120px 120px",
+            searchable: [false, true, false],
+          })
+          await t.frame()
+          const { right } = container.getBoundingClientRect()
+          return right - t.rangeOn("name4").getBoundingClientRect().right
+        })
+        assert.equal(Math.round(out), 120)
+      },
+    )
+
+    await context.test(
+      "a window resize moves fluid columns without a page error",
+      async () => {
+        await page.goto("about:blank")
+        await open(page)
+        const out = await page.evaluate(async () => {
+          t.layer.destroy()
+          const errors: string[] = []
+          addEventListener("error", (event) => errors.push(event.message))
+          const { container } = t.options
+          container.style.width = "600px"
+          document.body.append(container)
+          t.scroller.remove()
+          t.layer = window.lib.createTextLayer({
+            ...t.options,
+            scrollElement: window,
+            columns: "1fr 1fr 1fr",
+            cellPadding: 12,
+            searchable: [false, true, true],
+          })
+          await t.frame()
+          const lefts = () =>
+            ["name4", "note\\s4"].map((word) =>
+              Math.round(t.rangeOn(word).getBoundingClientRect().left),
+            )
+          const before = lefts()
+          container.style.width = "450px"
+          await t.frame()
+          const after = lefts()
+          container.style.width = "150px"
+          await t.frame()
+          const narrow = lefts()
+          container.style.width = "600px"
+          await t.frame()
+          return { before, after, narrow, wide: lefts(), errors }
+        })
+        assert.deepEqual(out, {
+          before: [212, 412],
+          after: [162, 312],
+          narrow: [62, 112],
+          wide: [212, 412],
+          errors: [],
+        })
       },
     )
 
