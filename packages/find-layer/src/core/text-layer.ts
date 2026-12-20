@@ -669,7 +669,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       if (destroyed) return
       const spacers: Spacer[] = []
       for (const g of incomplete) {
-        if (!shown.has(g) || !needsSplit(g) || oversized.has(g)) {
+        if (!shown.has(g) || !needsSplit(g)) {
           incomplete.delete(g)
           continue
         }

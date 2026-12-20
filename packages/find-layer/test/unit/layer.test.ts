@@ -443,6 +443,33 @@ for (const [name, type] of engines) {
       )
 
       await context.test(
+        "a new query can step into already cut rows after an insert",
+        async () => {
+          await open(page)
+          const cells = await page.evaluate(async () => {
+            const { layer, rows } = t
+            await new Promise<void>((resolve) =>
+              requestIdleCallback(() => resolve()),
+            )
+            const idle: IdleRequestCallback[] = []
+            window.requestIdleCallback = (run) => idle.push(run)
+            rows.splice(
+              10,
+              0,
+              ...Array.from({ length: 200 }, () => ["ID", "user", "needle"]),
+            )
+            layer.insert(10, 200)
+            for (const run of idle)
+              run({ timeRemaining: () => 50, didTimeout: false })
+            return layer.element
+              .querySelector(".fl-group:not(.fl-ruler)")!
+              .querySelectorAll(".fl-sp").length
+          })
+          assert.equal(cells, 500)
+        },
+      )
+
+      await context.test(
         "a large insert in a shown block stays bounded without Find",
         async () => {
           await open(page)
@@ -459,11 +486,10 @@ for (const [name, type] of engines) {
             )
             t.options.container.style.height = rows.length * 20 + "px"
             layer.insert(5, 10000)
-            await t.frame()
-            const nodes = layer.stats().nodes
             scroller.scrollTop = 11000 * 20
             layer.sync()
-            return { nodes, groups: layer.stats().groups }
+            await t.frame()
+            return layer.stats()
           })
           assert.ok(result.nodes < 1000, JSON.stringify(result))
           assert.equal(result.groups, 240)
