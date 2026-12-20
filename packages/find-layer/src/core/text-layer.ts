@@ -799,7 +799,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     const spacers: Spacer[] = []
     const inWindow = new Set<Group>()
     // Setting the attribute on a focused block would blur it.
-    if (completeShown) for (const g of shown) if (g.el.matches(":focus")) splitAll(g, spacers)
+    const focused = (layer.getRootNode() as Document | ShadowRoot).activeElement
+    if (completeShown) for (const g of shown) if (g.el === focused) splitAll(g, spacers)
     for (let k = ga; k <= gb; k++) {
       const g = groups[k]
       inWindow.add(g)

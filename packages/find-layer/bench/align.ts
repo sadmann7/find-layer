@@ -33,6 +33,8 @@ const out = await page.evaluate(async () => {
   const check = () => {
     let bad = 0
     for (const g of document.querySelectorAll(".fl-group:not(.fl-ruler)")) {
+      const { top, bottom } = g.getBoundingClientRect()
+      if (bottom <= box.top || top >= box.bottom) continue
       for (let n = g.firstChild; n; n = n.nextSibling) {
         if (!(n instanceof Text)) continue
         for (

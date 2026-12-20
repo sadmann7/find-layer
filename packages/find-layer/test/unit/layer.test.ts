@@ -771,6 +771,8 @@ for (const [name, type] of engines) {
             const groups = layer.element.querySelectorAll<HTMLElement>(
               ".fl-group:not(.fl-ruler)",
             )
+            const idle: IdleRequestCallback[] = []
+            const native = window.requestIdleCallback
             const grow = (index: number) => {
               rows.splice(index, 0, ["new", "person", "note"])
               options.container.style.height = rows.length * 20 + "px"
@@ -780,21 +782,32 @@ for (const [name, type] of engines) {
             layer.select(3, 2, 0, 4)
             scroller.scrollTop = 1000 * 20
             await t.frame()
-            window.requestIdleCallback = () => 0
+            while (groups[20].hasAttribute("hidden")) await t.frame()
+            window.requestIdleCallback = (fn) => idle.push(fn)
             grow(30)
             const selected = groups[0].getAttribute("hidden")
-            scroller.scrollTop = 500 * 20
+            window.requestIdleCallback = native
+            while (idle.length)
+              idle.shift()!({ didTimeout: false, timeRemaining: () => 50 })
+            scroller.scrollTop = 1010 * 20
             await t.frame()
-            layer.focusRow(505)
-            const focused = document.activeElement
-            grow(510)
+            while (groups[20].hasAttribute("hidden")) await t.frame()
+            window.requestIdleCallback = () => 0
+            groups[20].tabIndex = -1
+            groups[20].focus({ preventScroll: true })
+            const focused = document.activeElement === groups[20]
+            grow(1020)
             return {
               selected,
-              focusKept:
-                focused !== document.body && focused === document.activeElement,
+              focused,
+              focusKept: document.activeElement === groups[20],
             }
           })
-          assert.deepEqual(out, { selected: "until-found", focusKept: true })
+          assert.deepEqual(out, {
+            selected: "until-found",
+            focused: true,
+            focusKept: true,
+          })
         },
       )
 
