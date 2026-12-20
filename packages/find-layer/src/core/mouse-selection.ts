@@ -111,7 +111,8 @@ export function addMouseSelection(options: MouseSelectionOptions): () => void {
     doc.addEventListener("mouseup", stop)
     win.addEventListener("blur", stop)
     if (event.shiftKey && selection) return extend()
-    doc.getSelection()?.removeAllRanges()
+    // A later shift-click extends from here.
+    doc.getSelection()?.collapse(point.node, point.offset)
     if (event.detail < 2) return
     unit = event.detail === 2 ? "word" : "row"
     const span = spanAt(point, unit)

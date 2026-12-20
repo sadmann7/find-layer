@@ -183,6 +183,61 @@ test("mouse selection", { concurrency: false }, async (context) => {
         await page.mouse.up()
       },
     )
+    await context.test(`${name}: shift-click extends a click`, async () => {
+      await open(page, true)
+      await page.mouse.click(1, 30)
+      assert.equal(await selection(page), "")
+      await page.keyboard.down("Shift")
+      await page.mouse.click(380, 50)
+      await page.keyboard.up("Shift")
+      assert.equal(
+        await selection(page),
+        "ID-1\tAcme Corp1\tnote\nID-2\tAcme Corp2\tnote",
+      )
+    })
+    for (const mode of ["open", "closed"] as const) {
+      await context.test(
+        `${name}: copies in ${mode} shadow roots`,
+        async () => {
+          await page.goto(`${base}test/unit/fixture.html`)
+          await page.waitForFunction(() => window.ready)
+          await page.evaluate((mode) => {
+            document.getElementById("scroller")!.remove()
+            const host = document.createElement("div")
+            document.body.append(host)
+            const container = document.createElement("div")
+            container.style.cssText =
+              "position:relative;height:200px;width:300px;overflow:auto"
+            host.attachShadow({ mode }).append(container)
+            window.lib.createTextLayer({
+              container,
+              scrollElement: container,
+              count: 1000,
+              getText: (i) => `row ${i}`,
+              rowHeight: 20,
+              groupSize: 50,
+              selectable: true,
+            })
+          }, mode)
+          await page.mouse.move(1, 10)
+          await page.mouse.down()
+          await page.mouse.move(100, 320, { steps: 5 })
+          await page.waitForTimeout(2500)
+          await page.mouse.up()
+          await page.evaluate(() =>
+            document.body.append(document.createElement("textarea")),
+          )
+          await page.keyboard.press("Control+C")
+          await page.focus("textarea")
+          await page.keyboard.press("Control+V")
+          const lines = (await page.inputValue("textarea")).split("\n")
+          assert.ok(lines.length > 105, String(lines.length))
+          lines
+            .slice(0, -1)
+            .forEach((line, i) => assert.equal(line, `row ${i}`))
+        },
+      )
+    }
     await context.test(`${name}: a press clears other selections`, async () => {
       await open(page, true)
       await page.evaluate(() => {
@@ -204,7 +259,9 @@ test("mouse selection", { concurrency: false }, async (context) => {
       const isLeftAlone = await page.evaluate(() => {
         const input = document.createElement("input")
         document.body.append(input)
-        getSelection()!.selectAllChildren(document.querySelector(".fl-group")!)
+        getSelection()!.selectAllChildren(
+          document.querySelector(".fl-group:not(.fl-ruler)")!,
+        )
         return input.dispatchEvent(
           new ClipboardEvent("copy", {
             bubbles: true,

@@ -964,6 +964,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
         const isRtl = RTL_LETTER.test(segment) || (rect.left < previousLeft && !/[\p{L}\p{N}]/u.test(segment))
         const isPastMiddle = x >= rect.left + rect.width / 2
         point.offset = !isUnder && isPastMiddle !== isRtl ? from + segment.length : from
+        if (!distance) break
       }
       previousLeft = rect.left
     }
