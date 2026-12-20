@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="data:,">
+<title>Compressed scrolling prototype</title>
+<style>
+  :root { color-scheme: light; }
+  body { margin: 0; padding: 12px 16px; font: 14px/1.4 "Liberation Sans", system-ui, sans-serif; color: #18181b; }
+  #scroller { position: relative; height: 600px; width: 820px; overflow: auto; border: 1px solid #d4d4d8; border-radius: 8px; overflow-anchor: none; }
+  #track { position: relative; }
+  #deco { position: absolute; inset: 0; contain: strict; }
+  .d { position: absolute; left: 0; right: 0; box-sizing: border-box; border-bottom: 1px solid #e4e4e7; }
+  .d.odd { background: #fafafa; }
+  .d::before { content: ""; position: absolute; left: 10px; top: calc(50% - 4px); width: 8px; height: 8px; border-radius: 50%; background: var(--dot); }
+  .fl-layer { font: 13px "Liberation Sans", system-ui, sans-serif; }
+  .fl-group { padding-left: 28px; }
+  #hud { margin-top: 8px; font: 12px "Liberation Mono", monospace; color: #52525b; }
+</style>
+</head>
+<body>
+<div id="scroller" tabindex="0"><div id="track"><div id="deco"></div></div></div>
+<canvas id="hud" width="820" height="20"></canvas>
+<script type="module">
+import { createTextLayer } from "../fixtures/lib-limits/find-layer.js"
+import { makeRows } from "../fixtures/lib/data.js"
+const params = new URLSearchParams(location.search)
+const N = +(params.get("n") || 1000000)
+const ROW = +(params.get("row") || 40)
+const scroller = document.getElementById("scroller")
+const track = document.getElementById("track")
+const deco = document.getElementById("deco")
+const rows = makeRows(N)
+const log = []
+const drawn = new Map()
+const pool = []
+const DOTS = ["#3b82f6", "#10b981", "#f59e0b", "#ef4444", "#8b5cf6", "#14b8a6"]
+track.style.height = N * ROW + "px"
+const layer = createTextLayer({
+  container: track,
+  scrollElement: scroller,
+  count: N,
+  getText: (i) => [rows[i].id, rows[i].customer, rows[i].note],
+  rowHeight: ROW,
+  columns: "150px 110px minmax(0, 1fr)",
+  cheap: "separators",
+  scrollRange: +(params.get("range") ?? 2000000) || undefined,
+  onShift: () => { for (const [i, el] of drawn) el.style.top = i * ROW - layer.shift + "px" },
+  onReveal: (d) => log.push({ kind: "reveal", first: d.groupStart }),
+})
+track.style.height = layer.scrollSize + "px"
+const hud = document.getElementById("hud").getContext("2d")
+const offset = () => scroller.scrollTop + layer.shift
+function render() {
+  const a = Math.max(0, Math.floor(offset() / ROW) - 6)
+  const b = Math.min(N - 1, Math.ceil((offset() + scroller.clientHeight) / ROW) + 6)
+  for (const [i, el] of drawn) if (i < a || i > b) { drawn.delete(i); pool.push(el); el.hidden = true }
+  for (let i = a; i <= b; i++) {
+    if (drawn.has(i)) continue
+    const el = pool.pop() || deco.appendChild(Object.assign(document.createElement("div"), { className: "d" }))
+    el.hidden = false
+    el.style.height = ROW + "px"
+    el.style.top = i * ROW - layer.shift + "px"
+    el.classList.toggle("odd", i % 2 === 1)
+    el.style.setProperty("--dot", DOTS[i % DOTS.length])
+    drawn.set(i, el)
+  }
+  hud.clearRect(0, 0, 820, 20)
+  hud.font = "12px monospace"
+  hud.fillStyle = "#52525b"
+  hud.fillText(`rows ${Math.floor(offset() / ROW) + 1}-${Math.ceil((offset() + scroller.clientHeight) / ROW)} of ${N}   scrollTop ${Math.round(scroller.scrollTop)} of ${scroller.scrollHeight}   list ${N * ROW}px`, 0, 14)
+}
+scroller.addEventListener("scroll", render, { passive: true })
+render()
+// Where each frame put the list, and where a drawn row sat on screen.
+const frames = []
+let recording = false
+function tick(now) {
+  if (recording) {
+    const first = Math.floor(offset() / ROW) + 1
+    const el = drawn.get(first)
+    frames.push({ t: now, top: scroller.scrollTop, shift: layer.shift, row: first, y: el ? el.getBoundingClientRect().top : null })
+  }
+  requestAnimationFrame(tick)
+}
+requestAnimationFrame(tick)
+window.__tall = {
+  layer, scroller, log, frames, ROW, N, offset,
+  record(on) { recording = on; if (on) frames.length = 0; return [...frames] },
+  // Whether the row's text and its drawn background agree, and where it is.
+  row(i) {
+    const el = drawn.get(i)?.getBoundingClientRect()
+    const box = scroller.getBoundingClientRect()
+    return { drawn: el && Math.round(el.top - box.top), middle: (offset() + scroller.clientHeight / 2) / ROW - 0.5 }
+  },
+}
+document.documentElement.dataset.ready = "1"
+</script>
+</body>
+</html>

@@ -1,46 +1,70 @@
 --- a/text-layer.ts
 +++ b/text-layer.ts
-@@ -52,6 +52,12 @@
+@@ -52,6 +52,25 @@
     * the text as `aria-label`s. Find in page still searches it.
     */
    ariaHidden?: boolean
 +  /** Prototype: how hidden text avoids one layout item per tab and line break in Blink. */
-+  cheap?: "separators" | "collapse"
++  cheap?: "separators" | "cells" | "collapse"
 +  /** Prototype: blocks per nested container, so one block's layout doesn't visit every other block. */
 +  chunkSize?: number
++  /**
++   * Prototype: with many live ranges, cuts wait until scrolling rests and then
++   * run a few rows per frame; idle cutting and merging wait too.
++   */
++  defer?: "idle" | "scroll"
++  /**
++   * Prototype: the scroll range to use, in pixels, for lists taller than it.
++   * Scrolling moves rows one to one; only long jumps and rests map between the
++   * scroll position and the list.
++   */
++  scrollRange?: number
++  /** Prototype: the shift between scroll and list coordinates changed, so drawn rows must move. */
++  onShift?: (shift: number) => void
 +  /** Prototype: lays out hidden blocks ahead of the first search. */
 +  warm?: "idle" | "key"
  }
  
  export interface RevealDetail {
-@@ -106,6 +112,8 @@
+@@ -106,6 +125,14 @@
    /** Changes where cells sit. */
    setColumns(columns: string | readonly number[] | undefined): void
    stats(): TextLayerStats
 +  /** Prototype: what laying out ahead of the first search cost. */
++  /** Prototype: list coordinates minus scroll coordinates. */
++  readonly shift: number
++  /** Prototype: the height to give the scrolled element. */
++  readonly scrollSize: number
++  /** Prototype: scrolls so a list coordinate is at the top of the view. */
++  scrollToOffset(top: number): void
 +  readonly warmed: { blocks: number; ms: number; longest: number; passes: number; done: number }
    destroy(): void
  }
  
-@@ -137,8 +145,6 @@
+@@ -137,8 +164,10 @@
    end: number
  }
  
 -const TAB = 9
 -const NEWLINE = 10
++// From bench/limits/blank-font.ts: every character is one empty glyph, and the
++// two separators have no width.
++const BLANK_FONT =
++  "AAEAAAAKAIAAAwAgT1MvMnFIcjcAAACsAAAAYGNtYXAALrs+AAABDAAAAIxnbHlmAAAAAAAAAZgAAAAEaGVhZFJX17IAAAGcAAAANmhoZWEDIgEwAAAB1AAAACRobXR4A+gAAAAAAfgAAAAMbG9jYQAAAAAAAAIEAAAACG1heHAABAABAAACDAAAACBuYW1lAY0SAAAAAiwAAABEcG9zdAADAAEAAAJwAAAAIAAEAfQBkAAFAAACigJYAAAASwKKAlgAAAFeADIA+gAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAABmbGF5AEAAIP//AyD/OAAAAyAAyAAAAAEAAAAAAfQCvAAAACAAAQAAAAIAAwABAAAAFAADAAoAAAA0AAQAIAAAAAQABAABAAAAIP//AAAAIP///+EAAQAAAAAADQAAAAAAWAAAAAAAAAAGAAAAAAAAAAoAAAABAAAACwAAAAsAAAACAAAADAAAAIQAAAABAAAAhQAAAIUAAAACAAAAhgAA1/8AAAABAADgAAAQ//8AAAABAAAAAAABAAAAAQAA80GWzV8PPPUAAwPoAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAACAAAAAAAAAAEAAAMg/zgAAAH0AAAAAAAAAAEAAAAAAAAAAAAAAAAAAAADAfQAAAH0AAAAAAAAAAAAAAAAAAAAAQAAAAMAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAQANgADAAEECQABAA4AAAADAAEECQACAA4AAAADAAEECQAEAA4AAAADAAEECQAGAA4AAABmAGwAYgBsAGEAbgBrAAMAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAA="
  const SPACER = "fl-sp"
  const STRUT = "fl-st"
  const STYLE_ID = "find-layer-styles"
-@@ -153,6 +159,8 @@
+@@ -153,6 +182,9 @@
  export const textLayerCss = `
  .fl-layer{position:absolute;top:0;left:0;right:0;z-index:1;contain:strict;pointer-events:none}
  .fl-group{position:absolute;left:0;right:0;contain:size layout paint;white-space:pre;tab-size:0;-moz-tab-size:0}
 +.fl-chunk{position:absolute;inset:0;contain:strict}
 +.fl-cheap[hidden]{white-space:nowrap}
++.fl-blank>.fl-group[hidden],.fl-blank>.fl-chunk>.fl-group[hidden]{font-family:fl-blank!important}
  .fl-sp{display:inline}
  .fl-st{display:inline-block;width:0;vertical-align:middle}
  .fl-ruler{display:grid!important;visibility:hidden;height:0;top:0}
-@@ -190,20 +198,10 @@
+@@ -190,20 +222,10 @@
  }
  
  function cleanCell(text: string): string {
@@ -62,7 +86,7 @@
  
  const isElement = (node: Node | null, className: string): node is HTMLElement =>
    !!node && node.nodeType === 1 && (node as Element).classList.contains(className)
-@@ -225,7 +223,7 @@
+@@ -225,7 +247,7 @@
      const data = texts[ti].data
      for (let i = Math.min(offset, data.length) - 1; i >= 0; i--) {
        const c = data.charCodeAt(i)
@@ -71,17 +95,43 @@
          range.setStart(texts[ti], i)
          range.setEnd(texts[ti], i + 1)
          return
-@@ -290,8 +288,26 @@
+@@ -244,6 +266,14 @@
+   return [p, s]
+ }
+ 
++// A font built from bytes is ready at once and needs no font-src permission.
++function addBlankFont() {
++  if ([...document.fonts].some((face) => face.family === "fl-blank")) return
++  const bytes = Uint8Array.from(atob(BLANK_FONT), (c) => c.charCodeAt(0))
++  document.fonts.add(new FontFace("fl-blank", bytes))
++  document.fonts.add(new FontFace("fl-separators", bytes, { unicodeRange: "U+B,U+85" }))
++}
++
+ export function createTextLayer(options: TextLayerOptions): TextLayer {
+   const {
+     container,
+@@ -277,6 +307,7 @@
+   const shown = new Set<Group>()
+   let splitTotal = 0
+   let pinned: Group | undefined
++  let cutCost = 0
+   let pendingMatch: Group | undefined
+   let findGroups = new WeakSet<Group>()
+   let lastRevealAt = -Infinity
+@@ -290,8 +321,29 @@
    // has ::search-text, and unlike navigator.userAgentData it's also there on
    // plain-http pages.
    const completeShown = !isWebKit && reaches && !!win.CSS?.supports?.("selector(::search-text)")
-+  const separators = completeShown && options.cheap === "separators"
-+  const collapse = completeShown && options.cheap === "collapse"
++  // The find bar suite has no option for this, so it sets a global.
++  const cheap = options.cheap ?? (globalThis as { findLayerCheap?: TextLayerOptions["cheap"] }).findLayerCheap
++  const separators = completeShown && cheap === "separators"
++  const collapse = completeShown && cheap === "collapse"
 +  // Find can't type these, treats them as text that differs from a space, and
 +  // Blink draws them with no width and no layout item of their own.
-+  const TAB = separators ? 0x0b : 9
++  const cellSeparators = separators || (completeShown && cheap === "cells")
++  const TAB = cellSeparators ? 0x0b : 9
 +  const NEWLINE = separators ? 0x85 : 10
-+  const CELL = separators ? "\v" : "\t"
++  const CELL = cellSeparators ? "\v" : "\t"
 +  const ROW = separators ? "\x85" : "\n"
 +  const breakRows = separators
 +  const clean = (text: string) => (collapse ? text : cleanCell(text))
@@ -98,7 +148,132 @@
    if (options.injectStyles !== false) injectStyles(container)
  
    const layer = doc.createElement("div")
-@@ -336,7 +352,10 @@
+@@ -303,10 +355,100 @@
+   ruler.setAttribute("aria-hidden", "true")
+   layer.append(ruler)
+   container.append(layer)
++  if (cellSeparators) {
++    addBlankFont()
++    layer.classList.add("fl-blank")
++    layer.style.setProperty("font-family", "fl-separators," + win.getComputedStyle(layer).fontFamily, "important")
++  }
+ 
+   const rowStart = (i: number) => (fixed ? i * rowHeight : options.getRowStart!(i))
+   const rowSize = (i: number) => (fixed ? rowHeight : options.getRowSize!(i))
+   let height = 0
++  let shift = 0
++  let lastTop = 0
++  let placed = -1
++  let resync = 0
++  const range = () => Math.min(height, options.scrollRange ?? Infinity)
++  // The first and last stretch map one to one, so neither end of the list is
++  // reached early or late after a long slow scroll.
++  const edge = () => Math.min(200_000, range() / 4)
++
++  function toList(top: number): number {
++    const extra = height - range()
++    if (extra <= 0) return top
++    const e = edge()
++    const view = viewHeight()
++    const end = range() - view
++    if (top <= e) return top
++    if (top >= end - e) return top + extra
++    return top + (extra * (top - e)) / (end - 2 * e)
++  }
++
++  function toScroll(y: number): number {
++    const extra = height - range()
++    if (extra <= 0) return y
++    const e = edge()
++    const end = range() - viewHeight()
++    if (y <= e) return y
++    if (y >= end - e + extra) return y - extra
++    return e + ((y - e) * (end - 2 * e)) / (end - 2 * e + extra)
++  }
++
++  function viewHeight(): number {
++    return isWindow ? win.innerHeight : (scrollElement as HTMLElement).clientHeight
++  }
++
++  function setShift(next: number) {
++    if (next === shift) return
++    shift = next
++    for (const g of shown) placeGroup(g)
++    options.onShift?.(shift)
++  }
++
++  // A small step keeps the shift, so rows move exactly as far as the scroll.
++  // A long one came from the scrollbar, a key or code, and maps to the list.
++  function followScroll(top: number) {
++    if (height <= range()) return
++    const far = Math.abs(top - lastTop) > Math.max(4000, viewHeight() * 4)
++    lastTop = top
++    if (placed >= 0) {
++      // The browser is scrolling to a block that was placed for it.
++      const near = Math.abs(top - placed) < Math.max(20_000, viewHeight() * 10)
++      placed = -1
++      if (near) return restLater()
++    }
++    const end = range() - viewHeight()
++    if (far || top <= 0 || top >= end) setShift(Math.round(toList(top)) - top)
++    restLater()
++  }
++
++  // At rest the scroll position returns to where the list offset belongs, with
++  // the rows moved by the same amount, so nothing on screen changes.
++  function restLater() {
++    clearTimeout(resync)
++    resync = win.setTimeout(() => {
++      if (destroyed) return
++      const el = scrollElement as HTMLElement
++      const top = el.scrollTop
++      const y = top + shift
++      const want = Math.round(toScroll(y))
++      if (Math.abs(want - top) < 1) return
++      lastTop = want
++      setShift(y - want)
++      el.scrollTop = want
++      sync()
++    }, 250)
++  }
++
++  function scrollToOffset(y: number) {
++    const el = scrollElement as HTMLElement
++    const top = Math.round(toScroll(Math.max(0, Math.min(height - viewHeight(), y))))
++    lastTop = top
++    setShift(Math.round(y) - top)
++    el.scrollTop = top
++    sync()
++  }
++
+   let warned = false
+ 
+   function totalSize() {
+@@ -317,7 +459,8 @@
+   function placeGroup(g: Group) {
+     const top = rowStart(g.first)
+     const last = g.first + g.count - 1
+-    g.el.style.top = top + "px"
++    // Hidden blocks sit where the scrollbar would go to reach them.
++    g.el.style.top = (shown.has(g) ? top - shift : height > range() ? Math.round(toScroll(top)) : top) + "px"
+     g.el.style.height = (g.count ? rowStart(last) + rowSize(last) - top : 0) + "px"
+   }
+ 
+@@ -325,18 +468,24 @@
+     g.el.setAttribute("hidden", reaches ? "until-found" : "")
+     g.holdsFind = false
+     shown.delete(g)
++    if (height > range()) placeGroup(g)
+     if (pendingMatch === g) pendingMatch = undefined
+   }
+ 
+   function showGroup(g: Group) {
+     if (g.el.hasAttribute("hidden")) g.el.removeAttribute("hidden")
++    if (shown.has(g)) return
+     shown.add(g)
++    if (height > range()) placeGroup(g)
+   }
+ 
    function makeGroup(first: number, lines: string[]): Group {
      const el = doc.createElement("div")
      el.className = "fl-group"
@@ -110,7 +285,7 @@
      const g: Group = { el, first, count: lines.length, splitFrom: 0, splitRows: 0, hasStruts: false, holdsFind: false, lastShown: 0, measured: true }
      el.setAttribute("hidden", reaches ? "until-found" : "")
      placeGroup(g)
-@@ -346,6 +365,7 @@
+@@ -346,6 +495,7 @@
  
    function build() {
      for (const g of groups) g.el.remove()
@@ -118,9 +293,11 @@
      groups = []
      shown.clear()
      splitTotal = 0
-@@ -358,13 +378,20 @@
+@@ -357,17 +507,25 @@
+     allCells = typeof sample === "string" ? 1 : sample.length
      kept = options.searchable && (allCells > 1 || options.searchable[0] === false) ? Array.from({ length: allCells }, (_, c) => c).filter((c) => options.searchable![c] !== false) : undefined
      cellCount = kept ? kept.length : allCells
++    totalSize()
      const fragment = doc.createDocumentFragment()
 +    const chunkSize = options.chunkSize ?? 0
 +    let chunk: ParentNode & Node = fragment
@@ -139,8 +316,12 @@
 +      chunk.append(g.el)
      }
      layer.append(fragment)
-     layer.style.height = totalSize() + "px"
-@@ -384,13 +411,21 @@
+-    layer.style.height = totalSize() + "px"
++    layer.style.height = (totalSize(), range()) + "px"
+     readColumns()
+   }
+ 
+@@ -384,13 +542,21 @@
  
    function groupOfElement(el: Element | null): Group | undefined {
      const groupEl = el?.closest(".fl-group")
@@ -163,7 +344,7 @@
      const text = getText(i)
      if (!kept) return text
      if (typeof text === "string") return kept[0] === 0 ? text : ""
-@@ -430,7 +465,7 @@
+@@ -430,7 +596,7 @@
        let found = false
        for (; ti < texts.length && !found; ti++) {
          const data = texts[ti].data
@@ -172,7 +353,7 @@
            if (++row === j) {
              k = nl
              found = true
-@@ -482,7 +517,7 @@
+@@ -482,7 +648,7 @@
    function splitRows(g: Group, a: number, b: number, spacers: Spacer[]) {
      a = Math.max(0, a)
      b = Math.min(g.count - 1, b)
@@ -181,7 +362,15 @@
      if (cellCount < 2 && !wantStruts) return
      let row = 0
      let cell = 0
-@@ -524,11 +559,16 @@
+@@ -509,6 +675,7 @@
+       ? sel.getRangeAt(0)
+       : undefined
+     const backwards = range && sel?.anchorNode === range.endContainer && sel.anchorOffset === range.endOffset
++    const cutStart = now()
+     for (let i = cuts.length - 1; i >= 0; i--) {
+       const cut = cuts[i]
+       const tail = cut.offset > 0 ? cut.node.splitText(cut.offset) : cut.node
+@@ -524,11 +691,17 @@
            splitTotal++
          }
        } else {
@@ -194,13 +383,14 @@
 +        }
        }
      }
++    if (cuts.length) cutCost = (now() - cutStart) / cuts.length
      if (wantStruts) {
 -      if (!isElement(g.el.lastChild, STRUT)) g.el.append(makeStrut(g.first + g.count - 1))
 +      if (!fixed && !isElement(g.el.lastChild, STRUT)) g.el.append(makeStrut(g.first + g.count - 1))
        // Struts cut every row in the group, including rows with column spacers.
        splitTotal += g.count - g.splitRows
        g.splitRows = g.count
-@@ -564,7 +604,7 @@
+@@ -564,7 +737,7 @@
        if (!prev || prev.nodeType !== 3) continue
        const text = prev as Text
        const data = text.data
@@ -209,7 +399,7 @@
        range.setStart(text, nl >= 0 ? nl + 1 : data.charCodeAt(0) === TAB ? 1 : 0)
        range.setEnd(text, data.length)
        spacer._width = range.getBoundingClientRect().width
-@@ -600,7 +640,7 @@
+@@ -600,7 +773,7 @@
    }
  
    function needsSplit(g: Group): boolean {
@@ -218,7 +408,80 @@
    }
  
    // In "all" mode a group is cut while it's detached or before find holds
-@@ -817,7 +857,7 @@
+@@ -630,7 +803,8 @@
+ 
+   function layoutUncutGroup(g: Group) {
+     if (!g.splitRows && columnEdges.length > 1) {
+-      g.el.style.tabSize = columnEdges[columnEdges.length - 1] / (columnEdges.length - 1) + "px"
++      const size = columnEdges[columnEdges.length - 1] / (columnEdges.length - 1) + "px"
++      if (g.el.style.tabSize !== size) g.el.style.tabSize = size
+     }
+     if (!fixed && !g.hasStruts) g.el.style.lineHeight = parseFloat(g.el.style.height) / g.count + "px"
+   }
+@@ -712,7 +886,7 @@
+       const t = now()
+       // Every merge walks each live range in the document, and the find bar
+       // keeps one per match, so merging waits until find looks idle.
+-      if (t - lastRevealAt < 3000 || t - lastScrollAt < 1000) {
++      if (costly() || t - lastRevealAt < 3000 || t - lastScrollAt < 1000) {
+         setTimeout(scheduleMerge, 1000)
+         return
+       }
+@@ -734,6 +908,7 @@
+   function viewport(): { top: number; height: number } {
+     if (isWindow) return { top: -container.getBoundingClientRect().top, height: win.innerHeight }
+     const el = scrollElement as HTMLElement
++    if (options.scrollRange) return { top: el.scrollTop + shift, height: el.clientHeight }
+     if (el === container) return { top: el.scrollTop, height: el.clientHeight }
+     const offset = container.getBoundingClientRect().top - el.getBoundingClientRect().top - el.clientTop
+     return { top: -offset, height: el.clientHeight }
+@@ -766,7 +941,7 @@
+       // also raise devicePixelRatio, so the warning can come early.
+       const el = scrollElement as HTMLElement
+       const scroll = isWindow ? win.scrollY : el === container ? view.top : el.scrollTop * (el.currentCSSZoom || 1)
+-      const end = height * (layer.currentCSSZoom || 1) + scroll - view.top
++      const end = range() * (layer.currentCSSZoom || 1) + scroll - view.top
+       if (end * Math.max(1, win.devicePixelRatio) > 2 ** 24) {
+         warned = true
+         console.warn(`find-layer: at ${height}px, native Find may scroll to the wrong row or miss matches. Paginate or reduce row heights.`)
+@@ -780,13 +955,17 @@
+     const t = now()
+     const spacers: Spacer[] = []
+     const inWindow = new Set<Group>()
++    let resting = false
+     for (let k = ga; k <= gb; k++) {
+       const g = groups[k]
+       inWindow.add(g)
+       showGroup(g)
+       g.lastShown = t
+       ensureMeasured(g, spacers)
+-      if (!deferCut(g, t)) layoutRows(g, a - g.first, b - g.first, spacers)
++      if (options.defer === "scroll" && costly() && t - lastScrollAt < 100) {
++        layoutUncutGroup(g)
++        resting = true
++      } else if (!deferCut(g, t)) layoutRows(g, a - g.first, b - g.first, spacers)
+     }
+     const selected = selectionGroupEl()
+     for (const g of [...shown]) {
+@@ -795,7 +974,8 @@
+       if (merge === "eager") mergeGroup(g)
+     }
+     measureSpacers(spacers)
+-    if (completeShown) for (let k = ga; k <= gb; k++) if (needsSplit(groups[k])) incomplete.add(groups[k])
++    if (resting) cutWhenRested()
++    if (completeShown && !costly()) for (let k = ga; k <= gb; k++) if (needsSplit(groups[k])) incomplete.add(groups[k])
+     for (const g of oversized) if (canRebuild(g)) rebuildGroup(g)
+     scheduleComplete()
+     scheduleMerge()
+@@ -803,6 +983,7 @@
+ 
+   function onScroll() {
+     lastScrollAt = now()
++    if (options.scrollRange) followScroll((scrollElement as HTMLElement).scrollTop)
+     sync()
+   }
+ 
+@@ -817,7 +998,7 @@
        }
        const data = (n as Text).data
        const upto = n === node ? Math.min(offset, data.length) : data.length
@@ -227,7 +490,15 @@
        if (n === node) break
      }
      return g.first + Math.min(row, g.count - 1)
-@@ -851,7 +891,7 @@
+@@ -839,6 +1020,7 @@
+   function scrollToRow(i: number) {
+     if (options.scrollToRow) return options.scrollToRow(i)
+     const view = viewport()
++    if (options.scrollRange) return scrollToOffset(rowStart(i) - (view.height - rowSize(i)) / 2)
+     const delta = rowStart(i) - (view.height - rowSize(i)) / 2 - view.top
+     if (isWindow) win.scrollBy(0, delta)
+     else (scrollElement as HTMLElement).scrollTop += delta
+@@ -851,7 +1033,7 @@
    }
  
    function scrollToMatch(g: Group) {
@@ -236,7 +507,23 @@
      if (isWebKit && pendingMatch !== g) return
      const row = selectedMatch(g)
      if (row === undefined) return
-@@ -935,7 +975,7 @@
+@@ -879,7 +1061,15 @@
+     if (completeShown) findGroups = new WeakSet([g])
+     lastRevealAt = now()
+     pinned = g
++    if (height > range()) {
++      // The browser scrolls to the match next, so its block must already sit
++      // at its real size in the new coordinates.
++      const top = rowStart(g.first)
++      placed = Math.round(toScroll(top))
++      setShift(top - placed)
++    }
+     shown.add(g)
++    if (height > range()) placeGroup(g)
+     g.lastShown = lastRevealAt
+     const row = selectedMatch(g)
+     // WebKit scrolls before revealing (304174). Leave its match intact
+@@ -935,7 +1125,7 @@
          continue
        }
        const old = cell.node.data.slice(cell.start, cell.end)
@@ -245,7 +532,7 @@
        if (old === value) continue
        // Only the changed middle is replaced, so a match elsewhere in the cell
        // keeps its range.
-@@ -963,7 +1003,7 @@
+@@ -963,7 +1153,7 @@
        added.push(g)
        fragment.append(g.el)
      }
@@ -254,7 +541,7 @@
      groups.splice(at, 0, ...added)
    }
  
-@@ -989,7 +1029,7 @@
+@@ -989,7 +1179,7 @@
    function appendRows(g: Group, lines: string[]) {
      const texts = textNodes(g.el)
      const last = texts[texts.length - 1]
@@ -263,7 +550,7 @@
    }
  
    function insert(index: number, n = 1) {
-@@ -1021,10 +1061,10 @@
+@@ -1021,10 +1211,10 @@
        if (j === 0) {
          // A range that starts at offset 0 would grow over data inserted
          // there, so rows added at a group's start get their own text node.
@@ -276,7 +563,16 @@
        }
        shiftGroups(k + 1, n)
        if (g.count + n > groupSize * 2) oversized.add(g)
-@@ -1130,7 +1170,7 @@
+@@ -1114,7 +1304,7 @@
+ 
+   function afterResize(from: number) {
+     for (let k = from; k < groups.length; k++) placeGroup(groups[k])
+-    layer.style.height = totalSize() + "px"
++    layer.style.height = (totalSize(), range()) + "px"
+     sync()
+   }
+ 
+@@ -1130,11 +1320,11 @@
          if (isElement(node, STRUT)) node.style.height = rowSize(g.first + row) + "px"
          else if (node.nodeType === 3) {
            const data = (node as Text).data
@@ -285,10 +581,38 @@
          }
        }
      }
-@@ -1211,7 +1251,40 @@
+-    layer.style.height = totalSize() + "px"
++    layer.style.height = (totalSize(), range()) + "px"
+     sync()
+   }
+ 
+@@ -1211,7 +1401,63 @@
      measureSpacers(spacers)
    }
  
++  let restTimer = 0
++  const costly = () => !!options.defer && cutCost > 0.3
++
++  // Uncut rows show their cells at even tab stops, so the rows in view are cut
++  // together once scrolling rests.
++  function cutWhenRested() {
++    clearTimeout(restTimer)
++    restTimer = win.setTimeout(() => {
++      if (destroyed) return
++      const view = viewport()
++      const a = Math.max(0, rowAt(Math.max(0, view.top)) - 1)
++      const b = Math.min(count - 1, rowAt(Math.max(0, view.top + view.height)) + 1)
++      const spacers: Spacer[] = []
++      for (let k = groupIndexOfRow(a); k <= groupIndexOfRow(b); k++) {
++        const g = groups[k]
++        if (g.el.style.tabSize) g.el.style.removeProperty("tab-size")
++        if (g.el.style.lineHeight) g.el.style.removeProperty("line-height")
++        splitRows(g, a - g.first, b - g.first, spacers)
++      }
++      measureSpacers(spacers)
++    }, 120)
++  }
++
 +  const warmed = { blocks: 0, ms: 0, longest: 0, passes: 0, done: 0 }
 +  const warmRange = doc.createRange()
 +  let span = 2
@@ -326,10 +650,17 @@
    const scrollTarget: EventTarget = isWindow ? win : scrollElement
    scrollTarget.addEventListener("scroll", onScroll, { passive: true })
    win.addEventListener("resize", sync)
-@@ -1249,8 +1322,10 @@
+@@ -1249,8 +1495,17 @@
      focusRow,
      setColumns,
      stats,
++    get shift() {
++      return shift
++    },
++    get scrollSize() {
++      return range()
++    },
++    scrollToOffset,
 +    warmed,
      destroy() {
        destroyed = true

@@ -25,7 +25,7 @@ const hiddenCss = params.get("css")
 const warm = params.get("warm")
 const font = params.get("font")
 
-if (params.has("blank")) {
+if (params.has("blank") && !proto) {
   // A font built from bytes loads at once and needs no font-src permission.
   const bytes = Uint8Array.from(atob(await (await fetch("blank-font.txt")).text()), (c) => c.charCodeAt(0))
   document.fonts.add(new FontFace("fl-blank", bytes.buffer))
@@ -67,6 +67,8 @@ const layer = createTextLayer({
   groupSize: G,
   cheap: params.get("cheap") ?? undefined,
   chunkSize: +(params.get("chunk") || 0),
+  defer: params.get("defer") ?? undefined,
+  split: params.get("split") ?? "view",
   warm: proto ? (warm ?? undefined) : undefined,
 })
 if (params.has("rowsep")) {
