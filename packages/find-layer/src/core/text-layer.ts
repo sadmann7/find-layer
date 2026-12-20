@@ -1226,7 +1226,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   layer.addEventListener("beforematch", onBeforeMatch)
   if (completeShown) doc.addEventListener("keydown", onFindKey, true)
   if (isWebKit) doc.addEventListener("selectionchange", onSelectionChange)
-  resizeObserver?.observe(layer)
+  // readColumns() resizes the layer, but never the ruler.
+  resizeObserver?.observe(ruler)
   if (!isWindow) resizeObserver?.observe(scrollElement as HTMLElement)
   doc.fonts?.addEventListener?.("loadingdone", onFonts)
   sync()

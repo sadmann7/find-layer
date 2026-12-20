@@ -1321,6 +1321,46 @@ for (const [name, type] of engines) {
     )
 
     await context.test(
+      "a window resize moves fluid columns without a page error",
+      columnsOff,
+      async () => {
+        await page.goto("about:blank")
+        await open(page)
+        const out = await page.evaluate(async () => {
+          t.layer.destroy()
+          const errors: string[] = []
+          addEventListener("error", (event) => errors.push(event.message))
+          const { container } = t.options
+          container.style.width = "600px"
+          document.body.append(container)
+          t.scroller.remove()
+          t.layer = window.lib.createTextLayer({
+            ...t.options,
+            scrollElement: window,
+            columns: "1fr 1fr 1fr",
+            cellPadding: 12,
+            searchable: [false, true, true],
+          })
+          await t.frame()
+          const lefts = () =>
+            ["name4", "note\\s4"].map((word) =>
+              Math.round(t.rangeOn(word).getBoundingClientRect().left),
+            )
+          const before = lefts()
+          container.style.width = "450px"
+          await t.frame()
+          await t.frame()
+          return { before, after: lefts(), errors }
+        })
+        assert.deepEqual(out, {
+          before: [212, 412],
+          after: [162, 312],
+          errors: [],
+        })
+      },
+    )
+
+    await context.test(
       "a list refresh can change earlier heights and append at once",
       async () => {
         await open(page)
