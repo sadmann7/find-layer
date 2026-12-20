@@ -282,6 +282,10 @@ export interface AppSearch {
   destroy(): void
 }
 
+function precedes(a: SearchMatch, b: SearchMatch) {
+  return a.cell < b.cell || (a.cell === b.cell && a.start < b.start)
+}
+
 /**
  * App search over all of the app's rows, for data the browser's find can't
  * reach. Its count and steps are its own; landing on a match selects it in
@@ -293,6 +297,7 @@ export function createAppSearch(options: AppSearchOptions): AppSearch {
   const opts: SearchOptions = { matchCase: options.matchCase }
   let controller = new AbortController()
   let navigation: Promise<void> | undefined
+  let restoring: SearchMatch | undefined
   let recountTimer: ReturnType<typeof setTimeout> | undefined
   const state: AppSearchState = { query: "", count: 0, done: true, scanned: 0, total: 0, index: -1, match: undefined, stale: false }
   const emit = () => onChange?.({ ...state })
@@ -311,31 +316,56 @@ export function createAppSearch(options: AppSearchOptions): AppSearch {
     clearTimeout(recountTimer)
     controller.abort()
     navigation = undefined
+    restoring = undefined
   }
 
   async function run(query: string, restore?: SearchMatch) {
     cancel()
+    restoring = restore
     controller = new AbortController()
     const signal = controller.signal
     Object.assign(state, { query, count: 0, done: !query, scanned: 0, index: -1, match: undefined, stale: false })
     emit()
     if (!query || signal.aborted) return
+    const interrupted = () => signal.aborted || navigation || state.stale
     try {
       await source.count(query, opts, (p) => {
         if (signal.aborted) return
         Object.assign(state, { count: p.count, scanned: p.scanned, total: p.total, done: p.done })
         emit()
       }, signal)
-      if (!restore || signal.aborted || navigation || !state.count) return
+      if (!restore || interrupted() || !state.count) return
       const before = await source.indexAtRow(query, opts, restore.row, signal)
-      if (signal.aborted || navigation) return
-      const index = Math.min(before, state.count - 1)
-      const match = await source.at(query, opts, index, signal)
-      if (signal.aborted || navigation) return
+      if (interrupted()) return
+      let index = Math.min(before, state.count - 1)
+      let match = await source.at(query, opts, index, signal)
+      if (interrupted()) return
+      if (match?.row === restore.row && index + 1 < state.count && precedes(match, restore)) {
+        let lo = index + 1
+        let hi = await source.indexAtRow(query, opts, restore.row + 1, signal)
+        if (interrupted()) return
+        // Search only this row, keeping the closest occurrence if the cell changed.
+        while (lo < hi) {
+          const mid = Math.floor((lo + hi) / 2)
+          const candidate = await source.at(query, opts, mid, signal)
+          if (interrupted()) return
+          if (candidate?.row !== restore.row) break
+          const distance = Math.abs(candidate.cell - restore.cell) - Math.abs(match.cell - restore.cell)
+          if (distance < 0 || (distance === 0 && Math.abs(candidate.start - restore.start) < Math.abs(match.start - restore.start))) {
+            match = candidate
+            index = mid
+          }
+          if (candidate.cell === restore.cell && candidate.start === restore.start) break
+          if (precedes(candidate, restore)) lo = mid + 1
+          else hi = mid
+        }
+      }
       Object.assign(state, { index, match })
       emit()
     } catch (error) {
       if (!signal.aborted) throw error
+    } finally {
+      if (!signal.aborted && !state.stale) restoring = undefined
     }
   }
 
@@ -386,7 +416,7 @@ export function createAppSearch(options: AppSearchOptions): AppSearch {
       pending = navigation
       await pending
     } while (!signal.aborted && pending !== navigation)
-    if (!signal.aborted) await run(state.query, state.match)
+    if (!signal.aborted) await run(state.query, state.match ?? restoring)
   }
 
   return {
