@@ -1630,6 +1630,8 @@ for (const [name, type] of engines) {
           t.layer.destroy()
           const idle: IdleRequestCallback[] = []
           window.requestIdleCallback = (fn) => idle.push(fn)
+          // Merging waits when removals look slow, and a coarse clock can say so.
+          performance.now = () => 0
           const layer = window.lib.createTextLayer({
             ...t.options,
             count: 600,
