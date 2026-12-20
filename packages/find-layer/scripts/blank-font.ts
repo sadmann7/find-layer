@@ -1,7 +1,7 @@
 // Writes the font the text layer embeds as BLANK_FONT, in base64: a TrueType
 // font that draws every character as one empty glyph, so hidden text needs no
 // fallback fonts, kerning or ligatures. U+000B and U+0085 get no width.
-// Usage: node scripts/blank-font.ts
+//   node scripts/blank-font.ts
 const u16 = (...v: number[]) =>
   Buffer.from(v.flatMap((n) => [(n >> 8) & 255, n & 255]))
 const u32 = (...v: number[]) =>
