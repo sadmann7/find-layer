@@ -199,6 +199,48 @@ for (const [name, type] of engines) {
       },
     )
 
+    // iOS enlarges text in wide blocks without a fixed height, as rows inside a
+    // shared parent are until shown. Only Chromium parses the property here.
+    await context.test(
+      "rows inside a shared parent opt out of text autosizing",
+      { skip: name !== "chromium" },
+      async () => {
+        await open(page)
+        const out = await page.evaluate(() => {
+          t.layer.destroy()
+          t.layer = window.lib.createTextLayer({
+            container: t.options.container,
+            scrollElement: t.scroller,
+            count: 500,
+            getText: (i) => `row${i}end`,
+            groupSize: 1,
+            getRowStart: (i) => i * 20,
+            getRowSize: () => 20,
+          })
+          const group = t.rangeOn("row400end").startContainer.parentElement!
+          const adjust = () => getComputedStyle(group).getPropertyValue("text-size-adjust")
+          const hidden = adjust()
+          group.parentElement!.removeAttribute("hidden")
+          const parentShown = adjust()
+          t.layer.select(400, 0, 0, 3)
+          t.scroller.scrollTop = 400 * 20
+          t.layer.sync()
+          return {
+            shared: group.parentElement !== t.layer.element,
+            hidden,
+            parentShown,
+            shown: group.hidden ? "hidden" : adjust(),
+          }
+        })
+        assert.deepEqual(out, {
+          shared: true,
+          hidden: "100%",
+          parentShown: "100%",
+          shown: "auto",
+        })
+      },
+    )
+
     await context.test(
       "single-row groups measure offscreen rows when shown or found",
       async () => {
