@@ -167,7 +167,8 @@ export function mouseSelection(host: SelectionHost): () => void {
           part.setStart(range.startContainer, range.startOffset)
         if (group.contains(range.endContainer))
           part.setEnd(range.endContainer, range.endOffset)
-        return part.toString()
+        // Chromium keeps U+000B between the cells of blocks it never drew.
+        return part.toString().replaceAll("\v", "\t")
       })
       .join("\n")
   }
