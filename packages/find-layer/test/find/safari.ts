@@ -46,134 +46,50 @@ const types: Record<string, string> = {
 
 // Long-polls the harness for an expression, evaluates it and posts the result back.
 const bridge = `<script>
-(() => {
+(async () => {
   const nav = new URLSearchParams(location.search).get("nav") || ""
-  const reportError = (msg) => {
-    fetch("/__log?nav=" + nav, {
-      method: "POST",
-      body: String(msg),
-      signal: AbortSignal.timeout(2000),
-    }).catch(() => {})
-  }
-  addEventListener("error", (e) => reportError(e.message || e.error))
-  addEventListener("unhandledrejection", (e) => reportError(e.reason))
-  ;(async () => {
-    for (;;) {
-      try {
-        const r = await fetch("/__rpc?nav=" + nav, {
-          cache: "no-store",
-          signal: AbortSignal.timeout(8000),
-        })
-        if (r.status !== 200) continue
-        const { id, expr } = await r.json()
-        let out
-        try {
-          out = { value: await (0, eval)(expr) }
-        } catch (e) {
-          out = { error: String(e) }
-        }
-        const body = JSON.stringify(out ?? null)
-        for (let tries = 0; tries < 2; tries++) {
-          try {
-            const p = await fetch("/__rpc/" + id, {
-              method: "POST",
-              body,
-              signal: AbortSignal.timeout(5000),
-            })
-            if (p.ok) break
-          } catch {}
-          await new Promise((r) => setTimeout(r, 150))
-        }
-      } catch {
-        await new Promise((r) => setTimeout(r, 200))
-      }
+  for (;;) {
+    try {
+      const r = await fetch("/__rpc?nav=" + nav, { cache: "no-store" })
+      if (r.status !== 200) continue
+      const { id, expr } = await r.json()
+      let out
+      try { out = { value: await (0, eval)(expr) } } catch (e) { out = { error: String(e) } }
+      await fetch("/__rpc/" + id, { method: "POST", body: JSON.stringify(out ?? null) })
+    } catch {
+      await new Promise((r) => setTimeout(r, 200))
     }
-  })()
+  }
 })()
 </script>`
 
-interface NavStats {
-  html: number
-  appJs: number
-  polls: number
-  lastPollAt: number
-  delivered: number
-  replied: number
-  errors: string[]
-}
-interface Waiter {
-  res: http.ServerResponse
-  nav: number
-  timer: ReturnType<typeof setTimeout>
-}
-
 let nav = 0
 let rpcId = 0
-const navStats = new Map<number, NavStats>()
-const waiting: Waiter[] = []
-const queue: { id: number; expr: string; nav: number; sent: boolean }[] = []
+let navStats = { html: 0, polls: 0, lastPollAt: 0 }
+const waiting: http.ServerResponse[] = []
+const queue: { id: number; expr: string; nav: number }[] = []
 const replies = new Map<
   number,
-  { resolve: (out: { value?: unknown; error?: string }) => void }
+  (out: { value?: unknown; error?: string }) => void
 >()
 
-function statsFor(n: number) {
-  let st = navStats.get(n)
-  if (!st) {
-    st = {
-      html: 0,
-      appJs: 0,
-      polls: 0,
-      lastPollAt: 0,
-      delivered: 0,
-      replied: 0,
-      errors: [],
-    }
-    navStats.set(n, st)
-  }
-  return st
-}
-
-function formatNavStats(n: number) {
-  const st = navStats.get(n)
-  if (!st) return "no server activity"
-  const age = st.lastPollAt ? `${Date.now() - st.lastPollAt} ms ago` : "never"
-  const errs = st.errors.length ? `, pageErrors=${st.errors.join("; ")}` : ""
-  return `html=${st.html}, appJs=${st.appJs}, polls=${st.polls} (last ${age}), delivered=${st.delivered}, replied=${st.replied}${errs}`
-}
-
-function dropWaiter(waiter: Waiter) {
-  clearTimeout(waiter.timer)
-  const i = waiting.indexOf(waiter)
-  if (i >= 0) waiting.splice(i, 1)
+function formatStats() {
+  const age = navStats.lastPollAt
+    ? `${Date.now() - navStats.lastPollAt} ms ago`
+    : "never"
+  return `html=${navStats.html}, polls=${navStats.polls} (last ${age})`
 }
 
 function deliver() {
-  for (let w = 0; w < waiting.length;) {
-    const waiter = waiting[w]
-    if (
-      waiter.res.destroyed ||
-      waiter.res.writableEnded ||
-      waiter.res.socket?.destroyed
-    ) {
-      dropWaiter(waiter)
-      continue
-    }
-    if (waiter.nav !== nav) {
-      w++
-      continue
-    }
-    const cmd = queue.find((c) => c.nav === nav && !c.sent)
-    if (!cmd) return
-    cmd.sent = true
-    dropWaiter(waiter)
-    statsFor(nav).delivered++
-    waiter.res.writeHead(200, {
-      "content-type": "application/json",
-      "cache-control": "no-store",
-      connection: "close",
-    })
-    waiter.res.end(JSON.stringify({ id: cmd.id, expr: cmd.expr }))
+  for (const res of waiting) {
+    if (res.destroyed || res.writableEnded) continue
+    const navOf = (res as http.ServerResponse & { nav?: number }).nav
+    if (navOf !== nav) continue
+    const i = queue.findIndex((c) => c.nav === nav)
+    if (i < 0) return
+    const [cmd] = queue.splice(i, 1)
+    res.writeHead(200, { "content-type": "application/json" })
+    res.end(JSON.stringify(cmd))
   }
 }
 
@@ -181,28 +97,22 @@ const server = http.createServer((req, res) => {
   const url = new URL(req.url!, "http://x")
   if (url.pathname === "/__rpc" && req.method === "GET") {
     const reqNav = Number(url.searchParams.get("nav"))
-    const st = statsFor(reqNav)
-    st.polls++
-    st.lastPollAt = Date.now()
-    // The page runs one RPC at a time, so a fresh poll means any earlier
-    // delivery or its reply was lost and must be sent again.
-    for (const cmd of queue) if (cmd.nav === reqNav) cmd.sent = false
-    const waiter: Waiter = {
-      res,
-      nav: reqNav,
-      timer: setTimeout(() => {
-        dropWaiter(waiter)
-        if (!res.writableEnded)
-          res
-            .writeHead(204, {
-              "cache-control": "no-store",
-              connection: "close",
-            })
-            .end()
-      }, 5000),
+    if (reqNav === nav) {
+      navStats.polls++
+      navStats.lastPollAt = Date.now()
     }
-    waiting.push(waiter)
-    res.on("close", () => dropWaiter(waiter))
+    Object.assign(res, { nav: reqNav })
+    waiting.push(res)
+    const timer = setTimeout(() => {
+      const i = waiting.indexOf(res)
+      if (i >= 0) waiting.splice(i, 1)
+      if (!res.writableEnded) res.writeHead(204).end()
+    }, 10000)
+    res.on("close", () => {
+      clearTimeout(timer)
+      const i = waiting.indexOf(res)
+      if (i >= 0) waiting.splice(i, 1)
+    })
     deliver()
     return
   }
@@ -210,31 +120,10 @@ const server = http.createServer((req, res) => {
     let body = ""
     req.on("data", (d) => (body += d))
     req.on("end", () => {
-      const id = Number(url.pathname.slice(7))
-      const entry = replies.get(id)
-      if (entry) {
-        statsFor(nav).replied++
-        try {
-          entry.resolve(JSON.parse(body || "null") ?? {})
-        } catch (error) {
-          entry.resolve({ error: String(error) })
-        }
-      }
-      res
-        .writeHead(204, { "cache-control": "no-store", connection: "close" })
-        .end()
-    })
-    return
-  }
-  if (url.pathname === "/__log" && req.method === "POST") {
-    let body = ""
-    req.on("data", (d) => (body += d))
-    req.on("end", () => {
-      const reqNav = Number(url.searchParams.get("nav")) || nav
-      if (body) statsFor(reqNav).errors.push(body.slice(0, 200))
-      res
-        .writeHead(204, { "cache-control": "no-store", connection: "close" })
-        .end()
+      replies.get(Number(url.pathname.slice(7)))?.(
+        JSON.parse(body || "null") ?? {},
+      )
+      res.writeHead(204).end()
     })
     return
   }
@@ -247,17 +136,13 @@ const server = http.createServer((req, res) => {
     res.writeHead(404).end()
     return
   }
-  const reqNav = Number(url.searchParams.get("nav")) || nav
-  if (url.pathname === "/index.html") statsFor(reqNav).html++
-  else if (url.pathname === "/lib/app.js") statsFor(reqNav).appJs++
+  if (url.pathname === "/index.html") navStats.html++
   const type = types[path.extname(file)] || "application/octet-stream"
   res.writeHead(200, { "content-type": type, "cache-control": "no-store" })
   if (type === "text/html")
     res.end(fs.readFileSync(file, "utf8").replace("<head>", "<head>" + bridge))
   else fs.createReadStream(file).pipe(res)
 })
-server.keepAliveTimeout = 60000
-server.headersTimeout = 65000
 await new Promise<void>((r) => server.listen(0, "127.0.0.1", r))
 const base = `http://127.0.0.1:${(server.address() as import("node:net").AddressInfo).port}/`
 
@@ -266,31 +151,25 @@ async function evaluate<T>(expr: string, timeout = 30000): Promise<T> {
   const id = ++rpcId
   const out = await new Promise<{ value?: unknown; error?: string }>(
     (resolve, reject) => {
-      const cmd = { id, expr, nav, sent: false }
-      const removeCmd = () => {
-        const i = queue.indexOf(cmd)
-        if (i >= 0) queue.splice(i, 1)
-      }
-      const entry = {
-        resolve: (o: { value?: unknown; error?: string }) => {
-          clearTimeout(timer)
-          replies.delete(id)
-          removeCmd()
-          resolve(o)
-        },
-      }
       const timer = setTimeout(() => {
         replies.delete(id)
-        removeCmd()
-        const polls = waiting.filter((w) => w.nav === nav).length
+        const i = queue.findIndex((c) => c.id === id)
+        if (i >= 0) queue.splice(i, 1)
+        const polls = waiting.filter(
+          (r) => (r as http.ServerResponse & { nav?: number }).nav === nav,
+        ).length
         reject(
           new Error(
-            `no answer from the page in ${timeout} ms (${polls} polls waiting, ${cmd.sent ? "command delivered" : "command queued"}; ${formatNavStats(nav)}): ${expr}`,
+            `no answer from the page in ${timeout} ms (${polls} polls from it waiting; ${formatStats()}): ${expr}`,
           ),
         )
       }, timeout)
-      replies.set(id, entry)
-      queue.push(cmd)
+      replies.set(id, (o) => {
+        clearTimeout(timer)
+        replies.delete(id)
+        resolve(o)
+      })
+      queue.push({ id, expr, nav })
       deliver()
     },
   )
@@ -307,68 +186,12 @@ const str = (s: string) => '"' + s.replace(/["\\]/g, "\\$&") + '"'
 
 let hasTab = false
 
-function safariRunning() {
-  try {
-    execFileSync("pgrep", ["-x", "Safari"], { stdio: "ignore" })
-    return true
-  } catch {
-    return false
-  }
-}
-
-function windowCount() {
-  try {
-    return Number(
-      osascript(
-        `tell application "System Events"
-          if not (exists process "Safari") then return 0
-          return count of windows of process "Safari"
-        end tell`,
-        2000,
-      ),
-    )
-  } catch {
-    return undefined
-  }
-}
-
-async function quitSafari() {
+function quitSafari() {
   try {
     execFileSync("killall", ["Safari"], { stdio: "ignore" })
   } catch {}
-  const end = Date.now() + 10000
-  while (Date.now() < end && safariRunning()) await sleep(200)
-  if (safariRunning()) {
-    try {
-      execFileSync("killall", ["-9", "Safari"], { stdio: "ignore" })
-    } catch {}
-    const killEnd = Date.now() + 3000
-    while (Date.now() < killEnd && safariRunning()) await sleep(200)
-  }
-  await sleep(500)
   hasTab = false
-}
-
-async function closeTabs() {
-  for (let tries = 0; tries < 2; tries++) {
-    if (windowCount() === 0) {
-      hasTab = false
-      return
-    }
-    try {
-      keys(["key:Escape", "sleep:200", "key:ctrl+w"])
-    } catch {}
-    const end = Date.now() + 4000
-    while (Date.now() < end) {
-      if (windowCount() === 0) {
-        hasTab = false
-        return
-      }
-      await sleep(150)
-    }
-  }
-  console.log("Safari window didn't close after Cmd+W; restarting Safari")
-  await quitSafari()
+  execFileSync("sleep", ["2"])
 }
 
 async function waitForWindow() {
@@ -399,10 +222,13 @@ async function sizeWindow() {
   let lastError: unknown
   for (let tries = 0; tries < 5; tries++) {
     try {
-      osascript(`tell application "System Events" to tell process "Safari"
+      osascript(
+        `tell application "System Events" to tell process "Safari"
         set position of front window to {0, 25}
         set size of front window to {1400, 1000}
-      end tell`)
+      end tell`,
+        2000,
+      )
       return
     } catch (error) {
       lastError = error
@@ -413,16 +239,16 @@ async function sizeWindow() {
 }
 
 async function open(url: string) {
-  if (hasTab || (windowCount() ?? 0) > 0) await closeTabs()
   nav++
-  const st = statsFor(nav)
+  navStats = { html: 0, polls: 0, lastPollAt: 0 }
   const full = url.replace(/(#|$)/, `&nav=${nav}$1`)
+  if (hasTab) keys(["key:Escape", "sleep:200", "key:ctrl+w", "sleep:300"])
   execFileSync("open", ["-a", "Safari", full], { timeout: 20000 })
   await waitForWindow()
-  await sizeWindow()
+  if (!hasTab) await sizeWindow()
   hasTab = true
-  const openedAt = Date.now()
-  const end = openedAt + (N <= 100000 ? 60000 : 300000)
+  const stallLimit = N <= 100000 ? 15000 : 120000
+  const end = Date.now() + (N <= 100000 ? 60000 : 300000)
   let lastError: unknown
   while (Date.now() < end) {
     try {
@@ -437,15 +263,16 @@ async function open(url: string) {
     } catch (error) {
       lastError = error
     }
-    if (st.html === 0 && st.polls === 0 && Date.now() - openedAt >= 25000) {
+    // Safari sometimes stops running the page mid-load, and only a restart recovers it.
+    if (navStats.polls > 0 && Date.now() - navStats.lastPollAt > stallLimit) {
       throw new Error(
-        `Safari opened a window but never requested the page in 25 s: ${full} (${formatNavStats(nav)})`,
+        `Safari stopped polling while loading: ${full} (${formatStats()})`,
       )
     }
     await sleep(250)
   }
   throw new Error(
-    `the page didn't get ready: ${full} (${lastError ?? "not visible or still loading"}; ${formatNavStats(nav)})`,
+    `the page didn't get ready: ${full} (${lastError ?? "not visible or still loading"}; ${formatStats()})`,
   )
 }
 
@@ -464,7 +291,7 @@ async function setup(id: string, entry: Result) {
       capture(path.join(outDir, `${id}-setup-${attempt}.png`))
       console.log(`safari ${id} setup ${attempt} failed, nav ${nav}: ${error}`)
       if (attempt === 2) throw error
-      await quitSafari()
+      quitSafari()
     }
   }
 }
@@ -483,16 +310,6 @@ const keyCodes: Record<string, number> = {
 
 // The X server harness's key names, with Ctrl as Cmd.
 function keys(actions: string[]) {
-  const waitFindField = `set afterRole to "unknown"
-      repeat 20 times
-        try
-          set afterRole to role of (value of attribute "AXFocusedUIElement" of process "Safari")
-          if afterRole is "AXTextField" then exit repeat
-        end try
-        delay 0.1
-      end repeat
-      delay 0.1`
-  const hasType = actions.some((a) => a.startsWith("type:"))
   const lines = actions.map((a) => {
     const [kind, value] = [
       a.slice(0, a.indexOf(":")),
@@ -509,12 +326,7 @@ function keys(actions: string[]) {
     })
     const using = mods.length ? ` using {${mods.join(", ")}}` : ""
     if (key in keyCodes) return `key code ${keyCodes[key]}${using}`
-    if (/^[a-z]$/.test(key)) {
-      const stroke = `keystroke ${str(key)}${using}`
-      return a === "key:ctrl+f" && hasType
-        ? `${stroke}\n      ${waitFindField}\n      if afterRole is not "AXTextField" then set focusRole to focusRole & ", find field " & afterRole`
-        : stroke
-    }
+    if (/^[a-z]$/.test(key)) return `keystroke ${str(key)}${using}`
     throw new Error("Unknown key: " + a)
   })
   const at = Date.now()
@@ -532,12 +344,8 @@ function keys(actions: string[]) {
       end try
       if ${needsField} and focusRole is not "AXTextField" then
         keystroke "f" using {command down}
-        ${waitFindField}
-        if afterRole is "AXTextField" then
-          set focusRole to focusRole & ", refocused"
-        else
-          set focusRole to focusRole & ", refocus failed (" & afterRole & ")"
-        end if
+        delay 0.4
+        set focusRole to focusRole & ", refocused"
       end if
       ${lines.join("\n      ")}
       return focusRole
@@ -675,7 +483,7 @@ const scenarioUrl = (id: string) =>
   (id === "deep" ? `#:~:text=${Q.deep}` : "")
 
 const version = safariVersion()
-await quitSafari()
+quitSafari()
 
 interface Result {
   setupErrors: string[]
@@ -813,15 +621,12 @@ for (const id of names) {
   await sleep(300)
 }
 
-results.report = await evaluate<string>("window.__test.report()", 10000).catch(
-  String,
-)
+results.report = await evaluate<string>("window.__test.report()").catch(String)
 fs.writeFileSync(
   path.join(outDir, "results.json"),
   JSON.stringify(results, null, 2),
 )
 server.close()
-await quitSafari()
 const retries = Object.values(results.scenarios).filter(
   (s) => s.setupErrors.length,
 ).length
