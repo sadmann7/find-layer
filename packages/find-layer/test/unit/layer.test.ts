@@ -199,6 +199,48 @@ for (const [name, type] of engines) {
       },
     )
 
+    // iOS enlarges text in wide blocks without a fixed height, as rows inside a
+    // shared parent are until shown. Only Chromium parses the property here.
+    await context.test(
+      "rows inside a shared parent opt out of text autosizing",
+      { skip: name !== "chromium" },
+      async () => {
+        await open(page)
+        const out = await page.evaluate(() => {
+          t.layer.destroy()
+          t.layer = window.lib.createTextLayer({
+            container: t.options.container,
+            scrollElement: t.scroller,
+            count: 500,
+            getText: (i) => `row${i}end`,
+            groupSize: 1,
+            getRowStart: (i) => i * 20,
+            getRowSize: () => 20,
+          })
+          const group = t.rangeOn("row400end").startContainer.parentElement!
+          const adjust = () => getComputedStyle(group).getPropertyValue("text-size-adjust")
+          const hidden = adjust()
+          group.parentElement!.removeAttribute("hidden")
+          const parentShown = adjust()
+          t.layer.select(400, 0, 0, 3)
+          t.scroller.scrollTop = 400 * 20
+          t.layer.sync()
+          return {
+            shared: group.parentElement !== t.layer.element,
+            hidden,
+            parentShown,
+            shown: group.hidden ? "hidden" : adjust(),
+          }
+        })
+        assert.deepEqual(out, {
+          shared: true,
+          hidden: "100%",
+          parentShown: "100%",
+          shown: "auto",
+        })
+      },
+    )
+
     await context.test(
       "single-row groups measure offscreen rows when shown or found",
       async () => {
@@ -261,11 +303,9 @@ for (const [name, type] of engines) {
               !!selected.startContainer.parentElement!.closest("[hidden]"),
           }
         })
-        if (name !== "webkit") {
-          assert.ok(result.build < 100, JSON.stringify(result))
-          assert.ok(result.resize < 100, JSON.stringify(result))
-          assert.deepEqual(result.offscreen, ["static", "nowrap"])
-        }
+        assert.ok(result.build < 100, JSON.stringify(result))
+        assert.ok(result.resize < 100, JSON.stringify(result))
+        assert.deepEqual(result.offscreen, ["static", "nowrap"])
         assert.deepEqual(result.visible, ["absolute", "normal"])
         assert.deepEqual(result.reveals, [1521])
         assert.equal(result.top, "49432px")
@@ -334,7 +374,6 @@ for (const [name, type] of engines) {
 
     await context.test(
       "inserts inside one parent keep the original ranges and hide the new rows together",
-      { skip: name === "webkit" },
       async () => {
         await open(page)
         const out = await page.evaluate(() => {
@@ -398,6 +437,72 @@ for (const [name, type] of engines) {
           original: true,
           restored: true,
         })
+      },
+    )
+
+    await context.test(
+      "Find centers a row revealed from inside a shared parent",
+      { skip: name !== "webkit" },
+      async () => {
+        await open(page)
+        const out = await page.evaluate(async () => {
+          t.layer.destroy()
+          const count = 1000
+          const starts = [0]
+          for (let i = 0; i < count; i++)
+            starts.push(starts[i] + 20 + (i % 3) * 20)
+          t.options.container.style.height = starts[count] + "px"
+          t.layer = window.lib.createTextLayer({
+            container: t.options.container,
+            scrollElement: t.scroller,
+            count,
+            getText: (i) => `row${i}end`,
+            groupSize: 1,
+            getRowStart: (i) => starts[i],
+            getRowSize: (i) => starts[i + 1] - starts[i],
+          })
+          const landings = []
+          for (const row of [499, 650, 500, 301]) {
+            const range = t.rangeOn(`row${row}end`)
+            const group = range.startContainer.parentElement!
+            const parent = group.parentElement!
+            const shared = parent.hidden && parent !== t.layer.element
+            getSelection()!.removeAllRanges()
+            getSelection()!.addRange(range)
+            // WebKit reveals the selected match from the innermost element out.
+            for (const el of [group, parent]) {
+              el.dispatchEvent(new Event("beforematch", { bubbles: true }))
+              el.removeAttribute("hidden")
+            }
+            await new Promise((r) =>
+              requestAnimationFrame(() => requestAnimationFrame(r)),
+            )
+            const middle = (starts[row] + starts[row + 1]) / 2
+            const word = getSelection()!.getRangeAt(0).getBoundingClientRect()
+            const top =
+              t.options.container.getBoundingClientRect().top + starts[row]
+            landings.push({
+              shared,
+              text: getSelection()!.toString(),
+              offCenter: Math.round(
+                t.scroller.scrollTop + t.scroller.clientHeight / 2 - middle,
+              ),
+              onRow:
+                word.top >= top - 1 &&
+                word.bottom <= top + starts[row + 1] - starts[row] + 1,
+            })
+          }
+          return landings
+        })
+        assert.deepEqual(
+          out,
+          [499, 650, 500, 301].map((row) => ({
+            shared: true,
+            text: `row${row}end`,
+            offCenter: 0,
+            onRow: true,
+          })),
+        )
       },
     )
 

@@ -24,5 +24,7 @@ fi
 SECONDS=0
 node test/find/safari.ts "${ROWS:-100000}" "${SCENARIOS:-order,drawn,edges,deep,handoff}"
 status=$?
+# Rows of different heights, so hidden rows share parents as in a long chat.
+node test/find/safari.ts "${CHAT_ROWS:-10000}" "${CHAT_SCENARIOS:-order,drawn,edges,mutate,scrollaway,deep,handoff}" own heights=1 || status=1
 echo "scenarios took ${SECONDS} s"
 exit "$status"

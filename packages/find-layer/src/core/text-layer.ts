@@ -177,6 +177,7 @@ export const textLayerCss = `
 .fl-flow>.fl-group[hidden]{display:block!important}
 .fl-group[aria-hidden=true]:not(.fl-ruler){color:transparent;content-visibility:auto}
 .fl-layer [hidden]>.fl-group{position:static;text-wrap:nowrap}
+.fl-group[hidden]{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 .fl-sp{display:inline}
 .fl-st{display:inline-block;width:0;vertical-align:middle}
 .fl-ruler{display:grid!important;visibility:hidden;height:0;top:0;left:0;right:0}
@@ -490,14 +491,9 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       hiddenValue = render ? "true" : ""
     }
     // Wrapping rows need separate boxes. A hidden parent lets the browser skip
-    // their layout together. WebKit scrolls before it reveals a match.
+    // their layout together.
     nestGroups =
-      groupSize === 1 &&
-      allCells === 1 &&
-      !fixed &&
-      !cutAll &&
-      reaches &&
-      !isWebKit
+      groupSize === 1 && allCells === 1 && !fixed && !cutAll && reaches
     groupTemplate = doc.createElement("div")
     groupTemplate.className = "fl-group"
     groupTemplate.setAttribute(hiddenAttribute, hiddenValue)
