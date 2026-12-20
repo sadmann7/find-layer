@@ -48,6 +48,10 @@
       "types": "./dist/search/worker.d.ts",
       "default": "./dist/search/worker.js"
     },
+    "./mouse-selection": {
+      "types": "./dist/mouse-selection/index.d.ts",
+      "default": "./dist/mouse-selection/index.js"
+    },
     "./tanstack-virtual": {
       "types": "./dist/adapters/tanstack-virtual.d.ts",
       "default": "./dist/adapters/tanstack-virtual.js"

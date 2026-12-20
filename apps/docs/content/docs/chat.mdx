@@ -8,6 +8,7 @@ description: Let Find reach text that wraps, such as messages, transcripts and a
 By default, each row is one line of plain text. When rows wrap, import
 `wrapText` and pass it as the `wrap` option. It works with `createTextLayer`,
 every adapter and every framework hook. Apps that don’t import it don’t load it.
+It requires find-layer 0.5.0 or later.
 
 ```tsx
 import { useTanstackTextLayer } from "find-layer/react"
@@ -134,7 +135,8 @@ parent’s ref is set.
 
 ## Know the limits
 
-- `columns`, `searchable`, `split`, `merge` and `groupSize` don’t apply.
+- `columns`, `searchable`, `split`, `merge`, `groupSize` and `selectable` don’t
+  apply. People can already select the text.
 - If the window narrows while a match is deep in a very tall message, the word
   can leave the view. The next Enter brings it back.
 - Images and late content need the same size in both copies.

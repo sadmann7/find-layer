@@ -119,6 +119,31 @@ stays offscreen. The default centers the row.
 - `select(row, cell, start, end)` selects a range of characters in a cell.
 - `focusRow(row)` focuses the block so the next search can start there. [App search](/docs/app-search) handles this for you.
 
+## Let people select text
+
+Clicks pass through the layer to your rows, so its text can't be selected
+with the mouse by default. Pass `mouseSelection` as `selectable` to let people
+drag over text, double-click a word or triple-click a row, then copy it.
+The adapters take the same option, and read it once when the layer is created. It requires find-layer 0.5.0 or later.
+
+```ts
+import { createTextLayer } from "find-layer"
+import { mouseSelection } from "find-layer/mouse-selection"
+
+const layer = createTextLayer({
+  container,
+  scrollElement,
+  count: rows.length,
+  rowHeight: 24,
+  getText: (i) => rows[i],
+  selectable: mouseSelection,
+})
+```
+
+Clicks, links and buttons in your rows keep working. Rows that people drag to
+reorder should call `preventDefault()` on `mousedown`. Touch selection isn't
+supported, and neither is a list in a shadow root in Safari.
+
 ## Tune the layer
 
 | Option         | Default  | What it controls                                                                                |

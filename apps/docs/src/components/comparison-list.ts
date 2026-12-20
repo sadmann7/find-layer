@@ -84,6 +84,11 @@ export function mountList(
         },
       })
     : undefined
+  if (layer && !rowHeight) {
+    layer.element
+      .querySelectorAll<HTMLElement>(".fl-group:not(.fl-ruler)")
+      .forEach((group, i) => group.toggleAttribute("data-reply", i % 2 === 1))
+  }
 
   function render() {
     const top = viewport.scrollTop

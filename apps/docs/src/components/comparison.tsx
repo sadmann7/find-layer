@@ -2,7 +2,17 @@
 
 import * as React from "react"
 import { useTheme } from "next-themes"
-import { Check, Copy, Layers, Moon, RotateCcw, Rows3, Sun } from "lucide-react"
+import {
+  Check,
+  Copy,
+  Ellipsis,
+  EllipsisVertical,
+  Layers,
+  Moon,
+  RotateCcw,
+  Rows3,
+  Sun,
+} from "lucide-react"
 import { supportsUntilFound } from "find-layer"
 import { Button } from "@/components/ui/button"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
@@ -87,9 +97,91 @@ function SearchTerm({ term }: { term: string }) {
   )
 }
 
+type TouchBrowser =
+  | "ios-safari"
+  | "ios-chrome"
+  | "android-chrome"
+  | "android-firefox"
+  | "other"
+
 function getShortcut() {
   if (!supportsUntilFound()) return null
   return navigator.platform.startsWith("Mac") ? "⌘ F" : "Ctrl F"
+}
+
+function getTouchBrowser(): TouchBrowser {
+  const ua = navigator.userAgent
+  const isIOS =
+    /iPhone|iPad|iPod/.test(ua) ||
+    (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)
+  if (isIOS) {
+    if (/CriOS\//.test(ua)) return "ios-chrome"
+    if (/FxiOS|EdgiOS|OPiOS|OPT\/|GSA\/|Ddg\//.test(ua)) return "other"
+    if (/Version\//.test(ua) && /Safari\//.test(ua)) return "ios-safari"
+    return "other"
+  }
+  if (/Android/.test(ua)) {
+    if (/Firefox\//.test(ua)) return "android-firefox"
+    if (/Chrome\//.test(ua) && !/EdgA\/|OPR\/|SamsungBrowser\/|; wv\)/.test(ua))
+      return "android-chrome"
+  }
+  return "other"
+}
+
+function TouchInstructions({ browser }: { browser: TouchBrowser }) {
+  switch (browser) {
+    case "ios-safari":
+      return (
+        <p className="touch">
+          Open <strong>Page Menu</strong> in the address bar, choose{" "}
+          <strong>Find on Page</strong>, and paste the word. Tap the arrows for
+          the next match.
+        </p>
+      )
+    case "ios-chrome":
+      return (
+        <p className="touch">
+          Tap <strong>More</strong>
+          <span aria-hidden="true">
+            {" "}
+            (<Ellipsis className="inline size-3.5 align-[-0.18em]" />)
+          </span>
+          , choose <strong>Find in Page</strong>, and paste the word. Tap the
+          arrows for the next match.
+        </p>
+      )
+    case "android-chrome":
+      return (
+        <p className="touch">
+          Tap <strong>More</strong>
+          <span aria-hidden="true">
+            {" "}
+            (<EllipsisVertical className="inline size-3.5 align-[-0.18em]" />)
+          </span>
+          , choose <strong>Find in page</strong>, and paste the word. Tap the
+          arrows for the next match.
+        </p>
+      )
+    case "android-firefox":
+      return (
+        <p className="touch">
+          Tap the menu button
+          <span aria-hidden="true">
+            {" "}
+            (<EllipsisVertical className="inline size-3.5 align-[-0.18em]" />)
+          </span>
+          , choose <strong>Find in page</strong>, and paste the word. Tap the
+          arrows for the next match.
+        </p>
+      )
+    default:
+      return (
+        <p className="touch">
+          Open your browser’s menu, choose <strong>Find in page</strong>, and
+          paste the word. Tap the arrows for the next match.
+        </p>
+      )
+  }
 }
 
 const subscribe = () => () => {}
@@ -101,10 +193,14 @@ export function Comparison() {
         <TabsList
           aria-label="Example"
           activateOnFocus
-          className="pointer-coarse:group-data-horizontal/tabs:h-11"
+          className="pointer-coarse:group-data-horizontal/tabs:h-auto"
         >
           {examples.map(({ name }) => (
-            <TabsTrigger key={name} value={name} className="px-4">
+            <TabsTrigger
+              key={name}
+              value={name}
+              className="px-4 pointer-coarse:min-h-11"
+            >
               {name}
             </TabsTrigger>
           ))}
@@ -129,6 +225,11 @@ function Demo({ example }: { example: Example }) {
     subscribe,
     getShortcut,
     () => "Ctrl F",
+  )
+  const touchBrowser = React.useSyncExternalStore<TouchBrowser>(
+    subscribe,
+    getTouchBrowser,
+    () => "other",
   )
 
   React.useEffect(() => {
@@ -182,10 +283,7 @@ function Demo({ example }: { example: Example }) {
             Press <kbd>{shortcut}</kbd> and paste the word. Use <kbd>Enter</kbd>{" "}
             for the next match.
           </p>
-          <p className="touch">
-            Tap to copy. Choose <strong>Find in Page</strong> in your browser’s
-            menu, paste the word and tap the arrows to see each match.
-          </p>
+          <TouchInstructions browser={touchBrowser} />
         </div>
       )}
       <div className="comparison">

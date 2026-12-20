@@ -12,5 +12,6 @@
   if (location.search === "?apple") Object.defineProperty(navigator, "vendor", { value: "Apple Computer, Inc." })
   const lib = await import("/site/lib/find-layer.js")
   window.lib = lib
+  window.mouseSelection = (await import("/site/lib/find-layer-mouse-selection.js")).mouseSelection
   window.ready = true
 </script>
