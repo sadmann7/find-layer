@@ -3,11 +3,11 @@ title: Performance and limits
 description: Estimate native Find latency, memory use and the scroll height your list can use.
 ---
 
-With a million 16 px rows, [the measured build](#how-to-compare-your-list)
-took 426 ms to build the layer in Chromium. The first
-match took 10.48 seconds to appear. Building the layer puts the text in
-the page. The browser still has to search it and can lay out hidden text
-before it tells the layer which block to reveal.
+With a million 16 px rows, Chromium took 426 ms to build the layer in
+[the benchmark](#how-to-compare-your-list). The first match took 10.48 seconds
+to appear. Building the layer puts the text in the page. The browser still
+has to search it and can lay out hidden text before it tells the layer
+which block to reveal.
 
 ## Check the scroll height
 
@@ -22,7 +22,7 @@ Include any space above the list in the same scroller. At 32 px per row,
   tall kept its height. At 17,895,698 px it collapsed to zero.
 
 These measurements used Linux at 100% zoom. At 200% browser or CSS zoom,
-Chromium’s Find limit fell to 8,388,608 CSS px. The measured build warns once per layer
+Chromium’s Find limit fell to 8,388,608 CSS px. Each layer warns once
 when a list may be too tall. It estimates browser zoom from the device
 pixel ratio, so a high-density display can trigger an early warning.
 [Browser support](/docs/browser-support) covers other engines. Safari’s
@@ -72,15 +72,15 @@ Pressing Enter can take nearly as long as the first search.
 
 ## Inserting rows
 
-These times cover the layer call for 1,000 new rows in a list of one
-million fixed rows. The insert landed just past 90% of the list. The
-append filled a partial block at the end. The table gives median
-milliseconds and the range across four runs.
+After closing Find, the benchmark added 1,000 rows to a list of one
+million 16 px rows. The insert landed 50 rows past the 90% mark. The
+append started in a partially filled block at the end. Times cover the
+layer call in milliseconds, with the median and range across four runs.
 
 | Browser  |           Insert |           Append |
 | -------- | ---------------: | ---------------: |
-| Chromium | 30.8 (24.4–35.7) | 23.5 (22.9–36.2) |
-| Firefox  |       15 (13–20) |        12 (9–13) |
+| Chromium | 35.2 (28.1–42.1) | 25.9 (24.2–29.8) |
+| Firefox  |       16 (15–19) |       10 (10–11) |
 
 Changing the data array, resizing the virtualizer and painting the next
 frame take additional time.
@@ -94,10 +94,10 @@ frame take additional time.
   from 3,861 to 1,719 MiB. The app drew the IDs and customer names, so
   Find could no longer reach those values offscreen.
 - [Update one row](/docs/core#update-the-data) when its text changes.
-  In the measured build, insertions near the top move more blocks than
-  appends. A large paste into the block containing Chrome’s current
-  match can keep that block large until a match in another block is
-  revealed. Insert at a block boundary when possible.
+  Inserting near the top moves more blocks than appending. Pasting many
+  rows into the block with Chrome’s current match can keep that block
+  large until Find reveals a match in another block. Insert at a block
+  boundary when possible.
 - Keep [lazy merging](/docs/core#tune-the-layer) for long lists. A separate
   single-column test scrolled through 10,000 variable-height rows in
   groups of 100. With `maxSplitRows: 100`, cleanup left 399 layer nodes.
@@ -105,15 +105,19 @@ frame take additional time.
 
 ## How to compare your list
 
-The tables show a local build of [find-layer at e397c9e](https://github.com/sadmann7/find-layer/commit/e397c9e0c9573651b08be4ac69db6ab43a61505b)
-with the changes to [group placement](https://github.com/sadmann7/find-layer/commit/36d57e56a4bdddbe95d22baf593db9f73710b054),
+The insertion table shows times with [incremental group placement](https://github.com/sadmann7/find-layer/commit/99a514921a5aa6616d7cc374caf3e907ab60ea84).
+Each run was paired with a run [before the change](https://github.com/sadmann7/find-layer/commit/4259c895955a206c970e15ce7e01a6d89d81bd6d).
+
+The build, Find and memory tables use [the original baseline](https://github.com/sadmann7/find-layer/commit/e397c9e0c9573651b08be4ac69db6ab43a61505b)
+with [group placement](https://github.com/sadmann7/find-layer/commit/36d57e56a4bdddbe95d22baf593db9f73710b054),
 [height warnings](https://github.com/sadmann7/find-layer/commit/95c42e403acaa5b23ac6721f7b5f1fd1d0bd0636)
 and [Chrome highlights](https://github.com/sadmann7/find-layer/commit/551fb3cf59d6268c4d76cd5a7bd7274d2130bc40).
-Each value is the median of four runs. Each run was paired with a run
-of the unchanged baseline, alternating which build ran first. Both sides
-of the notes comparison used the unchanged baseline.
+Later changes to the text layer affect edits, which run after these
+measurements. Both sides of the notes comparison used the original
+baseline.
 
-The [benchmark](https://github.com/sadmann7/find-layer/blob/2fbbf09be3d8c1249840f09ab1e7bfe395164203/packages/find-layer/bench/README.md)
+Each table shows medians from four runs per build. The builds took
+turns running first in each pair. The [benchmark](https://github.com/sadmann7/find-layer/blob/4259c895955a206c970e15ce7e01a6d89d81bd6d/packages/find-layer/bench/README.md)
 used fresh browsers under Xvfb on a shared Ubuntu 26.04.1 machine with
 eight AMD EPYC 9354P vCPUs and 31 GiB of RAM. It used three searchable
 columns, 100 rows per group and a 560 px viewport. Build times exclude
