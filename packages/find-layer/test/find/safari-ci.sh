@@ -1,30 +1,26 @@
 #!/usr/bin/env bash
-# The Safari find bar job on a GitHub macOS runner: reports the versions,
-# checks that screen capture and System Events answer, then runs the scenarios.
+# Temporary: times opening a 10,000 message chat on main and on this branch.
 set -uo pipefail
-cd "$(dirname "$0")/../.."
-limit() { perl -e 'alarm shift; exec @ARGV' "$@"; }
-
+cd "$(dirname "$0")/../../../.."
+root=$PWD
 sw_vers
-echo "Safari $(defaults read /Applications/Safari.app/Contents/Info CFBundleShortVersionString)"
-system_profiler SPDisplaysDataType | grep -i resolution || true
-
-mkdir -p results/find/diag
-limit 20 screencapture -x results/find/diag/start.png && echo "screencapture works"
-limit 20 osascript -e 'tell application "System Events" to get name of every process whose background only is false'
-echo "System Events answered with status $?"
-
-mkdir -p bench/tmp
-if limit 60 xcrun swiftc test/find/safari-return.swift -o bench/tmp/safari-return; then
-  export SAFARI_RETURN="$PWD/bench/tmp/safari-return"
-else
-  echo "Safari Return delivery diagnostics unavailable"
-fi
-
-SECONDS=0
-node test/find/safari.ts "${ROWS:-100000}" "${SCENARIOS:-order,drawn,edges,deep,handoff}"
-status=$?
-# Rows of different heights, so hidden rows share parents as in a long chat.
-node test/find/safari.ts "${CHAT_ROWS:-10000}" "${CHAT_SCENARIOS:-order,drawn,edges,mutate,scrollaway,deep,handoff}" own heights=1 || status=1
-echo "scenarios took ${SECONDS} s"
-exit "$status"
+git fetch -q --depth=1 origin main
+git worktree add -q /tmp/main FETCH_HEAD
+git -C /tmp/main log --oneline -1
+git log --oneline -1
+for dir in "$root" /tmp/main; do
+  (
+    cd "$dir"
+    perl -0pi -e 's/count: 1_000,/count: 10_000,/' apps/docs/src/components/comparison-data.ts
+    git diff --stat
+    pnpm install --frozen-lockfile >/dev/null 2>&1
+    pnpm turbo build --filter=docs >/tmp/build-$(basename "$dir").log 2>&1 || { echo "build failed in $dir"; tail -30 /tmp/build-$(basename "$dir").log; }
+  )
+done
+(cd "$root/apps/docs" && pnpm exec next start -p 3100 >/tmp/branch.log 2>&1 &)
+(cd /tmp/main/apps/docs && pnpm exec next start -p 3101 >/tmp/main.log 2>&1 &)
+sleep 8
+cd packages/find-layer
+pnpm exec playwright install webkit chromium >/dev/null 2>&1
+cp test/find/open-time.mjs bench/open-time.mjs 2>/dev/null || mkdir -p bench && cp test/find/open-time.mjs bench/open-time.mjs
+node bench/open-time.mjs branch=http://localhost:3100/ main=http://localhost:3101/
