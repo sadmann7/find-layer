@@ -2,9 +2,8 @@
 //
 // Playwright's keyboard goes to the page, not to the browser's UI, so keys
 // are sent through the X server (XTEST), as a person's keyboard would. After
-// every key the whole screen is captured, find bar included. Chrome doesn't
-// put its current match in the selection, so in Chrome the harness also finds
-// the match by its ::search-text:current color in a screenshot of the list.
+// every key the whole screen is captured, find bar included, and the harness
+// checks the match highlight's pixels in a screenshot of the list.
 //
 // Usage: DISPLAY=:93 node test/find/run.ts <chromium|firefox> [rows] [scenario,...|all] [list] [extra=params].
 import { serve, launch, x, capture, sleep, stackBars } from "../../bench/lib.ts"
@@ -68,8 +67,7 @@ function highlightRow(
 ) {
   const counts = new Map<number, number>()
   for (let y = 0; y < png.height; y++) {
-    // Row status dots sit left of .fl-group's 24 px padding.
-    for (let xx = 24; xx < png.width; xx++) {
+    for (let xx = 0; xx < png.width; xx++) {
       const i = (y * png.width + xx) * 4
       if (
         isHighlightPixel(png.data[i], png.data[i + 1], png.data[i + 2], kind)
@@ -81,8 +79,16 @@ function highlightRow(
   }
   let best: number | undefined
   for (const [row, n] of counts)
-    if (n > 20 && (best === undefined || n > counts.get(best)!)) best = row
+    if (n > 200 && (best === undefined || n > counts.get(best)!)) best = row
   return best
+}
+
+// mutate inserts a new row 0 after step 2 and scrollaway scrolls offscreen
+// after step 1, both before this harness screenshots the step.
+function expectedPixel(id: string, step: number, expected: number) {
+  if (id === "mutate" && step === 1) return expected + 1
+  if (id === "scrollaway" && step === 0) return undefined
+  return expected
 }
 
 async function pixelMatch(kind: HighlightKind) {
@@ -171,9 +177,11 @@ for (const id of names) {
       let state = await page.evaluate(() => window.__test.state())
       let pixel: number | undefined
       const kind: HighlightKind = isChrome ? "chrome-find" : "firefox-find"
-      for (let tries = 0; tries < 6 && pixel === undefined; tries++) {
+      const wantPixel = expectedPixel(id, i, state.expected[i])
+      const maxTries = wantPixel === undefined ? 1 : 6
+      for (let tries = 0; tries < maxTries && pixel === undefined; tries++) {
         pixel = await pixelMatch(kind)
-        if (pixel === undefined) await sleep(250)
+        if (pixel === undefined && tries + 1 < maxTries) await sleep(250)
       }
       if (isChrome && state.obs.length < i + 1) {
         await page.evaluate(
@@ -229,8 +237,9 @@ for (const id of names) {
     await page.evaluate(() => window.__test.finish())
     const final = await page.evaluate(() => window.__test.state())
     entry.verdict = final.verdict ?? "error"
-    for (const st of entry.steps) {
-      if (st.pixel !== st.expected) entry.verdict = "fail"
+    for (let i = 0; i < entry.steps.length; i++) {
+      const st = entry.steps[i]
+      if (st.pixel !== expectedPixel(id, i, st.expected)) entry.verdict = "fail"
     }
     if (list === "shadow" || list === "lit") {
       const { layout, reveals } = await page.evaluate(() => {

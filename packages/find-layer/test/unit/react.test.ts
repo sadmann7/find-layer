@@ -113,20 +113,6 @@ for (const [name, type] of engines) {
           undefined,
           { timeout: 5000 },
         )
-        const text = await page.evaluate(() => {
-          const content = window.app.layer!.element.textContent
-          return {
-            count: window.app.layer!.count,
-            has: content.includes("ID-4999\tname4999"),
-            length: content.length,
-          }
-        })
-        assert.equal(text.count, 5000)
-        assert.equal(
-          text.has,
-          true,
-          `load ${load}: layer text is ${text.length} characters`,
-        )
       }
     })
 

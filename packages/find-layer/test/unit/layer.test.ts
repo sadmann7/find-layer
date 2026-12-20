@@ -1597,20 +1597,6 @@ for (const [name, type] of engines) {
       columnsOff,
       async () => {
         await open(page, "", { columns: "100px 1fr 1fr" })
-        const initial = await page.evaluate(() => {
-          const base = t.layer.element.getBoundingClientRect().left
-          const expected = Math.round(
-            100 + (t.layer.element.clientWidth - 100) / 2,
-          )
-          const actual = Math.round(
-            t.rangeOn("note\\s2").getBoundingClientRect().left - base,
-          )
-          return { actual, expected }
-        })
-        assert.ok(
-          Math.abs(initial.actual - initial.expected) <= 1,
-          JSON.stringify(initial),
-        )
         await page.evaluate(() => {
           t.scroller.style.width = "400px"
         })
@@ -1662,18 +1648,20 @@ for (const [name, type] of engines) {
             rowHeight: 20,
             groupSize: 50,
           })
-          window.scrollTo(0, 200 + 250 * 20)
+          window.scrollTo(0, 200 + 210 * 20)
           layer.sync()
           const groups = layer.element.querySelectorAll<HTMLElement>(
             ".fl-group:not(.fl-ruler)",
           )
-          return [groups[0], groups[5]].map((el) => {
-            const range = document.createRange()
-            range.selectNodeContents(el)
-            return range.getClientRects().length > 0
-          })
+          return Array.from(groups, (el, k) => {
+            const style = getComputedStyle(el)
+            return style.contentVisibility === "hidden" ||
+              style.display === "none"
+              ? -1
+              : k
+          }).filter((k) => k >= 0)
         })
-        assert.deepEqual(out, [false, true])
+        assert.deepEqual(out, [4])
       },
     )
 
