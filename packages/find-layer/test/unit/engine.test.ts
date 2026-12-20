@@ -165,3 +165,18 @@ test("case folding keeps match offsets accurate after length-changing characters
   assert.deepEqual(match, { row: 0, cell: 0, start: 9, end: 15 })
   assert.equal(rows[0].slice(match!.start, match!.end), "needle")
 })
+
+test("a final sigma still matches when an edit changes its chunk neighbors", async () => {
+  const rows = Array<string>(20001).fill("")
+  rows[10001] = "ΟΣ"
+  rows[20000] = "\u0130"
+  const source = createLocalSource({
+    mainThread: true,
+    count: rows.length,
+    getText: (i) => rows[i],
+  })
+  assert.equal((await source.at("ος", {}, 0, signal))?.row, 10001)
+  rows.shift()
+  source.remove(0)
+  assert.equal((await source.at("ος", {}, 0, signal))?.row, 10000)
+})

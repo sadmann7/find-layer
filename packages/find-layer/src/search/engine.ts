@@ -81,9 +81,12 @@ export function engine(post: (reply: EngineReply) => void) {
     const lower = text.toLowerCase()
     if (lower.length === text.length) return lower
     let out = ""
+    let offset = 0
     for (const c of text) {
-      const l = c.toLowerCase()
-      out += l.length === c.length ? l : c
+      const size = c.toLowerCase().length
+      // Keep context-sensitive forms like final sigma when another row expands.
+      out += size === c.length ? lower.slice(offset, offset + size) : c
+      offset += size
     }
     return out
   }
