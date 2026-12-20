@@ -1139,6 +1139,57 @@ for (const [name, type] of engines) {
     )
 
     await context.test(
+      "without beforematch only fixed rows with one searchable cell stay rendered",
+      async () => {
+        await open(page, "#no-until-found", {
+          count: 0,
+          searchable: [false, true, false],
+        })
+        const out = await page.evaluate(() => {
+          const { layer, scroller } = t
+          const empty = layer.reachesHiddenRows
+          layer.setCount(t.rows.length)
+          const group = layer.element.lastElementChild!
+          const text = group.firstChild
+          const style = getComputedStyle(group)
+          const before = [
+            layer.reachesHiddenRows,
+            group.getAttribute("aria-hidden"),
+            style.contentVisibility,
+            style.display,
+          ]
+          scroller.scrollTop = scroller.scrollHeight
+          layer.sync()
+          return {
+            empty,
+            before,
+            after: [group.hasAttribute("aria-hidden"), style.contentVisibility],
+            same: group.firstChild === text,
+            row: layer.rowOf(text!),
+          }
+        })
+        assert.equal(out.empty, false)
+        if (name === "webkit") {
+          assert.deepEqual(out.before, [false, null, "visible", "none"])
+          return
+        }
+        assert.deepEqual(out, {
+          empty: false,
+          before: [true, "true", "auto", "block"],
+          after: [false, "visible"],
+          same: true,
+          row: 1950,
+        })
+        await page.goto("about:blank")
+        await open(page, "#no-until-found", {
+          searchable: [true, false, false],
+          variable: true,
+        })
+        assert.equal(await page.evaluate(() => t.layer.reachesHiddenRows), false)
+      },
+    )
+
+    await context.test(
       "split all: cells line up, and scrolling changes no text",
       columnsOff,
       async () => {

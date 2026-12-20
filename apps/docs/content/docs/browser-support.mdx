@@ -5,34 +5,57 @@ description: Check whether the browser can find text outside the viewport.
 
 ## Detect support
 
-The layer uses `hidden="until-found"` and the `beforematch` event.
-Older browsers can search the rows in view. Offer [app search](/docs/app-search)
-when readers need to search the rest.
+After rows load, read `layer.reachesHiddenRows` to decide whether to offer
+[app search](/docs/app-search) for rows outside the viewport.
 
 ```ts
-import { supportsUntilFound } from "find-layer"
-
-if (!supportsUntilFound()) {
+if (!layer.reachesHiddenRows) {
   showAppSearch()
 }
 ```
 
-Once you have a layer, read `layer.reachesHiddenRows` for the same check.
+Before creating a layer, `supportsUntilFound()` from `find-layer` checks for
+the `beforematch` event. Browsers with this event can reveal groups marked
+`hidden="until-found"` when Find reaches a match.
 
-| Browser         | Hidden rows    | Scrolling                                        |
+| Browser         | Until found    | Scrolling                                        |
 | --------------- | -------------- | ------------------------------------------------ |
 | Chrome and Edge | 102 and later  | The browser scrolls to the match.                |
 | Firefox         | 139 and later  | The layer helps before Firefox 148.              |
 | Safari          | 26.2 and later | The layer reads the selection and scrolls to it. |
 
-## Chromium
+## Older browsers
+
+In older Chromium and Firefox, Find can still reach every row in a fixed-height
+list with **one searchable column**. This requires `content-visibility: auto`.
+The layer keeps offscreen text in place and hides it from screen readers.
+The browser scrolls to the match without firing `onReveal`.
+
+For older Safari, multiple searchable columns or variable row heights, use
+[app search](/docs/app-search). Find can miss the highlight when the layer
+splits a row into cells after scrolling to it.
+
+**Checked** with native Find in Chromium 100 and Firefox 135 on Linux at
+10,000 and 100,000 rows. Both stepped through three matches and wrapped to
+the first. Older Safari and Android WebView haven’t been checked.
+
+## Chromium and Edge
 
 After an edit, the Find bar can still show the old count. The first search
 lays out hidden text, which can take time on very large lists. A query with
 many matches can slow scrolling even after you close Find. [Leave out
 columns](/docs/core#choose-searchable-columns) that readers don’t need to search.
 
-**Last checked** in CI on every change.
+**Checked** with native Find in Chromium 134 and 160 and Edge 159 on Linux
+with 10,000 rows. At a viewport width of 390 CSS pixels, Chromium 160 and
+Edge 159 also scrolled sideways to show the match.
+
+## Electron
+
+In Electron 45.8.2 on Linux, `webContents.findInPage()` found three matches
+in 10,000 rows. On wrap, it reported the first match while the last one
+was still on screen. This also happened on a page with three plain text
+blocks and no layer.
 
 ## Firefox
 
@@ -40,7 +63,8 @@ The Find bar shows up to 1,000 matches. You can still step through the rest.
 Frequent words can slow down scrolling while Find is open. Firefox can
 also match text in `::before` and `::after`. Avoid repeating row text there.
 
-**Last checked** in CI on every change.
+**Checked** with native Find in Firefox 141 and 162 on Linux with 10,000 rows.
+Firefox 162 also scrolled sideways to show the match at 390 CSS pixels.
 
 ## Safari on Mac
 
