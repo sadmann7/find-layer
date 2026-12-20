@@ -21,7 +21,13 @@ async function open(
   extra: Partial<
     Pick<
       TextLayerOptions,
-      "count" | "groupSize" | "columns" | "split" | "merge" | "searchable"
+      | "count"
+      | "groupSize"
+      | "columns"
+      | "cellPadding"
+      | "split"
+      | "merge"
+      | "searchable"
     >
   > & { variable?: boolean } = {},
 ) {
@@ -1261,6 +1267,55 @@ for (const [name, type] of engines) {
             },
             String(columns),
           )
+        }
+      },
+    )
+
+    await context.test(
+      "cell padding moves text into padded cells",
+      columnsOff,
+      async () => {
+        const cases = [
+          { cellPadding: 12, lefts: [12, 132, 252] },
+          { cellPadding: [8, 16, 24], lefts: [8, 136, 264] },
+          { cellPadding: 12, lefts: [12, 132, 252], variable: true },
+          {
+            cellPadding: [8, 16, 24],
+            lefts: [136, 264],
+            searchable: [false, true, true],
+          },
+        ]
+        for (const columns of [[0, 120, 240], "120px 120px 1fr"]) {
+          for (const { lefts, ...options } of cases) {
+            await page.goto("about:blank")
+            await open(page, "", { columns, ...options })
+            const out = await page.evaluate(async (hasId) => {
+              await t.frame()
+              const base = t.options.container.getBoundingClientRect().left
+              const left = (w: string) =>
+                Math.round(t.rangeOn(w).getBoundingClientRect().left - base)
+              const words = ["name4", "note\\s4"]
+              if (hasId) words.unshift("ID-4")
+              const before = words.map(left)
+              t.layer.setColumns([0, 150, 300])
+              const { scrollWidth, clientWidth } = t.scroller
+              return {
+                before,
+                after: words.map(left),
+                overflow: scrollWidth - clientWidth,
+              }
+            }, lefts.length === 3)
+            const moved = [0, 30, 60].slice(-lefts.length)
+            assert.deepEqual(
+              out,
+              {
+                before: lefts,
+                after: lefts.map((left, i) => left + moved[i]),
+                overflow: 0,
+              },
+              JSON.stringify({ columns, ...options }),
+            )
+          }
         }
       },
     )
