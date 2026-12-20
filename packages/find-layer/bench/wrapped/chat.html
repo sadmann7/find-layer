@@ -1,0 +1,258 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>Wrapped chat</title>
+<link rel="stylesheet" href="chat.css" />
+<style>
+  body { padding: 12px }
+  #scroller { height: 640px; width: 760px; border: 1px solid #ddd; border-radius: 8px; overflow-anchor: none }
+  .app-row { padding-top: 22px }
+  .app-row::before { content: "Sam"; position: absolute; top: 4px; left: 16px; font-size: 12px; color: #667 }
+  .app-row.by-me::before { content: "You"; left: auto; right: 16px }
+  .fw-row { margin-block: 22px 4px }
+  .tuned .fl-group { contain: layout !important; height: auto !important; line-height: inherit !important; white-space: pre-wrap; overflow-wrap: break-word; margin-block: 22px 4px }
+  .flat .fl-group[hidden] { white-space: pre }
+  .tuned .fl-st { position: absolute }
+  #probe { position: absolute; visibility: hidden; contain: layout; top: 0; left: 0 }
+</style>
+<div id="scroller" tabindex="-1"><div id="track"></div></div>
+<script type="module">
+  import { createWrappedLayer } from "../tmp/wrapped/wrapped.js"
+  import { Virtualizer, observeElementOffset, observeElementRect, elementScroll, measureElement } from "../tmp/wrapped/tanstack.js"
+
+  const params = new URLSearchParams(location.search)
+  const n = +(params.get("n") ?? 10000)
+  const variant = params.get("variant") ?? "nested"
+  const isRich = params.get("rich") === "1"
+  if (params.get("fit") === "0") document.head.append(Object.assign(document.createElement("style"), { textContent: ".side { width: auto }" }))
+  const isMeasuredLate = params.get("sizes") === "tanstack"
+  const term = "mangotrio"
+  const matches = [0.305, 0.61, 0.9].map((part) => Math.floor(n * part) + 7)
+  const scroller = document.getElementById("scroller")
+  const track = document.getElementById("track")
+
+  const words = "the list keeps every message in order while people scroll back to read what was decided about pricing and who agreed to ship it before Friday afternoon so nobody has to ask the same thing twice in one week".split(" ")
+  let seed = 11
+  const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647
+  const say = (count) => Array.from({ length: count }, () => words[Math.floor(random() * words.length)]).join(" ")
+  const POOL = 400
+  const length = () => (random() < 0.6 ? 3 + Math.floor(random() * 14) : 18 + Math.floor(random() * 60))
+  const isTall = params.get("tall") === "1"
+  const pool = Array.from({ length: POOL }, () => {
+    const total = length() * (isTall && random() < 0.3 ? 9 : 1)
+    return isRich ? [say(Math.ceil(total / 3)) + " ", ["strong", say(2)], " " + say(Math.ceil(total / 3)) + " ", ["code", "pnpm build"], " " + say(Math.ceil(total / 3))] : [say(total)]
+  })
+  pool.push([say(isTall ? 620 : 19) + " " + term + " " + say(isTall ? 90 : 24)])
+  const isMatch = new Set(matches)
+  const kindOf = (i) => (isMatch.has(i) ? POOL : i % POOL)
+  const isMine = (i) => i % 3 === 1
+  // Every id has the same width, so rows that share a body share a height.
+  const idOf = (i) => "#" + String(i).padStart(7, "0") + " "
+  const templates = pool.map((body) => {
+    const part = document.createDocumentFragment()
+    for (const piece of body) part.append(typeof piece === "string" ? piece : Object.assign(document.createElement(piece[0]), { textContent: piece[1] }))
+    return part
+  })
+  const strings = pool.map((body) => body.map((piece) => (typeof piece === "string" ? piece : piece[1])).join(""))
+  const getString = (i) => idOf(i) + strings[kindOf(i)]
+  const getNode = (i) => {
+    const part = templates[kindOf(i)].cloneNode(true)
+    part.firstChild.insertData(0, idOf(i))
+    return part
+  }
+
+  function drawRow(i) {
+    const row = document.createElement("div")
+    row.className = isMine(i) ? "app-row by-me is-quiet" : "app-row is-quiet"
+    row.dataset.index = i
+    const bubble = document.createElement("div")
+    bubble.className = isMine(i) ? "bubble side mine" : "bubble side"
+    const text = document.createElement("div")
+    text.className = "msg-text"
+    text.append(getNode(i))
+    bubble.append(text)
+    row.append(bubble)
+    return row
+  }
+
+  const starts = new Float64Array(n + 1)
+  const sizes = new Float64Array(n)
+  let virtualizer, layer
+  const drawn = new Map()
+
+  function probeSizes() {
+    const probe = document.createElement("div")
+    probe.id = "probe"
+    probe.style.width = scroller.clientWidth + "px"
+    const rows = pool.map((_, k) => {
+      const row = drawRow(k === POOL ? matches[0] : k)
+      row.style.position = "relative"
+      return row
+    })
+    probe.append(...rows)
+    document.body.append(probe)
+    const kinds = rows.map((row) => Math.ceil(row.getBoundingClientRect().height))
+    probe.remove()
+    for (let i = 0; i < n; i++) {
+      sizes[i] = kinds[kindOf(i)]
+      starts[i + 1] = starts[i] + sizes[i]
+    }
+    track.style.height = starts[n] + "px"
+  }
+
+  function drawOwn() {
+    const top = scroller.scrollTop
+    let lo = 0, hi = n - 1
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1
+      if (starts[mid] <= top) lo = mid
+      else hi = mid - 1
+    }
+    const a = Math.max(0, lo - 3)
+    let b = lo
+    while (b < n - 1 && starts[b] < top + scroller.clientHeight) b++
+    b = Math.min(n - 1, b + 3)
+    draw(a, b, (i) => starts[i])
+  }
+
+  function draw(a, b, startOf) {
+    for (const [i, row] of drawn) if (i < a || i > b) { row.remove(); drawn.delete(i) }
+    for (let i = a; i <= b; i++) {
+      let row = drawn.get(i)
+      if (!row) {
+        row = drawRow(i)
+        drawn.set(i, row)
+        track.append(row)
+        virtualizer?.measureElement(row)
+      }
+      row.style.top = startOf(i) + "px"
+    }
+  }
+
+  let total = 0
+  function drawVirtual() {
+    const items = virtualizer.getVirtualItems()
+    if (!items.length) return
+    const size = virtualizer.getTotalSize()
+    track.style.height = size + "px"
+    draw(items[0].index, items[items.length - 1].index, (i) => virtualizer.measurementsCache[i].start)
+    const key = size + ":" + items.map((item) => item.start).join()
+    if (key !== total) { total = key; layer?.measure() }
+  }
+
+  if (isMeasuredLate) {
+    virtualizer = new Virtualizer({
+      count: n,
+      getScrollElement: () => scroller,
+      estimateSize: () => 80,
+      overscan: 3,
+      observeElementRect, observeElementOffset, measureElement,
+      scrollToFn: elementScroll,
+      indexAttribute: "data-index",
+      onChange: () => drawVirtual(),
+    })
+    virtualizer._didMount()
+    virtualizer._willUpdate()
+    drawVirtual()
+  } else {
+    probeSizes()
+    drawOwn()
+    scroller.addEventListener("scroll", drawOwn, { passive: true })
+  }
+
+  const getRowStart = isMeasuredLate ? (i) => virtualizer.measurementsCache[i]?.start ?? 0 : (i) => starts[i]
+  const getRowSize = isMeasuredLate ? (i) => virtualizer.measurementsCache[i]?.size ?? 0 : (i) => sizes[i]
+  const rowClass = (i) => (isMine(i) ? "side mine msg-text" : "side msg-text")
+  const log = []
+  const wall = () => performance.timeOrigin + performance.now()
+  const longTasks = []
+  if (window.PerformanceObserver?.supportedEntryTypes.includes("longtask")) new PerformanceObserver((list) => longTasks.push(...list.getEntries().map((e) => Math.round(e.duration)))).observe({ type: "longtask" })
+  const frames = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))
+  await document.fonts.ready
+  await frames()
+
+  const options = { container: track, scrollElement: scroller, count: n, getRowStart, getRowSize }
+  const isToday = /^(today|pr52)/.test(variant)
+  const lib = isToday ? await import(variant.startsWith("today") ? "../tmp/wrapped/today.js" : "../tmp/wrapped/nested52.js") : undefined
+  let at = performance.now()
+  if (isToday) {
+    track.className = variant.endsWith("-flat") ? "tuned flat" : "tuned"
+    layer = lib.createTextLayer({ ...options, groupSize: 1, getText: getString })
+    let i = 0
+    for (const el of layer.element.querySelectorAll(".fl-group:not(.fl-ruler)")) el.className += " " + rowClass(i++)
+  } else if (variant !== "none")
+    layer = createWrappedLayer({
+      ...options,
+      mode: variant.replace("-flat", ""),
+      flat: variant.endsWith("-flat"),
+      blockSize: +(params.get("block") ?? 100),
+      getText: isRich ? getNode : getString,
+      getRowClass: rowClass,
+      onRowSize: virtualizer && ((i, size) => virtualizer.resizeItem(i, size)),
+      scrollToRow: (i) => virtualizer ? virtualizer.scrollToIndex(i, { align: "center" }) : scroller.scrollTo(0, starts[i] - scroller.clientHeight / 2 + sizes[i] / 2),
+    })
+  const create = performance.now() - at
+  void document.body.offsetHeight
+  const laidOut = performance.now() - at
+  await frames()
+  const toFrame = performance.now() - at
+
+  const blockRow = (el) => {
+    const at = Array.prototype.indexOf.call(layer.element.children, el)
+    return at < 0 || isToday ? undefined : at * +(params.get("block") ?? 100) + 50
+  }
+  const hiddenCss = params.get("css")
+  if (hiddenCss) document.head.append(Object.assign(document.createElement("style"), { textContent: hiddenCss }))
+  addEventListener("beforematch", (event) => {
+    const entry = { at: wall(), row: layer.rowOf(event.target) ?? blockRow(event.target) }
+    log.push(entry)
+    requestAnimationFrame(() => requestAnimationFrame(() => (entry.shown = wall())))
+  }, true)
+
+  window.__chat = {
+    n, matches, term, log, longTasks, layer, starts,
+    timings: { create, laidOut, toFrame },
+    async resize(width) {
+      const from = performance.now()
+      longTasks.length = 0
+      scroller.style.width = width + "px"
+      if (virtualizer) { virtualizer.measure(); await frames() } else {
+        const middle = scroller.scrollTop + scroller.clientHeight / 2
+        let i = 0
+        while (i < n - 1 && starts[i + 1] <= middle) i++
+        const part = (middle - starts[i]) / sizes[i]
+        probeSizes()
+        scroller.scrollTop = starts[i] + part * sizes[i] - scroller.clientHeight / 2
+        drawOwn()
+      }
+      const app = performance.now() - from
+      layer?.measure()
+      void document.body.offsetHeight
+      const own = performance.now() - from - app
+      await frames()
+      return { app, layer: own, toFrame: performance.now() - from, longest: Math.max(0, ...longTasks) }
+    },
+    // The app's own copy of a match, as a box on the page.
+    truth(index) {
+      const row = drawn.get(matches[index])
+      if (!row) return null
+      const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT)
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const k = node.data.indexOf(term)
+        if (k < 0) continue
+        const range = document.createRange()
+        range.setStart(node, k)
+        range.setEnd(node, k + term.length)
+        const { x, y, width, height } = range.getBoundingClientRect()
+        const box = scroller.getBoundingClientRect()
+        return { x, y, width, height, isInView: y > box.top && y + height < box.bottom, offCenter: Math.round(y + height / 2 - box.top - box.height / 2) }
+      }
+      return null
+    },
+    origin: () => {
+      const ratio = devicePixelRatio
+      if (window.mozInnerScreenX !== undefined) return { x: mozInnerScreenX * ratio, y: mozInnerScreenY * ratio }
+      return { x: screenX, y: screenY + outerHeight - Math.round(innerHeight * ratio) }
+    },
+  }
+  document.documentElement.dataset.ready = 1
+</script>

@@ -1,0 +1,101 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>Labels at free positions</title>
+<style>
+  body { margin: 12px; font: 15px/1.4 "Liberation Sans", sans-serif }
+  #stage { position: relative; width: 900px; height: 640px; overflow: clip; border: 1px solid #ddd; border-radius: 8px }
+  #world { position: absolute; top: 0; left: 0; transform-origin: 0 0 }
+  .block { position: absolute; top: 0; left: 0; contain: layout }
+  .label { position: absolute; width: 180px; padding: 10px 12px; text-align: center; box-sizing: border-box; transform: rotate(var(--turn, 0deg)) }
+  .label[hidden] { white-space: pre }
+  ::search-text:current { background: magenta; color: #000 }
+</style>
+<div id="stage"><canvas id="canvas" width="900" height="640"></canvas><div id="world"></div></div>
+<script type="module">
+  const n = +(new URLSearchParams(location.search).get("n") ?? 10000)
+  const world = document.getElementById("world")
+  const stage = document.getElementById("stage")
+  const context = document.getElementById("canvas").getContext("2d")
+  const camera = { x: 0, y: 0, zoom: 1 }
+  let seed = 5
+  const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647
+  const matches = [0.31, 0.62, 0.91].map((part) => Math.floor(n * part))
+  const labels = Array.from({ length: n }, (_, i) => ({
+    x: random() * 60000, y: random() * 60000, turn: i % 4 === 2 || i === matches[1] ? -12 : 0,
+    text: matches.includes(i) ? `Step ${i}: send the mangotrio report to finance` : `Step ${i}: check the order and ship it`,
+  }))
+  for (const i of matches) for (const other of labels) if (other !== labels[i] && Math.abs(other.x - labels[i].x) < 200 && Math.abs(other.y - labels[i].y) < 110) other.x += 420
+  const HEIGHT = 62
+  const from = performance.now()
+  const boxes = []
+  for (let first = 0; first < n; first += 100) {
+    const block = document.createElement("div")
+    block.className = "block"
+    block.setAttribute("hidden", "until-found")
+    for (let i = first; i < Math.min(n, first + 100); i++) {
+      const box = document.createElement("div")
+      box.className = "label"
+      box.setAttribute("hidden", "until-found")
+      box.append(labels[i].text)
+      boxes.push(box)
+      block.append(box)
+    }
+    world.append(block)
+  }
+  const build = performance.now() - from
+  const shown = new Set()
+  function show(i) {
+    const { x, y, turn } = labels[i]
+    const box = boxes[i]
+    box.style.cssText = `left:${x}px;top:${y}px;--turn:${turn}deg`
+    box.removeAttribute("hidden")
+    box.parentElement.removeAttribute("hidden")
+    shown.add(i)
+  }
+  function draw() {
+    const { x, y, zoom } = camera
+    world.style.transform = `scale(${zoom}) translate(${-x}px, ${-y}px)`
+    context.setTransform(1, 0, 0, 1, 0, 0)
+    context.clearRect(0, 0, 900, 640)
+    context.setTransform(zoom, 0, 0, zoom, -x * zoom, -y * zoom)
+    const isIn = (l) => l.x + 200 > x && l.x < x + 900 / zoom && l.y + 110 > y && l.y - 50 < y + 640 / zoom
+    for (const i of shown) if (!isIn(labels[i])) {
+      const block = boxes[i].parentElement
+      boxes[i].setAttribute("hidden", "until-found")
+      shown.delete(i)
+      if (!block.querySelector(":scope > :not([hidden])")) block.setAttribute("hidden", "until-found")
+    }
+    labels.forEach((l, i) => {
+      if (!isIn(l)) return
+      context.save()
+      context.translate(l.x + 90, l.y + HEIGHT / 2)
+      context.rotate((l.turn * Math.PI) / 180)
+      context.fillStyle = l.turn ? "#ffe9c2" : "#d9ecff"
+      context.beginPath()
+      context.roundRect(-90, -HEIGHT / 2, 180, HEIGHT, 10)
+      context.fill()
+      context.restore()
+      if (!shown.has(i)) show(i)
+    })
+  }
+  const log = []
+  world.addEventListener("beforematch", (event) => {
+    const i = boxes.indexOf(event.target)
+    if (i < 0) return
+    const { x, y } = labels[i]
+    camera.x = x + 90 - 450 / camera.zoom
+    camera.y = y + HEIGHT / 2 - 320 / camera.zoom
+    log.push(i)
+    draw()
+  })
+  stage.addEventListener("wheel", (event) => { camera.x += event.deltaX / camera.zoom; camera.y += event.deltaY / camera.zoom; draw(); event.preventDefault() }, { passive: false })
+  draw()
+  window.__labels = { matches, log, build, setZoom: (zoom) => { camera.zoom = zoom; draw() }, offset: () => [stage.scrollLeft, stage.scrollTop, scrollX, scrollY],
+    center(k) {
+      const box = boxes[matches[k]].getBoundingClientRect()
+      const at = stage.getBoundingClientRect()
+      return [box.x + box.width / 2 - at.x - at.width / 2, box.y + box.height / 2 - at.y - at.height / 2].map(Math.round)
+    },
+    heightOff: () => Math.max(...[...shown].map((i) => Math.abs(boxes[i].offsetHeight - HEIGHT))) }
+  document.documentElement.dataset.ready = 1
+</script>

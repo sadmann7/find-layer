@@ -20,6 +20,8 @@ export interface WrappedLayerOptions {
   flat?: boolean
   onReveal?: (row: number | undefined, block: number) => void
   scrollToRow?: (index: number) => void
+  /** A row's real height, sent before the browser scrolls to a match in it. */
+  onRowSize?: (index: number, size: number) => void
 }
 
 interface Block {
@@ -64,6 +66,8 @@ export function createWrappedLayer(options: WrappedLayerOptions) {
   const shownBlocks = new Set<Block>()
   const shownRows = new Map<number, HTMLElement>()
   let pinned = -1
+  let revealed = -1
+  let anchor: { index: number; y: number } | undefined
 
   const hiddenBox = doc.createElement("div")
   hiddenBox.setAttribute("hidden", "until-found")
@@ -268,15 +272,57 @@ export function createWrappedLayer(options: WrappedLayerOptions) {
     showRow(index)
     pinned = index
     options.onReveal?.(index, block.first)
+    anchor = undefined
+    if (options.onRowSize) {
+      const row = shownRows.get(index)!
+      const style = getComputedStyle(row)
+      options.onRowSize(
+        index,
+        row.offsetHeight +
+          parseFloat(style.marginTop) +
+          parseFloat(style.marginBottom),
+      )
+    }
+    revealed = index
     requestAnimationFrame(() => {
       const top = getRowStart(index)
       const view = scrollElement.scrollTop
+      // A row taller than the view stays where the browser put its match.
       if (
-        top < view ||
-        top + getRowSize(index) > view + scrollElement.clientHeight
+        top > view + scrollElement.clientHeight ||
+        top + getRowSize(index) < view
       )
         options.scrollToRow?.(index)
     })
+  }
+
+  // The browser has just centered the match using estimated heights. Runs
+  // before the virtualizer's own scroll listener, which may move the row.
+  function onNativeScroll() {
+    if (revealed < 0) return
+    const block = blocks[Math.floor(revealed / blockSize)]
+    const row = shownRows.get(revealed)
+    if (row)
+      anchor = {
+        index: revealed,
+        y:
+          parseFloat(block.el.style.top) +
+          parseFloat(row.style.top) -
+          scrollElement.scrollTop,
+      }
+    revealed = -1
+  }
+
+  function holdAnchor() {
+    if (!anchor) return
+    const top = getRowStart(anchor.index) - anchor.y
+    if (Math.abs(top - scrollElement.scrollTop) > 0.5)
+      scrollElement.scrollTop = top
+  }
+
+  function dropAnchor() {
+    anchor = undefined
+    revealed = -1
   }
 
   function resize() {
@@ -287,7 +333,60 @@ export function createWrappedLayer(options: WrappedLayerOptions) {
     resize()
     for (const block of shownBlocks) placeBlock(block)
     for (const [index, row] of shownRows) placeRow(index, row)
+    holdAnchor()
     sync()
+  }
+
+  // Edits only the letters that changed, so a match elsewhere in the row
+  // keeps its range while the row grows.
+  function editText(node: Text, next: string) {
+    const old = node.data
+    const max = Math.min(old.length, next.length)
+    let start = 0
+    while (start < max && old[start] === next[start]) start++
+    let end = 0
+    while (
+      end < max - start &&
+      old[old.length - 1 - end] === next[next.length - 1 - end]
+    )
+      end++
+    if (old !== next)
+      node.replaceData(
+        start,
+        old.length - start - end,
+        next.slice(start, next.length - end),
+      )
+  }
+
+  function editChildren(el: Node, next: Node) {
+    let old = el.firstChild
+    for (const child of Array.from(next.childNodes)) {
+      const after = old?.nextSibling ?? null
+      if (!old) el.appendChild(child)
+      else if (old.nodeType === 3 && child.nodeType === 3)
+        editText(old as Text, (child as Text).data)
+      else if (
+        old.nodeType === 1 &&
+        child.nodeType === 1 &&
+        (old as Element).cloneNode(false).isEqualNode(child.cloneNode(false))
+      )
+        editChildren(old, child)
+      else el.replaceChild(child, old)
+      old = after
+    }
+    while (old) {
+      const after = old.nextSibling
+      el.removeChild(old)
+      old = after
+    }
+  }
+
+  function update(index: number) {
+    const block = blocks[Math.floor(index / blockSize)]
+    const text = getText(index)
+    const next = doc.createDocumentFragment()
+    next.append(text)
+    editChildren(block.el.children[index - block.first], next)
   }
 
   const fragment = doc.createDocumentFragment()
@@ -300,13 +399,17 @@ export function createWrappedLayer(options: WrappedLayerOptions) {
   container.append(layer)
   resize()
   layer.addEventListener("beforematch", onBeforeMatch)
+  scrollElement.addEventListener("scroll", onNativeScroll, { capture: true })
   scrollElement.addEventListener("scroll", sync, { passive: true })
+  for (const type of ["wheel", "pointerdown", "keydown", "touchstart"])
+    scrollElement.addEventListener(type, dropAnchor, { passive: true })
   sync()
 
   return {
     element: layer,
     sync,
     measure,
+    update,
     rowOf,
     append(n: number) {
       const last = blocks[blocks.length - 1]
@@ -327,7 +430,12 @@ export function createWrappedLayer(options: WrappedLayerOptions) {
       measure()
     },
     destroy() {
+      scrollElement.removeEventListener("scroll", onNativeScroll, {
+        capture: true,
+      })
       scrollElement.removeEventListener("scroll", sync)
+      for (const type of ["wheel", "pointerdown", "keydown", "touchstart"])
+        scrollElement.removeEventListener(type, dropAnchor)
       layer.remove()
     },
   }

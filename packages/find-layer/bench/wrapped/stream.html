@@ -1,0 +1,118 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>Streaming reply</title>
+<link rel="stylesheet" href="chat.css" />
+<style>
+  body { padding: 12px }
+  #scroller { height: 640px; width: 760px; border: 1px solid #ddd; border-radius: 8px; overflow-anchor: none }
+</style>
+<div id="scroller" tabindex="-1"><div id="track"></div></div>
+<script type="module">
+  import { createWrappedLayer } from "../tmp/wrapped-next/wrapped.js"
+
+  const n = +(new URLSearchParams(location.search).get("n") ?? 10000)
+  const scroller = document.getElementById("scroller")
+  const track = document.getElementById("track")
+  const old = (i) => `#${i} ` + "an older message about the weekly plan ".repeat(1 + (i % 5)).trim()
+  const tokens = ("Here is what I found about the **mangotrio** export. It fails because the worker `closes early` and the queue keeps one item. " +
+    "The **second pass** reads the same file again, so the total is wrong by one page. ".repeat(6) +
+    "Running `pnpm test` shows the mangotrio case passing after the change.").split(/(?= )/)
+  let said = 0
+
+  // A tiny Markdown reader: an unfinished marker stays as plain text, as it does in a real chat.
+  function reply() {
+    const text = tokens.slice(0, said).join("")
+    const part = document.createDocumentFragment()
+    for (const piece of text.split(/(\*\*[^*]+\*\*|`[^`]+`)/)) {
+      if (!piece) continue
+      if (/^\*\*.+\*\*$/.test(piece)) part.append(Object.assign(document.createElement("strong"), { textContent: piece.slice(2, -2) }))
+      else if (/^`.+`$/.test(piece)) part.append(Object.assign(document.createElement("code"), { textContent: piece.slice(1, -1) }))
+      else part.append(piece)
+    }
+    return part
+  }
+
+  function drawRow(i) {
+    const row = document.createElement("div")
+    row.className = "app-row is-quiet"
+    const bubble = document.createElement("div")
+    bubble.className = "bubble side"
+    const text = document.createElement("div")
+    text.className = "msg-text"
+    text.append(i === n - 1 ? reply() : old(i))
+    bubble.append(text)
+    row.append(bubble)
+    track.append(row)
+    return row
+  }
+  const sizes = new Float64Array(n)
+  for (let k = 0; k < 5; k++) {
+    const row = drawRow(1000 + k)
+    for (let i = k; i < n; i += 5) sizes[i] = row.offsetHeight
+    row.remove()
+  }
+  const starts = new Float64Array(n + 1)
+  for (let i = 0; i < n; i++) starts[i + 1] = starts[i] + sizes[i]
+  const drawn = new Map()
+  function draw() {
+    const top = scroller.scrollTop
+    for (const [i, row] of drawn) if (starts[i + 1] < top - 300 || starts[i] > top + 1000) { row.remove(); drawn.delete(i) }
+    let i = Math.max(0, starts.findIndex((y) => y > top) - 3)
+    for (; i < n && starts[i] < top + 900; i++) {
+      if (!drawn.has(i)) drawn.set(i, drawRow(i))
+      drawn.get(i).style.top = starts[i] + "px"
+    }
+  }
+  const cost = []
+  const layer = createWrappedLayer({
+    container: track, scrollElement: scroller, count: n, flat: true,
+    getText: (i) => (i === n - 1 ? reply() : old(i)),
+    getRowStart: (i) => starts[i], getRowSize: (i) => sizes[i], getRowClass: () => "side msg-text",
+    scrollToRow: (i) => scroller.scrollTo(0, starts[i] - 200),
+  })
+  function say() {
+    said++
+    const last = drawn.get(n - 1)
+    if (last) {
+      last.querySelector(".msg-text").replaceChildren(reply())
+      sizes[n - 1] = last.offsetHeight
+      starts[n] = starts[n - 1] + sizes[n - 1]
+      track.style.height = starts[n] + "px"
+    }
+    const from = performance.now()
+    layer.update(n - 1)
+    layer.measure()
+    void track.offsetHeight
+    cost.push(performance.now() - from)
+  }
+  track.style.height = starts[n] + "px"
+  scroller.scrollTop = scroller.scrollHeight
+  scroller.addEventListener("scroll", draw, { passive: true })
+  draw()
+  for (let k = 0; k < 12; k++) say()
+  window.__stream = {
+    total: tokens.length,
+    say, cost,
+    said: () => said,
+    start: () => { const timer = setInterval(() => (said < tokens.length ? (say(), (scroller.scrollTop = scroller.scrollHeight)) : clearInterval(timer)), 60) },
+    // Largest distance between the app's letters and the layer's in the growing message.
+    off() {
+      const list = (root) => {
+        const out = []
+        const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) for (let k = 0; k < node.data.length; k++) {
+          const range = document.createRange()
+          range.setStart(node, k)
+          range.setEnd(node, k + 1)
+          out.push(range.getBoundingClientRect())
+        }
+        return out
+      }
+      const own = list(drawn.get(n - 1))
+      const rows = layer.element.querySelectorAll(".fw-row")
+      const ours = list(rows[rows.length - 1])
+      return { letters: [own.length, ours.length], max: Math.max(...own.map((a, k) => Math.max(Math.abs(a.x - ours[k].x), Math.abs(a.y - ours[k].y)))) }
+    },
+  }
+  document.documentElement.dataset.ready = 1
+</script>

@@ -2,7 +2,7 @@
 # Bundles the prototype, today's layer and the layer from find-layer #52 into bench/tmp/wrapped.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-out=bench/tmp/wrapped
+out=${OUT:-bench/tmp/wrapped}
 mkdir -p $out/nested
 ref=${NESTED_REF:-origin/sadman/base-767-varying-heights}
 git show "$ref:packages/find-layer/src/core/text-layer.ts" > $out/nested/text-layer.ts
