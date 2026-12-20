@@ -1,0 +1,68 @@
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: #fff;
+  color: #1b1b1f;
+  font:
+    15px/1.5 "Liberation Sans",
+    sans-serif;
+}
+#scroller {
+  position: relative;
+  overflow: auto;
+  background: #fafafa;
+}
+#track {
+  position: relative;
+}
+.app-row {
+  position: absolute;
+  inset-inline: 0;
+  top: 0;
+  padding-block: 4px;
+}
+.side {
+  width: fit-content;
+  max-width: 78%;
+  margin-inline: 12px auto;
+}
+.side.mine {
+  margin-inline: auto 12px;
+}
+.bubble {
+  border-radius: 14px;
+  background: #ececf1;
+}
+.bubble.mine {
+  background: #d6e8ff;
+}
+.msg-text {
+  padding: 8px 14px;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
+.msg-text code {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: #0001;
+  font:
+    0.87em "Liberation Mono",
+    monospace;
+}
+.msg-text a {
+  color: #0b57d0;
+  text-decoration: underline;
+}
+.is-quiet .msg-text {
+  visibility: hidden;
+}
+/* The layer's box starts where the app's row starts, so it needs the row's own padding. */
+.fw-row {
+  margin-block: 4px;
+}
+::search-text:current {
+  background: magenta;
+  color: #000;
+}
