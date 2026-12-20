@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react"
-import { createTextLayer, type RowText, type TextLayer, type TextLayerOptions } from "../core/text-layer"
+import { createTextLayer, type TextLayer, type TextLayerOptions } from "../core/text-layer"
 import { createTanstackTextLayer, type TanstackTextLayerOptions, type TanstackVirtualizer } from "../adapters/tanstack-virtual"
 import { createVirtuaTextLayer, type VirtuaHandle, type VirtuaTextLayerOptions } from "../adapters/virtua"
 import { createReactWindowTextLayer, type ReactWindowListApi, type ReactWindowTextLayerOptions } from "../adapters/react-window"
@@ -12,21 +12,23 @@ interface Handle {
   destroy(): void
 }
 
+type RowOptions = Pick<TextLayerOptions, "getText" | "getRowClass" | "getRowId">
+
 interface Target {
   container: HTMLElement
   scrollElement: Element | Window
-  create(getText: (index: number) => RowText): Handle
+  create(rows: RowOptions): Handle
 }
 
-function useLayer(count: number, getText: (index: number) => RowText, target: () => Target | undefined): TextLayer | null {
+function useLayer(count: number, rows: RowOptions, target: () => Target | undefined): TextLayer | null {
   const [handle, setHandle] = useState<Handle | null>(null)
-  const textRef = useRef(getText)
+  const rowsRef = useRef(rows)
   const attached = useRef<{ handle: Handle; scrollElement: Element | Window } | null>(null)
   const recheck = useRef<(() => void) | undefined>(undefined)
   // A layout effect, so the layer reads the new rows when a virtualizer's
   // ResizeObserver reports the new count before passive effects run.
   useIsomorphicLayoutEffect(() => {
-    textRef.current = getText
+    rowsRef.current = rows
   })
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined
@@ -47,7 +49,12 @@ function useLayer(count: number, getText: (index: number) => RowText, target: ()
         delay = Math.min(1000, delay * 2)
         return
       }
-      const handle = next.create((i) => textRef.current(i))
+      const { getRowClass, getRowId } = rowsRef.current
+      const handle = next.create({
+        getText: (i) => rowsRef.current.getText(i),
+        getRowClass: getRowClass && ((i) => rowsRef.current.getRowClass?.(i) ?? ""),
+        getRowId: getRowId && ((i) => rowsRef.current.getRowId?.(i) ?? ""),
+      })
       attached.current = { handle, scrollElement: next.scrollElement }
       setHandle(handle)
     }
@@ -99,15 +106,15 @@ export interface UseTextLayerOptions extends Omit<TextLayerOptions, "container" 
 
 /** Creates a text layer on mount and keeps its count in step. */
 export function useTextLayer(options: UseTextLayerOptions): TextLayer | null {
-  return useLayer(options.count, options.getText, () => {
+  return useLayer(options.count, options, () => {
     const container = options.containerRef.current
     const scrollElement = options.scrollRef === "window" ? window : options.scrollRef.current
     if (!container || !scrollElement) return undefined
     return {
       container,
       scrollElement,
-      create(getText) {
-        const layer = createTextLayer({ ...options, getText, container, scrollElement })
+      create(rows) {
+        const layer = createTextLayer({ ...options, ...rows, container, scrollElement })
         return { layer, destroy: () => layer.destroy() }
       },
     }
@@ -118,14 +125,14 @@ export interface UseTanstackTextLayerOptions extends Omit<TanstackTextLayerOptio
 
 /** A text layer fed by a TanStack Virtual virtualizer from `useVirtualizer`. */
 export function useTanstackTextLayer(virtualizer: TanstackVirtualizer, options: UseTanstackTextLayerOptions): TextLayer | null {
-  return useLayer(virtualizer.options.count, options.getText, () => {
+  return useLayer(virtualizer.options.count, options, () => {
     const container = options.containerRef.current
     const scrollElement = options.scrollElement ?? virtualizer.scrollElement
     if (!container || !scrollElement) return undefined
     return {
       container,
       scrollElement,
-      create: (getText) => createTanstackTextLayer(virtualizer, { ...options, getText, container }),
+      create: (rows) => createTanstackTextLayer(virtualizer, { ...options, ...rows, container }),
     }
   })
 }
@@ -137,7 +144,7 @@ export interface UseVirtuaTextLayerOptions extends Omit<VirtuaTextLayerOptions, 
 
 /** A text layer fed by virtua's `Virtualizer`; call `layer.measure()` from its `onResize`. */
 export function useVirtuaTextLayer(options: UseVirtuaTextLayerOptions): TextLayer | null {
-  return useLayer(options.count, options.getText, () => {
+  return useLayer(options.count, options, () => {
     const handle = options.handleRef.current
     const container = options.containerRef.current
     const scrollElement = options.scrollRef.current
@@ -145,7 +152,7 @@ export function useVirtuaTextLayer(options: UseVirtuaTextLayerOptions): TextLaye
     return {
       container,
       scrollElement,
-      create: (getText) => createVirtuaTextLayer(handle, { ...options, getText, container, scrollElement }),
+      create: (rows) => createVirtuaTextLayer(handle, { ...options, ...rows, container, scrollElement }),
     }
   })
 }
@@ -156,13 +163,13 @@ export interface UseReactWindowTextLayerOptions extends ReactWindowTextLayerOpti
 
 /** A text layer fed by react-window 2's `List`. */
 export function useReactWindowTextLayer(options: UseReactWindowTextLayerOptions): TextLayer | null {
-  return useLayer(options.count, options.getText, () => {
+  return useLayer(options.count, options, () => {
     const list = options.listRef.current
     if (!list?.element) return undefined
     return {
       container: list.element,
       scrollElement: list.element,
-      create: (getText) => createReactWindowTextLayer(list, { ...options, getText }),
+      create: (rows) => createReactWindowTextLayer(list, { ...options, ...rows }),
     }
   })
 }

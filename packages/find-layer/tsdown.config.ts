@@ -8,6 +8,7 @@ const worker = await workerModule()
 export default defineConfig({
   entry: {
     index: "src/core/index.ts",
+    "wrap/index": "src/wrap/index.ts",
     "search/index": "src/search/index.ts",
     "search/worker": "src/search/worker.ts",
     "adapters/tanstack-virtual": "src/adapters/tanstack-virtual.ts",
@@ -26,11 +27,14 @@ export default defineConfig({
   tsconfig: "tsconfig.json",
   platform: "browser",
   target: "es2022",
+  // The browser platform fills this in, which would drop development warnings.
+  define: { "process.env.NODE_ENV": "process.env.NODE_ENV" },
   minify: { compress: true, mangle: false, codegen: false },
   outputOptions: {
     // Declarations without a JavaScript entry otherwise land at the root of dist.
     entryFileNames({ name }) {
       if (name === "binding.d") return "adapters/[name].js"
+      if (name === "edit.d") return "wrap/[name].js"
       if (name === "engine.d" || name === "worker-source.d") {
         return "search/[name].js"
       }
