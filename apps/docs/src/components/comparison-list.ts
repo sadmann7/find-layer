@@ -1,18 +1,25 @@
 import { createTextLayer } from "find-layer"
 import type { Example } from "@/components/comparison-data"
 
-const format = new Intl.NumberFormat("en-US")
+
+export interface ListView {
+  first: number
+  end: number
+}
+
+interface MountOptions {
+  onView: (view: ListView) => void
+  onRevealSample?: () => void
+}
 
 export function mountList(
   viewport: HTMLElement,
   { count, matches, rowHeight, fields, getRow }: Example,
-  onMatchChange: (hasMatch: boolean) => void,
-  onRevealSample?: () => void,
+  { onView, onRevealSample }: MountOptions,
 ) {
   const track = viewport.firstElementChild as HTMLElement
   // WebKit restyles every message when rows around the layer come and go.
   const rows = track.firstElementChild as HTMLElement
-  const range = viewport.nextElementSibling as HTMLElement
   const drawn = new Map<number, HTMLElement>()
   const offsets = [0]
   let width = 0
@@ -28,11 +35,6 @@ export function mountList(
       else high = mid
     }
     return low
-  }
-
-  function nearestRow(y: number) {
-    const row = rowAt(y)
-    return y - getRowStart(row) < getRowSize(row) / 2 ? row : row + 1
   }
 
   function measure() {
@@ -100,8 +102,7 @@ export function mountList(
     const first = rowAt(top)
     let end = first
     while (end < count && getRowStart(end) < bottom) end++
-    onMatchChange(matches.some((index) => index >= first && index < end))
-    range.textContent = `Rows ${format.format(nearestRow(top) + 1)}–${format.format(nearestRow(bottom))} of ${format.format(count)}`
+    onView({ first, end })
     for (const [index, row] of drawn) {
       if (index >= first && index < end) continue
       row.remove()
@@ -158,16 +159,24 @@ export function mountList(
     onResize()
   }
 
+  function scrollToRow(row: number) {
+    viewport.scrollTop =
+      getRowStart(row) - (viewport.clientHeight - getRowSize(row)) / 2
+  }
+
   const observer = new ResizeObserver(onResize)
   observer.observe(viewport)
   document.fonts.addEventListener("loadingdone", onFonts)
   viewport.addEventListener("scroll", render, { passive: true })
   render()
-  return () => {
+  return {
+    scrollToRow,
+    destroy() {
     observer.disconnect()
     document.fonts.removeEventListener("loadingdone", onFonts)
     viewport.removeEventListener("scroll", render)
     layer?.destroy()
     for (const row of drawn.values()) row.remove()
+    },
   }
 }

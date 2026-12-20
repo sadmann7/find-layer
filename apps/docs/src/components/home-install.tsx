@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/select"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { installPrompts } from "@/lib/install-prompts.mjs"
+import { focusRing } from "@/lib/focus-ring"
 import { cn } from "@/lib/utils"
 
 const commands = {
@@ -28,7 +29,7 @@ const frameworks = installPrompts.map(({ name }, index) => ({
   value: index,
 }))
 
-export function Install({ className }: { className?: string }) {
+export function HomeInstall({ className }: { className?: string }) {
   return (
     <Tabs defaultValue="npm" className={cn("gap-1.5", className)}>
       <TabsList
@@ -73,7 +74,10 @@ export function Install({ className }: { className?: string }) {
 function InstallTab(props: React.ComponentProps<typeof TabsTrigger>) {
   return (
     <TabsTrigger
-      className="px-2 text-[13px] text-(--subtle) dark:text-(--subtle) focus-visible:outline-none group-data-horizontal/tabs:after:inset-x-2 group-data-horizontal/tabs:after:bottom-0 pointer-coarse:min-h-11 max-[359px]:px-1.5"
+      className={cn(
+        "px-2 text-[13px] text-(--subtle) dark:text-(--subtle) group-data-horizontal/tabs:after:inset-x-2 group-data-horizontal/tabs:after:bottom-0 pointer-coarse:min-h-11 max-[359px]:px-1.5",
+        focusRing,
+      )}
       {...props}
     />
   )
@@ -94,7 +98,7 @@ function AgentPrompt() {
       >
         <SelectTrigger
           aria-label="Framework"
-          className="min-w-0 flex-1 data-[size=default]:h-11"
+          className={cn("min-w-0 flex-1 data-[size=default]:h-11", focusRing)}
         >
           <SelectValue />
         </SelectTrigger>
@@ -114,13 +118,15 @@ function AgentPrompt() {
       </Select>
       <Dialog.Root open={isOpen} onOpenChange={setIsOpen}>
         <Dialog.Trigger
-          render={<Button variant="ghost" className="h-11 px-3" />}
+          render={
+            <Button variant="ghost" className={cn("h-11 px-3", focusRing)} />
+          }
         >
           View
         </Dialog.Trigger>
         <Dialog.Portal>
           <Dialog.Backdrop className="fixed inset-0 z-50 bg-black/45" />
-          <Dialog.Popup className="lab fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100dvh-2rem)] w-[min(36rem,100%-2rem)] -translate-1/2 flex-col gap-4 rounded-2xl border bg-background p-5 text-foreground shadow-xl outline-none">
+          <Dialog.Popup className="home fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100dvh-2rem)] w-[min(36rem,100%-2rem)] -translate-1/2 flex-col gap-4 rounded-2xl border bg-background p-5 text-foreground shadow-xl outline-none">
             <div className="flex items-center justify-between gap-2">
               <Dialog.Title className="font-semibold tracking-tight">
                 {prompt.name} install prompt
@@ -131,7 +137,7 @@ function AgentPrompt() {
                   <Button
                     variant="ghost"
                     size="icon"
-                    className="-me-2 pointer-coarse:size-11"
+                    className={cn("-me-2 pointer-coarse:size-11", focusRing)}
                   />
                 }
               >
@@ -144,7 +150,7 @@ function AgentPrompt() {
               readOnly
               value={prompt.text}
               rows={14}
-              className="field-sizing-content min-h-0 w-full resize-none rounded-lg border bg-card p-3 text-sm leading-6 wrap-anywhere outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 pointer-coarse:text-base"
+              className="field-sizing-content min-h-0 w-full resize-none rounded-lg border bg-card p-3 text-sm leading-6 wrap-anywhere pointer-coarse:text-base focus-visible:border-transparent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
             />
             <CopyButton text={prompt.text} label="Copy prompt" />
           </Dialog.Popup>
@@ -191,7 +197,10 @@ function CopyButton({
     <Button
       variant={isIcon ? "ghost" : "outline"}
       size={isIcon ? "icon" : "default"}
-      className={isIcon ? "pointer-coarse:size-11" : "h-11 min-w-34 px-3.5"}
+      className={cn(
+        isIcon ? "pointer-coarse:size-11" : "h-11 min-w-34 px-3.5",
+        focusRing,
+      )}
       aria-label={isIcon ? label : undefined}
       onClick={onCopy}
     >

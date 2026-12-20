@@ -1,5 +1,5 @@
-/* Rows come from mount-list.ts and the text groups from find-layer, so neither can carry utilities. */
-.lab {
+/* Rows come from comparison-list.ts and the text groups from find-layer, so neither can carry utilities. */
+.home {
   --subtle: color-mix(
     in srgb,
     var(--color-fd-muted-foreground) 84%,
@@ -10,7 +10,7 @@
   --color-fd-ring: #5c5c66;
 }
 
-.dark .lab {
+.dark .home {
   --color-fd-ring: #b9b9c4;
 }
 
