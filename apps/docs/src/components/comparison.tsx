@@ -206,7 +206,7 @@ export function Comparison() {
           ))}
         </TabsList>
         {examples.map((example) => (
-          <TabsContent key={example.name} value={example.name}>
+          <TabsContent key={example.name} value={example.name} tabIndex={-1}>
             <Demo example={example} />
           </TabsContent>
         ))}
@@ -233,14 +233,9 @@ function Demo({ example }: { example: Example }) {
   )
 
   React.useEffect(() => {
-    const getRow = example.createRows(example)
-    const left = mountList(plain.current!, example, getRow, setHasPlainMatch)
-    const right = mountList(
-      enhanced.current!,
-      example,
-      getRow,
-      setHasLayerMatch,
-      () => setHasRevealedSample(true),
+    const left = mountList(plain.current!, example, setHasPlainMatch)
+    const right = mountList(enhanced.current!, example, setHasLayerMatch, () =>
+      setHasRevealedSample(true),
     )
     return () => {
       left()
@@ -328,9 +323,9 @@ function ExampleList({
       className="example"
       data-example={example.name}
       style={
-        example.rowHeight !== "auto"
-          ? ({ "--row": `${example.rowHeight}px` } as React.CSSProperties)
-          : undefined
+        {
+          "--row": example.rowHeight && `${example.rowHeight}px`,
+        } as React.CSSProperties
       }
       data-enhanced={hasLayer || undefined}
     >
