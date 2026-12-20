@@ -66,7 +66,15 @@ const jumps = (shift: number) =>
     return { first, settled, ops, frames: wheel.length, median: Math.round(wheel[wheel.length >> 1]), p95: Math.round(wheel[Math.floor(wheel.length * 0.95)]), longest: Math.round(wheel.at(-1)) }
   })()`
 
-type Run = { first: number[]; settled: number[]; ops: Record<string, number>; frames: number; median: number; p95: number; longest: number }
+type Run = {
+  first: number[]
+  settled: number[]
+  ops: Record<string, number>
+  frames: number
+  median: number
+  p95: number
+  longest: number
+}
 const mid = (v: number[]) => [...v].sort((a, b) => a - b)[v.length >> 1]
 for (let round = 1; round <= Number(rounds); round++) {
   for (const c of round % 2 ? cases : [...cases].reverse()) {
@@ -77,13 +85,37 @@ for (let round = 1; round <= Number(rounds); round++) {
     await page.waitForFunction(() => document.documentElement.dataset.ready)
     await sleep(800)
     const quiet = (await page.evaluate(jumps(0))) as Run
-    x("move:300,420", "key:ctrl+f", "sleep:400", "type:" + (process.env.QUERY ?? "tyrell"))
+    x(
+      "move:300,420",
+      "key:ctrl+f",
+      "sleep:400",
+      "type:" + (process.env.QUERY ?? "tyrell"),
+    )
     await sleep(Number(process.env.COUNT_MS ?? 6000))
     const dense = (await page.evaluate(jumps(0.02))) as Run
     await browser.close()
-    appendFileSync(out, JSON.stringify({ round, name, label, query: c.slice(at + 1), quiet, dense }) + "\n")
-    const show = (r: Run) => `jump ${mid(r.first)} (${Math.max(...r.first)}) settled ${mid(r.settled)} wheel ${r.median}/${r.p95}/${r.longest} frames ${r.frames}`
-    console.log(round, label.padEnd(16), "quiet:", show(quiet), "| dense:", show(dense), JSON.stringify(dense.ops))
+    appendFileSync(
+      out,
+      JSON.stringify({
+        round,
+        name,
+        label,
+        query: c.slice(at + 1),
+        quiet,
+        dense,
+      }) + "\n",
+    )
+    const show = (r: Run) =>
+      `jump ${mid(r.first)} (${Math.max(...r.first)}) settled ${mid(r.settled)} wheel ${r.median}/${r.p95}/${r.longest} frames ${r.frames}`
+    console.log(
+      round,
+      label.padEnd(16),
+      "quiet:",
+      show(quiet),
+      "| dense:",
+      show(dense),
+      JSON.stringify(dense.ops),
+    )
   }
 }
 server.close()

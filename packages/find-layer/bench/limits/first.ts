@@ -49,9 +49,15 @@ async function trial(query: string) {
         (f) => {
           const { log, scroller, ROW } = window.__first
           const shown = log.find((e) => e.kind === "shown" && e.first === f)
-          const match = log.find((e) => e.kind === "beforematch" && e.first === f)
+          const match = log.find(
+            (e) => e.kind === "beforematch" && e.first === f,
+          )
           return (
-            shown && { match: match!.wall, shown: shown.wall, middle: (scroller.scrollTop + scroller.clientHeight / 2) / ROW }
+            shown && {
+              match: match!.wall,
+              shown: shown.wall,
+              middle: (scroller.scrollTop + scroller.clientHeight / 2) / ROW,
+            }
           )
         },
         first,
@@ -62,13 +68,21 @@ async function trial(query: string) {
         shown: number
         middle: number
       }
-      return { match: value.match - at, shown: value.shown - at, off: Math.round(value.middle - row) }
+      return {
+        match: value.match - at,
+        shown: value.shown - at,
+        off: Math.round(value.middle - row),
+      }
     }
     const first = await reach("type:mangotrio", Math.floor(rows * 0.305))
     await sleep(600)
     const next = await reach("key:Return", Math.floor(rows * 0.61))
     await sleep(300)
-    const page_ = await page.evaluate(() => ({ ...window.__first.timings, warmed: window.__first.warmed, longest: Math.max(0, ...window.__first.longTasks.map((t) => t.ms)) }))
+    const page_ = await page.evaluate(() => ({
+      ...window.__first.timings,
+      warmed: window.__first.warmed,
+      longest: Math.max(0, ...window.__first.longTasks.map((t) => t.ms)),
+    }))
     return { version, ready, searching: contentMiB(), first, next, ...page_ }
   } finally {
     await browser.close()
@@ -81,8 +95,33 @@ for (let round = 1; round <= Number(rounds); round++) {
     const label = c.slice(0, at)
     try {
       const r = await trial(c.slice(at + 1))
-      appendFileSync(out, JSON.stringify({ round, name, label, query: c.slice(at + 1), ...r }) + "\n")
-      console.log(round, label.padEnd(22), "first", r.first.match, r.first.shown, "off", r.first.off, "| next", r.next.match, "off", r.next.off, "| MiB", r.ready, r.searching, "| build", Math.round(r.build), "warm", Math.round(r.warmed.ms), "max", r.warmed.longest.toFixed(1))
+      appendFileSync(
+        out,
+        JSON.stringify({ round, name, label, query: c.slice(at + 1), ...r }) +
+          "\n",
+      )
+      console.log(
+        round,
+        label.padEnd(22),
+        "first",
+        r.first.match,
+        r.first.shown,
+        "off",
+        r.first.off,
+        "| next",
+        r.next.match,
+        "off",
+        r.next.off,
+        "| MiB",
+        r.ready,
+        r.searching,
+        "| build",
+        Math.round(r.build),
+        "warm",
+        Math.round(r.warmed.ms),
+        "max",
+        r.warmed.longest.toFixed(1),
+      )
     } catch (error) {
       console.log(round, label, "FAILED", String(error).slice(0, 200))
     }

@@ -21,7 +21,20 @@ for (const c of cases) {
   const shots: string[] = []
   for (const [i, q] of queries.entries()) {
     x("key:ctrl+a", "key:BackSpace", "sleep:200")
-    if (/^[\x20-\x7e]+$/.test(q)) x(...q.split("").map((ch) => (ch === " " ? "key:space" : ch === "'" ? "key:apostrophe" : /[0-9]/.test(ch) ? "key:" + ch : "type:" + ch)))
+    if (/^[\x20-\x7e]+$/.test(q))
+      x(
+        ...q
+          .split("")
+          .map((ch) =>
+            ch === " "
+              ? "key:space"
+              : ch === "'"
+                ? "key:apostrophe"
+                : /[0-9]/.test(ch)
+                  ? "key:" + ch
+                  : "type:" + ch,
+          ),
+      )
     else {
       execFileSync("xclip", ["-selection", "clipboard"], { input: q })
       x("key:ctrl+v")
@@ -31,7 +44,18 @@ for (const c of cases) {
     capture(shot)
     shots.push(shot)
   }
-  execFileSync("ffmpeg", ["-loglevel", "error", "-y", ...shots.flatMap((s) => ["-i", s]), "-filter_complex", shots.map((_, i) => `[${i}]crop=360:50:990:80[c${i}]`).join(";") + ";" + shots.map((_, i) => `[c${i}]`).join("") + `vstack=inputs=${shots.length}`, join(dir, `${label}.png`)])
+  execFileSync("ffmpeg", [
+    "-loglevel",
+    "error",
+    "-y",
+    ...shots.flatMap((s) => ["-i", s]),
+    "-filter_complex",
+    shots.map((_, i) => `[${i}]crop=360:50:990:80[c${i}]`).join(";") +
+      ";" +
+      shots.map((_, i) => `[c${i}]`).join("") +
+      `vstack=inputs=${shots.length}`,
+    join(dir, `${label}.png`),
+  ])
   for (const s of shots) unlinkSync(s)
   await browser.close()
 }

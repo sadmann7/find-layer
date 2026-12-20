@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Background text prototype</title>
+    <link rel="icon" href="data:," />
+    <style>
+      body {
+        margin: 0;
+        padding: 12px 16px;
+        font:
+          14px/1.4 "Liberation Sans",
+          system-ui,
+          sans-serif;
+      }
+      #scroller {
+        position: relative;
+        height: 560px;
+        width: 760px;
+        overflow: auto;
+        border: 1px solid #d4d4d8;
+        overflow-anchor: none;
+      }
+      #track {
+        position: relative;
+      }
+      .fl-layer {
+        font:
+          11px "Liberation Sans",
+          sans-serif;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="scroller"><div id="track"></div></div>
+    <canvas id="status" width="760" height="24"></canvas>
+    <script type="module">
+      import { createTextLayer } from "../fixtures/lib-limits/find-layer.js"
+      // Rows start empty. Their searchable text arrives in order, a chunk at a time,
+      // and is kept only in the layer's hidden blocks.
+      const params = new URLSearchParams(location.search)
+      const N = +(params.get("n") || 1000000)
+      const ROW = 16
+      const CHUNK = +(params.get("chunk") || 10000)
+      const scroller = document.getElementById("scroller")
+      const track = document.getElementById("track")
+      track.style.height = N * ROW + "px"
+      const empty = ["", "", ""]
+      const seen = new Map()
+      const log = []
+      const t0 = performance.now()
+      const layer = createTextLayer({
+        container: track,
+        scrollElement: scroller,
+        count: N,
+        rowHeight: ROW,
+        getText: (i) => seen.get(i) ?? empty,
+        columns: "130px 90px minmax(0, 1fr)",
+        cheap: "separators",
+      })
+      const build = performance.now() - t0
+      document.addEventListener(
+        "beforematch",
+        (e) =>
+          log.push({
+            wall: Date.now(),
+            first: Math.round(parseFloat(e.target.style.top) / ROW),
+          }),
+        true,
+      )
+      const status = document.getElementById("status").getContext("2d")
+      const stats = {
+        build,
+        loaded: 0,
+        bytes: 0,
+        fillMs: 0,
+        longestFill: 0,
+        start: Date.now(),
+        done: 0,
+      }
+      const frames = []
+      let last = performance.now()
+      requestAnimationFrame(function tick(now) {
+        frames.push(now - last)
+        last = now
+        requestAnimationFrame(tick)
+      })
+      window.__stream = { layer, stats, log, frames, scroller, N, ROW }
+      async function load() {
+        for (let first = 0; first < N; first += CHUNK) {
+          const text = await (
+            await fetch(`/rows?from=${first}&to=${Math.min(N, first + CHUNK)}`)
+          ).text()
+          const rows = text.split("\n").map((line) => line.split("\t"))
+          // A few blocks at a time, between frames.
+          for (let at = 0; at < rows.length; at += 1000) {
+            await new Promise((r) => requestIdleCallback(r, { timeout: 200 }))
+            const t = performance.now()
+            if (first + at === 0)
+              for (let i = 0; i < 100; i++) seen.set(i, rows[i])
+            layer.fill(first + at, rows.slice(at, at + 1000))
+            const ms = performance.now() - t
+            stats.fillMs += ms
+            stats.longestFill = Math.max(stats.longestFill, ms)
+            stats.loaded = first + Math.min(rows.length, at + 1000)
+          }
+          status.clearRect(0, 0, 760, 24)
+          status.font = "13px sans-serif"
+          status.fillText(
+            `Find covers ${stats.loaded.toLocaleString("en")} of ${N.toLocaleString("en")} rows`,
+            0,
+            16,
+          )
+        }
+        stats.done = Date.now()
+      }
+      load()
+      document.documentElement.dataset.ready = "1"
+    </script>
+  </body>
+</html>

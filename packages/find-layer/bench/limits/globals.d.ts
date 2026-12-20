@@ -10,3 +10,30 @@ interface Window {
     ROW: number
   }
 }
+interface Window {
+  __tall: {
+    layer: import("../../src/core/text-layer.ts").TextLayer & {
+      shift: number
+      scrollToOffset(top: number): void
+    }
+    scroller: HTMLElement
+    N: number
+    ROW: number
+    record(on: boolean): unknown[]
+    row(i: number): { drawn?: number; middle: number }
+  }
+}
+interface Window {
+  __stream: {
+    stats: {
+      start: number
+      done: number
+      loaded: number
+      build: number
+      fillMs: number
+      longestFill: number
+    }
+    log: { wall: number; first: number }[]
+    frames: number[]
+  }
+}

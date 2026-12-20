@@ -12,7 +12,11 @@ for (const query of process.argv.slice(2)) {
   const events: { name: string; dur?: number }[] = []
   cdp.on("Tracing.dataCollected", (e) => events.push(...(e.value as never[])))
   const done = new Promise((r) => cdp.once("Tracing.tracingComplete", r))
-  await cdp.send("Tracing.start", { transferMode: "ReportEvents", categories: "blink,blink.debug,blink.debug.layout,devtools.timeline,loading,fonts,v8,blink_gc,disabled-by-default-blink.debug.layout,disabled-by-default-blink_gc,disabled-by-default-v8.gc" } as never)
+  await cdp.send("Tracing.start", {
+    transferMode: "ReportEvents",
+    categories:
+      "blink,blink.debug,blink.debug.layout,devtools.timeline,loading,fonts,v8,blink_gc,disabled-by-default-blink.debug.layout,disabled-by-default-blink_gc,disabled-by-default-v8.gc",
+  } as never)
   const ms = await page.evaluate(() => {
     const els = [...document.querySelectorAll<HTMLElement>(".fl-group[hidden]")]
     const t = performance.now()
@@ -23,12 +27,16 @@ for (const query of process.argv.slice(2)) {
   await cdp.send("Tracing.end")
   await done
   const sum = new Map<string, [number, number]>()
-  for (const e of events) if (e.dur) {
-    const s = sum.get(e.name) ?? [0, 0]
-    sum.set(e.name, [s[0] + e.dur / 1000, s[1] + 1])
-  }
+  for (const e of events)
+    if (e.dur) {
+      const s = sum.get(e.name) ?? [0, 0]
+      sum.set(e.name, [s[0] + e.dur / 1000, s[1] + 1])
+    }
   console.log(query, Math.round(ms), "ms")
-  for (const [k, [d, n]] of [...sum].sort((a, b) => b[1][0] - a[1][0]).slice(0, 16)) console.log("   ", k.padEnd(46), d.toFixed(0).padStart(6), "ms", n)
+  for (const [k, [d, n]] of [...sum]
+    .sort((a, b) => b[1][0] - a[1][0])
+    .slice(0, 16))
+    console.log("   ", k.padEnd(46), d.toFixed(0).padStart(6), "ms", n)
   await browser.close()
 }
 server.close()
