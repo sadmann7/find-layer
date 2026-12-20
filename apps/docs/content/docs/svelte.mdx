@@ -14,8 +14,9 @@ pnpm add find-layer virtua
 ```
 
 Call the binding in the component script. It returns a readable store that
-starts at `null`. When the container or scroll element changes, the store
-provides a new layer. Svelte removes the layer on unmount.
+starts at `null`. Use `$state` for the container and scroll element so the
+store provides a new layer when either element changes. Svelte removes the
+layer on unmount.
 
 ## TanStack Virtual
 
@@ -28,8 +29,8 @@ Pass the virtualizer store itself. Keep its count in sync with the rows.
   import { createVirtualizer } from "@tanstack/svelte-virtual"
   import { createTanstackTextLayer } from "find-layer/svelte"
   let { rows }: { rows: string[] } = $props()
-  let viewport: HTMLDivElement
-  let track: HTMLDivElement
+  let viewport = $state<HTMLDivElement>()
+  let track = $state<HTMLDivElement>()
   const list = createVirtualizer({
     count: rows.length,
     getScrollElement: () => viewport ?? null,
@@ -66,7 +67,7 @@ measure. The layer draws their text.
   import { createVirtuaTextLayer } from "find-layer/svelte"
   let { rows }: { rows: string[] } = $props()
   let viewport = $state<HTMLDivElement>()
-  let track: HTMLDivElement
+  let track = $state<HTMLDivElement>()
   let handle: VirtualizerHandle
   const layer = createVirtuaTextLayer({
     container: () => track,
