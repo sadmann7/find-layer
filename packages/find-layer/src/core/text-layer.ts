@@ -141,6 +141,8 @@ interface Group {
   holdsFind: boolean
   lastShown: number
   measured: boolean
+  hasLightTabs: boolean
+  hasLightBreaks: boolean
 }
 
 interface Spacer extends HTMLElement {
@@ -155,6 +157,14 @@ interface Pos {
 
 const TAB = 9
 const NEWLINE = 10
+const LIGHT_TAB = 11
+const LIGHT_BREAK = 0x85
+const LIGHT = "fl-light"
+// Built by scripts/blank-font.ts: every character is one empty glyph, so
+// laying out text in it needs no shaping and no fallback fonts.
+const BLANK_FONT =
+  "AAEAAAAKAIAAAwAgT1MvMnFIcjcAAACsAAAAYGNtYXAALrs+AAABDAAAAIxnbHlmAAAAAAAAAZgAAAAEaGVhZFJX17IAAAGcAAAANmhoZWEDIgEwAAAB1AAAACRobXR4A+gAAAAAAfgAAAAMbG9jYQAAAAAAAAIEAAAACG1heHAABAABAAACDAAAACBuYW1lAY0SAAAAAiwAAABEcG9zdAADAAEAAAJwAAAAIAAEAfQBkAAFAAACigJYAAAASwKKAlgAAAFeADIA+gAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAABmbGF5AEAAIP//AyD/OAAAAyAAyAAAAAEAAAAAAfQCvAAAACAAAQAAAAIAAwABAAAAFAADAAoAAAA0AAQAIAAAAAQABAABAAAAIP//AAAAIP///+EAAQAAAAAADQAAAAAAWAAAAAAAAAAGAAAAAAAAAAoAAAABAAAACwAAAAsAAAACAAAADAAAAIQAAAABAAAAhQAAAIUAAAACAAAAhgAA1/8AAAABAADgAAAQ//8AAAABAAAAAAABAAAAAQAA80GWzV8PPPUAAwPoAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAACAAAAAAAAAAEAAAMg/zgAAAH0AAAAAAAAAAEAAAAAAAAAAAAAAAAAAAADAfQAAAH0AAAAAAAAAAAAAAAAAAAAAQAAAAMAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAQANgADAAEECQABAA4AAAADAAEECQACAA4AAAADAAEECQAEAA4AAAADAAEECQAGAA4AAABmAGwAYgBsAGEAbgBrAAMAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAA="
+const blankFonts = new WeakSet<Document>()
 const SPACER = "fl-sp"
 const STRUT = "fl-st"
 const STYLE_ID = "find-layer-styles"
@@ -174,6 +184,7 @@ export const textLayerCss = `
 .fl-flow>.fl-group[hidden]{display:block!important}
 .fl-group[aria-hidden=true]:not(.fl-ruler){color:transparent;content-visibility:auto}
 .fl-layer [hidden]>.fl-group{position:static;text-wrap:nowrap}
+.fl-group.fl-light{font-family:fl-blank}
 .fl-sp{display:inline}
 .fl-st{display:inline-block;width:0;vertical-align:middle}
 .fl-ruler{display:grid!important;visibility:hidden;height:0;top:0;left:0;right:0}
@@ -210,20 +221,32 @@ function injectStyles(container: HTMLElement) {
   parent.append(style)
 }
 
-function cleanCell(text: string): string {
-  if (text.indexOf("\t") < 0 && text.indexOf("\n") < 0 && text.indexOf("\r") < 0) return text
-  return text.replace(/[\t\n\r]/g, " ")
+function cleanCell(text: string, light: boolean): string {
+  if (text.indexOf("\t") < 0 && text.indexOf("\n") < 0 && text.indexOf("\r") < 0 && !(light && (text.indexOf("\v") >= 0 || text.indexOf("\x85") >= 0))) return text
+  return text.replace(light ? /[\t\n\r\v\x85]/g : /[\t\n\r]/g, " ")
 }
 
-function lineOf(text: RowText): string {
-  if (typeof text === "string") return cleanCell(text)
+function lineOf(text: RowText, light: boolean): string {
+  if (typeof text === "string") return cleanCell(text, light)
   let line = ""
-  for (let c = 0; c < text.length; c++) line += (c ? "\t" : "") + cleanCell(text[c])
+  for (let c = 0; c < text.length; c++) line += (c ? (light ? "\v" : "\t") : "") + cleanCell(text[c], light)
   return line
 }
 
-function cellsOf(text: RowText): string[] {
-  return typeof text === "string" ? [cleanCell(text)] : text.map(cleanCell)
+function cellsOf(text: RowText, light: boolean): string[] {
+  return typeof text === "string" ? [cleanCell(text, light)] : text.map((cell) => cleanCell(cell, light))
+}
+
+// A font made from bytes needs no request and no font-src permission.
+function addBlankFont(doc: Document, win: Window & typeof globalThis): boolean {
+  if (blankFonts.has(doc)) return true
+  try {
+    doc.fonts.add(new win.FontFace("fl-blank", Uint8Array.from(win.atob(BLANK_FONT), (c) => c.charCodeAt(0))))
+  } catch {
+    return false
+  }
+  blankFonts.add(doc)
+  return true
 }
 
 const isElement = (node: Node | null, className: string): node is HTMLElement =>
@@ -317,6 +340,14 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   // has ::search-text, and unlike navigator.userAgentData it's also there on
   // plain-http pages.
   const completeShown = !isWebKit && reaches && !!win.CSS?.supports?.("selector(::search-text)")
+  // Blink lays out all hidden text before its first search. Every tab and
+  // line break costs it a text run and a line, and every missing glyph a
+  // fallback font. Blocks that were never drawn keep cells apart with U+000B
+  // and rows with U+0085 in a blank font. Blink lays those out as one run, and
+  // like a tab neither can be typed into the find bar or matches a space.
+  const light = completeShown && !cutAll && addBlankFont(doc, win)
+  const isTab = (c: number) => c === TAB || (light && c === LIGHT_TAB)
+  let slowEditsAt = -Infinity
   let destroyed = false
 
   if (options.injectStyles !== false) injectStyles(container)
@@ -389,6 +420,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   // row after find lands in it drops the highlight. A block that still has
   // uncut rows is drawn with the attribute on, so find reveals it first.
   function showGroup(g: Group) {
+    restore(g)
     if (nestGroups && !shown.has(g)) {
       measureGroup(g)
       for (let parent = g.el.parentElement!; parent !== layer; parent = parent.parentElement!) parent.removeAttribute("hidden")
@@ -404,10 +436,51 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     shown.add(g)
   }
 
+  // Each edit walks every live range, and the find bar keeps one per match.
+  function editsAreSlow(): boolean {
+    const t = now()
+    if (t - slowEditsAt < 1000) return true
+    if (removalMs() <= 0.5) return false
+    slowEditsAt = t
+    return true
+  }
+
+  // Puts real line breaks and tabs back before a block is drawn. Inserting
+  // the new character before deleting the old one keeps a range that starts
+  // right after it in place; replaceData() would pull it back over the break.
+  // Tabs wait while edits are slow, and rows cut meanwhile restore their own.
+  function restore(g: Group) {
+    if (!g.hasLightTabs && !g.hasLightBreaks) return
+    g.el.classList.remove(LIGHT)
+    const tabs = g.hasLightTabs && !editsAreSlow()
+    for (let node = g.el.firstChild; node; node = node.nextSibling) {
+      if (node.nodeType !== 3) continue
+      const text = node as Text
+      const data = text.data
+      for (let k = 0; k < data.length; k++) {
+        const c = data.charCodeAt(k)
+        if (c === LIGHT_BREAK ? g.hasLightBreaks : c === LIGHT_TAB && tabs) {
+          text.insertData(k, c === LIGHT_BREAK ? "\n" : "\t")
+          text.deleteData(k + 1, 1)
+        }
+      }
+    }
+    g.hasLightBreaks = false
+    if (tabs) g.hasLightTabs = false
+  }
+
+  const lineAt = (i: number) => lineOf(textOf(i), light)
+
+  const breakOf = (g: Group) => (g.hasLightBreaks ? "\x85" : "\n")
+
+  const tabsFor = (g: Group, lines: string[]) => (light && !g.hasLightTabs ? lines.map((line) => line.replaceAll("\v", "\t")) : lines)
+
   function makeGroup(first: number, lines: string[]): Group {
     const el = groupTemplate.cloneNode(false) as HTMLElement
-    el.append(lines.join("\n"))
-    const g: Group = { el, first, count: lines.length, splitFrom: 0, splitRows: 0, hasStruts: false, holdsFind: false, lastShown: 0, measured: true }
+    const isLight = light && !nestGroups
+    if (isLight) el.classList.add(LIGHT)
+    el.append(lines.join(isLight ? "\x85" : "\n"))
+    const g: Group = { el, first, count: lines.length, splitFrom: 0, splitRows: 0, hasStruts: false, holdsFind: false, lastShown: 0, measured: true, hasLightTabs: isLight && cellCount > 1, hasLightBreaks: isLight }
     if (!nestGroups) placeGroup(g)
     if (cutAll) cutWhole(g)
     return g
@@ -442,7 +515,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     for (let first = 0; first < count; first += groupSize) {
       const n = Math.min(groupSize, count - first)
       const lines = new Array<string>(n)
-      for (let j = 0; j < n; j++) lines[j] = lineOf(textOf(first + j))
+      for (let j = 0; j < n; j++) lines[j] = lineAt(first + j)
       const g = makeGroup(first, lines)
       groups.push(g)
       appendGroup(fragment, g, first)
@@ -508,6 +581,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   function rowSpan(g: Group, j: number): { start: Pos; end: Pos; cells: CellSpan[] } | undefined {
     const texts = textNodes(g.el)
     if (!texts.length) return undefined
+    const br = breakOf(g)
+    const BREAK = br.charCodeAt(0)
     let ti = 0
     let k = 0
     if (j > 0) {
@@ -515,7 +590,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       let found = false
       for (; ti < texts.length && !found; ti++) {
         const data = texts[ti].data
-        for (let nl = data.indexOf("\n"); nl >= 0; nl = data.indexOf("\n", nl + 1)) {
+        for (let nl = data.indexOf(br); nl >= 0; nl = data.indexOf(br, nl + 1)) {
           if (++row === j) {
             k = nl
             found = true
@@ -533,10 +608,10 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     for (;;) {
       const data = node.data
       let p = cellStart
-      while (p < data.length && data.charCodeAt(p) !== TAB && data.charCodeAt(p) !== NEWLINE) p++
+      while (p < data.length && !isTab(data.charCodeAt(p)) && data.charCodeAt(p) !== BREAK) p++
       if (p < data.length) {
         cells.push({ node, start: cellStart, end: p })
-        if (data.charCodeAt(p) === NEWLINE) return { start, end: { node, offset: p }, cells }
+        if (data.charCodeAt(p) === BREAK) return { start, end: { node, offset: p }, cells }
         cellStart = p + 1
         continue
       }
@@ -546,15 +621,15 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
         return { start, end: { node, offset: p }, cells }
       }
       const first = next.data.charCodeAt(0)
-      if (cellStart === p && first !== TAB && first !== NEWLINE) {
+      if (cellStart === p && !isTab(first) && first !== BREAK) {
         node = next
         cellStart = 0
         continue
       }
       cells.push({ node, start: cellStart, end: p })
-      if (first === NEWLINE) return { start, end: { node: next, offset: 0 }, cells }
+      if (first === BREAK) return { start, end: { node: next, offset: 0 }, cells }
       node = next
-      cellStart = first === TAB ? 1 : 0
+      cellStart = isTab(first) ? 1 : 0
     }
   }
 
@@ -583,7 +658,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
           cell = 0
           if (row > b && !wantStruts) break outer
           if (wantStruts && (k > 0 || !isElement(text.previousSibling, STRUT))) cuts.push({ node: text, offset: k, tab: false, row, cell })
-        } else if (c === TAB) {
+        } else if (isTab(c)) {
           cell++
           if (row >= a && row <= b && (k > 0 || !isElement(text.previousSibling, SPACER))) cuts.push({ node: text, offset: k, tab: true, row, cell })
         }
@@ -598,6 +673,10 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       const cut = cuts[i]
       const tail = cut.offset > 0 ? cut.node.splitText(cut.offset) : cut.node
       if (cut.tab) {
+        if (g.hasLightTabs && tail.data.charCodeAt(0) === LIGHT_TAB) {
+          tail.insertData(0, "\t")
+          tail.deleteData(1, 1)
+        }
         const spacer = doc.createElement("b") as unknown as Spacer
         spacer.className = SPACER
         if (isWebKit) spacer.style.display = "inline-block"
@@ -946,6 +1025,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   function rowOf(node: Node, offset = 0): number | undefined {
     const g = groupOfElement(node.nodeType === 1 ? (node as Element) : node.parentElement)
     if (!g) return undefined
+    const br = breakOf(g)
     let row = 0
     for (let n = g.el.firstChild; n; n = n.nextSibling) {
       if (n.nodeType !== 3) {
@@ -954,7 +1034,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       }
       const data = (n as Text).data
       const upto = n === node ? Math.min(offset, data.length) : data.length
-      for (let k = data.indexOf("\n"); k >= 0 && k < upto; k = data.indexOf("\n", k + 1)) row++
+      for (let k = data.indexOf(br); k >= 0 && k < upto; k = data.indexOf(br, k + 1)) row++
       if (n === node) break
     }
     return g.first + Math.min(row, g.count - 1)
@@ -1045,6 +1125,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       win.requestAnimationFrame(() => scrollToMatch(g))
       return
     }
+    restore(g)
     const spacers: Spacer[] = []
     ensureMeasured(g, spacers)
     if (row !== undefined) {
@@ -1070,7 +1151,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     const g = groups[groupIndexOfRow(index)]
     const span = rowSpan(g, index - g.first)
     if (!span) return
-    const next = cellsOf(textOf(index))
+    const next = cellsOf(textOf(index), light)
     const remeasure: Spacer[] = []
     for (let c = span.cells.length - 1; c >= 0; c--) {
       const cell = span.cells[c]
@@ -1088,7 +1169,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
         continue
       }
       const old = cell.node.data.slice(cell.start, cell.end)
-      const value = c === span.cells.length - 1 ? next.slice(c).join("\t") : (next[c] ?? "")
+      const value = c === span.cells.length - 1 ? next.slice(c).join(g.hasLightTabs ? "\v" : "\t") : (next[c] ?? "")
       if (old === value) continue
       // Only the changed middle is replaced, so a match elsewhere in the cell
       // keeps its range.
@@ -1147,7 +1228,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     const k = groups.indexOf(g)
     if (k < 0) return
     const lines = new Array<string>(g.count)
-    for (let j = 0; j < g.count; j++) lines[j] = lineOf(textOf(g.first + j))
+    for (let j = 0; j < g.count; j++) lines[j] = lineAt(g.first + j)
     groups.splice(k, 1)
     addGroups(g.first, lines, k)
     g.el.remove()
@@ -1158,7 +1239,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   function appendRows(g: Group, lines: string[]) {
     const texts = textNodes(g.el)
     const last = texts[texts.length - 1]
-    last.insertData(last.data.length, "\n" + lines.join("\n"))
+    const br = breakOf(g)
+    last.insertData(last.data.length, br + tabsFor(g, lines).join(br))
   }
 
   function insert(index: number, n = 1) {
@@ -1171,7 +1253,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       return
     }
     const lines: string[] = []
-    for (let i = 0; i < n; i++) lines.push(lineOf(textOf(index + i)))
+    for (let i = 0; i < n; i++) lines.push(lineAt(index + i))
     // Blocks stay at groupSize: appended rows fill the last block, then get
     // blocks of their own, and only small inserts go inside a block.
     const k = index === count ? groups.length - 1 : groupIndexOfRow(index)
@@ -1187,13 +1269,15 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       shiftGroups(k + Math.ceil(n / groupSize), n)
     } else {
       grown = n
+      const br = breakOf(g)
+      const own = tabsFor(g, lines).join(br)
       if (j === 0) {
         // A range that starts at offset 0 would grow over data inserted
         // there, so rows added at a group's start get their own text node.
-        g.el.insertBefore(doc.createTextNode(lines.join("\n") + "\n"), g.el.firstChild)
+        g.el.insertBefore(doc.createTextNode(own + br), g.el.firstChild)
       } else {
         const span = rowSpan(g, j)!
-        span.start.node.insertData(span.start.offset, "\n" + lines.join("\n"))
+        span.start.node.insertData(span.start.offset, br + own)
       }
       shiftGroups(k + 1, n)
       if (g.count + n > groupSize * 2 && hiddenAttribute === "hidden") oversized.add(g)
