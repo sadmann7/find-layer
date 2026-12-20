@@ -89,6 +89,79 @@ for (const [name, type] of engines) {
     page.on("pageerror", (e) => errors.push(e.message))
     context.after(() => browser.close())
 
+    if (name === "webkit") {
+      context.diagnostic("WebKit " + browser.version())
+      page.on("pageerror", (e) =>
+        context.diagnostic(page.url() + " " + e.message),
+      )
+      await open(page)
+      const metrics = await page.evaluate(() => {
+        const group = t.layer.element.querySelector(".fl-group:not(.fl-ruler)")!
+        const widths = (el: Element) => {
+          const [a, b, c, d, e] = Array.from(el.childNodes)
+          function rect(node: Node, start: number, end: number) {
+            const r = new Range()
+            r.setStart(node, start)
+            r.setEnd(node, end)
+            const { x, width } = r.getBoundingClientRect()
+            return [x, width]
+          }
+          const r = (n: Node) => (n as HTMLElement).getBoundingClientRect().x
+          const spacer = (n: Node) => [
+            r(n),
+            (n as HTMLElement).style.marginLeft,
+          ]
+          return [
+            rect(a, 0, 4),
+            spacer(b),
+            rect(c, 0, 1),
+            rect(c, 0, 6),
+            rect(c, 1, 6),
+            spacer(d),
+            rect(e, 0, 1),
+            rect(e, 1, 5),
+          ]
+        }
+        const original = widths(group)
+        const results = []
+        for (const display of ["inline", "inline-block"]) {
+          for (const size of ["0", "0px", "0.01px"]) {
+            const el = document.createElement("div")
+            el.style.cssText =
+              "white-space:pre;line-height:20px;tab-size:" + size
+            el.innerHTML = "ID-0<b></b>\tname0<b></b>\tnote 0 word0"
+            for (const n of el.children)
+              (n as HTMLElement).style.display = display
+            document.body.append(el)
+            const initial = widths(el)
+            const [x, y] = Array.from(el.children) as HTMLElement[]
+            x.style.marginLeft = 120 - Number(initial[0][1]) + "px"
+            y.style.marginLeft = 120 - Number(initial[4][1]) + "px"
+            const first = widths(el)
+            y.style.marginLeft = 120 - Number(initial[3][1]) + "px"
+            const second = widths(el)
+            x.style.marginLeft = 120 - Number(initial[1][0]) + "px"
+            y.style.marginLeft =
+              120 - Number(initial[5][0]) + Number(initial[1][0]) + "px"
+            results.push({
+              display,
+              size,
+              initial,
+              first,
+              second,
+              byPosition: widths(el),
+            })
+          }
+        }
+        return { original, results }
+      })
+      context.diagnostic("metrics " + JSON.stringify(metrics))
+      const shot = await page.screenshot({
+        clip: { x: 0, y: 0, width: 420, height: 100 },
+      })
+      context.diagnostic("grid " + shot.toString("base64"))
+    }
+
     await context.test(
       "a track past the native Find limit warns once per layer",
       async () => {
