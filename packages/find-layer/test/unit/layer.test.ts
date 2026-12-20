@@ -1479,14 +1479,18 @@ for (const [name, type] of engines) {
         await open(page, "?insecure")
         if (name === "firefox") {
           const out = await page.evaluate(async () => {
-            await new Promise<void>((r) => requestIdleCallback(() => r()))
+            const before = t.layer.stats().splitRows
+            for (let i = 0; i < 3; i++)
+              await new Promise<void>((r) => requestIdleCallback(() => r()))
             return {
               ua: "userAgentData" in navigator,
-              split: t.layer.stats().splitRows,
+              before,
+              after: t.layer.stats().splitRows,
             }
           })
           assert.equal(out.ua, false)
-          assert.ok(out.split < 50, JSON.stringify(out))
+          assert.ok(out.before < 50, JSON.stringify(out))
+          assert.equal(out.after, out.before, JSON.stringify(out))
         } else {
           await page.waitForFunction(
             () => t.layer.stats().splitRows === 50,
