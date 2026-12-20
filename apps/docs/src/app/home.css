@@ -313,9 +313,8 @@
   white-space: normal;
 }
 
-/* The layer's ruler is the first child, so odd children hold the replies. */
 .track > .message[data-reply],
-[data-example="Chat"] .fl-group:nth-child(odd) {
+[data-example="Chat"] .fl-group[data-reply] {
   inset-inline: calc(15% + var(--pad)) var(--pad);
 }
 
