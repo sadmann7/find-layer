@@ -35,6 +35,58 @@ export function makeBodies(isTall: boolean) {
   })
 }
 
+const scripts = {
+  bn: "আজ সকালে আমরা দাম নিয়ে কথা বলেছি এবং সবাই রাজি হয়েছে যে শুক্রবার বিকেলে এটি প্রকাশ করা হবে তাই একই প্রশ্ন আবার করতে হবে না",
+  ar: "تحدثنا هذا الصباح عن الأسعار واتفق الجميع على أن يتم النشر بعد ظهر يوم الجمعة حتى لا يسأل أحد السؤال نفسه مرتين في أسبوع واحد",
+  ja: "今朝は 価格に ついて 話し合い 全員が 金曜日の 午後に 公開する ことに 同意した ので 同じ 質問を 二度 する 必要は ありません",
+  mixed:
+    "the release تحدثنا هذا ships on الجمعة after pnpm build দাম নিয়ে and everyone agreed واتفق الجميع at 15:30 today",
+  paragraphs: words.join(" "),
+}
+
+export type Script = keyof typeof scripts
+
+export const scriptWords: Record<Script, string> = {
+  bn: "অনুসন্ধানশব্দ",
+  ar: "كلمةالبحث",
+  ja: "検索語句",
+  mixed: "mango بحث",
+  paragraphs: "mangotrio",
+}
+
+/** Plain messages in one script, some with line breaks, as `makeMessages` lays them out. */
+export function makeScriptMessages(n: number, script: Script) {
+  const random = randomFrom(17)
+  const list = scripts[script].split(" ")
+  const word = scriptWords[script]
+  const space = script === "ja" ? "" : " "
+  const say = (count: number) =>
+    Array.from(
+      { length: count },
+      () => list[Math.floor(random() * list.length)],
+    ).join(space)
+  const breaks = script === "paragraphs" ? ["\n\n", "\n", "\n\n\n"] : [space]
+  const bodies = Array.from({ length: BODIES }, (_, k) =>
+    [say(4 + random() * 30), say(3 + random() * 20), say(5)].join(
+      breaks[k % breaks.length],
+    ),
+  )
+  const matches = [0.305, 0.61, 0.9].map((part) => Math.floor(n * part) + 7)
+  const match = [say(22), `${say(6)}${space}${word}${space}${say(9)}`, say(8)]
+  const messages = Array.from({ length: n }, (_, i): Message => {
+    const isMine = i % 3 === 1
+    return {
+      id: String(i),
+      author: isMine ? "You" : "Sam",
+      isMine,
+      text: matches.includes(i)
+        ? match.join(breaks[0])
+        : bodies[i % bodies.length],
+    }
+  })
+  return { messages, matches }
+}
+
 /** Three messages hold the word, deep inside them when `isTall`. */
 export function makeMessages(n: number, word: string, isTall = false) {
   const bodies = makeBodies(isTall)

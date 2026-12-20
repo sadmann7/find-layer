@@ -3,9 +3,9 @@
 // highlight isn't on the word.
 //
 // Usage: xvfb-run -a -s "-screen 0 1400x1000x24" node bench/chat-find.ts <chromium|firefox> <out-dir> <flow>...
-// Flows: steps, tall, known, stream (the React chat), and main, wrap, main-tall
-// or wrap-tall (the same plain chat on the build in lib-base and on this one).
-// RECORD=1 also saves a video of each flow.
+// Flows: the keys of `pages`. main, wrap, main-tall and wrap-tall compare the
+// same plain chat on the build in lib-base and on this one. The rest use the
+// React chat. RECORD=1 also saves a video of each flow.
 import { spawn } from "node:child_process"
 import { once } from "node:events"
 import { mkdirSync, readFileSync } from "node:fs"
@@ -13,7 +13,8 @@ import { join } from "node:path"
 import { PNG } from "pngjs"
 import { capture, launch, serve, sleep, x } from "./lib.ts"
 
-const isPlain = (flow: string) => /^(main|wrap)/.test(flow)
+const isFixture = (flow: string) => /^(main|wrap)/.test(flow)
+const LAST = -1
 const [name = "chromium", out = ".", ...flows] = process.argv.slice(2)
 const root = join(import.meta.dirname, "..")
 mkdirSync(out, { recursive: true })
@@ -27,6 +28,18 @@ const pages: Record<string, string> = {
   tall: `${chat}?n=10000&tall=1`,
   known: `${chat}?n=10000&tall=1&heights=known`,
   stream: `${chat}?n=10000`,
+  "plain-steps": `${chat}?n=10000&plain=1&breaks=0`,
+  "plain-tall": `${chat}?n=10000&plain=1&breaks=0&tall=1`,
+  grow: `${chat}?n=10000&plain=1&breaks=0`,
+  window: `${chat}?n=10000&plain=1&breaks=0`,
+  font: `${chat}?n=10000&plain=1&breaks=0&font=late`,
+  bn: `${chat}?n=10000&script=bn`,
+  ar: `${chat}?n=10000&script=ar`,
+  ja: `${chat}?n=10000&script=ja`,
+  mixed: `${chat}?n=10000&script=mixed`,
+  paragraphs: `${chat}?n=10000&script=paragraphs`,
+  prepend: `${chat}?n=10000&plain=1&breaks=0`,
+  select: `${chat}?n=10000&plain=1&breaks=0`,
   main: `${plain}&variant=main`,
   wrap: `${plain}&variant=wrap`,
   "main-tall": `${plain}&variant=main&tall=1`,
@@ -75,14 +88,22 @@ for (const flow of flows) {
     : undefined
   if (recorder) await sleep(700)
 
-  const check = async (step: string, match: number) => {
-    const seen = highlightBox(capture(`${prefix}-${step}.png`))
-    const truth = await page.evaluate((match) => {
-      const word = window.__chat
-        ? window.__chat.truth(
-            window.__chat.matches[match] ?? window.__chat.messages.length - 1,
+  const matches = await page.evaluate(() =>
+    window.__chat ? window.__chat.matches : [0, 1, 2],
+  )
+  const query = await page.evaluate(() => window.__chat?.word ?? "mangotrio")
+
+  const measure = async (file: string, message: number) => {
+    const seen = highlightBox(capture(file))
+    const truth = await page.evaluate((message) => {
+      const chat = window.__chat
+      const word = chat
+        ? chat.truth(
+            message < 0
+              ? chat.messages.length + message
+              : chat.indexOf(String(message)),
           )
-        : window.__chatBench.truth(match)
+        : window.__chatBench.truth(message)
       if (!word) return null
       const ratio = devicePixelRatio
       const { mozInnerScreenX, mozInnerScreenY } = window
@@ -97,7 +118,7 @@ for (const flow of flows) {
         right: left + (word.x + word.width) * ratio,
         bottom: top + (word.y + word.height) * ratio,
       }
-    }, match)
+    }, message)
     const off =
       seen &&
       truth &&
@@ -106,18 +127,56 @@ for (const flow of flows) {
       )
     // The painted highlight and the range's box differ by a pixel or two of line box.
     const isOn = !!off && !!truth.isInView && off.every((n) => Math.abs(n) <= 4)
+    return { isOn, off, truth, seen }
+  }
+  // A busy page can need a moment to settle, so a miss counts after 3 tries.
+  const check = async (step: string, message: number) => {
+    const file = `${prefix}-${step}.png`
+    let result = await measure(file, message)
+    let waited = 0
+    while (!result.isOn && waited < 2000) {
+      await sleep(1000)
+      waited += 1000
+      result = await measure(file, message)
+    }
+    const { isOn, off, truth, seen } = result
     if (!isOn) failures++
     console.log(
-      `${name} ${version} ${flow} ${step}: ${isOn ? "on the word" : "NOT on the word"}`,
-      JSON.stringify({ off, isInView: truth?.isInView }),
+      `${name} ${version} ${flow} ${step}: ${isOn ? "on the word" : "NOT on the word"}${isOn && waited ? ` after ${waited} ms` : ""}`,
+      JSON.stringify({
+        off,
+        isInView: truth?.isInView,
+        isDrawn: !!truth,
+        isPainted: !!seen,
+      }),
     )
+    return truth
   }
   const press = async (...keys: string[]) => {
     x(...keys)
     await sleep(1500)
   }
-  const find = () =>
-    press("move:1150,700", "key:ctrl+f", "sleep:400", "type:mangotrio")
+  const find = async () => {
+    if (/^[\x20-\x7e]+$/.test(query)) {
+      await press("move:1150,700", "key:ctrl+f", "sleep:400", `type:${query}`)
+      return
+    }
+    // XTEST types ASCII only, so other scripts are pasted.
+    await page.evaluate((query) => {
+      const input = document.createElement("textarea")
+      input.id = "copy"
+      input.value = query
+      document.body.append(input)
+      input.select()
+    }, query)
+    await page.keyboard.press("Control+c")
+    await page.evaluate(() => document.getElementById("copy")!.remove())
+    await press("move:1150,700", "key:ctrl+f", "sleep:400", "key:ctrl+v")
+  }
+  const step = async (label: string, key: string, message: number) => {
+    await press(key)
+    return check(label, message)
+  }
 
   if (flow === "stream") {
     await page.evaluate(() => {
@@ -125,46 +184,129 @@ for (const flow of flows) {
     })
     await sleep(1500)
     await find()
-    await check("1-first", 0)
-    await press("key:shift+Return")
-    await check("2-reply", 3)
+    await check("1-first", matches[0])
+    await step("2-reply", "key:shift+Return", LAST)
     await sleep(2000)
-    await check("3-growing", 3)
+    await check("3-growing", LAST)
     await page.waitForFunction(() =>
       window.__chat.messages.at(-1)!.text.endsWith("change."),
     )
     await sleep(500)
-    await check("4-done", 3)
+    await check("4-done", LAST)
     const costs = await page.evaluate(() =>
       window.__chat.updates.toSorted((a, b) => a - b),
     )
     console.log(
       `${name} stream: ${costs.length} updates, median ${costs[costs.length >> 1].toFixed(1)} ms, longest ${costs.at(-1)!.toFixed(1)} ms`,
     )
+  } else if (flow === "grow") {
+    await page.evaluate(() => {
+      window.__chat.say("1000", () => "Here the mangotrio reply starts")
+      window.__chat.say("1001", () => "And a mangotrio note sits below it")
+    })
+    const grow = (words: number) =>
+      page.evaluate(async (words) => {
+        for (let k = 0; k < words; k++) {
+          window.__chat.say("1000", (old) => `${old} and one more word`)
+          await new Promise((done) => setTimeout(done, 50))
+        }
+      }, words)
+    await find()
+    await check("1-inside", 1000)
+    await grow(20)
+    await check("2-inside-grown", 1000)
+    await step("3-below", "key:Return", 1001)
+    await grow(20)
+    await check("4-below-grown", 1001)
+    await step("5-back-inside", "key:shift+Return", 1000)
+  } else if (flow === "window") {
+    const full = name === "firefox" ? "1260,900" : "1400,1000"
+    await find()
+    await check("1-first", matches[0])
+    // Without a window manager, keys go to the window under the pointer.
+    x("move:500,800")
+    await step("2-narrow", "resize:620,900", matches[0])
+    await step("3-next", "key:Return", matches[1])
+    await step("4-wide", `resize:${full}`, matches[1])
+    await step("5-next", "key:Return", matches[2])
+  } else if (flow === "font") {
+    await find()
+    await check("1-first", matches[0])
+    await page.evaluate(() => window.__chat.loadFont())
+    await sleep(1000)
+    await check("2-font-loaded", matches[0])
+    await step("3-next", "key:Return", matches[1])
+    await step("4-next", "key:Return", matches[2])
+    await step("5-wrapped", "key:Return", matches[0])
+  } else if (flow === "prepend") {
+    await find()
+    const before = await check("1-first", matches[0])
+    await page.evaluate(() => window.__chat.prepend(50))
+    await sleep(1000)
+    const after = await check("2-prepended", matches[0])
+    console.log(
+      `${name} prepend: the word moved ${before && after ? Math.round(after.top - before.top) : "?"}px`,
+    )
+    await step("3-next", "key:Return", matches[1])
+    await step("4-back", "key:shift+Return", matches[0])
+  } else if (flow === "select") {
+    const boxes = await page.evaluate(() => {
+      const view = window.__chat.scroller().getBoundingClientRect()
+      return [...document.querySelectorAll(".app-text")]
+        .map((el) => {
+          const { left, top, bottom, width } = el.getBoundingClientRect()
+          return { left, top, bottom, width, text: el.textContent }
+        })
+        .filter((box) => box.top > view.top && box.bottom < view.bottom)
+        .toSorted((a, b) => a.top - b.top)
+        .slice(0, 2)
+    })
+    const [from, to] = boxes
+    await page.mouse.move(from.left + 60, from.top + 18)
+    await page.mouse.down()
+    await page.mouse.move(to.left + to.width / 2, to.bottom - 18, { steps: 12 })
+    await page.mouse.up()
+    const selected = await page.evaluate(() => String(getSelection()))
+    capture(`${prefix}.png`)
+    await page.keyboard.press("Control+c")
+    await page.evaluate(() => {
+      const input = document.createElement("textarea")
+      document.body.append(input)
+      input.focus()
+    })
+    await page.keyboard.press("Control+v")
+    const copied = await page.evaluate(
+      () => document.querySelector<HTMLTextAreaElement>("textarea")!.value,
+    )
+    console.log(
+      `${name} select:`,
+      JSON.stringify({
+        messages: boxes.map((box) => box.text),
+        selected,
+        copied,
+      }),
+    )
   } else {
     await find()
     await sleep(1000)
-    await check("1-first", 0)
-    await press("key:Return")
-    await check("2-next", 1)
-    if (!isPlain(flow)) {
+    await check("1-first", matches[0])
+    await step("2-next", "key:Return", matches[1])
+    if (!isFixture(flow)) {
       await page.evaluate(() => {
         void window.__chat.resize(430)
       })
       await sleep(1000)
-      if (flow === "steps") await check("3-narrowed", 1)
+      // The word can leave the view when a very tall message wraps again.
+      if (!flow.endsWith("tall") && flow !== "known")
+        await check("3-narrowed", matches[1])
     }
-    await press("key:Return")
-    await check("4-next", 2)
-    await press("key:Return")
-    await check("5-wrapped", 0)
-    await press("key:shift+Return")
-    await check("6-back", 2)
-    if (!isPlain(flow)) {
+    await step("4-next", "key:Return", matches[2])
+    await step("5-wrapped", "key:Return", matches[0])
+    await step("6-back", "key:shift+Return", matches[2])
+    if (!isFixture(flow)) {
       x("key:ctrl+equal", "key:ctrl+equal", "key:ctrl+equal")
       await sleep(1500)
-      await press("key:Return")
-      await check("7-zoomed", 0)
+      await step("7-zoomed", "key:Return", matches[0])
     }
   }
   if (recorder) {

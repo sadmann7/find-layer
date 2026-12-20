@@ -1,19 +1,35 @@
 // The chat on a page of its own: ?n= messages, ?tall=1 for messages taller than
-// the window, ?heights=known to start from real heights, ?stream=1 to start a
-// reply at once.
+// the window, ?heights=known to start from real heights, ?plain=1 for text
+// without Markdown, ?breaks=0 to leave out its line breaks, ?script= for plain text in one script, ?font=late for a font
+// that loads later, ?stream=1 to start a reply at once.
 import type { TextLayer } from "find-layer"
 import { StrictMode, useCallback, useLayoutEffect, useState } from "react"
 import { createRoot } from "react-dom/client"
 import { flushSync } from "react-dom"
 import { Chat, MessageRow, type Message } from "./chat.tsx"
-import { makeMessages, reply } from "./chat-data.ts"
+import {
+  makeMessages,
+  makeScriptMessages,
+  reply,
+  scriptWords,
+  type Script,
+} from "./chat-data.ts"
 
 const params = new URLSearchParams(location.search)
 const n = Number(params.get("n") ?? 10000)
 const isTall = params.get("tall") === "1"
 const isKnown = params.get("heights") === "known"
-const word = "mango" + "trio"
-const initial = makeMessages(n, word, isTall)
+const script = params.get("script") as Script | null
+const isPlain = !!script || params.get("plain") === "1"
+const word = script ? scriptWords[script] : "mango" + "trio"
+const initial = script
+  ? makeScriptMessages(n, script)
+  : makeMessages(n, word, isTall)
+if (params.get("breaks") === "0")
+  for (const message of initial.messages)
+    message.text = message.text.replace(/\n+/g, " ")
+if (params.get("font") === "late")
+  document.documentElement.style.setProperty("--chat-font", "Late")
 const t0 = performance.now()
 
 let setMessages: (next: (old: Message[]) => Message[]) => void
@@ -56,6 +72,7 @@ function ChatPage() {
         <Chat
           messages={current}
           scrollElement={scrollElement}
+          isPlain={isPlain}
           estimateSize={isKnown ? estimateKnown : undefined}
           onReady={onReady}
           onReveal={(row) => reveals.push({ at: performance.now(), row })}
@@ -90,6 +107,7 @@ function probeSizes() {
           index={k}
           count={n}
           top={0}
+          isPlain={isPlain}
         />
       )),
     ),
@@ -124,6 +142,23 @@ function stream(every = 50) {
   })
 }
 
+function say(id: string, text: (old: string) => string) {
+  edit((old) =>
+    old.map((m) => (m.id === id ? { ...m, text: text(m.text) } : m)),
+  )
+}
+
+function prepend(count: number) {
+  const older = makeMessages(count, "older").messages
+  edit((old) => [...older.map((m) => ({ ...m, id: `older-${m.id}` })), ...old])
+}
+
+// A local font stands in for a web font, so the page needs no font file.
+async function loadFont() {
+  const font = new FontFace("Late", 'local("Liberation Mono")')
+  document.fonts.add(await font.load())
+}
+
 function rangeIn(root: Element, query: string, nth = 0) {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
   for (let node = walker.nextNode(); node; node = walker.nextNode())
@@ -151,6 +186,10 @@ const testPage = {
   frame,
   stream,
   edit,
+  say,
+  prepend,
+  loadFont,
+  indexOf: (id: string) => messages.findIndex((m) => m.id === id),
   get layer() {
     return layer!
   },

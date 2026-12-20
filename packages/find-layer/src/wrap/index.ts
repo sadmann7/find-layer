@@ -31,18 +31,17 @@ const SETTLE_MS = 500
 const HOLD_MS = 1000
 const STYLE_ID = "find-layer-wrap-styles"
 
-// The app's class can override everything inside :where(). Hidden rows stay on
-// one line because Chromium's first search otherwise wraps shrunken bubbles at
+// Rows inherit pointer-events from the block, so a class in any cascade layer
+// can turn them off. Hidden rows stay on one line because Chromium's first search otherwise wraps shrunken bubbles at
 // every letter, and out of absolute positioning because Firefox lays out
 // positioned rows again even in a hidden block.
 export const wrapCss = `
 .fl-layer{position:absolute;top:0;left:0;right:0;z-index:1;contain:strict;pointer-events:none}
-.fl-block{position:absolute;left:0;right:0;contain:layout}
+.fl-block{position:absolute;left:0;right:0;contain:layout;pointer-events:auto}
 .fl-block:focus{outline:none}
-.fl-block>.fl-row{position:absolute}
+.fl-block>.fl-row{position:absolute;left:0;right:0}
 .fl-block[hidden]>.fl-row{position:static}
 .fl-block[hidden] *,.fl-row[hidden],.fl-row[hidden] *{text-wrap:nowrap!important}
-:where(.fl-row){left:0;right:0;pointer-events:auto}
 `
 
 function warnHeight(index: number, app: number, own: number) {
@@ -408,23 +407,16 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     reportSizes(indexOf(row), [row])
   }
 
-  function onBeforeMatch(event: Event) {
-    const target = event.target as HTMLElement
-    const block = blockOf.get(target.closest(".fl-block")!)
-    if (!block) return
-    const row = rowElementOf(target) ?? selectedMatch(block)?.row
+  function startReveal(block: Block, row: HTMLElement | undefined) {
     revealed = { block, row }
     matchBlock = block
     held = new WeakSet([block])
     pinned = row
     anchor = undefined
     lastRevealAt = performance.now()
-    // WebKit scrolls before it reveals the match, so there the row is measured
-    // and centered afterwards.
-    if (!isWebKit) {
-      if (target === block.el) openBlock(block)
-      else openRow(row!)
-    }
+  }
+
+  function finishReveal({ block, row }: Reveal) {
     onReveal?.({
       row: row && indexOf(row),
       groupStart: block.first,
@@ -432,6 +424,21 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     })
     win.requestAnimationFrame(showMatch)
     scheduleSettle()
+  }
+
+  function onBeforeMatch(event: Event) {
+    const target = event.target as HTMLElement
+    const block = blockOf.get(target.closest(".fl-block")!)
+    if (!block) return
+    const row = rowElementOf(target) ?? selectedMatch(block)?.row
+    startReveal(block, row)
+    // WebKit scrolls before it reveals the match, so there a known row is
+    // measured and centered afterwards.
+    if (!isWebKit || !row) {
+      if (target === block.el) openBlock(block)
+      else openRow(row!)
+    }
+    finishReveal({ block, row })
   }
 
   // The browser has just centered the match. Runs before the virtualizer's own
@@ -529,8 +536,20 @@ export function wrapText(options: TextLayerOptions): TextLayer {
       for (const block of shown) held.add(block)
   }
 
+  // WebKit can select a match without revealing it when it found the match
+  // while the row was still in view.
   function onSelectionChange() {
-    if (revealed) showMatch()
+    if (revealed) return showMatch()
+    const range = selectedRange()
+    if (!range || range.collapsed) return
+    const row = rowElementOf(range.startContainer)
+    if (!row || rowElementOf(range.endContainer) !== row) return
+    const block = blockOf.get(row.parentElement!)!
+    if (shown.has(block) && !row.hasAttribute("hidden")) return
+    startReveal(block, row)
+    openRow(row)
+    finishReveal({ block, row })
+    showMatch()
   }
 
   function dropAnchor() {
@@ -713,8 +732,14 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     )
   }
 
-  function select(index: number, _cell: number, start: number, end: number) {
+  function select(index: number, cell: number, start: number, end: number) {
     if (index < 0 || index >= count) return undefined
+    const text = getText(index)
+    if (Array.isArray(text))
+      for (const { length } of text.slice(0, cell)) {
+        start += length + 1
+        end += length + 1
+      }
     const row = rowElement(index)
     pinned = row
     revealed = undefined
@@ -755,13 +780,16 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     selectRange(range)
   }
 
-  const observer = new ResizeObserver(() => {
-    if (layer.clientWidth !== width) {
-      width = layer.clientWidth
-      measured = new WeakSet()
-    }
-    sync()
-  })
+  const observer =
+    typeof ResizeObserver === "undefined"
+      ? undefined
+      : new ResizeObserver(() => {
+          if (layer.clientWidth !== width) {
+            width = layer.clientWidth
+            measured = new WeakSet()
+          }
+          sync()
+        })
   const scrollTarget: EventTarget = isWindow ? win : scrollElement
   const inputs = ["wheel", "pointerdown", "keydown", "touchstart"]
 
@@ -774,11 +802,11 @@ export function wrapText(options: TextLayerOptions): TextLayer {
   layer.addEventListener("beforematch", onBeforeMatch)
   doc.addEventListener("keydown", onFindKey, true)
   if (isWebKit) doc.addEventListener("selectionchange", onSelectionChange)
-  observer.observe(layer)
+  observer?.observe(layer)
   if (!isWindow) {
     // Virtua can mount the layer while WebKit is delivering this scroller's resize.
     const observe = () => {
-      if (!isDestroyed) observer.observe(scroller)
+      if (!isDestroyed) observer?.observe(scroller)
     }
     if (isWebKit) win.requestAnimationFrame(observe)
     else observe()
@@ -833,7 +861,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
       layer.removeEventListener("beforematch", onBeforeMatch)
       doc.removeEventListener("keydown", onFindKey, true)
       doc.removeEventListener("selectionchange", onSelectionChange)
-      observer.disconnect()
+      observer?.disconnect()
       layer.remove()
     },
   }

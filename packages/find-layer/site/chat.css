@@ -5,7 +5,8 @@
   color: #1b1b1f;
   background: #fafafa;
   font:
-    15px/1.5 system-ui,
+    15px/1.5 var(--chat-font, system-ui),
+    system-ui,
     -apple-system,
     "Segoe UI",
     sans-serif;
@@ -76,6 +77,12 @@
   box-sizing: border-box;
   padding: 8px 14px;
   overflow-wrap: break-word;
+}
+/* Each paragraph takes its direction from its own text. */
+.chat .message-text.plain {
+  white-space: pre-wrap;
+  text-align: start;
+  unicode-bidi: plaintext;
 }
 .chat .message-text > * {
   margin-block: 0 8px;

@@ -17,6 +17,8 @@ export interface Message {
 export interface ChatProps {
   messages: readonly Message[]
   scrollElement: HTMLElement
+  /** Draws messages as plain text with their line breaks, instead of Markdown. */
+  isPlain?: boolean
   /** A row's first guess, before it's drawn. */
   estimateSize?: (index: number) => number
   onReady?: (layer: TextLayer) => void
@@ -49,6 +51,7 @@ export function toNode(text: string) {
 export function Chat({
   messages,
   scrollElement,
+  isPlain = false,
   estimateSize = () => 90,
   onReady,
   onReveal,
@@ -66,9 +69,9 @@ export function Chat({
   const layer = useTanstackTextLayer(virtualizer, {
     containerRef,
     wrap: wrapText,
-    getText: (i) => toNode(messages[i].text),
+    getText: (i) => (isPlain ? messages[i].text : toNode(messages[i].text)),
     getRowClass: (i) =>
-      messages[i].isMine ? "bubble message-text mine" : "bubble message-text",
+      `bubble message-text${messages[i].isMine ? " mine" : ""}${isPlain ? " plain" : ""}`,
     getRowId: (i) => `text-${messages[i].id}`,
     onReveal: (detail) => onReveal?.(detail.row),
   })
@@ -86,6 +89,15 @@ export function Chat({
     if (layer && before !== messages) syncLayer(layer, before, messages)
   }, [layer, messages])
 
+  // Older messages added at the top would push the reader's place down.
+  const firstId = useRef(messages[0]?.id)
+  useLayoutEffect(() => {
+    const index = messages.findIndex(({ id }) => id === firstId.current)
+    firstId.current = messages[0]?.id
+    const added = virtualizer.measurementsCache[index]?.start ?? 0
+    if (index > 0) scrollElement.scrollTop += added
+  }, [messages, scrollElement, virtualizer])
+
   return (
     <div
       ref={containerRef}
@@ -99,6 +111,7 @@ export function Chat({
           index={item.index}
           count={messages.length}
           top={item.start}
+          isPlain={isPlain}
           onCopy={onCopy}
         />
       ))}
@@ -111,6 +124,7 @@ export interface MessageRowProps {
   index: number
   count: number
   top: number
+  isPlain?: boolean
   ref?: Ref<HTMLElement>
   onCopy?: (message: Message) => void
 }
@@ -120,6 +134,7 @@ export function MessageRow({
   index,
   count,
   top,
+  isPlain,
   ref,
   onCopy,
 }: MessageRowProps) {
@@ -136,10 +151,14 @@ export function MessageRow({
       <h3 id={`author-${message.id}`}>{message.author}</h3>
       <div aria-owns={`text-${message.id}`} />
       <div className={message.isMine ? "bubble mine" : "bubble"}>
-        <div
-          className="message-text app-text"
-          dangerouslySetInnerHTML={{ __html: toHtml(message.text) }}
-        />
+        {isPlain ? (
+          <div className="message-text app-text plain">{message.text}</div>
+        ) : (
+          <div
+            className="message-text app-text"
+            dangerouslySetInnerHTML={{ __html: toHtml(message.text) }}
+          />
+        )}
       </div>
       <button type="button" onClick={() => onCopy?.(message)}>
         Copy

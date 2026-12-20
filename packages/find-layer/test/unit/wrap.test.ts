@@ -436,7 +436,9 @@ for (const [name, type] of engines) {
         )
         await page.mouse.click(...(await at("link")))
         assert.equal(await page.evaluate(() => location.hash), "#there")
-        await page.addStyleTag({ content: ".text { pointer-events: none }" })
+        await page.addStyleTag({
+          content: "@layer app { .text { pointer-events: none } }",
+        })
         const target = await page.evaluate(
           ([x, y]) => document.elementFromPoint(x, y)!.className,
           await at("third"),
@@ -498,6 +500,113 @@ for (const [name, type] of engines) {
         await page.waitForTimeout(1600)
         assert.equal(warnings.length, 1, warnings.join("\n"))
         assert.match(warnings[0], /row 1 is \d+px tall in the list but \d+px/)
+      },
+    )
+
+    await t.test(
+      "WebKit path lays out a block revealed without a selection",
+      async () => {
+        await open(page, "?apple")
+        const out = await page.evaluate(async () => {
+          const list = w.makeList(
+            Array.from({ length: 400 }, (_, i) => `message ${i}.`),
+          )
+          const block = list.layer.element.children[2] as HTMLElement
+          w.reveal(block)
+          const tops = new Set(
+            Array.from(
+              block.children,
+              (row) => row.getBoundingClientRect().top,
+            ),
+          )
+          const start = block.getBoundingClientRect().top
+          const top = w.scroller.getBoundingClientRect().top
+          await new Promise((done) => setTimeout(done, 2000))
+          return {
+            tops: tops.size,
+            isBelow: start > top + 1000,
+            isHiddenLater: block.hasAttribute("hidden"),
+          }
+        })
+        assert.deepEqual(out, { tops: 100, isBelow: true, isHiddenLater: true })
+      },
+    )
+
+    await t.test(
+      "WebKit path reveals a match selected without an event",
+      async () => {
+        await open(page, "?apple")
+        const out = await page.evaluate(async () => {
+          const rows: (number | undefined)[] = []
+          const list = w.makeList(
+            Array.from({ length: 400 }, (_, i) => `message ${i}.`),
+            { onReveal: ({ row }) => rows.push(row) },
+          )
+          const range = w.rangeOn(list.layer.element, "message 250.")
+          w.select(range)
+          await w.frame()
+          await w.frame()
+          return { rows, isInView: w.isInView(range) }
+        })
+        assert.deepEqual(out, { rows: [250], isInView: true })
+      },
+    )
+
+    await t.test("select counts from the start of a cell", async () => {
+      await open(page)
+      const text = await page.evaluate(() => {
+        const cells = ["aaa bbb", "hello mango"]
+        const list = w.makeList([cells.join("\t")], {
+          getText: () => cells,
+        })
+        return list.layer.select(0, 1, 6, 11)!.toString()
+      })
+      assert.equal(text, "mango")
+    })
+
+    await t.test(
+      "the TanStack adapter only resizes rows it can address by index",
+      async () => {
+        await open(page)
+        const calls = await page.evaluate(async () => {
+          const url = "/dist/adapters/tanstack-virtual.js"
+          const { createTanstackTextLayer } = await import(url)
+          function countResizes(old: object, options: object) {
+            const container = document.createElement("div")
+            w.track.append(container)
+            let calls = 0
+            const { layer, destroy } = createTanstackTextLayer(
+              {
+                options: { count: 300 },
+                scrollElement: w.scroller,
+                measurementsCache: Array.from({ length: 300 }, (_, i) => ({
+                  start: i * 90,
+                  size: 90,
+                })),
+                getTotalSize: () => 27000,
+                scrollToIndex() {},
+                resizeItem: () => calls++,
+                ...old,
+              },
+              {
+                container,
+                wrap: w.wrapText,
+                getText: (i: number) => `message ${i}`,
+                ...options,
+              },
+            )
+            w.reveal(layer.element.children[2])
+            destroy()
+            container.remove()
+            return calls
+          }
+          return {
+            current: countResizes({}, {}),
+            fixed: countResizes({}, { rowHeight: 90 }),
+            old: countResizes({ measureElementCache: new Map() }, {}),
+          }
+        })
+        assert.deepEqual(calls, { current: 100, fixed: 0, old: 0 })
       },
     )
 
