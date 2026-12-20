@@ -526,7 +526,7 @@ for (const id of names) {
   try {
     await setup(id, entry)
     if (id === "deep") await sleep(4000)
-    const script = scripts[id]
+    const script = scripts[id].slice(0, +(process.env.SAFARI_STEPS ?? 99))
     for (let i = 0; i < script.length; i++) {
       const [actions, wait] = script[i]
       const delivery = actions.some((a) => a.endsWith("Return"))

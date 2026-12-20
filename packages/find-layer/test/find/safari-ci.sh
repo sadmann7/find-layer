@@ -24,20 +24,20 @@ fi
 SECONDS=0
 core=src/core/text-layer.ts
 cp "$core" bench/tmp/core.ts
-run() { echo "=== $1"; shift; node test/find/safari.ts "$@"; }
-rebuild() { git diff --stat "$core"; (cd ../.. && pnpm turbo build --filter=find-layer >/dev/null 2>&1) || echo "build failed"; }
-old() { perl -0pi -e 's/!cutAll && reaches\b/!cutAll && reaches && !isWebKit/' "$core"; rebuild; }
-new() { cp bench/tmp/core.ts "$core"; rebuild; }
-run "three cells, 10k" 10000 drawn,edges
-run "one cell, 10k" 10000 drawn,edges own cells=1
-run "branch heights, 10k" 10000 order,drawn,edges own heights=1
-old
-run "main layout heights, 10k" 10000 order,drawn,edges own heights=1
-run "main layout heights, 100k" 100000 drawn,edges own heights=1
-new
-run "branch heights, 100k" 100000 drawn,edges own heights=1
-run "branch shadow heights, 10k" 10000 edges shadow heights=1
-perl -pi -e 's/if \(!rowInView\(row\)\) scrollToRow\(row\)/if (!rowInView(row)) scrollToRow(row - (row % ROWS_PER_PARENT))/' "$core"
-rebuild
-run "wrong landing, 10k" 10000 drawn,edges own heights=1
+cp -R site/lib bench/tmp/lib-branch
+perl -0pi -e 's/!cutAll && reaches\b/!cutAll && reaches && !isWebKit/' "$core"
+git diff --stat "$core"
+(cd ../.. && pnpm turbo build --filter=find-layer >/dev/null 2>&1) || echo "build failed"
+cp -R site/lib bench/tmp/lib-main
+cmp bench/tmp/lib-main/app.js bench/tmp/lib-branch/app.js
+cp bench/tmp/core.ts "$core"
+export SAFARI_STEPS=2
+for i in 1 2 3 4 5 6 7 8; do
+  for layout in $([ $((i % 2)) = 1 ] && echo "branch main" || echo "main branch"); do
+    [ "$SECONDS" -gt 1260 ] && break 2
+    rm -rf site/lib && cp -R "bench/tmp/lib-$layout" site/lib
+    echo "=== $layout $i"
+    node test/find/safari.ts 10000 order,order own heights=1
+  done
+done
 echo "took ${SECONDS} s"
