@@ -306,10 +306,66 @@ for (const [name, type] of engines) {
       },
     )
 
+    await context.test(
+      "a hidden variable-height group can merge after an insertion",
+      async () => {
+        await open(page)
+        const result = await page.evaluate(() => {
+          const { layer, options, scroller } = t
+          layer.destroy()
+          const idle: IdleRequestCallback[] = []
+          window.requestIdleCallback = (fn) => idle.push(fn)
+          const list = window.lib.createTextLayer({
+            ...options,
+            count: 150,
+            getText: String,
+            getRowStart: (i) => i * 20,
+            getRowSize: () => 20,
+            maxSplitRows: 70,
+          })
+          scroller.scrollTop = 2200
+          list.sync()
+          list.insert(10)
+          for (const run of idle)
+            run({ timeRemaining: () => 50, didTimeout: false })
+          const first = list.element.querySelector(".fl-group:not(.fl-ruler)")!
+          return [first.childNodes.length, list.stats().splitRows]
+        })
+        assert.deepEqual(result, [1, 50])
+      },
+    )
+
+    if (name === "chromium") {
+      await context.test(
+        "idle splitting resumes on the surviving rows after a prefix removal",
+        async () => {
+          await open(page, "", { count: 100, groupSize: 100 })
+          const split = await page.evaluate(() => {
+            const { options, rows } = t
+            t.layer.destroy()
+            const idle: IdleRequestCallback[] = []
+            window.requestIdleCallback = (fn) => idle.push(fn)
+            const layer = window.lib.createTextLayer(options)
+            let steps = 10
+            idle.shift()!({
+              timeRemaining: () => (--steps > 0 ? 50 : 0),
+              didTimeout: false,
+            })
+            rows.splice(0, 50)
+            layer.remove(0, 50)
+            for (const run of idle)
+              run({ timeRemaining: () => 50, didTimeout: false })
+            return layer.stats().splitRows
+          })
+          assert.equal(split, 50)
+        },
+      )
+    }
+
     for (const variable of [false, true]) {
       for (const split of ["view", "all"] as const) {
         await context.test(
-          `random edits preserve rows and a live range (variable=${variable}, split=${split})`,
+          `random edits preserve rows, split counts and a live range (variable=${variable}, split=${split})`,
           async () => {
             await open(page, "", { variable, split, count: 300, groupSize: 10 })
             await page.evaluate(() => {
@@ -363,7 +419,31 @@ for (const [name, type] of engines) {
                     ".fl-group:not(.fl-ruler)",
                   )
                   let index = 0
+                  let splitRows = 0
                   for (const group of groups) {
+                    let row = 0
+                    let lastSplit = -1
+                    let struts = 0
+                    for (const node of group.childNodes) {
+                      if (node.nodeType === Node.TEXT_NODE) {
+                        row += node.textContent!.split("\n").length - 1
+                        continue
+                      }
+                      if ((node as Element).classList.contains("fl-st")) {
+                        if (
+                          struts++ !== row ||
+                          (node.nextSibling &&
+                            !node.nextSibling.textContent?.startsWith("\n"))
+                        )
+                          throw new Error(`misplaced strut at ${index + row}`)
+                      }
+                      if (row !== lastSplit) {
+                        lastSplit = row
+                        splitRows++
+                      }
+                    }
+                    if (struts && struts !== row + 1)
+                      throw new Error(`${struts} struts for ${row + 1} rows`)
                     for (const line of group.textContent.split("\n")) {
                       if (line !== rows[index]?.join("\t"))
                         throw new Error(
@@ -374,6 +454,9 @@ for (const [name, type] of engines) {
                   }
                   if (index !== rows.length || match.toString() !== "word150")
                     throw new Error(`${index} rows, match "${match}"`)
+                  const total = layer.stats().splitRows
+                  if (total !== splitRows)
+                    throw new Error(`${total} split rows, counted ${splitRows}`)
                 } catch (error) {
                   throw new Error(
                     `seed ${seed}, step ${step}, op ${op}, row ${i}: ${error}`,
@@ -1182,6 +1265,142 @@ for (const [name, type] of engines) {
             String(columns),
           )
         }
+      },
+    )
+
+    await context.test(
+      "a list refresh can change earlier heights and append at once",
+      async () => {
+        await open(page)
+        const out = await page.evaluate(async () => {
+          t.layer.destroy()
+          const root = "/dist/adapters"
+          const {
+            createReactWindowTextLayer,
+          }: typeof import("find-layer/react-window") = await import(
+            root + "/react-window.js"
+          )
+          const {
+            createTanstackTextLayer,
+          }: typeof import("find-layer/tanstack-virtual") = await import(
+            root + "/tanstack-virtual.js"
+          )
+          const { createVirtuaTextLayer }: typeof import("find-layer/virtua") =
+            await import(root + "/virtua.js")
+          const options = {
+            container: t.options.container,
+            scrollElement: t.scroller,
+            count: 300,
+            getText: String,
+          }
+          let height = 20
+          const size = (i: number) => (i === 0 ? height : 20)
+          const start = (i: number) => (i ? (i - 1) * 20 + height : 0)
+          const virtualizer = {
+            ...options,
+            options,
+            get measurementsCache() {
+              return items
+            },
+            getTotalSize: () => start(options.count),
+            getItemOffset: start,
+            getItemSize: size,
+            scrollToIndex() {},
+          }
+          const measurements = () =>
+            Array.from({ length: options.count }, (_, i) => ({
+              start: start(i),
+              size: size(i),
+            }))
+          let items = measurements()
+          const handles = [
+            createReactWindowTextLayer(
+              { element: t.scroller as HTMLDivElement, scrollToRow() {} },
+              { ...options, rowHeight: size },
+            ),
+            createTanstackTextLayer(virtualizer, options),
+            createVirtuaTextLayer(virtualizer, options),
+          ]
+          height = 120
+          options.count++
+          items = measurements()
+          for (const handle of handles) handle.refresh(options.count)
+          await t.frame()
+          return handles.map((handle) => {
+            const layer = handle.layer.element
+            const result = [
+              layer.querySelector<HTMLElement>(".fl-st")?.style.height,
+              (layer.children[2] as HTMLElement).style.top,
+            ]
+            handle.destroy()
+            return result
+          })
+        })
+        for (const result of out) assert.deepEqual(result, ["120px", "2100px"])
+      },
+    )
+
+    await context.test(
+      "a removal across split groups keeps the other rows counted",
+      async () => {
+        for (const variable of [false, true]) {
+          await open(page, "", { variable, split: "all", count: 250 })
+          const out = await page.evaluate(() => {
+            const range = t.rangeOn("word180")
+            t.rows.splice(65, 110)
+            t.layer.remove(65, 110)
+            return {
+              rows: t.layer.stats().splitRows,
+              row: t.layer.rowOf(range.startContainer, range.startOffset),
+              text: range.toString(),
+            }
+          })
+          assert.deepEqual(out, { rows: 140, row: 70, text: "word180" })
+        }
+      },
+    )
+
+    await context.test(
+      "resizing the tail leaves earlier groups in place",
+      async () => {
+        await open(page, "", { variable: true })
+        const out = await page.evaluate(() => {
+          const reads: number[] = []
+          t.options.getRowSize = (i) => {
+            reads.push(i)
+            return 20
+          }
+          t.rows.push(["last"])
+          t.layer.setCount(t.rows.length)
+          const append = Math.min(...reads)
+          reads.length = 0
+          t.rows.splice(1920, 65)
+          t.layer.remove(1920, 65)
+          const remove = Math.min(...reads)
+          reads.length = 0
+          t.rows.splice(1919, 0, ["new"])
+          t.layer.insert(1919)
+          const insert = Math.min(...reads)
+          const groups = t.layer.element.querySelectorAll<HTMLElement>(
+            ".fl-group:not(.fl-ruler)",
+          )
+          return {
+            append,
+            remove,
+            insert,
+            tail: Array.from(groups)
+              .slice(-3)
+              .map((g) => [g.style.top, g.style.height]),
+          }
+        })
+        assert.ok(out.append >= 1950, JSON.stringify(out))
+        assert.ok(out.remove >= 1900, JSON.stringify(out))
+        assert.ok(out.insert >= 1900, JSON.stringify(out))
+        assert.deepEqual(out.tail, [
+          ["38000px", "420px"],
+          ["38420px", "300px"],
+          ["38720px", "20px"],
+        ])
       },
     )
 

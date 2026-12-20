@@ -925,7 +925,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
         const before = cell.node.previousSibling
         if (cell.start === 1 && isElement(before, SPACER)) {
           before.remove()
-          if (fixed && c === 1) {
+          if (!g.hasStruts && c === 1) {
             g.splitRows--
             splitTotal--
           }
@@ -998,7 +998,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     if (!groups.length) {
       count += n
       build()
-      afterResize()
+      sync()
       return
     }
     const lines: string[] = []
@@ -1036,12 +1036,20 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       else g.splitFrom = 0
     }
     count += n
-    afterResize()
+    afterResize(k)
   }
 
   function dropStruts(g: Group) {
-    for (const strut of Array.from(g.el.children)) if (strut.classList.contains(STRUT)) strut.remove()
+    splitTotal -= g.splitRows
+    g.splitRows = 0
+    for (const child of Array.from(g.el.children)) {
+      if (child.classList.contains(STRUT)) child.remove()
+      else if ((child as Spacer)._cell === 1) g.splitRows++
+    }
+    splitTotal += g.splitRows
     g.hasStruts = false
+    // Hidden fragments need struts to stay eligible for lazy merging.
+    if (merge === "lazy" && !shown.has(g) && !oversized.has(g)) splitRows(g, 0, -1, [])
   }
 
   function remove(index: number, n = 1) {
@@ -1049,12 +1057,14 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     n = Math.min(n, count - index)
     if (n <= 0) return
     let left = n
-    let k = groupIndexOfRow(index)
+    const first = groupIndexOfRow(index)
+    let k = first
+    let a = index - groups[k].first
     while (left > 0 && k < groups.length) {
       const g = groups[k]
-      const a = index - g.first
       const b = Math.min(g.count, a + left)
       const removed = b - a
+      splitTotal -= g.splitRows
       if (a === 0 && b === g.count) {
         g.el.remove()
         shown.delete(g)
@@ -1082,29 +1092,28 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
         }
         range.deleteContents()
         if (!g.el.firstChild || isElement(g.el.firstChild, STRUT)) g.el.prepend("")
+        if (a === 0) g.first = index
         g.count -= removed
+        if (g.splitFrom > a) g.splitFrom = Math.max(a, g.splitFrom - removed)
+        if (g.hasStruts) {
+          g.splitRows = g.count
+        } else if (g.splitRows) {
+          g.splitRows = 0
+          for (const spacer of spacersIn(g.el)) if (spacer._cell === 1) g.splitRows++
+        }
+        splitTotal += g.splitRows
         k++
       }
-      shiftGroups(k, -removed)
       left -= removed
+      a = 0
     }
+    shiftGroups(k, -n)
     count -= n
-    splitTotal = 0
-    for (const g of groups) {
-      let rows = 0
-      if (fixed) {
-        for (const spacer of spacersIn(g.el)) if (spacer._cell === 1) rows++
-      } else if (g.splitRows) {
-        rows = g.count
-      }
-      g.splitRows = rows
-      splitTotal += rows
-    }
-    afterResize()
+    afterResize(first)
   }
 
-  function afterResize() {
-    for (const g of groups) placeGroup(g)
+  function afterResize(from: number) {
+    for (let k = from; k < groups.length; k++) placeGroup(groups[k])
     layer.style.height = totalSize() + "px"
     sync()
   }
