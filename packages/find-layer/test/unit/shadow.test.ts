@@ -162,7 +162,9 @@ for (const [, engine] of engines) {
           scroller.scrollTop = 0
           layer.sync()
           const kept =
-            !target.parentElement?.hasAttribute("hidden") && target.isConnected
+            target.isConnected &&
+            getComputedStyle(target.parentElement!).contentVisibility ===
+              "visible"
           await search.search("value")
           const match = await search.next()
           const group = layer.element.lastElementChild!

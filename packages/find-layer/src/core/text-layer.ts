@@ -354,18 +354,35 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
 
   function hideGroup(g: Group) {
     g.el.setAttribute(hiddenAttribute, hiddenValue)
+    drawHidden(g, false)
     if (nestGroups) hideParent(g.el.parentElement!)
     g.holdsFind = false
     shown.delete(g)
     if (pendingMatch === g) pendingMatch = undefined
   }
 
+  // CSS resets often give every [hidden] element display: none.
+  function drawHidden(g: Group, isDrawn: boolean) {
+    g.el.style.contentVisibility = isDrawn ? "visible" : ""
+    g.el.style.setProperty("display", isDrawn ? "block" : "", isDrawn ? "important" : "")
+  }
+
+  // Blink skips beforematch in a block without the attribute, and cutting a
+  // row after find lands in it drops the highlight. A block that still has
+  // uncut rows is drawn with the attribute on, so find reveals it first.
   function showGroup(g: Group) {
     if (nestGroups && !shown.has(g)) {
       measureGroup(g)
       for (let parent = g.el.parentElement!; parent !== layer; parent = parent.parentElement!) parent.removeAttribute("hidden")
     }
-    if (g.el.hasAttribute(hiddenAttribute)) g.el.removeAttribute(hiddenAttribute)
+    // A nested group is one row and its text is never cut.
+    if (completeShown && !nestGroups && needsSplit(g)) {
+      drawHidden(g, true)
+      if (!g.el.hasAttribute("hidden")) g.el.setAttribute("hidden", "until-found")
+    } else {
+      drawHidden(g, false)
+      if (g.el.hasAttribute(hiddenAttribute)) g.el.removeAttribute(hiddenAttribute)
+    }
     shown.add(g)
   }
 
@@ -721,9 +738,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
 
   // Chrome attaches its find highlights to text nodes and drops the ones in
   // the part splitText() moves to a new node; it re-adds only the current
-  // match's, and only right after beforematch. A row cut after Chrome moved
-  // its match there shows no highlight, so shown groups are cut whole in idle
-  // time, before find can step into rows outside the view.
+  // match's, and only right after beforematch. Cutting shown groups whole in
+  // idle time leaves less to cut when find lands in them.
   function scheduleComplete() {
     if (completeQueued || !incomplete.size || destroyed) return
     completeQueued = true
@@ -743,7 +759,10 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
           g.splitFrom += 5
           if (deadline && deadline.timeRemaining() < 3) break
         }
-        if (g.splitFrom >= g.count) incomplete.delete(g)
+        if (g.splitFrom >= g.count) {
+          incomplete.delete(g)
+          showGroup(g)
+        }
         if (deadline && deadline.timeRemaining() < 3) break
       }
       measureSpacers(spacers)
@@ -860,6 +879,9 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     const t = now()
     const spacers: Spacer[] = []
     const inWindow = new Set<Group>()
+    // Setting the attribute on a focused block would blur it.
+    const focused = (layer.getRootNode() as Document | ShadowRoot).activeElement
+    if (completeShown) for (const g of shown) if (g.el === focused) splitAll(g, spacers)
     for (let k = ga; k <= gb; k++) {
       const g = groups[k]
       inWindow.add(g)
@@ -874,8 +896,13 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       hideGroup(g)
       if (merge === "eager") mergeGroup(g)
     }
+    if (completeShown) {
+      for (const g of shown) {
+        if (needsSplit(g)) incomplete.add(g)
+        showGroup(g)
+      }
+    }
     measureSpacers(spacers)
-    if (completeShown) for (let k = ga; k <= gb; k++) if (needsSplit(groups[k])) incomplete.add(groups[k])
     for (const g of oversized) if (canRebuild(g)) rebuildGroup(g)
     scheduleComplete()
     scheduleMerge()
@@ -974,6 +1001,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     if (completeShown) findGroups = new WeakSet([g])
     lastRevealAt = now()
     pinned = g
+    const wasShown = shown.has(g)
     shown.add(g)
     g.lastShown = lastRevealAt
     const row = selectedMatch(g)
@@ -999,7 +1027,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       splitAll(g, spacers)
     }
     measureSpacers(spacers)
-    onReveal?.({ row, groupStart: g.first, groupCount: g.count })
+    if (!wasShown) onReveal?.({ row, groupStart: g.first, groupCount: g.count })
     win.requestAnimationFrame(() => scrollToMatch(g))
   }
 
