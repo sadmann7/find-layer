@@ -890,12 +890,29 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     return top >= view.top && top + rowSize(i) <= view.top + view.height
   }
 
+  function scrollBy(delta: number) {
+    if (isWindow) win.scrollBy(0, delta)
+    else (scrollElement as HTMLElement).scrollTop += delta
+  }
+
   function scrollToRow(i: number) {
     if (options.scrollToRow) return options.scrollToRow(i)
     const view = viewport()
-    const delta = rowStart(i) - (view.height - rowSize(i)) / 2 - view.top
-    if (isWindow) win.scrollBy(0, delta)
-    else (scrollElement as HTMLElement).scrollTop += delta
+    scrollBy(rowStart(i) - (view.height - rowSize(i)) / 2 - view.top)
+  }
+
+  // Centering a row taller than the view can push its match out of view.
+  function showMatchInTallRow() {
+    const sel = doc.getSelection()!
+    const { startContainer, startOffset, endContainer, endOffset } = shadowSelection(sel) ?? sel.getRangeAt(0)
+    const range = doc.createRange()
+    range.setStart(startContainer, startOffset)
+    range.setEnd(endContainer, endOffset)
+    const box = range.getBoundingClientRect()
+    const el = scrollElement as HTMLElement
+    const top = isWindow ? 0 : el.getBoundingClientRect().top + el.clientTop
+    const { height } = viewport()
+    if (box.top < top || box.bottom > top + height) scrollBy((box.top + box.bottom - height) / 2 - top)
   }
 
   function selectedMatch(g: Group): number | undefined {
@@ -910,7 +927,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     const row = selectedMatch(g)
     if (row === undefined) return
     pendingMatch = undefined
-    if (!rowInView(row)) scrollToRow(row)
+    if (rowSize(row) > viewport().height) showMatchInTallRow()
+    else if (!rowInView(row)) scrollToRow(row)
   }
 
   function onSelectionChange() {
