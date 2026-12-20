@@ -320,8 +320,7 @@ const columns =
     : "130px 96px minmax(0, 1fr)"
 // cells=1 puts each row in one cell, so the layer makes no cuts at all.
 // heights=1 also gives rows their own heights, so hidden rows share parents as in a chat.
-const VARIED =
-  (LIST === "own" || LIST === "shadow") && params.get("heights") === "1"
+const VARIED = LIST === "own" && params.get("heights") === "1"
 const ONE_CELL = VARIED || params.get("cells") === "1"
 const getText: (i: number) => string | string[] = ONE_CELL
   ? (i) => `${rows[i].id}  ${rows[i].customer}  ${rows[i].note}`

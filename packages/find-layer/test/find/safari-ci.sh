@@ -22,22 +22,9 @@ else
 fi
 
 SECONDS=0
-core=src/core/text-layer.ts
-cp "$core" bench/tmp/core.ts
-cp -R site/lib bench/tmp/lib-branch
-perl -0pi -e 's/!cutAll && reaches\b/!cutAll && reaches && !isWebKit/' "$core"
-git diff --stat "$core"
-(cd ../.. && pnpm turbo build --filter=find-layer >/dev/null 2>&1) || echo "build failed"
-cp -R site/lib bench/tmp/lib-main
-cmp bench/tmp/lib-main/app.js bench/tmp/lib-branch/app.js
-cp bench/tmp/core.ts "$core"
-export SAFARI_STEPS=2
-for i in 1 2 3 4 5 6 7 8; do
-  for layout in $([ $((i % 2)) = 1 ] && echo "branch main" || echo "main branch"); do
-    [ "$SECONDS" -gt 1260 ] && break 2
-    rm -rf site/lib && cp -R "bench/tmp/lib-$layout" site/lib
-    echo "=== $layout $i"
-    node test/find/safari.ts 10000 order,order own heights=1
-  done
-done
-echo "took ${SECONDS} s"
+node test/find/safari.ts "${ROWS:-100000}" "${SCENARIOS:-order,drawn,edges,deep,handoff}"
+status=$?
+# Rows of different heights, so hidden rows share parents as in a long chat.
+node test/find/safari.ts "${CHAT_ROWS:-10000}" "${CHAT_SCENARIOS:-order,drawn,edges,mutate,scrollaway,deep,handoff}" own heights=1 || status=1
+echo "scenarios took ${SECONDS} s"
+exit "$status"
