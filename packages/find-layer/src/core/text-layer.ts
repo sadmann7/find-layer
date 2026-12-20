@@ -515,6 +515,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       if (cut.tab) {
         const spacer = doc.createElement("b") as unknown as Spacer
         spacer.className = SPACER
+        if (isWebKit) spacer.style.display = "inline-block"
         spacer._cell = cut.cell
         spacer._width = 0
         g.el.insertBefore(spacer, tail)
@@ -562,6 +563,12 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     for (const spacer of spacers) {
       const prev = spacer.previousSibling
       if (!prev || prev.nodeType !== 3) continue
+      if (isWebKit) {
+        // A range starting after a tab can miss part of WebKit's inline advance.
+        const start = spacer._cell === 1 ? spacer.parentElement! : spacer.previousElementSibling!
+        spacer._width = spacer.getBoundingClientRect().left - start.getBoundingClientRect().left - (parseFloat(spacer.style.marginLeft) || 0)
+        continue
+      }
       const text = prev as Text
       const data = text.data
       const nl = data.lastIndexOf("\n")

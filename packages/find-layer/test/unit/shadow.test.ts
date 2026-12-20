@@ -166,10 +166,10 @@ for (const [name, engine] of engines) {
                 range && layer.rowOf(range.startContainer, range.startOffset),
             }
           }
-          const initial = name === "webkit" ? readSelection() : null
+          const initial = readSelection()
           await search.search("value")
           const match = await search.next()
-          const next = name === "webkit" ? readSelection() : null
+          const next = readSelection()
           const group = layer.element.lastElementChild!
           group.dispatchEvent(new Event("beforematch", { bubbles: true }))
           layer.element.dispatchEvent(
@@ -187,7 +187,7 @@ for (const [name, engine] of engines) {
           return {
             initial,
             next,
-            final: name === "webkit" ? readSelection() : null,
+            final: readSelection(),
             hints,
             focused,
             match: match!.row,

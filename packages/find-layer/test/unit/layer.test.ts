@@ -4,7 +4,7 @@
 import { test, before, after } from "node:test"
 import assert from "node:assert/strict"
 import path from "node:path"
-import { engines, knownIssue } from "./engines.ts"
+import { engines } from "./engines.ts"
 import type { Page } from "playwright"
 import type { TextLayerOptions } from "find-layer"
 import { serve } from "../../bench/lib.ts"
@@ -76,11 +76,6 @@ async function open(
 
 for (const [name, type] of engines) {
   test(name, async (context) => {
-    const columnsOff = knownIssue(
-      name,
-      "webkit",
-      "WebKit places the second and third cells at 119 and 246 px instead of 120 and 240",
-    )
     const browser = await type.launch()
     const page = await browser.newPage({
       viewport: { width: 800, height: 600 },
@@ -88,78 +83,16 @@ for (const [name, type] of engines) {
     const errors: string[] = []
     page.on("pageerror", (e) => errors.push(e.message))
     context.after(() => browser.close())
-
     if (name === "webkit") {
-      context.diagnostic("WebKit " + browser.version())
-      page.on("pageerror", (e) =>
-        context.diagnostic(page.url() + " " + e.message),
-      )
       await open(page)
-      const metrics = await page.evaluate(() => {
-        const group = t.layer.element.querySelector(".fl-group:not(.fl-ruler)")!
-        const widths = (el: Element) => {
-          const [a, b, c, d, e] = Array.from(el.childNodes)
-          function rect(node: Node, start: number, end: number) {
-            const r = new Range()
-            r.setStart(node, start)
-            r.setEnd(node, end)
-            const { x, width } = r.getBoundingClientRect()
-            return [x, width]
-          }
-          const r = (n: Node) => (n as HTMLElement).getBoundingClientRect().x
-          const spacer = (n: Node) => [
-            r(n),
-            (n as HTMLElement).style.marginLeft,
-          ]
-          return [
-            rect(a, 0, 4),
-            spacer(b),
-            rect(c, 0, 1),
-            rect(c, 0, 6),
-            rect(c, 1, 6),
-            spacer(d),
-            rect(e, 0, 1),
-            rect(e, 1, 5),
-          ]
-        }
-        const original = widths(group)
-        const results = []
-        for (const display of ["inline", "inline-block"]) {
-          for (const size of ["0", "0px", "0.01px"]) {
-            const el = document.createElement("div")
-            el.style.cssText =
-              "white-space:pre;line-height:20px;tab-size:" + size
-            el.innerHTML = "ID-0<b></b>\tname0<b></b>\tnote 0 word0"
-            for (const n of el.children)
-              (n as HTMLElement).style.display = display
-            document.body.append(el)
-            const initial = widths(el)
-            const [x, y] = Array.from(el.children) as HTMLElement[]
-            x.style.marginLeft = 120 - Number(initial[0][1]) + "px"
-            y.style.marginLeft = 120 - Number(initial[4][1]) + "px"
-            const first = widths(el)
-            y.style.marginLeft = 120 - Number(initial[3][1]) + "px"
-            const second = widths(el)
-            x.style.marginLeft = 120 - Number(initial[1][0]) + "px"
-            y.style.marginLeft =
-              120 - Number(initial[5][0]) + Number(initial[1][0]) + "px"
-            results.push({
-              display,
-              size,
-              initial,
-              first,
-              second,
-              byPosition: widths(el),
-            })
-          }
-        }
-        return { original, results }
-      })
-      context.diagnostic("metrics " + JSON.stringify(metrics))
+      context.diagnostic("WebKit " + browser.version())
       const shot = await page.screenshot({
         clip: { x: 0, y: 0, width: 420, height: 100 },
       })
       context.diagnostic("grid " + shot.toString("base64"))
+      page.on("pageerror", (e) =>
+        context.diagnostic(page.url() + " " + e.message),
+      )
     }
 
     await context.test(
@@ -578,7 +511,6 @@ for (const [name, type] of engines) {
 
     await context.test(
       "a hidden row can regain its column spacers",
-      columnsOff,
       async () => {
         await open(page, "?apple", { merge: "never" })
         const left = await page.evaluate(() => {
@@ -718,28 +650,24 @@ for (const [name, type] of engines) {
       },
     )
 
-    await context.test(
-      "cells line up with their columns",
-      columnsOff,
-      async () => {
-        await open(page)
-        const lefts = await page.evaluate(async () => {
-          t.scroller.scrollTop = 300 * 20
-          await t.frame()
-          const base = t.layer.element.getBoundingClientRect().left
-          const out = []
-          for (const row of [300, 301, 305]) {
-            for (const word of [`ID-${row}`, `name${row % 7}`, `note ${row}`]) {
-              const r = t.rangeOn(word.replace(" ", "\\s"))
-              out.push(Math.round(r.getBoundingClientRect().left - base))
-            }
+    await context.test("cells line up with their columns", async () => {
+      await open(page)
+      const lefts = await page.evaluate(async () => {
+        t.scroller.scrollTop = 300 * 20
+        await t.frame()
+        const base = t.layer.element.getBoundingClientRect().left
+        const out = []
+        for (const row of [300, 301, 305]) {
+          for (const word of [`ID-${row}`, `name${row % 7}`, `note ${row}`]) {
+            const r = t.rangeOn(word.replace(" ", "\\s"))
+            out.push(Math.round(r.getBoundingClientRect().left - base))
           }
-          return out
-        })
-        for (let i = 0; i < lefts.length; i += 3)
-          assert.deepEqual(lefts.slice(i, i + 3), [0, 120, 240])
-      },
-    )
+        }
+        return out
+      })
+      for (let i = 0; i < lefts.length; i += 3)
+        assert.deepEqual(lefts.slice(i, i + 3), [0, 120, 240])
+    })
 
     await context.test(
       "update replaces only the changed text and keeps a range elsewhere in the row",
@@ -1025,7 +953,7 @@ for (const [name, type] of engines) {
           text: "word1234",
           backwards: true,
         })
-        await check.test("measures the note's column", columnsOff, () =>
+        await check.test("measures the note's column", () =>
           assert.equal(left, 240),
         )
       },
@@ -1213,7 +1141,6 @@ for (const [name, type] of engines) {
 
     await context.test(
       "split all: cells line up, and scrolling changes no text",
-      columnsOff,
       async () => {
         await page.goto("about:blank")
         await open(page, "", { split: "all" })
@@ -1249,29 +1176,24 @@ for (const [name, type] of engines) {
       },
     )
 
-    await context.test(
-      "split all: edits and inserts are cut too",
-      columnsOff,
-      async () => {
-        await page.goto("about:blank")
-        await open(page, "", { split: "all" })
-        const out = await page.evaluate(async () => {
-          t.rows.splice(305, 0, ["NEW-1", "fresh", "inserted row"])
-          t.layer.insert(305, 1)
-          t.scroller.scrollTop = 300 * 20
-          await t.frame()
-          const base = t.layer.element.getBoundingClientRect().left
-          return ["NEW-1", "fresh", "inserted\\srow"].map((w) =>
-            Math.round(t.rangeOn(w).getBoundingClientRect().left - base),
-          )
-        })
-        assert.deepEqual(out, [0, 120, 240])
-      },
-    )
+    await context.test("split all: edits and inserts are cut too", async () => {
+      await page.goto("about:blank")
+      await open(page, "", { split: "all" })
+      const out = await page.evaluate(async () => {
+        t.rows.splice(305, 0, ["NEW-1", "fresh", "inserted row"])
+        t.layer.insert(305, 1)
+        t.scroller.scrollTop = 300 * 20
+        await t.frame()
+        const base = t.layer.element.getBoundingClientRect().left
+        return ["NEW-1", "fresh", "inserted\\srow"].map((w) =>
+          Math.round(t.rangeOn(w).getBoundingClientRect().left - base),
+        )
+      })
+      assert.deepEqual(out, [0, 120, 240])
+    })
 
     await context.test(
       "columns line up when rows arrive after an empty start",
-      columnsOff,
       async () => {
         for (const columns of [[0, 120, 240], "120px 120px 1fr"]) {
           await page.goto("about:blank")
@@ -1297,7 +1219,6 @@ for (const [name, type] of engines) {
 
     await context.test(
       "searchable leaves cells out and keeps the rest in their columns",
-      columnsOff,
       async () => {
         for (const columns of [[0, 120, 240], "120px 120px 1fr"]) {
           await page.goto("about:blank")
@@ -1647,13 +1568,6 @@ for (const [name, type] of engines) {
       },
     )
 
-    await context.test("no page errors", () =>
-      assert.deepEqual(
-        name === "webkit"
-          ? errors.filter((e) => !e.startsWith("ResizeObserver loop"))
-          : errors,
-        [],
-      ),
-    )
+    await context.test("no page errors", () => assert.deepEqual(errors, []))
   })
 }
