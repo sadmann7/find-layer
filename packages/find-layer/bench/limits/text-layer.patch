@@ -41,7 +41,18 @@
    destroy(): void
  }
  
-@@ -137,8 +164,10 @@
+@@ -119,6 +146,10 @@
+   holdsFind: boolean
+   lastShown: number
+   measured: boolean
++  /** The rows that start on a line of their own, when rows have no line breaks. */
++  brokenFrom: number
++  brokenTo: number
++  head?: HTMLElement
+ }
+ 
+ interface Spacer extends HTMLElement {
+@@ -137,8 +168,10 @@
    end: number
  }
  
@@ -54,7 +65,7 @@
  const SPACER = "fl-sp"
  const STRUT = "fl-st"
  const STYLE_ID = "find-layer-styles"
-@@ -153,6 +182,9 @@
+@@ -153,6 +186,9 @@
  export const textLayerCss = `
  .fl-layer{position:absolute;top:0;left:0;right:0;z-index:1;contain:strict;pointer-events:none}
  .fl-group{position:absolute;left:0;right:0;contain:size layout paint;white-space:pre;tab-size:0;-moz-tab-size:0}
@@ -64,7 +75,7 @@
  .fl-sp{display:inline}
  .fl-st{display:inline-block;width:0;vertical-align:middle}
  .fl-ruler{display:grid!important;visibility:hidden;height:0;top:0}
-@@ -190,20 +222,10 @@
+@@ -190,20 +226,10 @@
  }
  
  function cleanCell(text: string): string {
@@ -86,7 +97,7 @@
  
  const isElement = (node: Node | null, className: string): node is HTMLElement =>
    !!node && node.nodeType === 1 && (node as Element).classList.contains(className)
-@@ -225,7 +247,7 @@
+@@ -225,7 +251,7 @@
      const data = texts[ti].data
      for (let i = Math.min(offset, data.length) - 1; i >= 0; i--) {
        const c = data.charCodeAt(i)
@@ -95,7 +106,7 @@
          range.setStart(texts[ti], i)
          range.setEnd(texts[ti], i + 1)
          return
-@@ -244,6 +266,14 @@
+@@ -244,6 +270,14 @@
    return [p, s]
  }
  
@@ -110,7 +121,7 @@
  export function createTextLayer(options: TextLayerOptions): TextLayer {
    const {
      container,
-@@ -277,6 +307,7 @@
+@@ -277,6 +311,7 @@
    const shown = new Set<Group>()
    let splitTotal = 0
    let pinned: Group | undefined
@@ -118,12 +129,13 @@
    let pendingMatch: Group | undefined
    let findGroups = new WeakSet<Group>()
    let lastRevealAt = -Infinity
-@@ -290,8 +321,29 @@
+@@ -290,8 +325,32 @@
    // has ::search-text, and unlike navigator.userAgentData it's also there on
    // plain-http pages.
    const completeShown = !isWebKit && reaches && !!win.CSS?.supports?.("selector(::search-text)")
 +  // The find bar suite has no option for this, so it sets a global.
 +  const cheap = options.cheap ?? (globalThis as { findLayerCheap?: TextLayerOptions["cheap"] }).findLayerCheap
++  const fixedRows = options.getRowStart === undefined
 +  const separators = completeShown && cheap === "separators"
 +  const collapse = completeShown && cheap === "collapse"
 +  // Find can't type these, treats them as text that differs from a space, and
@@ -134,6 +146,8 @@
 +  const CELL = cellSeparators ? "\v" : "\t"
 +  const ROW = separators ? "\x85" : "\n"
 +  const breakRows = separators
++  // With one height, a strut stands in for the unbroken rows above the view.
++  const breakInView = separators && fixedRows
 +  const clean = (text: string) => (collapse ? text : cleanCell(text))
 +  const cellsOf = (text: RowText): string[] => (typeof text === "string" ? [clean(text)] : text.map(clean))
    let destroyed = false
@@ -148,7 +162,7 @@
    if (options.injectStyles !== false) injectStyles(container)
  
    const layer = doc.createElement("div")
-@@ -303,10 +355,100 @@
+@@ -303,10 +362,100 @@
    ruler.setAttribute("aria-hidden", "true")
    layer.append(ruler)
    container.append(layer)
@@ -249,7 +263,7 @@
    let warned = false
  
    function totalSize() {
-@@ -317,7 +459,8 @@
+@@ -317,7 +466,8 @@
    function placeGroup(g: Group) {
      const top = rowStart(g.first)
      const last = g.first + g.count - 1
@@ -259,7 +273,7 @@
      g.el.style.height = (g.count ? rowStart(last) + rowSize(last) - top : 0) + "px"
    }
  
-@@ -325,18 +468,24 @@
+@@ -325,19 +475,25 @@
      g.el.setAttribute("hidden", reaches ? "until-found" : "")
      g.holdsFind = false
      shown.delete(g)
@@ -278,14 +292,16 @@
      const el = doc.createElement("div")
      el.className = "fl-group"
 -    el.append(lines.join("\n"))
+-    const g: Group = { el, first, count: lines.length, splitFrom: 0, splitRows: 0, hasStruts: false, holdsFind: false, lastShown: 0, measured: true }
 +    const body = lines.join(ROW)
 +    el.append(body)
 +    // Text with spaces that would collapse keeps the exact layout.
 +    if (collapse && !/ {2}|\v | \v/.test(body)) el.classList.add("fl-cheap")
-     const g: Group = { el, first, count: lines.length, splitFrom: 0, splitRows: 0, hasStruts: false, holdsFind: false, lastShown: 0, measured: true }
++    const g: Group = { el, first, count: lines.length, splitFrom: 0, splitRows: 0, hasStruts: false, holdsFind: false, lastShown: 0, measured: true, brokenFrom: Infinity, brokenTo: -1 }
      el.setAttribute("hidden", reaches ? "until-found" : "")
      placeGroup(g)
-@@ -346,6 +495,7 @@
+     if (cutAll) cutWhole(g)
+@@ -346,6 +502,7 @@
  
    function build() {
      for (const g of groups) g.el.remove()
@@ -293,7 +309,7 @@
      groups = []
      shown.clear()
      splitTotal = 0
-@@ -357,17 +507,25 @@
+@@ -357,17 +514,25 @@
      allCells = typeof sample === "string" ? 1 : sample.length
      kept = options.searchable && (allCells > 1 || options.searchable[0] === false) ? Array.from({ length: allCells }, (_, c) => c).filter((c) => options.searchable![c] !== false) : undefined
      cellCount = kept ? kept.length : allCells
@@ -321,7 +337,7 @@
      readColumns()
    }
  
-@@ -384,13 +542,21 @@
+@@ -384,13 +549,21 @@
  
    function groupOfElement(el: Element | null): Group | undefined {
      const groupEl = el?.closest(".fl-group")
@@ -344,7 +360,7 @@
      const text = getText(i)
      if (!kept) return text
      if (typeof text === "string") return kept[0] === 0 ? text : ""
-@@ -430,7 +596,7 @@
+@@ -430,7 +603,7 @@
        let found = false
        for (; ti < texts.length && !found; ti++) {
          const data = texts[ti].data
@@ -353,16 +369,31 @@
            if (++row === j) {
              k = nl
              found = true
-@@ -482,7 +648,7 @@
-   function splitRows(g: Group, a: number, b: number, spacers: Spacer[]) {
+@@ -483,7 +656,10 @@
      a = Math.max(0, a)
      b = Math.min(g.count - 1, b)
--    const wantStruts = !fixed && !g.hasStruts
-+    const wantStruts = (!fixed || breakRows) && !g.hasStruts
-     if (cellCount < 2 && !wantStruts) return
+     const wantStruts = !fixed && !g.hasStruts
+-    if (cellCount < 2 && !wantStruts) return
++    const from = Math.min(a, g.brokenFrom)
++    const to = Math.min(g.count - 1, Math.max(b, g.brokenTo - 1) + 1)
++    const wantBreaks = breakInView && (from < g.brokenFrom || to > g.brokenTo)
++    if (cellCount < 2 && !wantStruts && !wantBreaks) return
      let row = 0
      let cell = 0
-@@ -509,6 +675,7 @@
+     const cuts: { node: Text; offset: number; tab: boolean; row: number; cell: number }[] = []
+@@ -496,8 +672,9 @@
+         if (c === NEWLINE) {
+           row++
+           cell = 0
+-          if (row > b && !wantStruts) break outer
+-          if (wantStruts && (k > 0 || !isElement(text.previousSibling, STRUT))) cuts.push({ node: text, offset: k, tab: false, row, cell })
++          if (row > b && !wantStruts && !(wantBreaks && row <= to)) break outer
++          const wantsBreak = wantStruts || (wantBreaks && row >= from && row <= to)
++          if (wantsBreak && (k > 0 || !isElement(text.previousSibling, STRUT))) cuts.push({ node: text, offset: k, tab: false, row, cell })
+         } else if (c === TAB) {
+           cell++
+           if (row >= a && row <= b && (k > 0 || !isElement(text.previousSibling, SPACER))) cuts.push({ node: text, offset: k, tab: true, row, cell })
+@@ -509,6 +686,7 @@
        ? sel.getRangeAt(0)
        : undefined
      const backwards = range && sel?.anchorNode === range.endContainer && sel.anchorOffset === range.endOffset
@@ -370,7 +401,7 @@
      for (let i = cuts.length - 1; i >= 0; i--) {
        const cut = cuts[i]
        const tail = cut.offset > 0 ? cut.node.splitText(cut.offset) : cut.node
-@@ -524,11 +691,17 @@
+@@ -524,11 +702,28 @@
            splitTotal++
          }
        } else {
@@ -384,13 +415,24 @@
        }
      }
 +    if (cuts.length) cutCost = (now() - cutStart) / cuts.length
++    if (wantBreaks) {
++      g.brokenFrom = from
++      g.brokenTo = to
++      if (from > 0 && !g.head) {
++        g.head = doc.createElement("b")
++        g.head.className = STRUT
++        g.head.style.verticalAlign = "top"
++        g.el.prepend(g.head)
++      }
++      if (g.head) g.head.style.height = from * rowHeight + "px"
++    }
      if (wantStruts) {
 -      if (!isElement(g.el.lastChild, STRUT)) g.el.append(makeStrut(g.first + g.count - 1))
 +      if (!fixed && !isElement(g.el.lastChild, STRUT)) g.el.append(makeStrut(g.first + g.count - 1))
        // Struts cut every row in the group, including rows with column spacers.
        splitTotal += g.count - g.splitRows
        g.splitRows = g.count
-@@ -564,7 +737,7 @@
+@@ -564,7 +759,7 @@
        if (!prev || prev.nodeType !== 3) continue
        const text = prev as Text
        const data = text.data
@@ -399,16 +441,28 @@
        range.setStart(text, nl >= 0 ? nl + 1 : data.charCodeAt(0) === TAB ? 1 : 0)
        range.setEnd(text, data.length)
        spacer._width = range.getBoundingClientRect().width
-@@ -600,7 +773,7 @@
+@@ -584,7 +779,10 @@
+   }
+ 
+   function mergeGroup(g: Group) {
+-    if (!g.splitRows && !g.hasStruts) return
++    if (!g.splitRows && !g.hasStruts && g.brokenTo < 0) return
++    g.brokenFrom = Infinity
++    g.brokenTo = -1
++    g.head = undefined
+     if (isWebKit && g.el.matches(":target")) return
+     for (let node = g.el.firstChild; node; ) {
+       const next = node.nextSibling
+@@ -600,7 +798,7 @@
    }
  
    function needsSplit(g: Group): boolean {
 -    return (cellCount > 1 && g.splitFrom < g.count) || (!fixed && !g.hasStruts)
-+    return (cellCount > 1 && g.splitFrom < g.count) || ((!fixed || breakRows) && !g.hasStruts)
++    return (cellCount > 1 && g.splitFrom < g.count) || (!fixed && !g.hasStruts) || (breakInView && (g.brokenFrom > 0 || g.brokenTo < g.count - 1))
    }
  
    // In "all" mode a group is cut while it's detached or before find holds
-@@ -630,7 +803,8 @@
+@@ -630,7 +828,8 @@
  
    function layoutUncutGroup(g: Group) {
      if (!g.splitRows && columnEdges.length > 1) {
@@ -418,7 +472,28 @@
      }
      if (!fixed && !g.hasStruts) g.el.style.lineHeight = parseFloat(g.el.style.height) / g.count + "px"
    }
-@@ -712,7 +886,7 @@
+@@ -682,8 +881,18 @@
+         // A few rows per step: with a dense query open each cut walks every
+         // match range, so larger steps overrun the idle deadline.
+         while (g.splitFrom < g.count) {
+-          splitRows(g, g.splitFrom, g.splitFrom + 4, spacers)
+-          g.splitFrom += 5
++          if (breakInView) {
++            const down = g.brokenTo < g.count - 1
++            const at = down ? g.brokenTo : g.brokenFrom - 5
++            splitRows(g, Math.max(0, at), at + 4, spacers)
++            if (g.brokenFrom <= 0 && g.brokenTo >= g.count - 1) {
++              splitRows(g, 0, g.count - 1, spacers)
++              g.splitFrom = g.count
++            }
++          } else {
++            splitRows(g, g.splitFrom, g.splitFrom + 4, spacers)
++            g.splitFrom += 5
++          }
+           if (deadline && deadline.timeRemaining() < 3) break
+         }
+         if (g.splitFrom >= g.count) incomplete.delete(g)
+@@ -712,7 +921,7 @@
        const t = now()
        // Every merge walks each live range in the document, and the find bar
        // keeps one per match, so merging waits until find looks idle.
@@ -427,7 +502,7 @@
          setTimeout(scheduleMerge, 1000)
          return
        }
-@@ -734,6 +908,7 @@
+@@ -734,6 +943,7 @@
    function viewport(): { top: number; height: number } {
      if (isWindow) return { top: -container.getBoundingClientRect().top, height: win.innerHeight }
      const el = scrollElement as HTMLElement
@@ -435,7 +510,7 @@
      if (el === container) return { top: el.scrollTop, height: el.clientHeight }
      const offset = container.getBoundingClientRect().top - el.getBoundingClientRect().top - el.clientTop
      return { top: -offset, height: el.clientHeight }
-@@ -766,7 +941,7 @@
+@@ -766,7 +976,7 @@
        // also raise devicePixelRatio, so the warning can come early.
        const el = scrollElement as HTMLElement
        const scroll = isWindow ? win.scrollY : el === container ? view.top : el.scrollTop * (el.currentCSSZoom || 1)
@@ -444,7 +519,7 @@
        if (end * Math.max(1, win.devicePixelRatio) > 2 ** 24) {
          warned = true
          console.warn(`find-layer: at ${height}px, native Find may scroll to the wrong row or miss matches. Paginate or reduce row heights.`)
-@@ -780,13 +955,17 @@
+@@ -780,13 +990,17 @@
      const t = now()
      const spacers: Spacer[] = []
      const inWindow = new Set<Group>()
@@ -463,7 +538,7 @@
      }
      const selected = selectionGroupEl()
      for (const g of [...shown]) {
-@@ -795,7 +974,8 @@
+@@ -795,7 +1009,8 @@
        if (merge === "eager") mergeGroup(g)
      }
      measureSpacers(spacers)
@@ -473,7 +548,7 @@
      for (const g of oversized) if (canRebuild(g)) rebuildGroup(g)
      scheduleComplete()
      scheduleMerge()
-@@ -803,6 +983,7 @@
+@@ -803,6 +1018,7 @@
  
    function onScroll() {
      lastScrollAt = now()
@@ -481,7 +556,7 @@
      sync()
    }
  
-@@ -817,7 +998,7 @@
+@@ -817,7 +1033,7 @@
        }
        const data = (n as Text).data
        const upto = n === node ? Math.min(offset, data.length) : data.length
@@ -490,7 +565,7 @@
        if (n === node) break
      }
      return g.first + Math.min(row, g.count - 1)
-@@ -839,6 +1020,7 @@
+@@ -839,6 +1055,7 @@
    function scrollToRow(i: number) {
      if (options.scrollToRow) return options.scrollToRow(i)
      const view = viewport()
@@ -498,7 +573,7 @@
      const delta = rowStart(i) - (view.height - rowSize(i)) / 2 - view.top
      if (isWindow) win.scrollBy(0, delta)
      else (scrollElement as HTMLElement).scrollTop += delta
-@@ -851,7 +1033,7 @@
+@@ -851,7 +1068,7 @@
    }
  
    function scrollToMatch(g: Group) {
@@ -507,7 +582,7 @@
      if (isWebKit && pendingMatch !== g) return
      const row = selectedMatch(g)
      if (row === undefined) return
-@@ -879,7 +1061,15 @@
+@@ -879,7 +1096,15 @@
      if (completeShown) findGroups = new WeakSet([g])
      lastRevealAt = now()
      pinned = g
@@ -523,7 +598,7 @@
      g.lastShown = lastRevealAt
      const row = selectedMatch(g)
      // WebKit scrolls before revealing (304174). Leave its match intact
-@@ -935,7 +1125,7 @@
+@@ -935,7 +1160,7 @@
          continue
        }
        const old = cell.node.data.slice(cell.start, cell.end)
@@ -532,7 +607,7 @@
        if (old === value) continue
        // Only the changed middle is replaced, so a match elsewhere in the cell
        // keeps its range.
-@@ -963,7 +1153,7 @@
+@@ -963,7 +1188,7 @@
        added.push(g)
        fragment.append(g.el)
      }
@@ -541,7 +616,7 @@
      groups.splice(at, 0, ...added)
    }
  
-@@ -989,7 +1179,7 @@
+@@ -989,7 +1214,7 @@
    function appendRows(g: Group, lines: string[]) {
      const texts = textNodes(g.el)
      const last = texts[texts.length - 1]
@@ -550,7 +625,7 @@
    }
  
    function insert(index: number, n = 1) {
-@@ -1021,10 +1211,10 @@
+@@ -1021,17 +1246,17 @@
        if (j === 0) {
          // A range that starts at offset 0 would grow over data inserted
          // there, so rows added at a group's start get their own text node.
@@ -563,7 +638,38 @@
        }
        shiftGroups(k + 1, n)
        if (g.count + n > groupSize * 2) oversized.add(g)
-@@ -1114,7 +1304,7 @@
+     }
+     if (grown) {
+       g.count += grown
+-      if (g.hasStruts) dropStruts(g)
++      if (g.hasStruts || g.brokenTo >= 0) dropStruts(g)
+       if (cutAll) cutWhole(g)
+       else g.splitFrom = 0
+     }
+@@ -1048,6 +1273,9 @@
+     }
+     splitTotal += g.splitRows
+     g.hasStruts = false
++    g.brokenFrom = Infinity
++    g.brokenTo = -1
++    g.head = undefined
+     // Hidden fragments need struts to stay eligible for lazy merging.
+     if (merge === "lazy" && !shown.has(g) && !oversized.has(g)) splitRows(g, 0, -1, [])
+   }
+@@ -1094,6 +1322,12 @@
+         if (!g.el.firstChild || isElement(g.el.firstChild, STRUT)) g.el.prepend("")
+         if (a === 0) g.first = index
+         g.count -= removed
++        if (g.brokenTo >= 0) {
++          for (const strut of Array.from(g.el.querySelectorAll("." + STRUT))) strut.remove()
++          g.brokenFrom = Infinity
++          g.brokenTo = -1
++          g.head = undefined
++        }
+         if (g.splitFrom > a) g.splitFrom = Math.max(a, g.splitFrom - removed)
+         if (g.hasStruts) {
+           g.splitRows = g.count
+@@ -1114,7 +1348,7 @@
  
    function afterResize(from: number) {
      for (let k = from; k < groups.length; k++) placeGroup(groups[k])
@@ -572,7 +678,7 @@
      sync()
    }
  
-@@ -1130,11 +1320,11 @@
+@@ -1130,11 +1364,11 @@
          if (isElement(node, STRUT)) node.style.height = rowSize(g.first + row) + "px"
          else if (node.nodeType === 3) {
            const data = (node as Text).data
@@ -586,7 +692,7 @@
      sync()
    }
  
-@@ -1211,7 +1401,63 @@
+@@ -1211,7 +1445,63 @@
      measureSpacers(spacers)
    }
  
@@ -650,7 +756,7 @@
    const scrollTarget: EventTarget = isWindow ? win : scrollElement
    scrollTarget.addEventListener("scroll", onScroll, { passive: true })
    win.addEventListener("resize", sync)
-@@ -1249,8 +1495,17 @@
+@@ -1249,8 +1539,17 @@
      focusRow,
      setColumns,
      stats,
