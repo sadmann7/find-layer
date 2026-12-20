@@ -309,7 +309,7 @@ for (const [name, type] of engines) {
     for (const variable of [false, true]) {
       for (const split of ["view", "all"] as const) {
         await context.test(
-          `random edits preserve rows and a live range (variable=${variable}, split=${split})`,
+          `random edits preserve rows, split counts and a live range (variable=${variable}, split=${split})`,
           async () => {
             await open(page, "", { variable, split, count: 300, groupSize: 10 })
             await page.evaluate(() => {
@@ -363,7 +363,18 @@ for (const [name, type] of engines) {
                     ".fl-group:not(.fl-ruler)",
                   )
                   let index = 0
+                  let splitRows = 0
                   for (const group of groups) {
+                    let row = 0
+                    let lastSplit = -1
+                    for (const node of group.childNodes) {
+                      if (node.nodeType === Node.TEXT_NODE) {
+                        row += node.textContent!.split("\n").length - 1
+                      } else if (row !== lastSplit) {
+                        lastSplit = row
+                        splitRows++
+                      }
+                    }
                     for (const line of group.textContent.split("\n")) {
                       if (line !== rows[index]?.join("\t"))
                         throw new Error(
@@ -374,6 +385,9 @@ for (const [name, type] of engines) {
                   }
                   if (index !== rows.length || match.toString() !== "word150")
                     throw new Error(`${index} rows, match "${match}"`)
+                  const total = layer.stats().splitRows
+                  if (total !== splitRows)
+                    throw new Error(`${total} split rows, counted ${splitRows}`)
                 } catch (error) {
                   throw new Error(
                     `seed ${seed}, step ${step}, op ${op}, row ${i}: ${error}`,

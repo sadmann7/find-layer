@@ -925,7 +925,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
         const before = cell.node.previousSibling
         if (cell.start === 1 && isElement(before, SPACER)) {
           before.remove()
-          if (fixed && c === 1) {
+          if (!g.hasStruts && c === 1) {
             g.splitRows--
             splitTotal--
           }
@@ -1040,7 +1040,13 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   }
 
   function dropStruts(g: Group) {
-    for (const strut of Array.from(g.el.children)) if (strut.classList.contains(STRUT)) strut.remove()
+    splitTotal -= g.splitRows
+    g.splitRows = 0
+    for (const child of Array.from(g.el.children)) {
+      if (child.classList.contains(STRUT)) child.remove()
+      else if ((child as Spacer)._cell === 1) g.splitRows++
+    }
+    splitTotal += g.splitRows
     g.hasStruts = false
   }
 
@@ -1086,11 +1092,11 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
         if (!g.el.firstChild || isElement(g.el.firstChild, STRUT)) g.el.prepend("")
         if (a === 0) g.first = index
         g.count -= removed
-        if (fixed) {
+        if (g.hasStruts) {
+          g.splitRows = g.count
+        } else if (g.splitRows) {
           g.splitRows = 0
           for (const spacer of spacersIn(g.el)) if (spacer._cell === 1) g.splitRows++
-        } else if (g.splitRows) {
-          g.splitRows = g.count
         }
         splitTotal += g.splitRows
         k++
