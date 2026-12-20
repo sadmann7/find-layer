@@ -2042,7 +2042,7 @@ for (const [name, type] of engines) {
           const sizes = () =>
             Array.from(
               t.layer.element.querySelectorAll(".fl-group:not(.fl-ruler)"),
-              (g) => g.textContent.split("\n").length,
+              (g) => g.textContent.split(/[\n\x85]/).length,
             )
           t.scroller.scrollTop = 1000 * 20
           await t.frame()
@@ -2078,6 +2078,8 @@ for (const [name, type] of engines) {
           await t.frame()
           const afterInsert = Math.max(...sizes())
           const text = t.layer.element.textContent
+            .replaceAll("\v", "\t")
+            .replaceAll("\x85", "\n")
           let at = 0
           let order: boolean | number = true
           for (let i = 0; i < t.rows.length; i++) {
