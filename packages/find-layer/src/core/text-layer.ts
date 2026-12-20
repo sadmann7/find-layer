@@ -1044,7 +1044,9 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
           range.setEnd(end.node, end.offset + 1)
         } else {
           const start = rowSpan(g, a)!.start
-          range.setStart(start.node, start.offset)
+          // Starting inside a fully deleted node leaves an empty cell after the surviving row.
+          if (start.offset === 0) range.setStartBefore(start.node)
+          else range.setStart(start.node, start.offset)
           if (b === g.count) range.setEndAfter(g.el.lastChild!)
           else {
             const end = rowSpan(g, b)!.start
@@ -1052,7 +1054,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
           }
         }
         range.deleteContents()
-        if (b === g.count && g.hasStruts && !isElement(g.el.lastChild, STRUT)) g.el.append(makeStrut(index - 1))
+        if (!g.el.firstChild || isElement(g.el.firstChild, STRUT)) g.el.prepend("")
         g.count -= removed
         k++
       }
