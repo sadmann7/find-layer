@@ -8,7 +8,7 @@ description: Let Find reach text that wraps, such as messages, transcripts and a
 By default, each row is one line of plain text. When rows wrap, import
 `wrapText` and pass it as the `wrap` option. It works with `createTextLayer`,
 every adapter and every framework hook. Apps that don’t import it don’t load it.
-It requires find-layer 0.5.0 or later.
+It requires find-layer 0.6.0 or later.
 
 ```tsx
 import { useTanstackTextLayer } from "find-layer/react"
@@ -51,7 +51,8 @@ Keep your own text in each row so the row keeps its height, and hide it with
 
 `getRowClass(i)` returns the classes that set the font, padding and width.
 Your rules win over the layer’s, apart from `position`, `top`, `left` and
-`right`. Use margins to move the text. If the font comes from an outer element, put it on the class too.
+`right`. Use margins to move the text. If the font comes from an outer element,
+put it on the class too.
 
 In development, the console warns once when a row’s height in the layer
 differs from its height in the list. The usual cause is missing markup or a
@@ -125,9 +126,10 @@ read between the author and the buttons instead of apart from them.
 ## Use other lists
 
 The TanStack Virtual adapter tells the virtualizer a message’s real height
-just before Find scrolls to it. This needs `@tanstack/virtual-core` 3.7 or later. With your own list, pass `getRowStart`,
-`getRowSize` and `setRowSize(index, size)`. Without `setRowSize`, as with
-virtua, the match can take a few frames to settle while the list measures it.
+just before Find scrolls to it. This needs `@tanstack/virtual-core` 3.7 or later.
+With your own list, pass `getRowStart`, `getRowSize` and
+`setRowSize(index, size)`. Without `setRowSize`, as with virtua, the match can
+take a few frames to settle while the list measures it.
 
 Mount the hook in the component that renders the scroll element, or wait for
 that element before you render the list. A virtualizer reads it before a
@@ -140,3 +142,10 @@ parent’s ref is set.
 - If the window narrows while a match is deep in a very tall message, the word
   can leave the view. The next Enter brings it back.
 - Images and late content need the same size in both copies.
+- In Safari, the find bar’s count can run one match behind in long chats. Find
+  still goes to the right message. This showed at 10,000 messages but not at
+  1,000.
+- In Safari, opening a link with a [text
+  fragment](https://developer.mozilla.org/en-US/docs/Web/URI/Reference/Fragment/Text_fragments)
+  freezes a long chat: for tens of seconds at 3,000 messages and for minutes at
+  10,000. WebKit does the same on a page without find-layer.
