@@ -1170,11 +1170,12 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
 
   function selectedMatch(g: Group): number | undefined {
     const sel = doc.getSelection()
+    if (!sel) return
+    const range = shadowSelection(sel)
     if (
-      !sel ||
-      sel.isCollapsed ||
-      !g.el.contains(sel.anchorNode) ||
-      !g.el.contains(sel.focusNode)
+      (range ? range.collapsed : sel.isCollapsed) ||
+      !g.el.contains(range ? range.startContainer : sel.anchorNode) ||
+      !g.el.contains(range ? range.endContainer : sel.focusNode)
     )
       return
     return rowOfSelection()

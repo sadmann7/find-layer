@@ -398,71 +398,89 @@ for (const [name, type] of engines) {
       },
     )
 
-    await context.test(
-      "Find centers a row revealed from inside a shared parent",
-      { skip: name !== "webkit" },
-      async () => {
-        await open(page)
-        const out = await page.evaluate(async () => {
-          t.layer.destroy()
-          const count = 1000
-          const starts = [0]
-          for (let i = 0; i < count; i++)
-            starts.push(starts[i] + 20 + (i % 3) * 20)
-          t.options.container.style.height = starts[count] + "px"
-          t.layer = window.lib.createTextLayer({
-            container: t.options.container,
-            scrollElement: t.scroller,
-            count,
-            getText: (i) => `row${i}end`,
-            groupSize: 1,
-            getRowStart: (i) => starts[i],
-            getRowSize: (i) => starts[i + 1] - starts[i],
-          })
-          const landings = []
-          for (const row of [499, 650, 500, 301]) {
-            const range = t.rangeOn(`row${row}end`)
-            const group = range.startContainer.parentElement!
-            const parent = group.parentElement!
-            const shared = parent.hidden && parent !== t.layer.element
-            getSelection()!.removeAllRanges()
-            getSelection()!.addRange(range)
-            // WebKit reveals the selected match from the innermost element out.
-            for (const el of [group, parent]) {
-              el.dispatchEvent(new Event("beforematch", { bubbles: true }))
-              el.removeAttribute("hidden")
+    for (const inShadow of [false, true])
+      await context.test(
+        `Find centers a row revealed from inside a shared parent${inShadow ? " in a shadow root" : ""}`,
+        { skip: name !== "webkit" },
+        async () => {
+          await open(page)
+          const out = await page.evaluate(async (inShadow) => {
+            t.layer.destroy()
+            if (inShadow) {
+              const host = document.createElement("div")
+              t.scroller.before(host)
+              host
+                .attachShadow({ mode: "open" })
+                .append(
+                  ...[...document.querySelectorAll("style")].map((style) =>
+                    style.cloneNode(true),
+                  ),
+                  t.scroller,
+                )
             }
-            await new Promise((r) =>
-              requestAnimationFrame(() => requestAnimationFrame(r)),
-            )
-            const middle = (starts[row] + starts[row + 1]) / 2
-            const word = getSelection()!.getRangeAt(0).getBoundingClientRect()
-            const top =
-              t.options.container.getBoundingClientRect().top + starts[row]
-            landings.push({
-              shared,
-              text: getSelection()!.toString(),
-              offCenter: Math.round(
-                t.scroller.scrollTop + t.scroller.clientHeight / 2 - middle,
-              ),
-              onRow:
-                word.top >= top - 1 &&
-                word.bottom <= top + starts[row + 1] - starts[row] + 1,
+            const count = 1000
+            const starts = [0]
+            for (let i = 0; i < count; i++)
+              starts.push(starts[i] + 20 + (i % 3) * 20)
+            t.options.container.style.height = starts[count] + "px"
+            t.layer = window.lib.createTextLayer({
+              container: t.options.container,
+              scrollElement: t.scroller,
+              count,
+              getText: (i) => `row${i}end`,
+              groupSize: 1,
+              getRowStart: (i) => starts[i],
+              getRowSize: (i) => starts[i + 1] - starts[i],
             })
-          }
-          return landings
-        })
-        assert.deepEqual(
-          out,
-          [499, 650, 500, 301].map((row) => ({
-            shared: true,
-            text: `row${row}end`,
-            offCenter: 0,
-            onRow: true,
-          })),
-        )
-      },
-    )
+            const landings = []
+            for (const row of [499, 650, 500, 301]) {
+              const range = t.rangeOn(`row${row}end`)
+              const group = range.startContainer.parentElement!
+              const parent = group.parentElement!
+              const shared = parent.hidden && parent !== t.layer.element
+              // addRange() ignores nodes in a shadow root.
+              getSelection()!.setBaseAndExtent(
+                range.startContainer,
+                range.startOffset,
+                range.endContainer,
+                range.endOffset,
+              )
+              // WebKit reveals the selected match from the innermost element out.
+              for (const el of [group, parent]) {
+                el.dispatchEvent(new Event("beforematch", { bubbles: true }))
+                el.removeAttribute("hidden")
+              }
+              await new Promise((r) =>
+                requestAnimationFrame(() => requestAnimationFrame(r)),
+              )
+              const middle = (starts[row] + starts[row + 1]) / 2
+              const word = range.getBoundingClientRect()
+              const top =
+                t.options.container.getBoundingClientRect().top + starts[row]
+              landings.push({
+                shared,
+                text: range.toString(),
+                offCenter: Math.round(
+                  t.scroller.scrollTop + t.scroller.clientHeight / 2 - middle,
+                ),
+                onRow:
+                  word.top >= top - 1 &&
+                  word.bottom <= top + starts[row + 1] - starts[row] + 1,
+              })
+            }
+            return landings
+          }, inShadow)
+          assert.deepEqual(
+            out,
+            [499, 650, 500, 301].map((row) => ({
+              shared: true,
+              text: `row${row}end`,
+              offCenter: 0,
+              onRow: true,
+            })),
+          )
+        },
+      )
 
     await context.test(
       "lazy merging bounds single-column rows of different heights",
