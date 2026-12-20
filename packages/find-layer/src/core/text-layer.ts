@@ -143,6 +143,7 @@ const SPACER = "fl-sp"
 const STRUT = "fl-st"
 const STYLE_ID = "find-layer-styles"
 const STEP_SETTLE_MS = 1000
+const ROWS_PER_PARENT = 100
 const sheets = new WeakMap<Document, CSSStyleSheet>()
 
 // The layer sits above the list's rows (z-index 1), so row backgrounds never
@@ -217,6 +218,11 @@ function textNodes(el: HTMLElement): Text[] {
   return out
 }
 
+function hideParent(parent: HTMLElement) {
+  if (!parent.firstChild) parent.remove()
+  else if (!parent.hidden && !parent.querySelector(":scope > :not([hidden])")) parent.setAttribute("hidden", "until-found")
+}
+
 function selectBreakBefore(el: HTMLElement, range: Range) {
   const texts = textNodes(el)
   let ti = texts.indexOf(range.startContainer as Text)
@@ -267,6 +273,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   const isWebKit = reaches && win.navigator.vendor === "Apple Computer, Inc."
   // iPadOS reports a Mac user agent, so touch points tell iOS Safari apart.
   const isIOS = isWebKit && win.navigator.maxTouchPoints > 0
+  let nestGroups = false
   let count = options.count
   let columns = options.columns
   let cellCount = 1
@@ -321,31 +328,48 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     g.el.style.height = (g.count ? rowStart(last) + rowSize(last) - top : 0) + "px"
   }
 
+  function appendGroup(fragment: DocumentFragment, g: Group, offset: number) {
+    if (!nestGroups) return fragment.append(g.el)
+    if (offset % ROWS_PER_PARENT === 0) {
+      const parent = doc.createElement("div")
+      parent.setAttribute("hidden", "until-found")
+      fragment.append(parent)
+    }
+    fragment.lastElementChild!.append(g.el)
+  }
+
   function hideGroup(g: Group) {
     g.el.setAttribute("hidden", reaches ? "until-found" : "")
+    if (nestGroups) hideParent(g.el.parentElement!)
     g.holdsFind = false
     shown.delete(g)
     if (pendingMatch === g) pendingMatch = undefined
   }
 
   function showGroup(g: Group) {
+    if (nestGroups && !shown.has(g)) {
+      measureGroup(g)
+      g.el.parentElement!.removeAttribute("hidden")
+    }
     if (g.el.hasAttribute("hidden")) g.el.removeAttribute("hidden")
     shown.add(g)
   }
 
+  const groupTemplate = doc.createElement("div")
+  groupTemplate.className = "fl-group"
+  groupTemplate.setAttribute("hidden", reaches ? "until-found" : "")
+
   function makeGroup(first: number, lines: string[]): Group {
-    const el = doc.createElement("div")
-    el.className = "fl-group"
-    el.append(lines.join("\n"))
+    const el = groupTemplate.cloneNode(false) as HTMLElement
+    el.append(lines.length === 1 ? lines[0] : lines.join("\n"))
     const g: Group = { el, first, count: lines.length, splitFrom: 0, splitRows: 0, hasStruts: false, holdsFind: false, lastShown: 0, measured: true }
-    el.setAttribute("hidden", reaches ? "until-found" : "")
-    placeGroup(g)
+    if (!nestGroups) placeGroup(g)
     if (cutAll) cutWhole(g)
     return g
   }
 
   function build() {
-    for (const g of groups) g.el.remove()
+    while (ruler.nextSibling) ruler.nextSibling.remove()
     groups = []
     shown.clear()
     splitTotal = 0
@@ -357,6 +381,9 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     allCells = typeof sample === "string" ? 1 : sample.length
     kept = options.searchable && (allCells > 1 || options.searchable[0] === false) ? Array.from({ length: allCells }, (_, c) => c).filter((c) => options.searchable![c] !== false) : undefined
     cellCount = kept ? kept.length : allCells
+    // Wrapping rows need separate boxes. A hidden parent lets the browser skip
+    // their layout together. WebKit scrolls before it reveals a match.
+    nestGroups = groupSize === 1 && allCells === 1 && !fixed && !cutAll && reaches && !isWebKit
     const fragment = doc.createDocumentFragment()
     for (let first = 0; first < count; first += groupSize) {
       const n = Math.min(groupSize, count - first)
@@ -364,7 +391,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       for (let j = 0; j < n; j++) lines[j] = lineOf(textOf(first + j))
       const g = makeGroup(first, lines)
       groups.push(g)
-      fragment.append(g.el)
+      appendGroup(fragment, g, first)
     }
     layer.append(fragment)
     layer.style.height = totalSize() + "px"
@@ -384,7 +411,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
 
   function groupOfElement(el: Element | null): Group | undefined {
     const groupEl = el?.closest(".fl-group")
-    if (!groupEl || groupEl.parentNode !== layer) return undefined
+    if (!groupEl || !layer.contains(groupEl)) return undefined
     for (const g of shown) if (g.el === groupEl) return g
     for (const g of groups) if (g.el === groupEl) return g
     return undefined
@@ -851,7 +878,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   }
 
   function scrollToMatch(g: Group) {
-    if (destroyed || g.el.parentNode !== layer) return
+    if (destroyed || !layer.contains(g.el)) return
     if (isWebKit && pendingMatch !== g) return
     const row = selectedMatch(g)
     if (row === undefined) return
@@ -876,6 +903,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   function onBeforeMatch(event: Event) {
     const g = groupOfElement(event.target as Element)
     if (!g) return
+    if (nestGroups) measureGroup(g)
     if (completeShown) findGroups = new WeakSet([g])
     lastRevealAt = now()
     pinned = g
@@ -956,14 +984,18 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
 
   function addGroups(first: number, lines: string[], at: number) {
     const before = groups[at]?.el ?? null
+    const parent = nestGroups ? (before ?? groups[at - 1]?.el)?.parentElement : undefined
+    const inside = parent && (before?.previousSibling || parent.childElementCount + lines.length <= ROWS_PER_PARENT)
     const fragment = doc.createDocumentFragment()
     const added: Group[] = []
     for (let off = 0; off < lines.length; off += groupSize) {
       const g = makeGroup(first + off, lines.slice(off, off + groupSize))
       added.push(g)
-      fragment.append(g.el)
+      if (inside) fragment.append(g.el)
+      else appendGroup(fragment, g, off)
     }
-    layer.insertBefore(fragment, before)
+    if (inside) parent.insertBefore(fragment, before)
+    else layer.insertBefore(fragment, nestGroups && before ? parent! : before)
     groups.splice(at, 0, ...added)
   }
 
@@ -1013,7 +1045,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       grown = Math.min(n, Math.max(0, groupSize - g.count))
       if (grown) appendRows(g, lines.slice(0, grown))
       if (grown < n) addGroups(index + grown, lines.slice(grown), k + 1)
-    } else if (j === 0 && g.count + n > groupSize * 2) {
+    } else if (j === 0 && (nestGroups || g.count + n > groupSize * 2)) {
       addGroups(index, lines, k)
       shiftGroups(k + Math.ceil(n / groupSize), n)
     } else {
@@ -1066,7 +1098,9 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       const removed = b - a
       splitTotal -= g.splitRows
       if (a === 0 && b === g.count) {
+        const parent = g.el.parentElement!
         g.el.remove()
+        if (nestGroups) hideParent(parent)
         shown.delete(g)
         if (pinned === g) pinned = undefined
         if (pendingMatch === g) pendingMatch = undefined
@@ -1113,27 +1147,33 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   }
 
   function afterResize(from: number) {
-    for (let k = from; k < groups.length; k++) placeGroup(groups[k])
+    if (nestGroups) {
+      for (const g of shown) if (g.first >= from) measureGroup(g)
+    } else {
+      for (let k = from; k < groups.length; k++) placeGroup(groups[k])
+    }
     layer.style.height = totalSize() + "px"
     sync()
+  }
+
+  function measureGroup(g: Group) {
+    placeGroup(g)
+    if (!g.hasStruts) return
+    let row = 0
+    for (let node = g.el.firstChild; node; node = node.nextSibling) {
+      if (isElement(node, STRUT)) node.style.height = rowSize(g.first + row) + "px"
+      else if (node.nodeType === 3) {
+        const data = (node as Text).data
+        for (let k = data.indexOf("\n"); k >= 0; k = data.indexOf("\n", k + 1)) row++
+      }
+    }
   }
 
   function measure() {
     const before = columnEdges.join()
     readColumns()
     if (columnEdges.join() !== before) for (const spacer of spacersIn(layer)) placeSpacer(spacer)
-    for (const g of groups) {
-      placeGroup(g)
-      if (!g.hasStruts) continue
-      let row = 0
-      for (let node = g.el.firstChild; node; node = node.nextSibling) {
-        if (isElement(node, STRUT)) node.style.height = rowSize(g.first + row) + "px"
-        else if (node.nodeType === 3) {
-          const data = (node as Text).data
-          for (let k = data.indexOf("\n"); k >= 0; k = data.indexOf("\n", k + 1)) row++
-        }
-      }
-    }
+    for (const g of nestGroups ? shown : groups) measureGroup(g)
     layer.style.height = totalSize() + "px"
     sync()
   }
@@ -1190,7 +1230,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   }
 
   function stats(): TextLayerStats {
-    let nodes = 0
+    let nodes = nestGroups ? layer.childElementCount - 1 : 0
     for (const g of groups) nodes += 1 + g.el.childNodes.length
     return { groups: groups.length, shownGroups: shown.size, splitRows: splitTotal, nodes }
   }

@@ -199,6 +199,129 @@ for (const [name, type] of engines) {
     )
 
     await context.test(
+      "single-row groups measure offscreen rows when shown or found",
+      async () => {
+        await open(page)
+        const result = await page.evaluate(() => {
+          t.layer.destroy()
+          let height = 20
+          let reads = 0
+          const reveals: number[] = []
+          const start = (i: number) => i * height + Math.floor(i / 2)
+          const layer = window.lib.createTextLayer({
+            container: t.options.container,
+            scrollElement: t.scroller,
+            count: 2000,
+            getText: (i) => `word${i}`,
+            groupSize: 1,
+            getRowStart: start,
+            getRowSize(i) {
+              reads++
+              return start(i + 1) - start(i)
+            },
+            onReveal: (detail) => reveals.push(detail.groupStart),
+          })
+          t.layer = layer
+          const build = reads
+          const match = t.rangeOn("word1521")
+          const node = match.startContainer
+          const group = node.parentElement!
+          t.scroller.scrollTop = start(1521)
+          layer.sync()
+          t.scroller.scrollTop = 0
+          layer.sync()
+          height = 32
+          reads = 0
+          layer.measure()
+          const resize = reads
+          group.dispatchEvent(new Event("beforematch", { bubbles: true }))
+          const top = group.style.top
+          const strut = group.querySelector<HTMLElement>(".fl-st")?.style.height
+          const selected = layer.select(801, 0, 0, 7)!
+          return {
+            build,
+            resize,
+            reveals,
+            top,
+            strut,
+            match: match.toString(),
+            sameNode: node === match.startContainer,
+            selected: selected.toString(),
+            selectedTop: selected.startContainer.parentElement!.style.top,
+            hidden:
+              !!selected.startContainer.parentElement!.closest("[hidden]"),
+          }
+        })
+        if (name !== "webkit") {
+          assert.ok(result.build < 100, JSON.stringify(result))
+          assert.ok(result.resize < 100, JSON.stringify(result))
+        }
+        assert.deepEqual(result.reveals, [1521])
+        assert.equal(result.top, "49432px")
+        assert.equal(result.strut, "33px")
+        assert.equal(result.match, "word1521")
+        assert.equal(result.sameNode, true)
+        assert.equal(result.selected, "word801")
+        assert.equal(result.selectedTop, "26032px")
+        assert.equal(result.hidden, false)
+      },
+    )
+
+    await context.test(
+      "individual rows stay in order through boundary edits and reset",
+      async () => {
+        await open(page)
+        const result = await page.evaluate(() => {
+          t.layer.destroy()
+          const rows = Array.from({ length: 350 }, (_, i) => `word${i}`)
+          const layer = window.lib.createTextLayer({
+            container: t.options.container,
+            scrollElement: t.scroller,
+            count: rows.length,
+            getText: (i) => rows[i],
+            groupSize: 1,
+            getRowStart: (i) => i * 30,
+            getRowSize: () => 30,
+          })
+          t.layer = layer
+          const match = t.rangeOn("word310")
+          const node = match.startContainer
+          for (const i of [100, 42, 0, 353]) {
+            rows.splice(i, 0, "new", "rows", "here")
+            layer.insert(i, 3)
+          }
+          rows.splice(37, 217)
+          layer.remove(37, 217)
+          rows.push("tail")
+          layer.setCount(rows.length)
+          const row = layer.rowOf(node)
+          t.scroller.scrollTop = row! * 30
+          layer.sync()
+          const inOrder = layer.element.textContent === rows.join("")
+          const sameNode = node === match.startContainer
+          const top = node.parentElement!.style.top
+          const visible = !node.parentElement!.closest("[hidden]")
+          layer.reset(3)
+          return {
+            inOrder,
+            sameNode,
+            row,
+            expected: rows.indexOf("word310"),
+            top,
+            visible,
+            reset: layer.element.textContent === rows.slice(0, 3).join(""),
+          }
+        })
+        assert.equal(result.inOrder, true)
+        assert.equal(result.sameNode, true)
+        assert.equal(result.row, result.expected)
+        assert.equal(result.top, result.expected * 30 + "px")
+        assert.equal(result.visible, true)
+        assert.equal(result.reset, true)
+      },
+    )
+
+    await context.test(
       "lazy merging bounds single-column rows of different heights",
       async () => {
         await open(page)
