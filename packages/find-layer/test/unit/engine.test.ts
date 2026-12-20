@@ -86,6 +86,38 @@ test("late cancels leave no IDs behind after requests finish", () => {
   assert.equal(replies.at(-1)?.count, 1)
 })
 
+for (const continuous of [false, true]) {
+  test(`a count finishes on one revision through ${continuous ? "continuous edits" : "a prepend"}`, async (t) => {
+    let time = 0
+    t.mock.method(Date, "now", () => (time += 20))
+    const lines = Array<string>(40000).fill("")
+    lines[8] = lines[20008] = "hit"
+    let edits = 0
+    const result = await new Promise<EngineReply>((resolve) => {
+      const receive = engine((reply) => {
+        if (reply.type === "done") resolve(reply)
+        if (reply.type !== "progress") return
+        if (!edits || (continuous && edits < 10)) {
+          const added = edits ? ["hit"] : Array<string>(20000).fill("")
+          edits++
+          receive({ type: "splice", start: 0, removed: 0, lines: added })
+        }
+      })
+      receive({ type: "load", lines })
+      receive({ type: "count", id: 1, query: "hit" })
+    })
+    assert.equal(edits, continuous ? 2 : 1)
+    assert.deepEqual(result, {
+      id: 1,
+      type: "done",
+      count: continuous ? 3 : 2,
+      revision: 1 + edits,
+      scanned: continuous ? 60001 : 60000,
+      total: continuous ? 60001 : 60000,
+    })
+  })
+}
+
 test("cancel during the last progress event stops completion", async (t) => {
   let time = 0
   t.mock.method(Date, "now", () => (time += 20))

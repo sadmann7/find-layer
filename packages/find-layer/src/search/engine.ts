@@ -54,33 +54,27 @@ export function engine(post: (reply: EngineReply) => void) {
     return { text: part.join("\n"), lower: undefined, starts, rows: part.length }
   }
 
-  function linesFrom(c: number, end = chunks.length): string[] {
-    const out: string[] = []
-    for (let k = c; k < end; k++) if (chunks[k].rows) for (const line of chunks[k].text.split("\n")) out.push(line)
-    return out
-  }
-
-  function rechunk(from: number, lines: string[]) {
-    chunks.length = from
-    for (let i = 0; i < lines.length; i += CHUNK) chunks.push(makeChunk(lines.slice(i, i + CHUNK)))
-    total = from * CHUNK + lines.length
-    cacheKey = ""
+  function makeChunks(lines: string[]) {
+    const parts: Chunk[] = []
+    // Split evenly so repeated prepends don't leave a one-row chunk on every edit.
+    const count = Math.max(1, Math.ceil(lines.length / CHUNK))
+    const size = Math.ceil(lines.length / count)
+    for (let i = 0; i < lines.length; i += size) parts.push(makeChunk(lines.slice(i, i + size)))
+    return parts
   }
 
   function splice(start: number, removed: number, added: string[]) {
-    const from = Math.floor(start / CHUNK)
-    if (removed === added.length) {
-      const end = Math.min(chunks.length, Math.floor((start + removed) / CHUNK) + 1)
-      const part = linesFrom(from, end)
-      const offset = start - from * CHUNK
-      for (let i = 0; i < added.length; i++) part[offset + i] = added[i]
-      for (let c = from; c < end; c++) chunks[c] = makeChunk(part.slice((c - from) * CHUNK, (c - from + 1) * CHUNK))
-      cacheKey = ""
-      return
-    }
-    const tail = linesFrom(from)
-    const offset = start - from * CHUNK
-    rechunk(from, tail.slice(0, offset).concat(added, tail.slice(offset + removed)))
+    let first = 0
+    while (first + 1 < chunks.length && start >= chunks[first].rows) start -= chunks[first++].rows
+    let last = first
+    let end = start + removed
+    while (last < chunks.length && end > chunks[last].rows) end -= chunks[last++].rows
+    const left = chunks[first]?.text.split("\n") ?? []
+    const right = last === first ? left : chunks[last]?.text.split("\n") ?? []
+    const lines = left.slice(0, start).concat(added, right.slice(end))
+    chunks = chunks.slice(0, first).concat(makeChunks(lines), chunks.slice(last + 1))
+    total += added.length - removed
+    cacheKey = ""
   }
 
   function fold(text: string): string {
@@ -113,8 +107,7 @@ export function engine(post: (reply: EngineReply) => void) {
     return matchCase ? query : fold(query)
   }
 
-  function locate(chunkIndex: number, offset: number, length: number): Omit<EngineReply, "id" | "type"> {
-    const chunk = chunks[chunkIndex]
+  function locate(chunk: Chunk, first: number, offset: number, length: number): Omit<EngineReply, "id" | "type"> {
     const starts = chunk.starts
     let lo = 0
     let hi = chunk.rows - 1
@@ -132,12 +125,12 @@ export function engine(post: (reply: EngineReply) => void) {
         cellStart = k + 1
       }
     }
-    return { row: chunkIndex * CHUNK + lo, cell, start: offset - cellStart, end: offset - cellStart + length, revision }
+    return { row: first + lo, cell, start: offset - cellStart, end: offset - cellStart + length, revision }
   }
 
   async function count(id: number, query: string, matchCase: boolean) {
     const needle = needleOf(query, matchCase)
-    const key = needle + "\u0000" + matchCase + "\u0000" + revision
+    const key = needle + "\u0000" + matchCase
     if (!needle) {
       post({ id, type: "done", count: 0, scanned: total, total, revision })
       return
@@ -146,20 +139,31 @@ export function engine(post: (reply: EngineReply) => void) {
       post({ id, type: "done", count: counts.reduce((a, b) => a + b, 0), scanned: total, total, revision })
       return
     }
-    const next: number[] = []
+    const snapshot = chunks
+    const version = revision
+    const rows = total
+    let next: number[] = []
     let found = 0
+    let scanned = 0
     let last = Date.now()
-    for (let c = 0; c < chunks.length; c++) {
-      const n = countIn(chunks[c], needle, matchCase)
+    for (const chunk of snapshot) {
+      const n = countIn(chunk, needle, matchCase)
+      scanned += chunk.rows
       next.push(n)
       found += n
       if (Date.now() - last > 16) {
         paused.add(id)
-        post({ id, type: "progress", count: found, scanned: Math.min(total, (c + 1) * CHUNK), total, revision })
+        post({ id, type: "progress", count: found, scanned, total: rows, revision: version })
         await new Promise((r) => setTimeout(r, 0))
         if (!paused.delete(id)) return
         last = Date.now()
       }
+    }
+    // Reconcile once, even if every yield brought another edit.
+    if (snapshot !== chunks) {
+      const known = new Map(snapshot.map((chunk, i) => [chunk, next[i]]))
+      next = chunks.map((chunk) => known.get(chunk) ?? countIn(chunk, needle, matchCase))
+      found = next.reduce((a, b) => a + b, 0)
     }
     counts = next
     cacheKey = key
@@ -168,7 +172,7 @@ export function engine(post: (reply: EngineReply) => void) {
 
   function ensureCounts(query: string, matchCase: boolean) {
     const needle = needleOf(query, matchCase)
-    const key = needle + "\u0000" + matchCase + "\u0000" + revision
+    const key = needle + "\u0000" + matchCase
     if (key !== cacheKey) {
       counts = chunks.map((chunk) => countIn(chunk, needle, matchCase))
       cacheKey = key
@@ -179,24 +183,31 @@ export function engine(post: (reply: EngineReply) => void) {
   function at(id: number, query: string, matchCase: boolean, n: number) {
     const needle = ensureCounts(query, matchCase)
     let c = 0
-    while (c < chunks.length && n >= counts[c]) n -= counts[c++]
+    let first = 0
+    while (c < chunks.length && n >= counts[c]) {
+      first += chunks[c].rows
+      n -= counts[c++]
+    }
     if (c >= chunks.length || !needle) return post({ id, type: "match" })
     const text = hay(chunks[c], matchCase)
     let k = text.indexOf(needle)
     for (; n > 0 && k >= 0; n--) k = text.indexOf(needle, k + needle.length)
     if (k < 0) return post({ id, type: "match" })
-    post({ id, type: "match", ...locate(c, k, needle.length) })
+    post({ id, type: "match", ...locate(chunks[c], first, k, needle.length) })
   }
 
   function atRow(id: number, query: string, matchCase: boolean, row: number) {
     const needle = ensureCounts(query, matchCase)
     let index = 0
     row = Math.max(0, row)
-    const c = row >= total ? chunks.length : Math.floor(row / CHUNK)
-    for (let j = 0; j < c; j++) index += counts[j]
+    let c = 0
+    while (c < chunks.length && row >= chunks[c].rows) {
+      row -= chunks[c].rows
+      index += counts[c++]
+    }
     if (c < chunks.length && needle) {
       const chunk = chunks[c]
-      const from = chunk.starts[row - c * CHUNK]
+      const from = chunk.starts[row]
       const text = hay(chunk, matchCase)
       for (let k = text.indexOf(needle); k >= 0 && k < from; k = text.indexOf(needle, k + needle.length)) index++
     }
@@ -207,7 +218,9 @@ export function engine(post: (reply: EngineReply) => void) {
     switch (msg.type) {
       case "load":
         revision = msg.revision ?? revision + 1
-        rechunk(0, msg.lines ?? [])
+        chunks = makeChunks(msg.lines ?? [])
+        total = msg.lines?.length ?? 0
+        cacheKey = ""
         break
       case "splice":
         revision = msg.revision ?? revision + 1
