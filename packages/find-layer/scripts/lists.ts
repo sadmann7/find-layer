@@ -29,6 +29,7 @@ export async function buildLists() {
     ...options,
     entryPoints: {
       lists: "site/src/lists.tsx",
+      "chat-page": "site/src/chat-page.tsx",
       lit: "site/src/lit.ts",
       vue: "site/src/vue.ts",
       svelte: "site/src/svelte.ts",

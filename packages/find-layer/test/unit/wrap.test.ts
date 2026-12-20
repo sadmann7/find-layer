@@ -1,0 +1,523 @@
+// The wrapped text layer in real browsers, headless. The fixture's list guesses
+// each height until it draws the row, as a virtualizer does.
+import assert from "node:assert/strict"
+import path from "node:path"
+import { after, before, test } from "node:test"
+import { build } from "esbuild"
+import type { Page } from "playwright"
+import { engines } from "./engines.ts"
+import { serve } from "../../bench/lib.ts"
+
+const root = path.resolve(import.meta.dirname, "../..")
+let server: import("node:http").Server, base: string
+before(async () => ({ server, base } = await serve(root)))
+after(() => server.close())
+
+async function open(page: Page, suffix = "") {
+  await page.goto(`${base}test/unit/wrap.html${suffix}`)
+  await page.waitForFunction(() => window.ready)
+}
+
+async function bundle(entry: string, mode: string) {
+  const { outputFiles, metafile } = await build({
+    entryPoints: [path.join(root, entry)],
+    bundle: true,
+    format: "esm",
+    minify: true,
+    write: false,
+    metafile: true,
+    define: { "process.env.NODE_ENV": JSON.stringify(mode) },
+  })
+  return { code: outputFiles[0].text, inputs: Object.keys(metafile.inputs) }
+}
+
+test("apps that don't import the wrap entry don't bundle it", async () => {
+  const { inputs } = await bundle("dist/adapters/react.js", "production")
+  assert.deepEqual(
+    inputs.filter((file) => file.includes("wrap")),
+    [],
+  )
+})
+
+test("the height check stays out of production bundles", async () => {
+  const warning = "tall in the list but"
+  const entry = "dist/wrap/index.js"
+  assert.ok((await bundle(entry, "development")).code.includes(warning))
+  assert.ok(!(await bundle(entry, "production")).code.includes(warning))
+})
+
+for (const [name, type] of engines) {
+  test(name, async (t) => {
+    const browser = await type.launch()
+    const page = await browser.newPage({ viewport: { width: 800, height: 600 } })
+    const errors: string[] = []
+    const warnings: string[] = []
+    page.on("pageerror", (e) => errors.push(e.message))
+    page.on("console", (message) => {
+      if (message.type() === "warning") warnings.push(message.text())
+    })
+    t.after(() => browser.close())
+
+    await t.test("every letter lines up with the app's text", async () => {
+      await open(page)
+      const worst = await page.evaluate(async () => {
+        const words =
+          "wrapping lines of text keep every word beside its own copy "
+        const list = w.makeList([
+          words.repeat(6),
+          w.html(
+            `<p>${words} <strong>bold words</strong> and <code>pnpm build</code> ${words}</p><ul><li>${words.repeat(2)}</li><li>short</li></ul>`,
+          ),
+          "line one\nline two\n\n  indented    and   spaced " + words,
+          "مرحبا بالعالم هذا نص طويل يلتف على عدة أسطر ".repeat(5),
+          "日本語の長い文章はどこでも折り返すことができます。".repeat(6),
+          "averyveryverylongwordwithoutanybreaks".repeat(6),
+          "a 👩‍👩‍👧‍👦 family and 🇧🇩 a flag " + words.repeat(2),
+        ])
+        const out = []
+        for (let width = 240; width <= 640; width += 37) {
+          w.scroller.style.width = width + "px"
+          await w.frame()
+          for (const top of [0, 200, 500]) {
+            w.scroller.scrollTop = top
+            await w.frame()
+            list.draw()
+            out.push({ width, top, ...w.drift(list) })
+          }
+        }
+        return out.toSorted((a, b) => b.max - a.max)[0]
+      })
+      assert.ok(worst.count > 100, JSON.stringify(worst))
+      assert.ok(worst.max < 0.1, JSON.stringify(worst))
+    })
+
+    await t.test(
+      "a hidden block keeps its rows out of wrapping and positioning",
+      async () => {
+        await open(page)
+        const styles = await page.evaluate(() => {
+          const list = w.makeList(
+            Array.from({ length: 300 }, (_, i) =>
+              i % 2 ? `row ${i}` : w.html(`<p class="pre">row ${i}</p>`),
+            ),
+            { rowClass: "box text pre" },
+          )
+          const read = (selector: string) => {
+            const row = list.layer.element.querySelector(selector)!
+            const { position, textWrapMode } = getComputedStyle(row)
+            const inner = getComputedStyle(row.firstElementChild!)
+            return [position, textWrapMode, inner.textWrapMode]
+          }
+          return {
+            shown: read(".fl-block:not([hidden]) > .fl-row"),
+            hidden: read(".fl-block[hidden] > .fl-row"),
+            spaces: getComputedStyle(
+              list.layer.element.querySelector(".fl-block[hidden] > .fl-row")!,
+            ).whiteSpaceCollapse,
+          }
+        })
+        assert.deepEqual(styles, {
+          shown: ["absolute", "wrap", "wrap"],
+          hidden: ["static", "nowrap", "nowrap"],
+          spaces: "preserve",
+        })
+      },
+    )
+
+    await t.test("nodes are copied and strings aren't parsed", async () => {
+      await open(page)
+      const out = await page.evaluate(() => {
+        const own = document.createElement("p")
+        own.textContent = "still on the page"
+        document.body.append(own)
+        const cached = w.html("<b>cached</b> fragment")
+        const rows = [own, cached, "<img src=x onerror=alert(1)> & <b>text</b>"]
+        const list = w.makeList(rows)
+        list.layer.update(1)
+        const texts = Array.from(
+          list.layer.element.querySelectorAll(".fl-row"),
+          (row) => row.textContent,
+        )
+        return {
+          texts,
+          parent: own.parentNode === document.body,
+          images: list.layer.element.querySelectorAll("img").length,
+        }
+      })
+      assert.deepEqual(out, {
+        texts: [
+          "still on the page",
+          "cached fragment",
+          "<img src=x onerror=alert(1)> & <b>text</b>",
+        ],
+        parent: true,
+        images: 0,
+      })
+    })
+
+    await t.test("a node without the wrap option is an error", async () => {
+      await open(page)
+      const message = await page.evaluate(() => {
+        try {
+          w.createTextLayer({
+            container: w.track,
+            scrollElement: w.scroller,
+            count: 1,
+            getText: () => document.createElement("p"),
+          })
+        } catch (error) {
+          return String(error)
+        }
+      })
+      assert.match(message!, /wrap option/)
+    })
+
+    await t.test("a match keeps its word while a reply streams", async () => {
+      await open(page)
+      const out = await page.evaluate(() => {
+        const reply = [
+          "The mango",
+          " export **fa",
+          "ils** because `the",
+          " worker` closes.",
+          "\n\nA second paragraph",
+          " with the end.",
+        ]
+        const render = (text: string) =>
+          w.html(
+            text
+              .split("\n\n")
+              .map(
+                (part) =>
+                  `<p>${part
+                    .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
+                    .replace(/`(.+?)`/g, "<code>$1</code>")}</p>`,
+              )
+              .join(""),
+          )
+        const list = w.makeList(["first", render(reply[0])])
+        const range = w.rangeOn(list.layer.element, "mango")
+        const seen: string[] = []
+        for (let n = 2; n <= reply.length; n++) {
+          list.rows[1] = render(reply.slice(0, n).join(""))
+          list.layer.update(1)
+          list.draw()
+          seen.push(range.toString())
+        }
+        const host = document.createElement("div")
+        host.append(list.rows[1] as Node)
+        return {
+          seen,
+          same:
+            list.layer.element.querySelectorAll(".fl-row")[1].innerHTML ===
+            host.innerHTML,
+          drift: w.drift(list).max,
+        }
+      })
+      assert.deepEqual(out.seen, Array(5).fill("mango"))
+      assert.ok(out.same)
+      assert.ok(out.drift < 0.1, String(out.drift))
+    })
+
+    await t.test(
+      "an edit above a match moves it without replacing its text",
+      async () => {
+        await open(page)
+        const out = await page.evaluate(() => {
+          const list = w.makeList([
+            w.html("<p class=a>one</p><p>two mango</p><p>three</p>"),
+          ])
+          const range = w.rangeOn(list.layer.element, "mango")
+          list.rows[0] = w.html(
+            "<h2>new</h2><p class=b>one</p><p>two mango</p><p>three</p>",
+          )
+          list.layer.update(0)
+          const html =
+            list.layer.element.querySelector<HTMLElement>(".fl-row")!.innerHTML
+          return { text: range.toString(), html }
+        })
+        assert.equal(out.text, "mango")
+        assert.equal(
+          out.html,
+          '<h2>new</h2><p class="b">one</p><p>two mango</p><p>three</p>',
+        )
+      },
+    )
+
+    await t.test(
+      "a match survives rows added and removed around it",
+      async () => {
+        await open(page)
+        const out = await page.evaluate(async () => {
+          const rows = Array.from({ length: 450 }, (_, i) => `message ${i}`)
+          rows[230] = "the mango message"
+          const list = w.makeList(rows)
+          const range = w.rangeOn(list.layer.element, "mango")
+          const row = range.startContainer.parentElement!
+          const add = (at: number, n: number, tag: string) => {
+            const added = Array.from({ length: n }, (_, i) => `${tag} ${i}`)
+            list.rows.splice(at, 0, ...added)
+            list.sizes.splice(at, 0, ...added.map(() => 40))
+            list.place()
+            list.layer.insert(at, n)
+            list.draw()
+          }
+          const cut = (at: number, n: number) => {
+            list.rows.splice(at, n)
+            list.sizes.splice(at, n)
+            list.place()
+            list.layer.remove(at, n)
+            list.draw()
+          }
+          const check = () => ({
+            text: range.toString(),
+            index: list.layer.rowOf(range.startContainer),
+            isSame:
+              row.isConnected &&
+              Array.from(
+                list.layer.element.querySelectorAll(".fl-row"),
+                (el) => el.textContent,
+              ).join() === list.rows.join(),
+          })
+          const out = []
+          add(0, 3, "early")
+          out.push(check())
+          add(0, 150, "history")
+          out.push(check())
+          add(370, 2, "middle")
+          out.push(check())
+          add(382, 900, "pasted")
+          out.push(check())
+          cut(383, 1)
+          out.push(check())
+          cut(300, 80)
+          out.push(check())
+          cut(0, 250)
+          out.push(check())
+          add(list.rows.length, 5, "late")
+          out.push(check())
+          const { groups } = list.layer.stats()
+          return { out, expected: list.rows.indexOf("the mango message"), groups }
+        })
+        for (const step of out.out) {
+          assert.equal(step.text, "mango", JSON.stringify(out))
+          assert.ok(step.isSame, JSON.stringify(out))
+        }
+        assert.equal(out.out.at(-1)!.index, out.expected)
+        assert.ok(out.groups >= 9, `${out.groups} blocks`)
+      },
+    )
+
+    await t.test(
+      "a match deep in a message taller than the window stays in view",
+      async () => {
+        await open(page)
+        const out = await page.evaluate(async () => {
+          const filler = "a long message goes on and on for many lines "
+          const rows = Array.from({ length: 400 }, (_, i) => `message ${i}`)
+          rows[250] = filler.repeat(120) + "the mango word " + filler.repeat(30)
+          const list = w.makeList(rows)
+          const range = w.rangeOn(list.layer.element, "mango")
+          const block = range.startContainer.parentElement!.parentElement!
+          w.reveal(block)
+          const measured = list.sizes[250]
+          w.select(range)
+          const box = range.getBoundingClientRect()
+          w.scroller.scrollTop += box.top - 150
+          await w.frame()
+          await w.frame()
+          const row = list.drawn.get(250)
+          const own = row && w.rangeOn(row, "mango").getBoundingClientRect()
+          const { x, y } = range.getBoundingClientRect()
+          return {
+            measured,
+            isInView: w.isInView(range),
+            off: own && Math.max(Math.abs(own.x - x), Math.abs(own.y - y)),
+          }
+        })
+        assert.ok(out.measured > 2000, JSON.stringify(out))
+        assert.ok(out.isInView, JSON.stringify(out))
+        assert.ok(out.off! < 0.1, JSON.stringify(out))
+      },
+    )
+
+    await t.test(
+      "a match the browser leaves out of view is centered",
+      async () => {
+        for (const suffix of ["", "?apple"]) {
+          await open(page, suffix)
+          const isInView = await page.evaluate(async () => {
+            const filler = "a long message goes on and on for many lines "
+            const rows = Array.from({ length: 300 }, (_, i) => `message ${i}`)
+            rows[250] = filler.repeat(120) + "the mango word " + filler
+            const list = w.makeList(rows)
+            const range = w.rangeOn(list.layer.element, "mango")
+            w.select(range)
+            w.reveal(range.startContainer.parentElement!.parentElement!)
+            await w.frame()
+            await w.frame()
+            return w.isInView(range)
+          })
+          assert.ok(isInView, suffix)
+        }
+      },
+    )
+
+    await t.test("app search lands on a match in a tall message", async () => {
+      await open(page)
+      const out = await page.evaluate(async () => {
+        const filler = "words ".repeat(2000)
+        const list = w.makeList([
+          "first",
+          w.html(`<p>${filler}<b>man</b>go ${filler}</p>`),
+        ])
+        w.scroller.scrollTop = 100
+        await w.frame()
+        const start = filler.length
+        const range = list.layer.select(1, 0, start, start + 5)!
+        await w.frame()
+        const { row } = { row: list.layer.rowOfSelection() }
+        const before = getSelection()!.toString()
+        list.layer.focusRow(1)
+        return {
+          text: range.toString(),
+          startsIn: range.startContainer.parentElement!.localName,
+          row,
+          before,
+          after: getSelection()!.toString(),
+          isInView: w.isInView(range),
+          hasFocus: document.activeElement!.className,
+        }
+      })
+      assert.deepEqual(out, {
+        text: "mango",
+        startsIn: "b",
+        row: 1,
+        before: "mango",
+        after: name === "webkit" ? "" : "mango",
+        isInView: true,
+        hasFocus: "fl-block",
+      })
+    })
+
+    await t.test(
+      "text can be selected, and a class can let clicks through",
+      async () => {
+        await open(page)
+        await page.evaluate(() => {
+          w.makeList([
+            "select these words",
+            w.html('<a href="#there">a link</a>'),
+            "third message",
+          ])
+        })
+        const at = async (word: string) =>
+          page.evaluate((word) => {
+            const { x, y, width, height } = w
+              .rangeOn(document.querySelector(".fl-layer")!, word)
+              .getBoundingClientRect()
+            return [x + width / 2, y + height / 2] as const
+          }, word)
+        await page.mouse.dblclick(...(await at("these")))
+        assert.equal(
+          await page.evaluate(() => getSelection()!.toString().trim()),
+          "these",
+        )
+        await page.mouse.click(...(await at("link")))
+        assert.equal(await page.evaluate(() => location.hash), "#there")
+        await page.addStyleTag({ content: ".text { pointer-events: none }" })
+        const target = await page.evaluate(
+          ([x, y]) => document.elementFromPoint(x, y)!.className,
+          await at("third"),
+        )
+        assert.equal(target, "app-row")
+      },
+    )
+
+    await t.test("rows in a selection stay when they scroll away", async () => {
+      await open(page)
+      const out = await page.evaluate(async () => {
+        const list = w.makeList(
+          Array.from({ length: 200 }, (_, i) => `message ${i}.`),
+        )
+        const { element } = list.layer
+        const range = w.rangeOn(element, "message 0.")
+        const end = w.rangeOn(element, "message 5.")
+        range.setEnd(end.endContainer, end.endOffset)
+        w.select(range)
+        w.scroller.scrollTop = 3000
+        await w.frame()
+        return getSelection()!.toString().match(/message \d+\./g)
+      })
+      assert.deepEqual(
+        out,
+        Array.from({ length: 6 }, (_, i) => `message ${i}.`),
+      )
+    })
+
+    await t.test(
+      "a row taller or shorter than the app's warns once",
+      async () => {
+        await open(page)
+        warnings.length = 0
+        await page.evaluate(() => {
+          w.makeList([
+            "fine",
+            w.html("<p>a <strong>bold</strong> line</p><p>and another</p>"),
+            "also fine",
+          ])
+        })
+        await page.waitForTimeout(800)
+        assert.deepEqual(warnings, [])
+
+        await page.evaluate(() => {
+          const list = w.makeList(
+            [
+              "fine",
+              w.html("<p>a <strong>bold</strong> line</p><p>and another</p>"),
+            ],
+            {
+              getText: (i: number) => (i ? "a bold line and another" : "fine"),
+            },
+          )
+          setTimeout(() => list.layer.sync(), 700)
+        })
+        await page.waitForTimeout(1600)
+        assert.equal(warnings.length, 1, warnings.join("\n"))
+        assert.match(warnings[0], /row 1 is \d+px tall in the list but \d+px/)
+      },
+    )
+
+    await t.test("a shadow root gets its own styles", async () => {
+      await open(page)
+      const position = await page.evaluate(() => {
+        const host = document.createElement("div")
+        document.body.append(host)
+        const shadow = host.attachShadow({ mode: "open" })
+        shadow.innerHTML =
+          '<div style="position:relative;height:100px;overflow:auto"><div style="position:relative"></div></div>'
+        const scroller = shadow.firstElementChild as HTMLElement
+        const layer = w.createTextLayer({
+          container: scroller.firstElementChild as HTMLElement,
+          scrollElement: scroller,
+          count: 2,
+          wrap: w.wrapText,
+          getText: (i) => `shadow ${i}`,
+          rowHeight: 20,
+        })
+        const { position, textWrapMode } = getComputedStyle(
+          layer.element.querySelector(".fl-row")!,
+        )
+        layer.destroy()
+        return { position, textWrapMode, left: scroller.textContent }
+      })
+      assert.deepEqual(position, {
+        position: "absolute",
+        textWrapMode: "wrap",
+        left: "",
+      })
+    })
+
+    await t.test("no page errors", () => assert.deepEqual(errors, []))
+  })
+}

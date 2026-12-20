@@ -1,0 +1,113 @@
+.chat {
+  position: relative;
+  overflow: auto;
+  overflow-anchor: none;
+  color: #1b1b1f;
+  background: #fafafa;
+  font:
+    15px/1.5 system-ui,
+    -apple-system,
+    "Segoe UI",
+    sans-serif;
+}
+.chat .message {
+  position: absolute;
+  inset-inline: 0;
+  box-sizing: border-box;
+  padding-block: 28px 8px;
+}
+.chat .message:hover button {
+  opacity: 1;
+}
+.chat .message h3 {
+  position: absolute;
+  top: 6px;
+  left: 16px;
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: #5c5c68;
+}
+.chat .message.mine h3 {
+  left: auto;
+  right: 16px;
+}
+.chat .message button {
+  position: absolute;
+  top: 4px;
+  left: 120px;
+  padding: 1px 8px;
+  border: 1px solid #c9c9d2;
+  border-radius: 6px;
+  background: #fff;
+  color: #33333b;
+  font: 12px/1.5 inherit;
+  opacity: 0;
+}
+.chat .message button:focus-visible {
+  opacity: 1;
+}
+.chat .message.mine button {
+  left: auto;
+  right: 120px;
+}
+/* The app's bubble and the layer's copy share the rules that set the width. */
+.chat .bubble {
+  box-sizing: border-box;
+  width: fit-content;
+  max-width: 78%;
+  margin-inline: 12px auto;
+  border-radius: 14px;
+  background: #e9e9ef;
+}
+.chat .bubble.mine {
+  margin-inline: auto 12px;
+  background: #d6e8ff;
+}
+.chat .app-text {
+  visibility: hidden;
+}
+/* The layer's copy starts where the app's row starts, so it adds that row's padding as a margin. */
+.chat .fl-row {
+  margin-block: 28px 8px;
+  background: none;
+}
+.chat .message-text {
+  box-sizing: border-box;
+  padding: 8px 14px;
+  overflow-wrap: break-word;
+}
+.chat .message-text > * {
+  margin-block: 0 8px;
+}
+.chat .message-text > :last-child {
+  margin-bottom: 0;
+}
+.chat .message-text ul,
+.chat .message-text ol {
+  padding-left: 22px;
+}
+.chat .message-text code {
+  font:
+    0.87em ui-monospace,
+    Menlo,
+    monospace;
+}
+.chat .message-text :not(pre) > code {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: #0001;
+}
+.chat .message-text pre {
+  padding: 8px 10px;
+  border-radius: 8px;
+  overflow-x: auto;
+  background: #0001;
+}
+.chat .message-text a {
+  color: #0b57d0;
+}
+.chat ::search-text:current {
+  background-color: rgb(255, 0, 255);
+  color: #000;
+}

@@ -1,0 +1,153 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>
+  body { margin: 0; font: 15px/20px sans-serif; }
+  #scroller { position: relative; width: 600px; height: 300px; overflow: auto; overflow-anchor: none; }
+  #track { position: relative; }
+  .app-row { position: absolute; left: 0; right: 0; padding: 10px 0 4px; }
+  .box { box-sizing: border-box; width: fit-content; max-width: 80%; margin-inline: 8px auto; }
+  .text { box-sizing: border-box; padding: 6px 12px; overflow-wrap: break-word; }
+  .pre { white-space: pre-wrap; }
+  .text p { margin: 0 0 8px; }
+  .text code { font: 0.9em monospace; padding: 1px 4px; }
+  .app-row .text { visibility: hidden; }
+  .fl-row { margin-block: 10px 4px; }
+</style>
+<div id="scroller"><div id="track"></div></div>
+<script type="module">
+  import { createTextLayer } from "/site/lib/find-layer.js"
+  import { wrapText, wrapCss } from "/site/lib/find-layer-wrap.js"
+
+  if (location.search === "?apple") Object.defineProperty(navigator, "vendor", { value: "Apple Computer, Inc." })
+  const track = document.getElementById("track")
+  const scroller = document.getElementById("scroller")
+
+  // A small list that knows each row's height only after drawing it.
+  function makeList(rows, { guess = 40, rowClass = "box text", ...extra } = {}) {
+    const sizes = rows.map(() => guess)
+    let starts = []
+    const drawn = new Map()
+    const list = {
+      rows, sizes, drawn,
+      place() {
+        starts = [0]
+        for (const size of sizes) starts.push(starts.at(-1) + size)
+        track.style.height = starts.at(-1) + "px"
+      },
+      draw() {
+        for (let pass = 0; pass < 5; pass++) {
+          const top = scroller.scrollTop
+          for (const el of drawn.values()) el.remove()
+          drawn.clear()
+          let hasChanged = false
+          for (let i = 0; i < rows.length; i++) {
+            if (starts[i + 1] < top || starts[i] > top + scroller.clientHeight) continue
+            const el = document.createElement("div")
+            el.className = "app-row"
+            const box = document.createElement("div")
+            box.className = rowClass
+            const text = rows[i]
+            box.append(typeof text === "string" ? text : text.cloneNode(true))
+            el.append(box)
+            el.style.top = starts[i] + "px"
+            track.insertBefore(el, list.layer?.element ?? null)
+            drawn.set(i, el)
+            if (sizes[i] !== el.offsetHeight) {
+              sizes[i] = el.offsetHeight
+              hasChanged = true
+            }
+          }
+          if (!hasChanged) break
+          list.place()
+        }
+        list.layer?.measure()
+      },
+    }
+    list.place()
+    list.draw()
+    scroller.addEventListener("scroll", () => list.draw())
+    list.layer = createTextLayer({
+      container: track,
+      scrollElement: scroller,
+      count: rows.length,
+      wrap: wrapText,
+      getText: (i) => rows[i],
+      getRowClass: () => rowClass,
+      getRowStart: (i) => starts[i],
+      getRowSize: (i) => sizes[i],
+      setRowSize: (i, size) => { sizes[i] = size; list.place() },
+      ...extra,
+    })
+    list.draw()
+    return list
+  }
+
+  function html(text) {
+    const template = document.createElement("template")
+    template.innerHTML = text
+    return template.content
+  }
+
+  function rangeOn(root, word) {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const at = node.data.indexOf(word)
+      if (at < 0) continue
+      const range = document.createRange()
+      range.setStart(node, at)
+      range.setEnd(node, at + word.length)
+      return range
+    }
+    throw new Error("Missing word: " + word)
+  }
+
+  function letters(root) {
+    const boxes = []
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+    const range = document.createRange()
+    for (let node = walker.nextNode(); node; node = walker.nextNode())
+      for (let k = 0; k < node.length; k++) {
+        range.setStart(node, k)
+        range.setEnd(node, k + 1)
+        const { x, y } = range.getBoundingClientRect()
+        boxes.push([x, y])
+      }
+    return boxes
+  }
+
+  // The largest distance between a letter in the app's rows and in the layer's.
+  function drift(list) {
+    const shown = new Map()
+    for (const row of list.layer.element.querySelectorAll(".fl-block:not([hidden]) > .fl-row:not([hidden])"))
+      shown.set(list.layer.rowOf(row), row)
+    let max = 0
+    let count = 0
+    for (const [i, el] of list.drawn) {
+      const a = letters(el)
+      const b = letters(shown.get(i))
+      if (a.length !== b.length) throw new Error(`Row ${i} has ${b.length} letters, not ${a.length}`)
+      count += a.length
+      a.forEach(([x, y], k) => (max = Math.max(max, Math.abs(x - b[k][0]), Math.abs(y - b[k][1]))))
+    }
+    return { max, count }
+  }
+
+  const frame = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))
+  const select = (range) => {
+    getSelection().removeAllRanges()
+    getSelection().addRange(range)
+  }
+  const isInView = (range) => {
+    const box = range.getBoundingClientRect()
+    const view = scroller.getBoundingClientRect()
+    return box.height > 0 && box.top >= view.top && box.bottom <= view.bottom
+  }
+  // What the browser does when Find lands in a hidden element.
+  const reveal = (el) => {
+    el.dispatchEvent(new Event("beforematch", { bubbles: true }))
+    el.removeAttribute("hidden")
+  }
+
+  window.w = { createTextLayer, wrapText, wrapCss, makeList, html, rangeOn, drift, frame, select, isInView, reveal, scroller, track }
+  window.ready = true
+</script>
