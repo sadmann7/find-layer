@@ -1630,7 +1630,6 @@ for (const [name, type] of engines) {
 
     await context.test(
       "setColumns and container resizes move already split cells",
-      columnsOff,
       async () => {
         await open(page, "", { columns: "100px 1fr 1fr" })
         await page.evaluate(() => {
