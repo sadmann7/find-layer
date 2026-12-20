@@ -1,317 +1,453 @@
 <!doctype html>
 <html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Findable rows: text layer</title>
-<style>
-  :root { color-scheme: light; --row: 28px; --font: 13px; --cols: 130px 90px minmax(0, 1fr); }
-  body { margin: 0; padding: 12px 16px; font: 14px/1.4 system-ui, sans-serif; background: #fff; color: #111; }
-  h1 { font-size: 16px; margin: 0 0 6px; }
-  .note { color: #555; margin: 0 0 8px; max-width: 90ch; }
-  #scroller { position: relative; height: 560px; width: 760px; overflow: auto; border: 1px solid #bbb; overflow-anchor: none; }
-  #track { position: relative; }
-  /* Separate, contained layers: drawing a row never lays out the text groups. */
-  #deco, #text { position: absolute; inset: 0; contain: strict; }
-  /* Row chrome, virtualized like any list. It draws no text. */
-  .d { position: absolute; left: 0; right: 0; height: var(--row); box-sizing: border-box; border-bottom: 1px solid #e8e8e8; }
-  .d.odd { background: #f6f7f9; }
-  .d::before { content: ""; position: absolute; left: 7px; top: calc(50% - 4px); width: 8px; height: 8px; border-radius: 50%; background: var(--dot); }
-  /* Row text, in row order, in groups. A hidden group is one text node. */
-  .g { position: absolute; left: 0; right: 0; padding-left: 22px; contain: strict; font: var(--font)/var(--row) ui-monospace, Menlo, monospace; white-space: pre; }
-  .g.split { display: grid; grid-template-columns: var(--cols); grid-auto-rows: var(--row); white-space: nowrap; }
-  .g.split > b { position: absolute; }
-</style>
-</head>
-<body>
-<h1>Findable rows: text layer</h1>
-<p class="note">Every row's text lives in a text layer, in row order, one text node per group of rows while the group is hidden. Groups near the window are shown and cut into one text node per cell with splitText, which keeps the browser's find match. Row chrome is drawn behind the text and virtualized. No text node is ever moved or replaced.</p>
-<div id="scroller"><div id="track"><div id="deco"></div><div id="text"></div></div></div>
-<script type="module">
-import { makeRows } from "./lib/data.js"
-import { installProbe } from "./lib/probe.js"
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Findable rows: text layer</title>
+    <style>
+      :root {
+        color-scheme: light;
+        --row: 28px;
+        --font: 13px;
+        --cols: 130px 90px minmax(0, 1fr);
+      }
+      body {
+        margin: 0;
+        padding: 12px 16px;
+        font:
+          14px/1.4 system-ui,
+          sans-serif;
+        background: #fff;
+        color: #111;
+      }
+      h1 {
+        font-size: 16px;
+        margin: 0 0 6px;
+      }
+      .note {
+        color: #555;
+        margin: 0 0 8px;
+        max-width: 90ch;
+      }
+      #scroller {
+        position: relative;
+        height: 560px;
+        width: 760px;
+        overflow: auto;
+        border: 1px solid #bbb;
+        overflow-anchor: none;
+      }
+      #track {
+        position: relative;
+      }
+      /* Separate, contained layers: drawing a row never lays out the text groups. */
+      #deco,
+      #text {
+        position: absolute;
+        inset: 0;
+        contain: strict;
+      }
+      /* Row chrome, virtualized like any list. It draws no text. */
+      .d {
+        position: absolute;
+        left: 0;
+        right: 0;
+        height: var(--row);
+        box-sizing: border-box;
+        border-bottom: 1px solid #e8e8e8;
+      }
+      .d.odd {
+        background: #f6f7f9;
+      }
+      .d::before {
+        content: "";
+        position: absolute;
+        left: 7px;
+        top: calc(50% - 4px);
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: var(--dot);
+      }
+      /* Row text, in row order, in groups. A hidden group is one text node. */
+      .g {
+        position: absolute;
+        left: 0;
+        right: 0;
+        padding-left: 22px;
+        contain: strict;
+        font:
+          var(--font)/var(--row) ui-monospace,
+          Menlo,
+          monospace;
+        white-space: pre;
+      }
+      .g.split {
+        display: grid;
+        grid-template-columns: var(--cols);
+        grid-auto-rows: var(--row);
+        white-space: nowrap;
+      }
+      .g.split > b {
+        position: absolute;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Findable rows: text layer</h1>
+    <p class="note">
+      Every row's text lives in a text layer, in row order, one text node per
+      group of rows while the group is hidden. Groups near the window are shown
+      and cut into one text node per cell with splitText, which keeps the
+      browser's find match. Row chrome is drawn behind the text and virtualized.
+      No text node is ever moved or replaced.
+    </p>
+    <div id="scroller">
+      <div id="track">
+        <div id="deco"></div>
+        <div id="text"></div>
+      </div>
+    </div>
+    <script type="module">
+      import { makeRows } from "./lib/data.js"
+      import { installProbe } from "./lib/probe.js"
 
-const params = new URLSearchParams(location.search)
-const N0 = +(params.get("n") || 100000)
-const ROW = +(params.get("row") || 28)
-const G = +(params.get("group") || 100)
-const OVERSCAN = 6
-const CELLS = 3
-const MERGE = params.get("merge") || "on-hide"
-if (ROW < 20) document.documentElement.style.setProperty("--font", Math.max(9, ROW - 5) + "px")
-document.documentElement.style.setProperty("--row", ROW + "px")
+      const params = new URLSearchParams(location.search)
+      const N0 = +(params.get("n") || 100000)
+      const ROW = +(params.get("row") || 28)
+      const G = +(params.get("group") || 100)
+      const OVERSCAN = 6
+      const CELLS = 3
+      const MERGE = params.get("merge") || "on-hide"
+      if (ROW < 20)
+        document.documentElement.style.setProperty(
+          "--font",
+          Math.max(9, ROW - 5) + "px",
+        )
+      document.documentElement.style.setProperty("--row", ROW + "px")
 
-const scroller = document.getElementById("scroller")
-const track = document.getElementById("track")
-const textLayer = document.getElementById("text")
-const deco = document.getElementById("deco")
-const timings = {}
-let t = performance.now()
-const rows = makeRows(N0)
-timings.dataMs = Math.round(performance.now() - t)
+      const scroller = document.getElementById("scroller")
+      const track = document.getElementById("track")
+      const textLayer = document.getElementById("text")
+      const deco = document.getElementById("deco")
+      const timings = {}
+      let t = performance.now()
+      const rows = makeRows(N0)
+      timings.dataMs = Math.round(performance.now() - t)
 
-const cellsOf = (row) => [row.id, row.customer, row.note]
-const lineOf = (row) => cellsOf(row).join("\t")
-const DOTS = ["#3b82f6", "#10b981", "#f59e0b", "#ef4444", "#8b5cf6", "#14b8a6", "#64748b", "#ec4899"]
+      const cellsOf = (row) => [row.id, row.customer, row.note]
+      const lineOf = (row) => cellsOf(row).join("\t")
+      const DOTS = [
+        "#3b82f6",
+        "#10b981",
+        "#f59e0b",
+        "#ef4444",
+        "#8b5cf6",
+        "#14b8a6",
+        "#64748b",
+        "#ec4899",
+      ]
 
-// groups[k] = { el, first, count }
-const groups = []
-t = performance.now()
-const layer = document.createDocumentFragment()
-for (let first = 0, k = 0; first < rows.length; first += G, k++) {
-  const count = Math.min(G, rows.length - first)
-  const el = document.createElement("div")
-  el.className = "g"
-  el.dataset.k = k
-  el.setAttribute("hidden", "until-found")
-  el.style.top = first * ROW + "px"
-  el.style.height = count * ROW + "px"
-  const lines = new Array(count)
-  for (let i = 0; i < count; i++) lines[i] = lineOf(rows[first + i])
-  el.append(lines.join("\n"))
-  layer.append(el)
-  groups.push({ el, first, count })
-}
-track.style.height = rows.length * ROW + "px"
-textLayer.append(layer)
-timings.buildMs = Math.round(performance.now() - t)
+      // groups[k] = { el, first, count }
+      const groups = []
+      t = performance.now()
+      const layer = document.createDocumentFragment()
+      for (let first = 0, k = 0; first < rows.length; first += G, k++) {
+        const count = Math.min(G, rows.length - first)
+        const el = document.createElement("div")
+        el.className = "g"
+        el.dataset.k = k
+        el.setAttribute("hidden", "until-found")
+        el.style.top = first * ROW + "px"
+        el.style.height = count * ROW + "px"
+        const lines = new Array(count)
+        for (let i = 0; i < count; i++) lines[i] = lineOf(rows[first + i])
+        el.append(lines.join("\n"))
+        layer.append(el)
+        groups.push({ el, first, count })
+      }
+      track.style.height = rows.length * ROW + "px"
+      textLayer.append(layer)
+      timings.buildMs = Math.round(performance.now() - t)
 
-// splitText keeps live ranges, so the browser's active match and the
-// selection survive. Elements are only ever inserted between text nodes.
-// Cuts go before each tab and newline: a range that starts exactly at a cut
-// stays in the earlier node, and Firefox's index then misses that match.
-function split(g) {
-  const el = g.el
-  if (el.classList.contains("split")) return
-  const text = el.firstChild
-  const cuts = []
-  for (let k = 0; k < text.data.length; k++) {
-    const c = text.data.charCodeAt(k)
-    if (c === 9 || c === 10) cuts.push(k)
-  }
-  for (let j = cuts.length - 1; j >= 0; j--) {
-    const tail = text.splitText(cuts[j])
-    el.insertBefore(document.createElement("b"), tail)
-    if (/^\s*$/.test(tail.data)) el.insertBefore(document.createElement("i"), tail)
-  }
-  if (/^\s*$/.test(text.data)) el.insertBefore(document.createElement("i"), text)
-  el.classList.add("split")
-}
+      // splitText keeps live ranges, so the browser's active match and the
+      // selection survive. Elements are only ever inserted between text nodes.
+      // Cuts go before each tab and newline: a range that starts exactly at a cut
+      // stays in the earlier node, and Firefox's index then misses that match.
+      function split(g) {
+        const el = g.el
+        if (el.classList.contains("split")) return
+        const text = el.firstChild
+        const cuts = []
+        for (let k = 0; k < text.data.length; k++) {
+          const c = text.data.charCodeAt(k)
+          if (c === 9 || c === 10) cuts.push(k)
+        }
+        for (let j = cuts.length - 1; j >= 0; j--) {
+          const tail = text.splitText(cuts[j])
+          el.insertBefore(document.createElement("b"), tail)
+          if (/^\s*$/.test(tail.data))
+            el.insertBefore(document.createElement("i"), tail)
+        }
+        if (/^\s*$/.test(text.data))
+          el.insertBefore(document.createElement("i"), text)
+        el.classList.add("split")
+      }
 
-// normalize() merges the text nodes back; live ranges follow the merge.
-function unsplit(g) {
-  const el = g.el
-  if (!el.classList.contains("split")) return
-  for (const child of [...el.children]) child.remove()
-  el.normalize()
-  el.classList.remove("split")
-}
+      // normalize() merges the text nodes back; live ranges follow the merge.
+      function unsplit(g) {
+        const el = g.el
+        if (!el.classList.contains("split")) return
+        for (const child of [...el.children]) child.remove()
+        el.normalize()
+        el.classList.remove("split")
+      }
 
-const shown = new Set()
-let pinned = -1
-function show(k) {
-  const g = groups[k]
-  if (!g) return
-  if (g.el.hasAttribute("hidden")) g.el.removeAttribute("hidden")
-  split(g)
-  shown.add(k)
-}
-// Lazy merge: keep up to CAP groups split, and merge the oldest back only
-// in idle time, once no scroll or find reveal happened for a while.
-const CAP = +(params.get("cap") || 15)
-const splitOrder = []
-let lastActivity = 0
-let mergeQueued = false
-function scheduleMerge() {
-  if (mergeQueued) return
-  mergeQueued = true
-  const run = () => {
-    mergeQueued = false
-    if (performance.now() - lastActivity < 3000) return setTimeout(scheduleMerge, 1000)
-    while (splitOrder.length > CAP * 0.75) {
-      const k = splitOrder.shift()
-      if (shown.has(k) || k === pinned) { splitOrder.push(k); break }
-      unsplit(groups[k])
-    }
-  }
-  if (window.requestIdleCallback) requestIdleCallback(run, { timeout: 5000 })
-  else setTimeout(run, 300)
-}
-function hide(k) {
-  const g = groups[k]
-  if (MERGE === "on-hide") unsplit(g)
-  if (MERGE === "lazy") {
-    const at = splitOrder.indexOf(k)
-    if (at >= 0) splitOrder.splice(at, 1)
-    if (g.el.classList.contains("split")) splitOrder.push(k)
-    if (splitOrder.length > CAP) scheduleMerge()
-  }
-  g.el.setAttribute("hidden", "until-found")
-  shown.delete(k)
-}
+      const shown = new Set()
+      let pinned = -1
+      function show(k) {
+        const g = groups[k]
+        if (!g) return
+        if (g.el.hasAttribute("hidden")) g.el.removeAttribute("hidden")
+        split(g)
+        shown.add(k)
+      }
+      // Lazy merge: keep up to CAP groups split, and merge the oldest back only
+      // in idle time, once no scroll or find reveal happened for a while.
+      const CAP = +(params.get("cap") || 15)
+      const splitOrder = []
+      let lastActivity = 0
+      let mergeQueued = false
+      function scheduleMerge() {
+        if (mergeQueued) return
+        mergeQueued = true
+        const run = () => {
+          mergeQueued = false
+          if (performance.now() - lastActivity < 3000)
+            return setTimeout(scheduleMerge, 1000)
+          while (splitOrder.length > CAP * 0.75) {
+            const k = splitOrder.shift()
+            if (shown.has(k) || k === pinned) {
+              splitOrder.push(k)
+              break
+            }
+            unsplit(groups[k])
+          }
+        }
+        if (window.requestIdleCallback)
+          requestIdleCallback(run, { timeout: 5000 })
+        else setTimeout(run, 300)
+      }
+      function hide(k) {
+        const g = groups[k]
+        if (MERGE === "on-hide") unsplit(g)
+        if (MERGE === "lazy") {
+          const at = splitOrder.indexOf(k)
+          if (at >= 0) splitOrder.splice(at, 1)
+          if (g.el.classList.contains("split")) splitOrder.push(k)
+          if (splitOrder.length > CAP) scheduleMerge()
+        }
+        g.el.setAttribute("hidden", "until-found")
+        shown.delete(k)
+      }
 
-const groupOfRow = (i) => {
-  let lo = 0, hi = groups.length - 1
-  while (lo < hi) {
-    const mid = (lo + hi + 1) >> 1
-    if (groups[mid].first <= i) lo = mid
-    else hi = mid - 1
-  }
-  return lo
-}
+      const groupOfRow = (i) => {
+        let lo = 0,
+          hi = groups.length - 1
+        while (lo < hi) {
+          const mid = (lo + hi + 1) >> 1
+          if (groups[mid].first <= i) lo = mid
+          else hi = mid - 1
+        }
+        return lo
+      }
 
-const pool = []
-const drawn = new Map()
-let window0 = [0, -1]
-function render() {
-  const top = scroller.scrollTop
-  const h = scroller.clientHeight
-  const a = Math.max(0, Math.floor(top / ROW) - OVERSCAN)
-  const b = Math.min(rows.length - 1, Math.ceil((top + h) / ROW) + OVERSCAN)
-  window0 = [a, b]
-  for (const [i, el] of drawn) {
-    if (i < a || i > b) {
-      drawn.delete(i)
-      pool.push(el)
-      el.hidden = true
-    }
-  }
-  for (let i = a; i <= b; i++) {
-    if (drawn.has(i)) continue
-    const el = pool.pop() || deco.appendChild(Object.assign(document.createElement("div"), { className: "d" }))
-    el.hidden = false
-    el.style.top = i * ROW + "px"
-    el.classList.toggle("odd", i % 2 === 1)
-    el.style.setProperty("--dot", DOTS[i % DOTS.length])
-    drawn.set(i, el)
-  }
-  const ga = groupOfRow(a)
-  const gb = groupOfRow(b)
-  for (let k = ga; k <= gb; k++) show(k)
-  if (pinned >= ga && pinned <= gb) pinned = -1
-  for (const k of [...shown]) if ((k < ga - 1 || k > gb + 1) && k !== pinned) hide(k)
-}
-let queued = false
-scroller.addEventListener("scroll", () => {
-  lastActivity = performance.now()
-  if (queued) return
-  queued = true
-  requestAnimationFrame(() => {
-    queued = false
-    render()
-  })
-}, { passive: true })
+      const pool = []
+      const drawn = new Map()
+      let window0 = [0, -1]
+      function render() {
+        const top = scroller.scrollTop
+        const h = scroller.clientHeight
+        const a = Math.max(0, Math.floor(top / ROW) - OVERSCAN)
+        const b = Math.min(
+          rows.length - 1,
+          Math.ceil((top + h) / ROW) + OVERSCAN,
+        )
+        window0 = [a, b]
+        for (const [i, el] of drawn) {
+          if (i < a || i > b) {
+            drawn.delete(i)
+            pool.push(el)
+            el.hidden = true
+          }
+        }
+        for (let i = a; i <= b; i++) {
+          if (drawn.has(i)) continue
+          const el =
+            pool.pop() ||
+            deco.appendChild(
+              Object.assign(document.createElement("div"), { className: "d" }),
+            )
+          el.hidden = false
+          el.style.top = i * ROW + "px"
+          el.classList.toggle("odd", i % 2 === 1)
+          el.style.setProperty("--dot", DOTS[i % DOTS.length])
+          drawn.set(i, el)
+        }
+        const ga = groupOfRow(a)
+        const gb = groupOfRow(b)
+        for (let k = ga; k <= gb; k++) show(k)
+        if (pinned >= ga && pinned <= gb) pinned = -1
+        for (const k of [...shown])
+          if ((k < ga - 1 || k > gb + 1) && k !== pinned) hide(k)
+      }
+      let queued = false
+      scroller.addEventListener(
+        "scroll",
+        () => {
+          lastActivity = performance.now()
+          if (queued) return
+          queued = true
+          requestAnimationFrame(() => {
+            queued = false
+            render()
+          })
+        },
+        { passive: true },
+      )
 
-// Text nodes of a shown group, in order: CELLS per row.
-const textNodes = (el) => [...el.childNodes].filter((n) => n.nodeType === 3 && !/^\s*$/.test(n.data) || n.nodeType === 1 && n.tagName === "I")
-function rowOfNode(node) {
-  const el = node?.parentElement?.closest?.(".g")
-  if (!el) return undefined
-  const g = groups[+el.dataset.k]
-  if (!el.classList.contains("split")) {
-    const upto = node.data.slice(0, getSelection().anchorOffset)
-    return g.first + (upto.match(/\n/g) || []).length
-  }
-  const index = textNodes(el).indexOf(node)
-  return index < 0 ? undefined : g.first + Math.floor(index / CELLS)
-}
+      // Text nodes of a shown group, in order: CELLS per row.
+      const textNodes = (el) =>
+        [...el.childNodes].filter(
+          (n) =>
+            (n.nodeType === 3 && !/^\s*$/.test(n.data)) ||
+            (n.nodeType === 1 && n.tagName === "I"),
+        )
+      function rowOfNode(node) {
+        const el = node?.parentElement?.closest?.(".g")
+        if (!el) return undefined
+        const g = groups[+el.dataset.k]
+        if (!el.classList.contains("split")) {
+          const upto = node.data.slice(0, getSelection().anchorOffset)
+          return g.first + (upto.match(/\n/g) || []).length
+        }
+        const index = textNodes(el).indexOf(node)
+        return index < 0 ? undefined : g.first + Math.floor(index / CELLS)
+      }
 
-// Firefox and Safari put the selection on the match before beforematch;
-// Chrome doesn't, but it scrolls to the match itself. Safari scrolls before
-// it reveals (WebKit bug 304174), so a match it reveals is scrolled to here.
-let lastFound
-track.addEventListener("beforematch", (event) => {
-  const el = event.target.closest(".g")
-  if (!el) return
-  const k = +el.dataset.k
-  lastActivity = performance.now()
-  pinned = k
-  show(k)
-  requestAnimationFrame(() => {
-    const sel = getSelection()
-    if (!sel.rangeCount || !el.contains(sel.anchorNode)) return
-    lastFound = rowOfNode(sel.anchorNode)
-    const r = sel.getRangeAt(0).getBoundingClientRect()
-    const s = scroller.getBoundingClientRect()
-    if (r.top < s.top || r.bottom > s.bottom) scroller.scrollTop += r.top - s.top - (s.height - r.height) / 2
-  })
-})
+      // Firefox and Safari put the selection on the match before beforematch;
+      // Chrome doesn't, but it scrolls to the match itself. Safari scrolls before
+      // it reveals (WebKit bug 304174), so a match it reveals is scrolled to here.
+      let lastFound
+      track.addEventListener("beforematch", (event) => {
+        const el = event.target.closest(".g")
+        if (!el) return
+        const k = +el.dataset.k
+        lastActivity = performance.now()
+        pinned = k
+        show(k)
+        requestAnimationFrame(() => {
+          const sel = getSelection()
+          if (!sel.rangeCount || !el.contains(sel.anchorNode)) return
+          lastFound = rowOfNode(sel.anchorNode)
+          const r = sel.getRangeAt(0).getBoundingClientRect()
+          const s = scroller.getBoundingClientRect()
+          if (r.top < s.top || r.bottom > s.bottom)
+            scroller.scrollTop += r.top - s.top - (s.height - r.height) / 2
+        })
+      })
 
-function foundRow() {
-  const sel = getSelection()
-  if (sel.rangeCount && track.contains(sel.anchorNode)) return rowOfNode(sel.anchorNode)
-  return lastFound ?? Math.floor((scroller.scrollTop + scroller.clientHeight / 2) / ROW)
-}
+      function foundRow() {
+        const sel = getSelection()
+        if (sel.rangeCount && track.contains(sel.anchorNode))
+          return rowOfNode(sel.anchorNode)
+        return (
+          lastFound ??
+          Math.floor((scroller.scrollTop + scroller.clientHeight / 2) / ROW)
+        )
+      }
 
-function editRow(i, note) {
-  const k = groupOfRow(i)
-  const g = groups[k]
-  const old = lineOf(rows[i])
-  rows[i] = { ...rows[i], note }
-  const el = g.el
-  if (el.classList.contains("split")) {
-    const node = textNodes(el)[(i - g.first) * CELLS + CELLS - 1]
-    node.replaceData(1, node.data.length - 1, note)
-  } else {
-    const text = el.firstChild
-    let offset = 0
-    for (let j = g.first; j < i; j++) offset += lineOf(rows[j]).length + 1
-    const noteStart = old.lastIndexOf("\t") + 1
-    text.replaceData(offset + noteStart, old.length - noteStart, note)
-  }
-}
+      function editRow(i, note) {
+        const k = groupOfRow(i)
+        const g = groups[k]
+        const old = lineOf(rows[i])
+        rows[i] = { ...rows[i], note }
+        const el = g.el
+        if (el.classList.contains("split")) {
+          const node = textNodes(el)[(i - g.first) * CELLS + CELLS - 1]
+          node.replaceData(1, node.data.length - 1, note)
+        } else {
+          const text = el.firstChild
+          let offset = 0
+          for (let j = g.first; j < i; j++) offset += lineOf(rows[j]).length + 1
+          const noteStart = old.lastIndexOf("\t") + 1
+          text.replaceData(offset + noteStart, old.length - noteStart, note)
+        }
+      }
 
-function insertTop(count, note) {
-  const fresh = []
-  for (let j = 0; j < count; j++) fresh.push({ id: "NEW-" + String(j + 1).padStart(7, "0"), customer: "Fresh", note })
-  rows.unshift(...fresh)
-  const g = groups[0]
-  const lines = fresh.map(lineOf).join("\n") + "\n"
-  if (g.el.classList.contains("split")) {
-    const first = g.el.firstChild
-    const pieces = lines.slice(0, -1).split(/(?=[\t\n])/)
-    pieces[pieces.length - 1] += "\n"
-    for (const piece of pieces) {
-      g.el.insertBefore(document.createTextNode(piece), first)
-      g.el.insertBefore(document.createElement("b"), first)
-    }
-  } else {
-    g.el.firstChild.insertData(0, lines)
-  }
-  g.count += count
-  g.el.style.height = g.count * ROW + "px"
-  for (let k = 1; k < groups.length; k++) {
-    groups[k].first += count
-    groups[k].el.style.top = groups[k].first * ROW + "px"
-  }
-  track.style.height = rows.length * ROW + "px"
-  for (const el of drawn.values()) { el.hidden = true; pool.push(el) }
-  drawn.clear()
-  render()
-}
+      function insertTop(count, note) {
+        const fresh = []
+        for (let j = 0; j < count; j++)
+          fresh.push({
+            id: "NEW-" + String(j + 1).padStart(7, "0"),
+            customer: "Fresh",
+            note,
+          })
+        rows.unshift(...fresh)
+        const g = groups[0]
+        const lines = fresh.map(lineOf).join("\n") + "\n"
+        if (g.el.classList.contains("split")) {
+          const first = g.el.firstChild
+          const pieces = lines.slice(0, -1).split(/(?=[\t\n])/)
+          pieces[pieces.length - 1] += "\n"
+          for (const piece of pieces) {
+            g.el.insertBefore(document.createTextNode(piece), first)
+            g.el.insertBefore(document.createElement("b"), first)
+          }
+        } else {
+          g.el.firstChild.insertData(0, lines)
+        }
+        g.count += count
+        g.el.style.height = g.count * ROW + "px"
+        for (let k = 1; k < groups.length; k++) {
+          groups[k].first += count
+          groups[k].el.style.top = groups[k].first * ROW + "px"
+        }
+        track.style.height = rows.length * ROW + "px"
+        for (const el of drawn.values()) {
+          el.hidden = true
+          pool.push(el)
+        }
+        drawn.clear()
+        render()
+      }
 
-render()
-installProbe({
-  scroller,
-  label: "text-layer",
-  rowOfStandIn: (el) => groups[+el.closest(".g")?.dataset.k]?.first,
-  drawnRange: () => window0.join("-"),
-  foundRow,
-})
-window.__page = {
-  get N() { return rows.length },
-  rows,
-  timings,
-  editRow,
-  insertTop,
-  groups,
-  shown,
-  rowEl: (i) => drawn.get(i),
-}
-requestAnimationFrame(() => requestAnimationFrame(() => {
-  timings.firstFrameMs = Math.round(performance.now())
-  document.documentElement.dataset.ready = "1"
-}))
-</script>
-</body>
+      render()
+      installProbe({
+        scroller,
+        label: "text-layer",
+        rowOfStandIn: (el) => groups[+el.closest(".g")?.dataset.k]?.first,
+        drawnRange: () => window0.join("-"),
+        foundRow,
+      })
+      window.__page = {
+        get N() {
+          return rows.length
+        },
+        rows,
+        timings,
+        editRow,
+        insertTop,
+        groups,
+        shown,
+        rowEl: (i) => drawn.get(i),
+      }
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => {
+          timings.firstFrameMs = Math.round(performance.now())
+          document.documentElement.dataset.ready = "1"
+        }),
+      )
+    </script>
+  </body>
 </html>

@@ -1,5 +1,27 @@
-.orders { height: 480px; overflow: auto; font: 14px system-ui, sans-serif; color: #111; }
-.order { position: absolute; top: 0; left: 0; width: 100%; height: 28px; display: grid; grid-template-columns: 130px 110px minmax(0, 1fr); }
-.order.odd { background: #f3f4f6; }
-.order > div { padding: 0 8px; border-right: 1px solid #e5e7eb; }
-.fl-group { padding-left: 8px; }
+.orders {
+  height: 480px;
+  overflow: auto;
+  font:
+    14px system-ui,
+    sans-serif;
+  color: #111;
+}
+.order {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 28px;
+  display: grid;
+  grid-template-columns: 130px 110px minmax(0, 1fr);
+}
+.order.odd {
+  background: #f3f4f6;
+}
+.order > div {
+  padding: 0 8px;
+  border-right: 1px solid #e5e7eb;
+}
+.fl-group {
+  padding-left: 8px;
+}

@@ -25,11 +25,26 @@ export interface CountProgress {
 
 /** Where app search looks: rows in a worker, on the main thread, or on a server. */
 export interface SearchSource {
-  count(query: string, options: SearchOptions, onProgress: (p: CountProgress) => void, signal: AbortSignal): Promise<number>
+  count(
+    query: string,
+    options: SearchOptions,
+    onProgress: (p: CountProgress) => void,
+    signal: AbortSignal,
+  ): Promise<number>
   /** The nth match, counting from 0 in reading order. */
-  at(query: string, options: SearchOptions, n: number, signal: AbortSignal): Promise<SearchMatch | undefined>
+  at(
+    query: string,
+    options: SearchOptions,
+    n: number,
+    signal: AbortSignal,
+  ): Promise<SearchMatch | undefined>
   /** How many matches come before `row`. */
-  indexAtRow(query: string, options: SearchOptions, row: number, signal: AbortSignal): Promise<number>
+  indexAtRow(
+    query: string,
+    options: SearchOptions,
+    row: number,
+    signal: AbortSignal,
+  ): Promise<number>
   destroy?(): void
 }
 
@@ -55,7 +70,9 @@ export interface LocalSourceOptions {
 }
 
 const lineOf = (text: RowText) =>
-  (typeof text === "string" ? [text] : text).map((cell) => cell.replace(/[\t\n\r]/g, " ")).join("\t")
+  (typeof text === "string" ? [text] : text)
+    .map((cell) => cell.replace(/[\t\n\r]/g, " "))
+    .join("\t")
 
 /** Searches rows held on the client, in a worker by default. */
 export function createLocalSource(options: LocalSourceOptions): LocalSource {
@@ -63,8 +80,12 @@ export function createLocalSource(options: LocalSourceOptions): LocalSource {
   let count = options.count
   let nextId = 1
   let destroyed = false
-  const waiting = new Map<number, { onReply: (reply: EngineReply) => void; reject: (error: unknown) => void }>()
-  const receiveReply = (reply: EngineReply) => waiting.get(reply.id)?.onReply(reply)
+  const waiting = new Map<
+    number,
+    { onReply: (reply: EngineReply) => void; reject: (error: unknown) => void }
+  >()
+  const receiveReply = (reply: EngineReply) =>
+    waiting.get(reply.id)?.onReply(reply)
   let send: (msg: EngineMessage) => void
   let worker: Worker | undefined
   let blobUrl: string | undefined
@@ -79,7 +100,10 @@ export function createLocalSource(options: LocalSourceOptions): LocalSource {
     worker.terminate()
     worker = undefined
     useMainThread()
-    const error = new Error(`find-layer: the search worker failed (${reason}); searching on the main thread from now on`)
+    const error = new Error(
+      `find-layer: the search worker failed (${reason}); searching on the main thread from now on`,
+    )
+    // oxlint-disable-next-line unicorn/no-useless-spread -- reject() removes the entry.
     for (const entry of [...waiting.values()]) entry.reject(error)
     if (loading) restart = true
     else load()
@@ -89,12 +113,16 @@ export function createLocalSource(options: LocalSourceOptions): LocalSource {
     try {
       let url = options.workerUrl
       if (!url) {
-        if (!workerSource) throw new Error("find-layer: built without its worker")
-        blobUrl = URL.createObjectURL(new Blob([workerSource], { type: "text/javascript" }))
+        if (!workerSource)
+          throw new Error("find-layer: built without its worker")
+        blobUrl = URL.createObjectURL(
+          new Blob([workerSource], { type: "text/javascript" }),
+        )
         url = blobUrl
       }
       worker = new Worker(url)
-      worker.onmessage = (event: MessageEvent<EngineReply>) => receiveReply(event.data)
+      worker.onmessage = (event: MessageEvent<EngineReply>) =>
+        receiveReply(event.data)
       worker.onerror = (event) => {
         event.preventDefault()
         failWorker(event.message || "error")
@@ -110,6 +138,7 @@ export function createLocalSource(options: LocalSourceOptions): LocalSource {
   }
 
   const lines = (from: number, n: number) => {
+    // oxlint-disable-next-line unicorn/no-new-array -- Array.from is slower here.
     const out: string[] = new Array(n)
     for (let i = 0; i < n; i++) out[i] = lineOf(getText(from + i))
     return out
@@ -137,7 +166,12 @@ export function createLocalSource(options: LocalSourceOptions): LocalSource {
           await yieldTask()
           if (destroyed) return
           if (restart) break
-          send({ type: "splice", start: from, removed: 0, lines: lines(from, Math.min(SLICE, count - from)) })
+          send({
+            type: "splice",
+            start: from,
+            removed: 0,
+            lines: lines(from, Math.min(SLICE, count - from)),
+          })
         }
       } while (restart)
       loading = false
@@ -156,8 +190,13 @@ export function createLocalSource(options: LocalSourceOptions): LocalSource {
     else send(msg)
   }
 
-  function request<T>(msg: EngineMessage, signal: AbortSignal, onReply: (reply: EngineReply, resolve: (value: T) => void) => void): Promise<T> {
-    if (destroyed) return Promise.reject(new DOMException("Destroyed", "AbortError"))
+  function request<T>(
+    msg: EngineMessage,
+    signal: AbortSignal,
+    onReply: (reply: EngineReply, resolve: (value: T) => void) => void,
+  ): Promise<T> {
+    if (destroyed)
+      return Promise.reject(new DOMException("Destroyed", "AbortError"))
     const id = nextId++
     return new Promise<T>((resolve, reject) => {
       const finish = () => {
@@ -172,10 +211,11 @@ export function createLocalSource(options: LocalSourceOptions): LocalSource {
       if (signal.aborted) return abort()
       signal.addEventListener("abort", abort)
       waiting.set(id, {
-        onReply: (reply) => onReply(reply, (value) => {
-          finish()
-          resolve(value)
-        }),
+        onReply: (reply) =>
+          onReply(reply, (value) => {
+            finish()
+            resolve(value)
+          }),
         reject: (error) => {
           finish()
           reject(error)
@@ -189,19 +229,44 @@ export function createLocalSource(options: LocalSourceOptions): LocalSource {
 
   return {
     count(query, opts, onProgress, signal) {
-      return request<number>({ type: "count", query, matchCase: opts.matchCase }, signal, (reply, resolve) => {
-        const p = { count: reply.count ?? 0, scanned: reply.scanned ?? 0, total: reply.total ?? count, done: reply.type === "done" }
-        onProgress(p)
-        if (p.done) resolve(p.count)
-      })
+      return request<number>(
+        { type: "count", query, matchCase: opts.matchCase },
+        signal,
+        (reply, resolve) => {
+          const p = {
+            count: reply.count ?? 0,
+            scanned: reply.scanned ?? 0,
+            total: reply.total ?? count,
+            done: reply.type === "done",
+          }
+          onProgress(p)
+          if (p.done) resolve(p.count)
+        },
+      )
     },
     at(query, opts, n, signal) {
-      return request<SearchMatch | undefined>({ type: "at", query, matchCase: opts.matchCase, n }, signal, (reply, resolve) =>
-        resolve(reply.row === undefined ? undefined : { row: reply.row, cell: reply.cell!, start: reply.start!, end: reply.end! }),
+      return request<SearchMatch | undefined>(
+        { type: "at", query, matchCase: opts.matchCase, n },
+        signal,
+        (reply, resolve) =>
+          resolve(
+            reply.row === undefined
+              ? undefined
+              : {
+                  row: reply.row,
+                  cell: reply.cell!,
+                  start: reply.start!,
+                  end: reply.end!,
+                },
+          ),
       )
     },
     indexAtRow(query, opts, row, signal) {
-      return request<number>({ type: "atRow", query, matchCase: opts.matchCase, row }, signal, (reply, resolve) => resolve(reply.index ?? 0))
+      return request<number>(
+        { type: "atRow", query, matchCase: opts.matchCase, row },
+        signal,
+        (reply, resolve) => resolve(reply.index ?? 0),
+      )
     },
     update(index) {
       if (destroyed || index < 0 || index >= count) return
@@ -302,7 +367,16 @@ export function createAppSearch(options: AppSearchOptions): AppSearch {
   let navigation: Promise<void> | undefined
   let restoring: SearchMatch | undefined
   let recountTimer: ReturnType<typeof setTimeout> | undefined
-  const state: AppSearchState = { query: "", count: 0, done: true, scanned: 0, total: 0, index: -1, match: undefined, stale: false }
+  const state: AppSearchState = {
+    query: "",
+    count: 0,
+    done: true,
+    scanned: 0,
+    total: 0,
+    index: -1,
+    match: undefined,
+    stale: false,
+  }
   const emit = () => onChange?.({ ...state })
   // When the find bar is about to open on an app match, the match is
   // selected and focused so the bar starts from it.
@@ -327,23 +401,45 @@ export function createAppSearch(options: AppSearchOptions): AppSearch {
     restoring = restore
     controller = new AbortController()
     const signal = controller.signal
-    Object.assign(state, { query, count: 0, done: !query, scanned: 0, index: -1, match: undefined, stale: false })
+    Object.assign(state, {
+      query,
+      count: 0,
+      done: !query,
+      scanned: 0,
+      index: -1,
+      match: undefined,
+      stale: false,
+    })
     emit()
     if (!query || signal.aborted) return
     const interrupted = () => signal.aborted || navigation || state.stale
     try {
-      await source.count(query, opts, (p) => {
-        if (signal.aborted) return
-        Object.assign(state, { count: p.count, scanned: p.scanned, total: p.total, done: p.done })
-        emit()
-      }, signal)
+      await source.count(
+        query,
+        opts,
+        (p) => {
+          if (signal.aborted) return
+          Object.assign(state, {
+            count: p.count,
+            scanned: p.scanned,
+            total: p.total,
+            done: p.done,
+          })
+          emit()
+        },
+        signal,
+      )
       if (!restore || interrupted() || !state.count) return
       const before = await source.indexAtRow(query, opts, restore.row, signal)
       if (interrupted()) return
       let index = Math.min(before, state.count - 1)
       let match = await source.at(query, opts, index, signal)
       if (interrupted()) return
-      if (match?.row === restore.row && index + 1 < state.count && precedes(match, restore)) {
+      if (
+        match?.row === restore.row &&
+        index + 1 < state.count &&
+        precedes(match, restore)
+      ) {
         let lo = index + 1
         let hi = await source.indexAtRow(query, opts, restore.row + 1, signal)
         if (interrupted()) return
@@ -353,12 +449,23 @@ export function createAppSearch(options: AppSearchOptions): AppSearch {
           const candidate = await source.at(query, opts, mid, signal)
           if (interrupted()) return
           if (candidate?.row !== restore.row) break
-          const distance = Math.abs(candidate.cell - restore.cell) - Math.abs(match.cell - restore.cell)
-          if (distance < 0 || (distance === 0 && Math.abs(candidate.start - restore.start) < Math.abs(match.start - restore.start))) {
+          const distance =
+            Math.abs(candidate.cell - restore.cell) -
+            Math.abs(match.cell - restore.cell)
+          if (
+            distance < 0 ||
+            (distance === 0 &&
+              Math.abs(candidate.start - restore.start) <
+                Math.abs(match.start - restore.start))
+          ) {
             match = candidate
             index = mid
           }
-          if (candidate.cell === restore.cell && candidate.start === restore.start) break
+          if (
+            candidate.cell === restore.cell &&
+            candidate.start === restore.start
+          )
+            break
           if (precedes(candidate, restore)) lo = mid + 1
           else hi = mid
         }
@@ -379,17 +486,27 @@ export function createAppSearch(options: AppSearchOptions): AppSearch {
   function navigate(target: number | "next" | "prev") {
     const { query } = state
     const { signal } = controller
-    if (!query || !state.count || signal.aborted) return Promise.resolve(undefined)
+    if (!query || !state.count || signal.aborted)
+      return Promise.resolve(undefined)
     const result = (navigation ?? Promise.resolve()).then(async () => {
       if (signal.aborted) return
       try {
         let index: number
         if (typeof target === "number") index = target
-        else if (state.index >= 0) index = state.index + (target === "next" ? 1 : -1)
+        else if (state.index >= 0)
+          index = state.index + (target === "next" ? 1 : -1)
         else {
           const row = layer?.rowOfSelection()
           const forward = target === "next"
-          const before = row === undefined ? 0 : await source.indexAtRow(query, opts, row + (forward ? 1 : 0), signal)
+          const before =
+            row === undefined
+              ? 0
+              : await source.indexAtRow(
+                  query,
+                  opts,
+                  row + (forward ? 1 : 0),
+                  signal,
+                )
           if (signal.aborted) return
           index = forward ? before : before - 1
         }
@@ -408,7 +525,10 @@ export function createAppSearch(options: AppSearchOptions): AppSearch {
         if (!signal.aborted) throw error
       }
     })
-    navigation = result.then(() => {}, () => {})
+    navigation = result.then(
+      () => {},
+      () => {},
+    )
     return result
   }
 
@@ -435,7 +555,10 @@ export function createAppSearch(options: AppSearchOptions): AppSearch {
       if (!state.query) return
       state.stale = true
       clearTimeout(recountTimer)
-      recountTimer = setTimeout(() => void recount().catch(() => {}), recountDelay)
+      recountTimer = setTimeout(
+        () => void recount().catch(() => {}),
+        recountDelay,
+      )
       emit()
     },
     toParams() {
@@ -446,7 +569,15 @@ export function createAppSearch(options: AppSearchOptions): AppSearch {
     },
     clear() {
       cancel()
-      Object.assign(state, { query: "", count: 0, done: true, scanned: 0, index: -1, match: undefined, stale: false })
+      Object.assign(state, {
+        query: "",
+        count: 0,
+        done: true,
+        scanned: 0,
+        index: -1,
+        match: undefined,
+        stale: false,
+      })
       emit()
     },
     destroy() {
@@ -462,10 +593,18 @@ export function createAppSearch(options: AppSearchOptions): AppSearch {
  * Cmd+F or Ctrl+F keydown, or find revealing hidden text. The page never sees
  * the query. Menu and mobile find send no keydown, so this is a hint only.
  */
-export function onFindHint(target: Document | ShadowRoot, callback: (reason: "shortcut" | "reveal") => void): () => void {
+export function onFindHint(
+  target: Document | ShadowRoot,
+  callback: (reason: "shortcut" | "reveal") => void,
+): () => void {
   const key = (event: Event) => {
     const e = event as KeyboardEvent
-    if ((e.metaKey || e.ctrlKey) && !e.altKey && (e.key === "f" || e.key === "F")) callback("shortcut")
+    if (
+      (e.metaKey || e.ctrlKey) &&
+      !e.altKey &&
+      (e.key === "f" || e.key === "F")
+    )
+      callback("shortcut")
   }
   const reveal = () => callback("reveal")
   target.addEventListener("keydown", key, true)

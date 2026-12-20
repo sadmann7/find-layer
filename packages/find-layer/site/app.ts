@@ -537,7 +537,8 @@ function rowInView(i: number) {
   const [a, b] = visibleRows()
   if (LIST === "lit" && !scroller.querySelector(`[data-row="${i}"]`))
     return false
-  if (VARIED && layer.rowOfSelection() === i && !isSelectionOnRow(i)) return false
+  if (VARIED && layer.rowOfSelection() === i && !isSelectionOnRow(i))
+    return false
   return i >= a && i <= b
 }
 // The highlighted word has to sit on its own row's box, not only on screen.
@@ -545,7 +546,11 @@ function isSelectionOnRow(i: number) {
   const word = getSelection()!.getRangeAt(0).getBoundingClientRect()
   const view = scroller.getBoundingClientRect().top + scroller.clientTop
   const top = view + rowStart(i) - scroller.scrollTop
-  return word.height > 0 && word.top >= top - 1 && word.bottom <= top + rowSize(i) + 1
+  return (
+    word.height > 0 &&
+    word.top >= top - 1 &&
+    word.bottom <= top + rowSize(i) + 1
+  )
 }
 function lineOf(i: number) {
   const r = rows[i]

@@ -1,4 +1,8 @@
-import { createTextLayer, type TextLayer, type TextLayerOptions } from "../core/text-layer"
+import {
+  createTextLayer,
+  type TextLayer,
+  type TextLayerOptions,
+} from "../core/text-layer"
 
 /**
  * The parts of a TanStack Virtual `Virtualizer` the adapter reads. Any
@@ -8,13 +12,21 @@ import { createTextLayer, type TextLayer, type TextLayerOptions } from "../core/
 export interface TanstackVirtualizer {
   readonly options: { readonly count: number; readonly scrollMargin?: number }
   readonly scrollElement: Element | Window | null
-  readonly measurementsCache: readonly { readonly start: number; readonly size: number }[]
+  readonly measurementsCache: readonly {
+    readonly start: number
+    readonly size: number
+  }[]
   getTotalSize(): number
-  scrollToIndex(index: number, options?: { align?: "start" | "center" | "end" | "auto" }): void
+  scrollToIndex(
+    index: number,
+    options?: { align?: "start" | "center" | "end" | "auto" },
+  ): void
 }
 
-export interface TanstackTextLayerOptions
-  extends Omit<TextLayerOptions, "scrollElement" | "count" | "getRowStart" | "getRowSize"> {
+export interface TanstackTextLayerOptions extends Omit<
+  TextLayerOptions,
+  "scrollElement" | "count" | "getRowStart" | "getRowSize"
+> {
   /** Defaults to the virtualizer's scroll element. */
   scrollElement?: HTMLElement | Window
 }
@@ -31,9 +43,17 @@ export interface TanstackTextLayer {
  * element sized to `getTotalSize()`; pass `rowHeight` when every row has the
  * same height, or leave it out to follow the virtualizer's measurements.
  */
-export function createTanstackTextLayer(virtualizer: TanstackVirtualizer, options: TanstackTextLayerOptions): TanstackTextLayer {
-  const scrollElement = options.scrollElement ?? (virtualizer.scrollElement as HTMLElement | Window | null)
-  if (!scrollElement) throw new Error("find-layer: the virtualizer has no scroll element yet; create the layer after mount")
+export function createTanstackTextLayer(
+  virtualizer: TanstackVirtualizer,
+  options: TanstackTextLayerOptions,
+): TanstackTextLayer {
+  const scrollElement =
+    options.scrollElement ??
+    (virtualizer.scrollElement as HTMLElement | Window | null)
+  if (!scrollElement)
+    throw new Error(
+      "find-layer: the virtualizer has no scroll element yet; create the layer after mount",
+    )
   const margin = () => virtualizer.options.scrollMargin ?? 0
   const items = () => virtualizer.measurementsCache
   const fixed = options.rowHeight !== undefined
@@ -44,7 +64,9 @@ export function createTanstackTextLayer(virtualizer: TanstackVirtualizer, option
     count: virtualizer.options.count,
     getRowStart: fixed ? undefined : (i) => (items()[i]?.start ?? 0) - margin(),
     getRowSize: fixed ? undefined : (i) => items()[i]?.size ?? 0,
-    scrollToRow: options.scrollToRow ?? ((i) => virtualizer.scrollToIndex(i, { align: "center" })),
+    scrollToRow:
+      options.scrollToRow ??
+      ((i) => virtualizer.scrollToIndex(i, { align: "center" })),
   })
 
   let size = -1
@@ -57,7 +79,10 @@ export function createTanstackTextLayer(virtualizer: TanstackVirtualizer, option
     size = total
   }
 
-  const observer = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(refresh)
+  const observer =
+    typeof ResizeObserver === "undefined"
+      ? undefined
+      : new ResizeObserver(refresh)
   observer?.observe(options.container)
   refresh()
 
