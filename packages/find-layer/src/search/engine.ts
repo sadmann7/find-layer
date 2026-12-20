@@ -54,25 +54,27 @@ export function engine(post: (reply: EngineReply) => void) {
     return { text: part.join("\n"), lower: undefined, starts, rows: part.length }
   }
 
-  function makeChunks(lines: string[]) {
+  function makeChunks(lines: string[], size = CHUNK) {
     const parts: Chunk[] = []
-    // Split evenly so repeated prepends don't leave a one-row chunk on every edit.
-    const count = Math.max(1, Math.ceil(lines.length / CHUNK))
-    const size = Math.ceil(lines.length / count)
     for (let i = 0; i < lines.length; i += size) parts.push(makeChunk(lines.slice(i, i + size)))
     return parts
   }
 
   function splice(start: number, removed: number, added: string[]) {
     let first = 0
-    while (first + 1 < chunks.length && start >= chunks[first].rows) start -= chunks[first++].rows
+    while (first < chunks.length && start >= chunks[first].rows) start -= chunks[first++].rows
+    const append = first === chunks.length
+    if (append && first && chunks[first - 1].rows < CHUNK) start = chunks[--first].rows
     let last = first
     let end = start + removed
     while (last < chunks.length && end > chunks[last].rows) end -= chunks[last++].rows
     const left = chunks[first]?.text.split("\n") ?? []
     const right = last === first ? left : chunks[last]?.text.split("\n") ?? []
     const lines = left.slice(0, start).concat(added, right.slice(end))
-    chunks = chunks.slice(0, first).concat(makeChunks(lines), chunks.slice(last + 1))
+    // Fill the tail on append. Split other edits evenly so repeated prepends don't leave tiny chunks.
+    const count = Math.max(1, Math.ceil(lines.length / CHUNK))
+    const size = append ? CHUNK : Math.ceil(lines.length / count)
+    chunks = chunks.slice(0, first).concat(makeChunks(lines, size), chunks.slice(last + 1))
     total += added.length - removed
     cacheKey = ""
   }
