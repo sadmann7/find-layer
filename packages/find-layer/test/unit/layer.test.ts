@@ -696,6 +696,103 @@ for (const [name, type] of engines) {
 
     if (name === "chromium") {
       await context.test(
+        "Blink reveals a drawn block that still has uncut rows",
+        async () => {
+          for (const variable of [false, true]) {
+            await open(page, "?insecure", { variable })
+            const out = await page.evaluate(async () => {
+              const { layer, scroller, options } = t
+              layer.destroy()
+              document.head.insertAdjacentHTML(
+                "beforeend",
+                "<style>[hidden] { display: none !important }</style>",
+              )
+              const idle: IdleRequestCallback[] = []
+              window.requestIdleCallback = (fn) => idle.push(fn)
+              const reveals: number[] = []
+              t.layer = window.lib.createTextLayer({
+                ...options,
+                onReveal: (detail) => reveals.push(detail.groupStart),
+              })
+              const groups = t.layer.element.querySelectorAll<HTMLElement>(
+                ".fl-group:not(.fl-ruler)",
+              )
+              scroller.scrollTop = 500 * 20
+              await t.frame()
+              const rects = (g: HTMLElement) => {
+                const range = document.createRange()
+                range.selectNodeContents(g)
+                return range.getClientRects().length
+              }
+              const read = (g: HTMLElement) => ({
+                hidden: g.getAttribute("hidden"),
+                drawn: rects(g) > 0,
+                cells: g.querySelectorAll(".fl-sp").length,
+              })
+              const before = read(groups[10])
+              groups[10].dispatchEvent(
+                new Event("beforematch", { bubbles: true }),
+              )
+              const revealed = read(groups[10])
+              scroller.scrollTop = 800 * 20
+              await t.frame()
+              const next = read(groups[16])
+              while (idle.length)
+                idle.shift()!({ didTimeout: false, timeRemaining: () => 50 })
+              return { before, revealed, next, settled: read(groups[16]), reveals }
+            })
+            assert.equal(out.before.hidden, "until-found")
+            assert.equal(out.before.drawn, true)
+            assert.ok(out.before.cells < 100)
+            assert.equal(out.revealed.cells, 100)
+            assert.deepEqual(out.reveals, [])
+            assert.equal(out.next.hidden, "until-found")
+            assert.deepEqual(out.settled, {
+              hidden: null,
+              drawn: true,
+              cells: 100,
+            })
+          }
+        },
+      )
+
+      await context.test(
+        "Blink reveals a grown block that is kept drawn out of view",
+        async () => {
+          await open(page, "?insecure")
+          const out = await page.evaluate(async () => {
+            const { layer, rows, scroller, options } = t
+            const groups = layer.element.querySelectorAll<HTMLElement>(
+              ".fl-group:not(.fl-ruler)",
+            )
+            const grow = (index: number) => {
+              rows.splice(index, 0, ["new", "person", "note"])
+              options.container.style.height = rows.length * 20 + "px"
+              layer.insert(index)
+            }
+            while (layer.stats().splitRows < 50) await t.frame()
+            layer.select(3, 2, 0, 4)
+            scroller.scrollTop = 1000 * 20
+            await t.frame()
+            window.requestIdleCallback = () => 0
+            grow(30)
+            const selected = groups[0].getAttribute("hidden")
+            scroller.scrollTop = 500 * 20
+            await t.frame()
+            layer.focusRow(505)
+            const focused = document.activeElement
+            grow(510)
+            return {
+              selected,
+              focusKept:
+                focused !== document.body && focused === document.activeElement,
+            }
+          })
+          assert.deepEqual(out, { selected: "until-found", focusKept: true })
+        },
+      )
+
+      await context.test(
         "Blink keeps a hidden match through a large insert until another reveal",
         async () => {
           for (const revealed of [true, false]) {
