@@ -21,7 +21,13 @@ async function open(
   extra: Partial<
     Pick<
       TextLayerOptions,
-      "count" | "groupSize" | "columns" | "split" | "merge" | "searchable"
+      | "count"
+      | "groupSize"
+      | "columns"
+      | "cellPadding"
+      | "split"
+      | "merge"
+      | "searchable"
     >
   > & { variable?: boolean } = {},
 ) {
@@ -190,6 +196,208 @@ for (const [name, type] of engines) {
         assert.equal(result.header, 1)
         assert.equal(result.scrolled, 1)
         if (result.zoom === 2) assert.equal(result.warnings, 2)
+      },
+    )
+
+    await context.test(
+      "single-row groups measure offscreen rows when shown or found",
+      async () => {
+        await open(page)
+        await page.addStyleTag({
+          content: ".fl-layer .fl-group { white-space: normal }",
+        })
+        const result = await page.evaluate(() => {
+          t.layer.destroy()
+          let height = 20
+          let reads = 0
+          const reveals: number[] = []
+          const start = (i: number) => i * height + Math.floor(i / 2)
+          const layer = window.lib.createTextLayer({
+            container: t.options.container,
+            scrollElement: t.scroller,
+            count: 2000,
+            getText: (i) => `word${i}`,
+            groupSize: 1,
+            getRowStart: start,
+            getRowSize(i) {
+              reads++
+              return start(i + 1) - start(i)
+            },
+            onReveal: (detail) => reveals.push(detail.groupStart),
+          })
+          t.layer = layer
+          const build = reads
+          const match = t.rangeOn("word1521")
+          const node = match.startContainer
+          const group = node.parentElement!
+          const style = getComputedStyle(group)
+          const offscreen = [style.position, style.whiteSpace]
+          t.scroller.scrollTop = start(1521)
+          layer.sync()
+          const visible = [style.position, style.whiteSpace]
+          t.scroller.scrollTop = 0
+          layer.sync()
+          height = 32
+          reads = 0
+          layer.measure()
+          const resize = reads
+          group.dispatchEvent(new Event("beforematch", { bubbles: true }))
+          const top = group.style.top
+          const strut = group.querySelector<HTMLElement>(".fl-st")?.style.height
+          const selected = layer.select(801, 0, 0, 7)!
+          return {
+            build,
+            resize,
+            offscreen,
+            visible,
+            reveals,
+            top,
+            strut,
+            match: match.toString(),
+            sameNode: node === match.startContainer,
+            selected: selected.toString(),
+            selectedTop: selected.startContainer.parentElement!.style.top,
+            hidden:
+              !!selected.startContainer.parentElement!.closest("[hidden]"),
+          }
+        })
+        if (name !== "webkit") {
+          assert.ok(result.build < 100, JSON.stringify(result))
+          assert.ok(result.resize < 100, JSON.stringify(result))
+          assert.deepEqual(result.offscreen, ["static", "nowrap"])
+        }
+        assert.deepEqual(result.visible, ["absolute", "normal"])
+        assert.deepEqual(result.reveals, [1521])
+        assert.equal(result.top, "49432px")
+        assert.equal(result.strut, "33px")
+        assert.equal(result.match, "word1521")
+        assert.equal(result.sameNode, true)
+        assert.equal(result.selected, "word801")
+        assert.equal(result.selectedTop, "26032px")
+        assert.equal(result.hidden, false)
+      },
+    )
+
+    await context.test(
+      "individual rows stay in order through boundary edits and reset",
+      async () => {
+        await open(page)
+        const result = await page.evaluate(() => {
+          t.layer.destroy()
+          const rows = Array.from({ length: 350 }, (_, i) => `word${i}`)
+          const layer = window.lib.createTextLayer({
+            container: t.options.container,
+            scrollElement: t.scroller,
+            count: rows.length,
+            getText: (i) => rows[i],
+            groupSize: 1,
+            getRowStart: (i) => i * 30,
+            getRowSize: () => 30,
+          })
+          t.layer = layer
+          const match = t.rangeOn("word310")
+          const node = match.startContainer
+          for (const i of [100, 42, 0, 353]) {
+            rows.splice(i, 0, "new", "rows", "here")
+            layer.insert(i, 3)
+          }
+          rows.splice(37, 217)
+          layer.remove(37, 217)
+          rows.push("tail")
+          layer.setCount(rows.length)
+          const row = layer.rowOf(node)
+          t.scroller.scrollTop = row! * 30
+          layer.sync()
+          const inOrder = layer.element.textContent === rows.join("")
+          const sameNode = node === match.startContainer
+          const top = node.parentElement!.style.top
+          const visible = !node.parentElement!.closest("[hidden]")
+          layer.reset(3)
+          return {
+            inOrder,
+            sameNode,
+            row,
+            expected: rows.indexOf("word310"),
+            top,
+            visible,
+            reset: layer.element.textContent === rows.slice(0, 3).join(""),
+          }
+        })
+        assert.equal(result.inOrder, true)
+        assert.equal(result.sameNode, true)
+        assert.equal(result.row, result.expected)
+        assert.equal(result.top, result.expected * 30 + "px")
+        assert.equal(result.visible, true)
+        assert.equal(result.reset, true)
+      },
+    )
+
+    await context.test(
+      "inserts inside one parent keep the original ranges and hide the new rows together",
+      { skip: name === "webkit" },
+      async () => {
+        await open(page)
+        const out = await page.evaluate(() => {
+          t.layer.destroy()
+          const rows = Array.from({ length: 400 }, (_, i) => `row-${i}`)
+          const layer = window.lib.createTextLayer({
+            container: t.options.container,
+            scrollElement: t.scroller,
+            count: rows.length,
+            getText: (i) => rows[i],
+            groupSize: 1,
+            getRowStart: (i) => i * 20,
+            getRowSize: () => 20,
+          })
+          t.layer = layer
+          const range = t.rangeOn("row-173")
+          const node = range.startContainer
+          for (let i = 0; i < 202; i++) {
+            rows.splice(150, 0, "inserted" + i)
+            layer.insert(150)
+          }
+          const inOrder = layer.element.textContent === rows.join("")
+          const selected = layer.select(152, 0, 0, 11)!
+          const group = selected.startContainer.parentElement!
+          const parent = group.parentElement!
+          const visible = !group.closest("[hidden]")
+          const text = selected.toString()
+          const shifted = layer.rowOf(node)
+          const groupSize = parent.childElementCount
+          t.scroller.scrollTop = 152 * 20
+          layer.sync()
+          getSelection()!.removeAllRanges()
+          t.scroller.scrollTop = 0
+          layer.sync()
+          const hidden = parent.hidden && parent.parentElement!.hidden
+          rows.splice(150, 202)
+          layer.remove(150, 202)
+          return {
+            inOrder,
+            text,
+            visible,
+            shifted,
+            groupSize,
+            hidden: !!hidden,
+            removed: !parent.isConnected,
+            original:
+              range.startContainer === node && range.toString() === "row-173",
+            restored:
+              layer.rowOf(node) === 173 &&
+              layer.element.textContent === rows.join(""),
+          }
+        })
+        assert.deepEqual(out, {
+          inOrder: true,
+          text: "inserted199",
+          visible: true,
+          shifted: 375,
+          groupSize: 100,
+          hidden: true,
+          removed: true,
+          original: true,
+          restored: true,
+        })
       },
     )
 
@@ -720,6 +928,122 @@ for (const [name, type] of engines) {
     )
 
     if (name === "chromium") {
+      await context.test(
+        "Blink reveals a drawn block that still has uncut rows",
+        async () => {
+          for (const variable of [false, true]) {
+            await open(page, "?insecure", { variable })
+            const out = await page.evaluate(async () => {
+              const { layer, scroller, options } = t
+              layer.destroy()
+              document.head.insertAdjacentHTML(
+                "beforeend",
+                "<style>[hidden] { display: none !important }</style>",
+              )
+              const idle: IdleRequestCallback[] = []
+              window.requestIdleCallback = (fn) => idle.push(fn)
+              const reveals: number[] = []
+              t.layer = window.lib.createTextLayer({
+                ...options,
+                onReveal: (detail) => reveals.push(detail.groupStart),
+              })
+              const groups = t.layer.element.querySelectorAll<HTMLElement>(
+                ".fl-group:not(.fl-ruler)",
+              )
+              scroller.scrollTop = 500 * 20
+              await t.frame()
+              const rects = (g: HTMLElement) => {
+                const range = document.createRange()
+                range.selectNodeContents(g)
+                return range.getClientRects().length
+              }
+              const read = (g: HTMLElement) => ({
+                hidden: g.getAttribute("hidden"),
+                drawn: rects(g) > 0,
+                cells: g.querySelectorAll(".fl-sp").length,
+              })
+              const before = read(groups[10])
+              groups[10].dispatchEvent(
+                new Event("beforematch", { bubbles: true }),
+              )
+              const revealed = read(groups[10])
+              scroller.scrollTop = 800 * 20
+              await t.frame()
+              const next = read(groups[16])
+              while (idle.length)
+                idle.shift()!({ didTimeout: false, timeRemaining: () => 50 })
+              return {
+                before,
+                revealed,
+                next,
+                settled: read(groups[16]),
+                reveals,
+              }
+            })
+            assert.equal(out.before.hidden, "until-found")
+            assert.equal(out.before.drawn, true)
+            assert.ok(out.before.cells < 100)
+            assert.equal(out.revealed.cells, 100)
+            assert.deepEqual(out.reveals, [])
+            assert.equal(out.next.hidden, "until-found")
+            assert.deepEqual(out.settled, {
+              hidden: null,
+              drawn: true,
+              cells: 100,
+            })
+          }
+        },
+      )
+
+      await context.test(
+        "Blink reveals a grown block that is kept drawn out of view",
+        async () => {
+          await open(page, "?insecure")
+          const out = await page.evaluate(async () => {
+            const { layer, rows, scroller, options } = t
+            const groups = layer.element.querySelectorAll<HTMLElement>(
+              ".fl-group:not(.fl-ruler)",
+            )
+            const idle: IdleRequestCallback[] = []
+            const native = window.requestIdleCallback
+            const grow = (index: number) => {
+              rows.splice(index, 0, ["new", "person", "note"])
+              options.container.style.height = rows.length * 20 + "px"
+              layer.insert(index)
+            }
+            while (layer.stats().splitRows < 50) await t.frame()
+            layer.select(3, 2, 0, 4)
+            scroller.scrollTop = 1000 * 20
+            await t.frame()
+            while (groups[20].hasAttribute("hidden")) await t.frame()
+            window.requestIdleCallback = (fn) => idle.push(fn)
+            grow(30)
+            const selected = groups[0].getAttribute("hidden")
+            window.requestIdleCallback = native
+            while (idle.length)
+              idle.shift()!({ didTimeout: false, timeRemaining: () => 50 })
+            scroller.scrollTop = 1010 * 20
+            await t.frame()
+            while (groups[20].hasAttribute("hidden")) await t.frame()
+            window.requestIdleCallback = () => 0
+            groups[20].tabIndex = -1
+            groups[20].focus({ preventScroll: true })
+            const focused = document.activeElement === groups[20]
+            grow(1020)
+            return {
+              selected,
+              focused,
+              focusKept: document.activeElement === groups[20],
+            }
+          })
+          assert.deepEqual(out, {
+            selected: "until-found",
+            focused: true,
+            focusKept: true,
+          })
+        },
+      )
+
       await context.test(
         "Blink keeps a hidden match through a large insert until another reveal",
         async () => {
@@ -1389,6 +1713,121 @@ for (const [name, type] of engines) {
     )
 
     await context.test(
+      "cell padding moves text into padded cells",
+      async () => {
+        const cases = [
+          { cellPadding: 12, lefts: [12, 132, 252] },
+          { cellPadding: [8, 16, 24], lefts: [8, 136, 264] },
+          { cellPadding: 12, lefts: [12, 132, 252], variable: true },
+          {
+            cellPadding: [8, 16, 24],
+            lefts: [136, 264],
+            searchable: [false, true, true],
+          },
+        ]
+        for (const columns of [[0, 120, 240], "120px 120px 1fr"]) {
+          for (const { lefts, ...options } of cases) {
+            await page.goto("about:blank")
+            await open(page, "", { columns, ...options })
+            const out = await page.evaluate(async (hasId) => {
+              await t.frame()
+              const base = t.options.container.getBoundingClientRect().left
+              const left = (w: string) =>
+                Math.round(t.rangeOn(w).getBoundingClientRect().left - base)
+              const words = ["name4", "note\\s4"]
+              if (hasId) words.unshift("ID-4")
+              const before = words.map(left)
+              t.layer.setColumns([0, 150, 300])
+              const { scrollWidth, clientWidth } = t.scroller
+              return {
+                before,
+                after: words.map(left),
+                overflow: scrollWidth - clientWidth,
+              }
+            }, lefts.length === 3)
+            const moved = [0, 30, 60].slice(-lefts.length)
+            assert.deepEqual(
+              out,
+              {
+                before: lefts,
+                after: lefts.map((left, i) => left + moved[i]),
+                overflow: 0,
+              },
+              JSON.stringify({ columns, ...options }),
+            )
+          }
+        }
+      },
+    )
+
+    await context.test(
+      "right-to-left lists keep the text in its column when leading columns are left out",
+      async () => {
+        await open(page)
+        const out = await page.evaluate(async () => {
+          t.layer.destroy()
+          const { container } = t.options
+          container.dir = "rtl"
+          t.layer = window.lib.createTextLayer({
+            ...t.options,
+            columns: "120px 120px 120px",
+            searchable: [false, true, false],
+          })
+          await t.frame()
+          const { right } = container.getBoundingClientRect()
+          return right - t.rangeOn("name4").getBoundingClientRect().right
+        })
+        assert.equal(Math.round(out), 120)
+      },
+    )
+
+    await context.test(
+      "a window resize moves fluid columns without a page error",
+      async () => {
+        await page.goto("about:blank")
+        await open(page)
+        const out = await page.evaluate(async () => {
+          t.layer.destroy()
+          const errors: string[] = []
+          addEventListener("error", (event) => errors.push(event.message))
+          const { container } = t.options
+          container.style.width = "600px"
+          document.body.append(container)
+          t.scroller.remove()
+          t.layer = window.lib.createTextLayer({
+            ...t.options,
+            scrollElement: window,
+            columns: "1fr 1fr 1fr",
+            cellPadding: 12,
+            searchable: [false, true, true],
+          })
+          await t.frame()
+          const lefts = () =>
+            ["name4", "note\\s4"].map((word) =>
+              Math.round(t.rangeOn(word).getBoundingClientRect().left),
+            )
+          const before = lefts()
+          container.style.width = "450px"
+          await t.frame()
+          const after = lefts()
+          container.style.width = "150px"
+          await t.frame()
+          const narrow = lefts()
+          container.style.width = "600px"
+          await t.frame()
+          return { before, after, narrow, wide: lefts(), errors }
+        })
+        assert.deepEqual(out, {
+          before: [212, 412],
+          after: [162, 312],
+          narrow: [62, 112],
+          wide: [212, 412],
+          errors: [],
+        })
+      },
+    )
+
+    await context.test(
       "a list refresh can change earlier heights and append at once",
       async () => {
         await open(page)
@@ -1477,6 +1916,127 @@ for (const [name, type] of engines) {
           })
           assert.deepEqual(out, { rows: 140, row: 70, text: "word180" })
         }
+      },
+    )
+
+    await context.test(
+      "edits keep later blocks in place without rewriting their styles",
+      async () => {
+        await open(page)
+        const out = await page.evaluate(() => {
+          const { layer, rows } = t
+          const match = t.rangeOn("ID-1800")
+          const node = match.startContainer
+          const group = node.parentElement!
+          const styles = new MutationObserver(() => {})
+          styles.observe(group, {
+            attributes: true,
+            attributeFilter: ["style"],
+          })
+          const checks: number[] = []
+          function check() {
+            const start =
+              group.getBoundingClientRect().top -
+              layer.element.getBoundingClientRect().top
+            const row = layer.rowOf(node, match.startOffset)!
+            checks.push(start - row * 20)
+          }
+          for (let i = 0; i < 20; i++) {
+            rows.splice(1, 0, ["new", "row", "text"])
+            t.options.container.style.height = rows.length * 20 + "px"
+            layer.insert(1)
+          }
+          check()
+          rows.splice(65, 114)
+          t.options.container.style.height = rows.length * 20 + "px"
+          layer.remove(65, 114)
+          check()
+          const writes = styles.takeRecords().length
+          styles.disconnect()
+          const row = layer.rowOf(node, match.startOffset)
+          group.dispatchEvent(new Event("beforematch", { bubbles: true }))
+          group.removeAttribute("hidden")
+          const top =
+            group.getBoundingClientRect().top -
+            layer.element.getBoundingClientRect().top
+          return {
+            checks,
+            writes,
+            row,
+            top,
+            text: match.toString(),
+            same: match.startContainer === node,
+          }
+        })
+        assert.deepEqual(out.checks, [0, 0])
+        assert.equal(out.row, 1706)
+        assert.equal(out.top, 1706 * 20)
+        assert.equal(out.text, "ID-1800")
+        assert.equal(out.same, true)
+        if (name !== "webkit") assert.equal(out.writes, 0)
+      },
+    )
+
+    await context.test(
+      "a hidden reset keeps scrolled rows in place",
+      async () => {
+        await open(page)
+        await page.addStyleTag({
+          content: "[hidden] { display: none !important }",
+        })
+        const out = await page.evaluate(() => {
+          t.scroller.scrollTop = 1000 * 20
+          t.layer.sync()
+          const group = t.rangeOn("ID-1000").startContainer.parentElement!
+          const top = () =>
+            group.getBoundingClientRect().top -
+            t.layer.element.getBoundingClientRect().top
+          const before = top()
+          t.rows.splice(1, 0, ["new", "row", "text"])
+          t.layer.insert(1)
+          return [before, top(), getComputedStyle(group).contentVisibility]
+        })
+        assert.deepEqual(out, [20000, 20020, "visible"])
+      },
+    )
+
+    await context.test(
+      "fractional heights and zoom do not accumulate rounding across blocks",
+      async () => {
+        await open(page)
+        const result = await page.evaluate(() => {
+          t.layer.destroy()
+          const { container } = t.options
+          const reference = document.createElement("div")
+          reference.style.position = "absolute"
+          container.append(reference)
+          const errors = []
+          for (const height of [15.1, 22]) {
+            const layer = window.lib.createTextLayer({
+              container,
+              scrollElement: t.scroller,
+              count: 10000,
+              groupSize: 3,
+              rowHeight: height,
+              getText: (i) => "word" + i,
+            })
+            const last = layer.element.lastElementChild!
+            reference.style.top = 9999 * height + "px"
+            for (const zoom of ["1", "1.1"]) {
+              t.scroller.style.zoom = zoom
+              layer.sync()
+              errors.push(
+                last.getBoundingClientRect().top -
+                  reference.getBoundingClientRect().top,
+              )
+            }
+            t.scroller.style.zoom = ""
+            layer.destroy()
+          }
+          return errors
+        })
+        for (const error of result)
+          assert.ok(Math.abs(error) < 0.5, String(result))
       },
     )
 
