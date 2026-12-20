@@ -491,12 +491,13 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
 
   // Each edit walks every live range, and the find bar keeps one per match.
   // Putting a block's tabs back takes two edits per tab, so it waits when
-  // that would take most of a frame.
+  // that would take 8 ms. The probe runs for several steps of a coarse timer.
   function restoreIsSlow(g: Group): boolean {
     const t = now()
     if (t - slowEditsAt < 1000) return true
-    const limit = (8 * 50) / (2 * g.count * (cellCount - 1))
-    for (let i = 0; i < 50; i++) {
+    const edits = 2 * g.count * (cellCount - 1)
+    const limit = Math.max(0.4, 400 / edits)
+    for (let i = (limit * edits) / 8; i > 0; i--) {
       ruler.appendChild(doc.createTextNode("")).remove()
       if (now() - t <= limit) continue
       slowEditsAt = t
