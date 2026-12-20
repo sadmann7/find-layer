@@ -43,7 +43,7 @@ export function Header({ className }: { className?: string }) {
         >
           Skip to the demo
         </a>
-        <Link href="/" className={cn("-ms-1.5 me-auto flex px-1.25 py-0.5", linkRing)}>
+        <Link href="/" className={cn("-ms-1.5 me-auto flex items-center px-1.25 py-0.5 pointer-coarse:min-h-11", linkRing)}>
           <Brand />
         </Link>
         <div className="-me-2 flex items-center gap-1 pointer-coarse:-me-3.5 pointer-coarse:gap-0">
@@ -109,6 +109,7 @@ interface DemoListProps {
   view: ListView | null
   onView: (view: ListView) => void
   onReveal?: () => void
+  onBrowse?: () => void
   scrollRef?: React.Ref<(row: number) => void>
   className?: string
 }
@@ -119,6 +120,7 @@ export function DemoList({
   view,
   onView,
   onReveal,
+  onBrowse,
   scrollRef,
   className,
 }: DemoListProps) {
@@ -179,6 +181,9 @@ export function DemoList({
           )}
           role="list"
           tabIndex={0}
+          onWheel={onBrowse}
+          onPointerDown={onBrowse}
+          onKeyDown={onBrowse}
           aria-label={`${example.name} ${label}`}
           data-example={example.name}
           data-rows={example.rowHeight}

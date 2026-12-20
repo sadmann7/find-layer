@@ -16,6 +16,7 @@ import {
   format,
   getFoundRow,
   Header,
+  linkRing,
   TermButton,
   useFindName,
   useReachesHiddenRows,
@@ -72,16 +73,16 @@ export function Switch() {
   const find = useFindName()
 
   return (
-    <div className="lab flex min-h-dvh flex-col lg:h-dvh lg:min-h-[700px]">
+    <div className="lab flex min-h-dvh flex-col lg:h-dvh lg:min-h-[640px]">
       <Header className="max-w-[1360px]" />
       <Tabs
         value={name}
         onValueChange={setName}
-        className="mx-auto min-h-0 w-full max-w-[1360px] flex-1 gap-6 px-5 pt-6 pb-6 sm:px-6 lg:grid lg:max-h-[960px] lg:grid-cols-2 lg:gap-12 lg:pt-8 xl:gap-16"
+        className="mx-auto min-h-0 w-full max-w-[1360px] flex-1 gap-6 px-5 pt-6 pb-6 sm:px-6 lg:grid lg:max-h-[960px] lg:grid-cols-2 lg:gap-12 lg:pt-8 xl:gap-16 lg:[@media(max-height:720px)]:py-4"
       >
         <div className="contents lg:flex lg:min-h-0 lg:flex-col">
           <div>
-            <h1 className="text-[30px] leading-[1.08] font-semibold tracking-[-0.04em] text-balance xl:text-[40px]">
+            <h1 className="text-[30px] leading-[1.08] font-semibold tracking-[-0.04em] text-balance xl:text-[40px] lg:[@media(max-height:720px)]:text-[30px]">
               Let {find} reach every row of your virtual list
             </h1>
             <p className="mt-3 max-w-[56ch] text-[15px] leading-relaxed text-pretty text-(--subtle) xl:text-base">
@@ -189,6 +190,7 @@ function OneList({
         view={view}
         onView={setView}
         onReveal={() => setHasRevealed(true)}
+          onBrowse={() => setHasRevealed(false)}
         className="h-[330px] lg:h-auto lg:flex-1"
       />
     </section>
@@ -211,8 +213,17 @@ function Code({
         className,
       )}
     >
-      <figcaption className="border-b px-4 py-2.5 text-sm text-(--subtle)">
-        What the switch changes
+      <figcaption className="flex items-center justify-between gap-3 border-b py-2 ps-4 pe-2 text-sm text-(--subtle)">
+        The main lines the switch changes
+        <Link
+          href="/docs/core"
+          className={cn(
+            "px-2 py-0.5 font-medium text-foreground underline underline-offset-4 pointer-coarse:py-2.5",
+            linkRing,
+          )}
+        >
+          All options
+        </Link>
       </figcaption>
       <pre
         className="overflow-x-auto py-2.5 font-mono text-[13px] leading-5 lg:[@media(min-height:860px)]:py-4 lg:[@media(min-height:860px)]:text-sm lg:[@media(min-height:860px)]:leading-6.5"

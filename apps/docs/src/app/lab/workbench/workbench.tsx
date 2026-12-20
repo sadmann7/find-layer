@@ -62,7 +62,7 @@ export function Workbench() {
           </section>
           <section
             aria-label="Install"
-            className="order-last border-t p-5 sm:px-6 lg:mt-auto lg:border-0 lg:p-0 lg:pt-8"
+            className="order-last border-t p-5 sm:px-6 lg:mt-auto lg:border-0 2xl:mt-6 lg:p-0 lg:pt-8"
           >
             <Install />
             <Button
@@ -116,7 +116,7 @@ function Panes({ example }: { example: Example }) {
             ? undefined
             : `${countMatches(example, plain)} of ${total} matches in reach`
         }
-        className="max-md:border-b md:border-e"
+        className="max-md:order-last max-md:border-t md:border-e"
       >
         <DemoList
           example={example}
@@ -146,6 +146,7 @@ function Panes({ example }: { example: Example }) {
           view={layer}
           onView={setLayer}
           onReveal={() => setHasRevealed(true)}
+          onBrowse={() => setHasRevealed(false)}
           className="h-[230px] md:h-[420px] lg:h-auto lg:flex-1"
         />
       </Pane>

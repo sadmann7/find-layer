@@ -34,7 +34,7 @@ export function Install({ className }: { className?: string }) {
       <TabsList
         variant="line"
         aria-label="Install with"
-        className="-ms-3 gap-0 pointer-coarse:-ms-3.5 pointer-coarse:group-data-horizontal/tabs:h-11"
+        className="-ms-3 gap-0 pointer-coarse:-ms-3.5 pointer-coarse:group-data-horizontal/tabs:h-auto"
       >
         {Object.keys(commands).map((name) => (
           <InstallTab key={name} value={name}>
@@ -73,7 +73,7 @@ export function Install({ className }: { className?: string }) {
 function InstallTab(props: React.ComponentProps<typeof TabsTrigger>) {
   return (
     <TabsTrigger
-      className="px-2 text-[13px] text-(--subtle) dark:text-(--subtle) focus-visible:outline-none group-data-horizontal/tabs:after:inset-x-2 group-data-horizontal/tabs:after:bottom-0 pointer-coarse:px-2.5"
+      className="px-2 text-[13px] text-(--subtle) dark:text-(--subtle) focus-visible:outline-none group-data-horizontal/tabs:after:inset-x-2 group-data-horizontal/tabs:after:bottom-0 pointer-coarse:min-h-11 max-[359px]:px-1.5"
       {...props}
     />
   )

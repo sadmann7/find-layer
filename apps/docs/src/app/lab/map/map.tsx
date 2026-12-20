@@ -141,7 +141,10 @@ function Reach({ example }: { example: Example }) {
       example={example}
       view={layer}
       isFull={reaches}
-      onPick={(row) => scrollLayer.current?.(row)}
+      onPick={(row) => {
+        setHasRevealed(false)
+        scrollLayer.current?.(row)
+      }}
     />
   )
 
@@ -173,12 +176,13 @@ function Reach({ example }: { example: Example }) {
       <div className="h-[170px] sm:h-[220px] lg:order-3 lg:h-auto lg:min-h-0">
         {layerMap}
       </div>
-      <ul className="col-span-2 flex flex-wrap gap-x-5 gap-y-1 text-[13px] text-(--subtle) lg:order-5 lg:col-span-4 lg:justify-center">
+      <ul className="col-span-2 flex flex-wrap max-lg:order-1 gap-x-5 gap-y-1 text-[13px] text-(--subtle) lg:order-5 lg:col-span-4 lg:justify-center">
         <li>
           Each square is{" "}
           {perCell === 1
             ? "a message"
             : `${format(perCell)} ${example.unit}`}
+          <span className="pointer-coarse:hidden">. Click one to go there.</span>
         </li>
         <Legend className="bg-foreground">On screen</Legend>
         {reaches && (
@@ -193,7 +197,7 @@ function Reach({ example }: { example: Example }) {
           Has the word
         </Legend>
       </ul>
-      <List className="lg:order-1" label="Without find-layer">
+      <List className="max-lg:order-2 lg:order-1" label="Without find-layer">
         <DemoList
           example={example}
           hasLayer={false}
@@ -203,13 +207,14 @@ function Reach({ example }: { example: Example }) {
           className="h-[240px] lg:h-full"
         />
       </List>
-      <List className="lg:order-4" label="With find-layer">
+      <List className="max-lg:order-1 lg:order-4" label="With find-layer">
         <DemoList
           example={example}
           hasLayer
           view={layer}
           onView={setLayer}
           onReveal={() => setHasRevealed(true)}
+          onBrowse={() => setHasRevealed(false)}
           scrollRef={scrollLayer}
           className="h-[240px] lg:h-full"
         />
@@ -316,7 +321,16 @@ function RowMap({
     context.strokeStyle = color
     for (let cell = 0; cell < CELLS; cell++) {
       const isInView = cell >= first && cell <= last
-      if (isFull || isInView) {
+      // A square stands for many rows, so only the drawn share of it is filled.
+      const share =
+        isFull || perCell === 1 || !view
+          ? 1
+          : (view.end - view.first) / perCell
+      if (isInView && share < 1) {
+        context.globalAlpha = 1
+        context.strokeRect(x(cell) + 0.5, y(cell) + 0.5, width - 1, height - 1)
+        context.fillRect(x(cell), y(cell), Math.max(2.5, width * share), height)
+      } else if (isFull || isInView) {
         context.globalAlpha = isInView ? 1 : 0.4
         context.fillRect(x(cell), y(cell), width, height)
       } else {
@@ -329,7 +343,7 @@ function RowMap({
     const grow = gap + 1
     for (const row of example.matches) {
       const cell = Math.floor(row / perCell)
-      const canReach = isFull || (cell >= first && cell <= last)
+      const canReach = isFull || (view && row >= view.first && row < view.end)
       const box = [
         x(cell) - grow,
         y(cell) - grow,
@@ -355,7 +369,7 @@ function RowMap({
 
   React.useEffect(() => {
     onDraw()
-  }, [example, first, last, isFull, resolvedTheme])
+  }, [example, view, isFull, resolvedTheme])
 
   function onClick(event: React.MouseEvent<HTMLCanvasElement>) {
     const { columns, cellWidth, cellHeight } = getGrid(event.currentTarget)
