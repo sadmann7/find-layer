@@ -1048,6 +1048,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     }
     splitTotal += g.splitRows
     g.hasStruts = false
+    // Hidden fragments need struts to stay eligible for lazy merging.
+    if (merge === "lazy" && !shown.has(g) && !oversized.has(g)) splitRows(g, 0, -1, [])
   }
 
   function remove(index: number, n = 1) {
@@ -1092,6 +1094,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
         if (!g.el.firstChild || isElement(g.el.firstChild, STRUT)) g.el.prepend("")
         if (a === 0) g.first = index
         g.count -= removed
+        if (g.splitFrom > a) g.splitFrom = Math.max(a, g.splitFrom - removed)
         if (g.hasStruts) {
           g.splitRows = g.count
         } else if (g.splitRows) {

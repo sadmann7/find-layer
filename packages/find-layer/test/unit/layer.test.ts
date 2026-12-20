@@ -306,6 +306,62 @@ for (const [name, type] of engines) {
       },
     )
 
+    await context.test(
+      "a hidden variable-height group can merge after an insertion",
+      async () => {
+        await open(page)
+        const result = await page.evaluate(() => {
+          const { layer, options, scroller } = t
+          layer.destroy()
+          const idle: IdleRequestCallback[] = []
+          window.requestIdleCallback = (fn) => idle.push(fn)
+          const list = window.lib.createTextLayer({
+            ...options,
+            count: 150,
+            getText: String,
+            getRowStart: (i) => i * 20,
+            getRowSize: () => 20,
+            maxSplitRows: 70,
+          })
+          scroller.scrollTop = 2200
+          list.sync()
+          list.insert(10)
+          for (const run of idle)
+            run({ timeRemaining: () => 50, didTimeout: false })
+          const first = list.element.querySelector(".fl-group:not(.fl-ruler)")!
+          return [first.childNodes.length, list.stats().splitRows]
+        })
+        assert.deepEqual(result, [1, 50])
+      },
+    )
+
+    if (name === "chromium") {
+      await context.test(
+        "idle splitting resumes on the surviving rows after a prefix removal",
+        async () => {
+          await open(page, "", { count: 100, groupSize: 100 })
+          const split = await page.evaluate(() => {
+            const { options, rows } = t
+            t.layer.destroy()
+            const idle: IdleRequestCallback[] = []
+            window.requestIdleCallback = (fn) => idle.push(fn)
+            const layer = window.lib.createTextLayer(options)
+            let steps = 10
+            idle.shift()!({
+              timeRemaining: () => (--steps > 0 ? 50 : 0),
+              didTimeout: false,
+            })
+            rows.splice(0, 50)
+            layer.remove(0, 50)
+            for (const run of idle)
+              run({ timeRemaining: () => 50, didTimeout: false })
+            return layer.stats().splitRows
+          })
+          assert.equal(split, 50)
+        },
+      )
+    }
+
     for (const variable of [false, true]) {
       for (const split of ["view", "all"] as const) {
         await context.test(
@@ -367,14 +423,27 @@ for (const [name, type] of engines) {
                   for (const group of groups) {
                     let row = 0
                     let lastSplit = -1
+                    let struts = 0
                     for (const node of group.childNodes) {
                       if (node.nodeType === Node.TEXT_NODE) {
                         row += node.textContent!.split("\n").length - 1
-                      } else if (row !== lastSplit) {
+                        continue
+                      }
+                      if ((node as Element).classList.contains("fl-st")) {
+                        if (
+                          struts++ !== row ||
+                          (node.nextSibling &&
+                            !node.nextSibling.textContent?.startsWith("\n"))
+                        )
+                          throw new Error(`misplaced strut at ${index + row}`)
+                      }
+                      if (row !== lastSplit) {
                         lastSplit = row
                         splitRows++
                       }
                     }
+                    if (struts && struts !== row + 1)
+                      throw new Error(`${struts} struts for ${row + 1} rows`)
                     for (const line of group.textContent.split("\n")) {
                       if (line !== rows[index]?.join("\t"))
                         throw new Error(
