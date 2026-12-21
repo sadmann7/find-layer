@@ -1,5 +1,29 @@
 # find-layer
 
+## 0.6.0
+
+### Minor Changes
+
+- 732d835: Add `wrapText` from `find-layer/wrap`, so Find highlights the right words in chats, transcripts and logs whose text wraps. Pass it as the `wrap` option instead of `groupSize: 1` when messages have line breaks or Markdown.
+
+### Patch Changes
+
+- e8eccce: Keep app search working when a batch of long rows would exceed the browser’s string length limit.
+- 9942b66: Keep the text layer in sync when an append creates many groups at once.
+- 0c08d03: Report a failed row load to pending searches and let the next reset recover. A retried recount keeps the current match.
+- 1b260ad: Fix a crash when a React list loads more rows and its height callbacks read from state.
+- 44eda54: Release search callbacks when Firefox stops a worker during startup.
+- 03ea5c4: Keep every cell in its own column in right-to-left lists. In left-to-right lists, neighboring Arabic or Hebrew cells no longer swap places in Firefox and Safari. Text that `update()` changes to Arabic or Hebrew is no longer drawn backwards in Firefox.
+- 5044497: Lists inside an element with CSS `zoom` or `transform: scale()` keep the rows in view in place after scrolling. They went blank before.
+- 7ad49c7: Keep scrolling smooth in lists with wrapping rows after Find closes in Chromium. If you scrolled away from the match and then pressed Escape, each frame could take a quarter of a second or more at 10,000 rows.
+- 9a0ed59: The last app search you stepped through hands its match to the browser, even while it scrolls. Destroying that search hands control back to the previous one. The handoff skips Cmd+F and Ctrl+F when a handler calls `preventDefault()` or `stopPropagation()`.
+- a6da56c: Keep app search loading while rows are appended, updated or removed.
+- ff77a5e: Wait for the replacement data when a local search overlaps a reset.
+- 0f533a9: Keep the match in view in Firefox when its row is taller than the list.
+- d2a8806: Reduce pauses in Safari when removing thousands of groups, resetting a list or calling `destroy()` before removing its container. In Safari 26.4 and later, fixed-height lists that stay at standard zoom with whole-pixel rows and integer pixel density close faster even when the container goes first, but custom group margins can shift Find highlights.
+- 8492484: Open, scroll and edit wrapping lists faster in Safari. The hidden wrapper that groups their rows in Chromium and Firefox now applies in Safari too, so the same advice on row selectors does: use `.fl-layer .fl-group`, and mark rows yourself instead of using `:nth-child()`.
+- 47a8990: Include offscreen messages in the browser’s native copy when a selection spans wrapped rows.
+
 ## 0.5.0
 
 ### Minor Changes
