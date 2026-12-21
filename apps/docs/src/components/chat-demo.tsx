@@ -46,6 +46,17 @@ export function ChatDemo() {
     setHasRevealed(false)
   }
 
+  function onKeyDown(event: React.KeyboardEvent) {
+    const { key, ctrlKey, metaKey, altKey, shiftKey } = event
+    if (key === "Tab" || ctrlKey || metaKey) return
+    onBrowse()
+    if (altKey || shiftKey || (key !== "Home" && key !== "End")) return
+    // Rows measured on the way stop the browser's own smooth scroll.
+    event.preventDefault()
+    if (key === "Home") list.current?.scrollToRow(0)
+    else list.current?.scrollToEnd()
+  }
+
   return (
     <DemoPane
       title="Sample AI chat"
@@ -89,10 +100,7 @@ export function ChatDemo() {
         aria-busy={isStreaming}
         onWheel={onBrowse}
         onPointerDown={onBrowse}
-        onKeyDown={(event) => {
-          if (event.key !== "Tab" && !event.ctrlKey && !event.metaKey)
-            onBrowse()
-        }}
+        onKeyDown={onKeyDown}
         className="relative h-[60svh] min-h-[340px] overflow-y-scroll overscroll-contain text-[15px] leading-6 outline-none [overflow-anchor:none] [scrollbar-width:thin] focus-visible:inset-ring-2 focus-visible:inset-ring-ring lg:h-auto lg:min-h-0 lg:flex-1"
       >
         {viewport && (

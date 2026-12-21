@@ -36,7 +36,15 @@ export function useReachesHiddenRows() {
   )
 }
 
-const switchStep = "Then switch find-layer off and search again: no results."
+const switchStep = (
+  <>
+    Then switch{" "}
+    <span className="whitespace-nowrap" translate="no">
+      find-layer
+    </span>{" "}
+    off and search again: no results.
+  </>
+)
 
 const ADVANCE = 0.6
 

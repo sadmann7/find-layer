@@ -83,7 +83,7 @@ function LayeredList(props: ChatListProps) {
 }
 
 function useChatVirtualizer({ messages, viewport }: ChatListProps) {
-  return useVirtualizer({
+  const virtualizer = useVirtualizer({
     count: messages.length,
     getScrollElement: () => viewport,
     getItemKey: (i) => messages[i].id,
@@ -96,6 +96,8 @@ function useChatVirtualizer({ messages, viewport }: ChatListProps) {
     paddingEnd: 10,
     overscan: 4,
   })
+  React.useLayoutEffect(() => virtualizer.scrollToEnd(), [virtualizer])
+  return virtualizer
 }
 
 interface RowsProps extends ChatListProps {
@@ -119,8 +121,6 @@ function Rows({
     }),
     [virtualizer],
   )
-
-  React.useLayoutEffect(() => virtualizer.scrollToEnd(), [virtualizer])
 
   const { startIndex = 0, endIndex = 0 } = virtualizer.range ?? {}
   const onRange = React.useEffectEvent(onView)
