@@ -2,6 +2,7 @@
 // box with the app's own class, so the browser breaks its lines as it does in
 // the app. Rows sit in hidden blocks, and text nodes are never cut or joined.
 import { clearGhostSelection } from "../core/ghost-selection"
+import { scaleOf, viewEdgesOf, viewportOf } from "../core/scale"
 import { injectStyles } from "../core/styles"
 import { supportsUntilFound } from "../core/support"
 import type { TextLayer, TextLayerOptions } from "../core/text-layer"
@@ -253,20 +254,8 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     for (const row of block.el.children) setHidden(row as HTMLElement, false)
   }
 
-  function viewport() {
-    if (isWindow)
-      return {
-        top: -container.getBoundingClientRect().top,
-        height: win.innerHeight,
-      }
-    const height = scroller.clientHeight
-    if (scroller === container) return { top: scroller.scrollTop, height }
-    const top =
-      scroller.getBoundingClientRect().top +
-      scroller.clientTop -
-      container.getBoundingClientRect().top
-    return { top, height }
-  }
+  const viewport = () =>
+    viewportOf(container, isWindow ? undefined : scroller, win)
 
   function scrollBy(top: number) {
     if (Math.abs(top) > 0.5) scroller.scrollBy({ top, behavior: "instant" })
@@ -481,18 +470,19 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     // height it guessed.
     if (!setRowSize && rowSize(index) < ownHeight(row) - 1)
       offset = Math.min(offset, rowSize(index) / 2)
-    scrollBy(start + offset - viewport().top)
+    const view = viewport()
+    scrollBy((start + offset - view.top) * view.scale)
   }
 
-  function viewEdges(): [number, number] {
-    if (isWindow) return [0, win.innerHeight]
-    const top = scroller.getBoundingClientRect().top + scroller.clientTop
-    return [top, top + scroller.clientHeight]
-  }
+  const viewEdges = () => viewEdgesOf(isWindow ? undefined : scroller, win)
 
   function center(box: DOMRect) {
     const [top, bottom] = viewEdges()
-    scrollBy((box.top + box.bottom - top - bottom) / 2)
+    scrollBy(
+      (box.top + box.bottom - top - bottom) /
+        2 /
+        (isWindow ? 1 : scaleOf(scroller)),
+    )
   }
 
   function isOutside(box: DOMRect) {

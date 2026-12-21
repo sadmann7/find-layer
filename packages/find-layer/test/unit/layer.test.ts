@@ -2770,6 +2770,50 @@ for (const [name, type] of engines) {
       },
     )
 
+    await context.test(
+      "rows in view stay cut and in their columns inside a scaled page",
+      async () => {
+        for (const style of [
+          "zoom: 0.8",
+          "zoom: 1.5",
+          "transform: scale(0.8); transform-origin: 0 0",
+        ]) {
+          await open(page)
+          const result = await page.evaluate(async (style) => {
+            const { t } = window
+            document.body.style.cssText = style
+            const track = document.getElementById("track")!
+            const scale =
+              track.getBoundingClientRect().width / track.offsetWidth
+            const missing: number[] = []
+            const misplaced: number[] = []
+            for (const first of [1000, 1900]) {
+              t.scroller.scrollTop = first * 20
+              await t.frame()
+              const origin = track.getBoundingClientRect()
+              for (let row = first; row < first + 15; row++) {
+                const word = t.rangeOn(`word${row}`).getBoundingClientRect()
+                const id = t.rangeOn(`ID-${row}`).getBoundingClientRect()
+                if (!word.width) missing.push(row)
+                const lead =
+                  `note ${row} `.length * (id.width / `ID-${row}`.length)
+                const x = origin.left + 240 * scale + lead
+                const y = origin.top + (row + 0.5) * 20 * scale
+                if (
+                  Math.abs(word.left - x) > 2 ||
+                  Math.abs((word.top + word.bottom) / 2 - y) > 2
+                )
+                  misplaced.push(row)
+              }
+            }
+            document.body.removeAttribute("style")
+            return { missing, misplaced }
+          }, style)
+          assert.deepEqual(result, { missing: [], misplaced: [] }, style)
+        }
+      },
+    )
+
     await context.test("no page errors", () => assert.deepEqual(errors, []))
   })
 }

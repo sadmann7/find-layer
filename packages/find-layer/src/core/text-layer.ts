@@ -1,3 +1,4 @@
+import { scaleOf, viewEdgesOf, viewportOf } from "./scale"
 import { injectStyles } from "./styles"
 import { clearGhostSelection } from "./ghost-selection"
 import { supportsUntilFound } from "./support"
@@ -755,6 +756,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   function measureSpacers(spacers: Spacer[]) {
     if (!spacers.length) return
     const range = doc.createRange()
+    const scale = scaleOf(container, "width")
     for (const spacer of spacers) {
       const prev = spacer.previousSibling
       if (!prev || prev.nodeType !== 3) continue
@@ -765,8 +767,9 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
             ? spacer.parentElement!
             : spacer.previousElementSibling!
         spacer._width =
-          spacer.getBoundingClientRect().left -
-          start.getBoundingClientRect().left -
+          (spacer.getBoundingClientRect().left -
+            start.getBoundingClientRect().left) /
+            scale -
           (parseFloat(spacer.style.marginLeft) || 0)
         continue
       }
@@ -778,7 +781,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
         nl >= 0 ? nl + 1 : data.charCodeAt(0) === TAB ? 1 : 0,
       )
       range.setEnd(text, data.length)
-      spacer._width = range.getBoundingClientRect().width
+      spacer._width = range.getBoundingClientRect().width / scale
     }
     if (columnEdges.length) for (const spacer of spacers) placeSpacer(spacer)
   }
@@ -995,20 +998,12 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     else setTimeout(run, 300)
   }
 
-  function viewport(): { top: number; height: number } {
-    if (isWindow)
-      return {
-        top: -container.getBoundingClientRect().top,
-        height: win.innerHeight,
-      }
-    const el = scrollElement as HTMLElement
-    if (el === container) return { top: el.scrollTop, height: el.clientHeight }
-    const offset =
-      container.getBoundingClientRect().top -
-      el.getBoundingClientRect().top -
-      el.clientTop
-    return { top: -offset, height: el.clientHeight }
-  }
+  const viewport = () =>
+    viewportOf(
+      container,
+      isWindow ? undefined : (scrollElement as HTMLElement),
+      win,
+    )
 
   function rowAt(y: number): number {
     if (fixed) return Math.min(count - 1, Math.floor(y / rowHeight))
@@ -1051,10 +1046,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       const el = scrollElement as HTMLElement
       const scroll = isWindow
         ? win.scrollY
-        : el === container
-          ? view.top
-          : el.scrollTop * (el.currentCSSZoom || 1)
-      const end = height * (layer.currentCSSZoom || 1) + scroll - view.top
+        : el.scrollTop * (el.currentCSSZoom || 1)
+      const end = (height - view.top) * (layer.currentCSSZoom || 1) + scroll
       if (end * Math.max(1, win.devicePixelRatio) > 2 ** 24) {
         warned = true
         console.warn(
@@ -1170,17 +1163,22 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   function scrollToRow(i: number) {
     if (options.scrollToRow) return options.scrollToRow(i)
     const view = viewport()
-    scrollBy(rowStart(i) - (view.height - rowSize(i)) / 2 - view.top)
+    scrollBy(
+      (rowStart(i) - (view.height - rowSize(i)) / 2 - view.top) * view.scale,
+    )
   }
 
   // Centering a row taller than the view can push its match out of view.
   function showMatchInTallRow() {
     const box = doc.getSelection()!.getRangeAt(0).getBoundingClientRect()
-    const el = scrollElement as HTMLElement
-    const top = isWindow ? 0 : el.getBoundingClientRect().top + el.clientTop
-    const { height } = viewport()
-    if (box.top < top || box.bottom > top + height)
-      scrollBy((box.top + box.bottom - height) / 2 - top)
+    const scroller = isWindow ? undefined : (scrollElement as HTMLElement)
+    const [top, bottom] = viewEdgesOf(scroller, win)
+    if (box.top < top || box.bottom > bottom)
+      scrollBy(
+        (box.top + box.bottom - top - bottom) /
+          2 /
+          (scroller ? scaleOf(scroller) : 1),
+      )
   }
 
   function selectedMatch(g: Group): number | undefined {
