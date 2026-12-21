@@ -60,7 +60,6 @@ test.beforeEach(({ browserName }, info) => {
 })
 
 for (const [name, query] of Object.entries(patterns)) {
-  if (name !== "chat-on") continue
   test(name, async ({ page, nvda, browser }) => {
     function record(action: string, value: unknown = null) {
       const line = JSON.stringify({ ms: Date.now(), action, value })
@@ -72,6 +71,7 @@ for (const [name, query] of Object.entries(patterns)) {
     await page.waitForSelector("html[data-ready]")
     record("browser", browser.version())
     await nvda.navigateToWebContent()
+    expect.soft(fs.existsSync(process.env.NVDA_CAPTURE + ".wav")).toBe(true)
     await nvda.clearSpokenPhraseLog()
     const quiet = { capture: false } as const
     if (name.startsWith("log")) {
@@ -81,11 +81,12 @@ for (const [name, query] of Object.entries(patterns)) {
           await page.evaluate(() =>
             window.check.stream(["alpha", "bravo", "charlie", "delta"], 700),
           )
-          await wait(5000)
+          await wait(16500)
         },
         { capture: true },
       )
       record("live", spokenPhrase)
+      expect(spokenPhrase).toContain("Reply finished")
       return
     }
     const grid = name.startsWith("grid")
@@ -95,7 +96,7 @@ for (const [name, query] of Object.entries(patterns)) {
       await nvda.next({ capture: true })
       record("line", await nvda.lastSpokenPhrase())
       if (i === 0) expect.soft(await nvda.lastSpokenPhrase()).toBeTruthy()
-      await wait(i === 0 ? 2300 : 600)
+      await wait(i === 0 || grid ? 2450 : 900)
     }
     if (grid) {
       for (const key of [commands.moveToNextColumn, commands.moveToNextRow]) {
@@ -107,7 +108,7 @@ for (const [name, query] of Object.entries(patterns)) {
     }
     if (!["chat-on", "chat-off", "grid-on-css", "list-on"].includes(name))
       return
-    for (const own of [false]) {
+    for (const own of [true, false]) {
       const term = name === "chat-off" ? "message 2" : "mangotrio"
       record(own ? "NVDA find" : "Ctrl+F", term)
       await nvda.perform(
@@ -127,15 +128,15 @@ for (const [name, query] of Object.entries(patterns)) {
       await wait(2200)
       record("Escape")
       await nvda.press("Escape", { capture: true })
-      await wait(2400)
-      if (!own && chat) break
-      record("read line")
-      await nvda.perform(commands.readLine, { capture: true })
+      await wait(own ? 2400 : 8500)
       record(
         "position",
         await page.locator("#scroller").evaluate((el) => el.scrollTop),
       )
-      await wait(1200)
+      if (!own && chat) break
+      record("read line")
+      await nvda.perform(commands.readLine, { capture: true })
+      await wait(1600)
     }
     record("Tab")
     await nvda.press("Tab", { capture: true })
@@ -144,7 +145,7 @@ for (const [name, query] of Object.entries(patterns)) {
       "focus",
       await page.evaluate(
         () =>
-          document.activeElement?.closest("article")?.innerText ??
+          document.activeElement?.closest("article")?.textContent ??
           document.activeElement?.outerHTML.slice(0, 150),
       ),
     )

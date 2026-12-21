@@ -1,6 +1,7 @@
 import ctypes
 import json
 import os
+import struct
 import threading
 import time
 import traceback
@@ -27,17 +28,25 @@ class Recorder:
         self.samplesPerSec = samplesPerSec
         self.cancel = threading.Event()
         self.start = time.time()
-        self.file = open(os.environ["NVDA_CAPTURE"] + ".pcm", "wb")
+        self.file = open(os.environ["NVDA_CAPTURE"] + ".wav", "wb")
         record(rate=samplesPerSec, start=self.start, version=versionInfo.version)
 
     def feed(self, data, size, onDone=None):
         cancel = self.cancel
         now = time.time()
         offset = round((now - self.start) * self.samplesPerSec) * 2
-        self.file.seek(max(offset, self.file.tell()))
+        self.file.seek(max(44 + offset, self.file.tell()))
         if cancel.wait(size / (2 * self.samplesPerSec)):
             size = min(size, round((time.time() - now) * self.samplesPerSec) * 2)
         self.file.write(ctypes.string_at(data, size))
+        length = self.file.tell() - 44
+        rate = self.samplesPerSec
+        self.file.seek(0)
+        self.file.write(struct.pack(
+            "<4sI8sIHHIIHH4sI", b"RIFF", length + 36, b"WAVEfmt ", 16,
+            1, 1, rate, rate * 2, 2, 16, b"data", length,
+        ))
+        self.file.seek(0, 2)
         self.file.flush()
         if onDone and not cancel.is_set():
             onDone()
