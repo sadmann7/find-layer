@@ -1,81 +1,55 @@
 import * as React from "react"
 import Link from "next/link"
-import { ArrowRight } from "lucide-react"
-import { Brand, repository } from "@/components/brand"
-import { Comparison, ThemeToggle } from "@/components/comparison"
-import { GitHubIcon } from "@/components/github-icon"
-import { InstallPrompt } from "@/components/install-prompt"
-import { InstallCommand } from "@/components/package-manager-tabs"
+import { Comparison } from "@/components/comparison"
+import { FindName } from "@/components/find-steps"
+import { HomeInstall } from "@/components/home-install"
+import { SiteHeader } from "@/components/site-header"
 import { Button } from "@/components/ui/button"
-import "./home.css"
+import { focusRing } from "@/lib/focus-ring"
+import { homeTheme } from "@/lib/home-theme"
+import { cn } from "@/lib/utils"
+import "@/styles/home.css"
 
 export default function Home() {
   return (
-    <div className="home">
-      <header className="border-b">
-        <nav
-          className="wrap flex h-16 items-center gap-6 text-sm font-medium"
-          aria-label="Main"
-        >
-          <a className="skip-link" href="#main">
-            Skip to content
-          </a>
-          <Link href="/" className="me-auto flex">
-            <Brand />
-          </Link>
-          <Link href="/docs">Docs</Link>
-          <div className="flex items-center gap-1">
-            <Button
-              variant="ghost"
-              size="icon"
-              className="size-11"
-              aria-label="GitHub"
-              nativeButton={false}
-              role="link"
-              render={<a href={repository} />}
-            >
-              <GitHubIcon className="size-4.5" />
-            </Button>
-            <ThemeToggle />
-          </div>
-        </nav>
-      </header>
-      <main id="main" className="wrap">
-        <div className="intro">
-          <div>
-            <h1>Browser Find for virtual lists</h1>
-            <p className="lead">
-              Virtual lists only render the rows you see.{" "}
-              <span translate="no">find-layer</span> is a JavaScript library
-              that lets your browser search every row, even the ones offscreen.
-            </p>
-            <div className="guides">
+    <div
+      className={cn(
+        homeTheme,
+        "flex min-h-dvh flex-col lg:h-dvh lg:min-h-[620px]",
+      )}
+    >
+      <SiteHeader />
+      <main id="main" className="contents">
+        <Comparison
+          intro={
+            <div className="px-5 pt-6 sm:px-6 lg:p-0">
+              <h1 className="text-[28px] leading-[1.12] font-semibold tracking-[-0.035em] text-balance xl:text-[34px]">
+                Make <FindName /> work in virtual lists
+              </h1>
+              <p className="mt-3 text-[15px] leading-relaxed text-pretty text-(--subtle) max-sm:tracking-[-0.01em] xl:text-base">
+                Virtual lists only render the rows on screen, so your browser
+                can’t find the rest.{" "}
+                <span className="whitespace-nowrap" translate="no">
+                  find-layer
+                </span>{" "}
+                makes every row searchable with the browser’s own Find.
+              </p>
+            </div>
+          }
+          install={
+            <>
+              <HomeInstall />
               <Button
-                variant="default"
-                size="lg"
+                className={cn("mt-3 h-11 w-full", focusRing)}
                 nativeButton={false}
                 role="link"
                 render={<Link href="/docs" />}
               >
-                Get started <ArrowRight aria-hidden />
+                Get started
               </Button>
-              <Button
-                variant="outline"
-                size="lg"
-                nativeButton={false}
-                role="link"
-                render={<Link href="/docs/browser-support" />}
-              >
-                Browser support
-              </Button>
-            </div>
-          </div>
-          <section className="install">
-            <InstallPrompt isCompact />
-            <InstallCommand />
-          </section>
-        </div>
-        <Comparison />
+            </>
+          }
+        />
       </main>
     </div>
   )
