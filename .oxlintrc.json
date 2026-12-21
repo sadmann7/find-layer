@@ -36,6 +36,7 @@
       }
     ],
     "import/no-unassigned-import": ["warn", { "allow": ["**/*.css"] }],
+    "react/react-in-jsx-scope": "off",
     "typescript/consistent-type-definitions": ["error", "interface"],
     "no-shadow": "off",
     "no-new": "off",
@@ -48,6 +49,25 @@
     {
       "files": ["packages/find-layer/site/**", "packages/find-layer/test/**"],
       "rules": { "react/incompatible-library": "off" }
+    },
+    {
+      "files": ["packages/find-layer/{bench,src,test}/**"],
+      "rules": { "unicorn/consistent-function-scoping": "off" }
+    },
+    {
+      "files": ["packages/find-layer/{bench,site,src,test/find}/**"],
+      "rules": { "unicorn/no-array-sort": "off" }
+    },
+    {
+      "files": ["packages/find-layer/src/search/{index,worker}.ts"],
+      "rules": { "unicorn/require-post-message-target-origin": "off" }
+    },
+    {
+      "files": ["packages/find-layer/src/search/index.ts"],
+      "rules": {
+        "unicorn/prefer-add-event-listener": "off",
+        "no-unmodified-loop-condition": "off"
+      }
     }
   ]
 }

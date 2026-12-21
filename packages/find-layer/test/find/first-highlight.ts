@@ -62,7 +62,7 @@ async function matchedRow(page: import("playwright").Page) {
 let version = ""
 for (let run = 0; run < Number(runs); run++) {
   for (const { name, keys, row } of CASES) {
-    for (const arm of run % 2 ? [...arms].reverse() : arms) {
+    for (const arm of run % 2 ? arms.toReversed() : arms) {
       const opened = await launch(browserName)
       const { browser, page } = opened
       version = opened.version

@@ -25,9 +25,13 @@ async function open(page: Page, selectable: boolean) {
       const row = document.createElement("div")
       row.style.cssText = `position:absolute;top:${i * 20}px;height:20px;left:0;right:0`
       row.innerHTML = `<a href="#row-${i}" style="position:absolute;left:400px;width:40px;height:20px"></a><button style="position:absolute;left:450px;width:40px;height:20px"></button>`
-      row.onclick = () => log.push(`row ${i}`)
-      row.querySelector("a")!.onclick = () => log.push(`link ${i}`)
-      row.querySelector("button")!.onclick = () => log.push(`button ${i}`)
+      row.addEventListener("click", () => log.push(`row ${i}`))
+      row
+        .querySelector("a")!
+        .addEventListener("click", () => log.push(`link ${i}`))
+      row
+        .querySelector("button")!
+        .addEventListener("click", () => log.push(`button ${i}`))
       container.append(row)
     }
     const layer = window.lib.createTextLayer({
@@ -120,7 +124,7 @@ test("mouse selection", { concurrency: false }, async (context) => {
       await open(page, true)
       await page.evaluate(() => {
         const row = document.querySelector<HTMLElement>("#track > div")!
-        row.onmousedown = (event) => event.preventDefault()
+        row.addEventListener("mousedown", (event) => event.preventDefault())
         row.nextElementSibling!.setAttribute("tabindex", "-1")
       })
       await page.mouse.move(1, 10)
@@ -378,7 +382,7 @@ test("mouse selection", { concurrency: false }, async (context) => {
         const input = document.createElement("input")
         document.body.append(input)
         input.focus({ preventScroll: true })
-        input.onblur = () => layer.reset()
+        input.addEventListener("blur", () => layer.reset())
       })
       await page.mouse.move(1, 10)
       await page.mouse.down()
