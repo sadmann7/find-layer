@@ -26,7 +26,8 @@ Call `adapter.refresh(newCount)` after appending or dropping rows and
 
 Give `List` and the hook the same ref, count, and height. Keep each row’s
 positioning styles and let the layer draw the text. The rows carry the text as
-labels for screen readers. Add the [CSS for labels](/docs/react#label-rows-and-cells) too.
+labels for screen readers. Use the [CSS for labels](/docs/react#label-rows-and-cells)
+so NVDA can read each name in Chrome and Firefox.
 
 ```tsx
 import { useRef } from "react"

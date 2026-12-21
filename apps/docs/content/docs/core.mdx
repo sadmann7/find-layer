@@ -201,7 +201,7 @@ supported, and neither is a list in a shadow root in Safari.
 | `merge`        | `"lazy"` | Join hidden blocks at idle time. Use `"eager"` to join sooner or `"never"` to keep the cuts.                                                    |
 | `maxSplitRows` | `1500`   | Rows to keep split before lazy merging starts.                                                                                                  |
 | `injectStyles` | `true`   | Style the document or shadow root. With `false`, include the exported `textLayerCss` yourself, or `wrapCss` from `find-layer/wrap` with `wrap`. |
-| `ariaHidden`   | `false`  | Hide the layer from assistive technology when your rows already provide accessible labels.                                                      |
+| `ariaHidden`   | `false`  | Hide the layer from assistive technology when your [rows or cells](/docs/react#label-rows-and-cells) already expose the text.                   |
 
 `layer.element` is the layer’s root. `layer.count` is the current row count.
 `layer.stats()` reports groups, shown groups, split rows, and nodes.
