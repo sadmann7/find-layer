@@ -41,7 +41,7 @@ export const wrapCss = `
 .fl-block{position:absolute;left:0;right:0;contain:layout;pointer-events:auto}
 .fl-block:focus{outline:none}
 .fl-block>.fl-row{position:absolute;left:0;right:0}
-.fl-block[hidden]>.fl-row{position:static}
+.fl-block[hidden]>.fl-row,.fl-copy>.fl-block,.fl-copy>.fl-block>.fl-row{position:static}
 .fl-block[hidden] *,.fl-row[hidden],.fl-row[hidden] *{text-wrap:nowrap!important}
 .fl-block[hidden]{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 `
@@ -89,14 +89,14 @@ export function wrapText(options: TextLayerOptions): TextLayer {
   const isWebKit = reaches && win.navigator.vendor === "Apple Computer, Inc."
   const hiddenValue = reaches ? "until-found" : ""
   let count = options.count
-  let blocks: Block[]
-  let blockOf: WeakMap<Element, Block>
+  let blocks: Block[] = []
+  let blockOf = new WeakMap<Element, Block>()
   const shown = new Set<Block>()
   const oversized = new Set<Block>()
   // Blocks that may hold Find's current match.
   let held = new WeakSet<Block>()
   // Rows the app has drawn and measured at the current width.
-  let measured: WeakSet<Element>
+  let measured = new WeakSet<Element>()
   let pinned: HTMLElement | undefined
   let revealed: Reveal | undefined
   let anchor: Anchor | undefined
@@ -121,6 +121,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
   const rowTemplate = doc.createElement("div")
 
   function setHidden(el: HTMLElement, isHidden: boolean) {
+    restoreCopy?.()
     if (el.hasAttribute("hidden") === isHidden) return
     if (isHidden) el.setAttribute("hidden", hiddenValue)
     else el.removeAttribute("hidden")
@@ -310,14 +311,10 @@ export function wrapText(options: TextLayerOptions): TextLayer {
       return undefined
     const row = rowElementOf(range.startContainer)
     if (!row) return undefined
-    return { row, range: liveRange(range) }
-  }
-
-  function liveRange(range: AbstractRange) {
     const live = doc.createRange()
     live.setStart(range.startContainer, range.startOffset)
     live.setEnd(range.endContainer, range.endOffset)
-    return live
+    return { row, range: live }
   }
 
   function sync() {
@@ -325,8 +322,11 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     const view = viewport()
     const from = Math.max(0, rowAt(view.top) - overscan)
     const to = Math.min(count - 1, rowAt(view.top + view.height) + overscan)
+    if (pinned && !revealed) {
+      const index = indexOf(pinned)
+      if (index >= from && index <= to) pinned = undefined
+    }
     const pin = pinned ? indexOf(pinned) : -1
-    if (!revealed && pin >= from && pin <= to) pinned = undefined
     const selected = selectedRows()
     // A drag can cross more rows than fit in view, and copying skips hidden ones.
     const isLong = selected && selected[1] - selected[0] > KEPT_SELECTION_ROWS
@@ -529,97 +529,53 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     else center(box)
   }
 
-  function onSelectionAction(event: KeyboardEvent | ClipboardEvent) {
+  let restoreCopy: (() => void) | undefined
+
+  function showForCopy(event: Event) {
+    const selection = doc.getSelection()
     if (
       event.defaultPrevented ||
-      ("key" in event &&
-        (!/^a$/i.test(event.key) ||
-          !(/Mac|iP/.test(win.navigator.platform)
-            ? event.metaKey
-            : event.ctrlKey) ||
-          event.altKey ||
-          event.shiftKey ||
-          (doc.activeElement !== doc.body && !blockOf.has(doc.activeElement!))))
-    )
-      return
-    const selection = doc.getSelection()
-    const range = selectedRange()
-    if (
-      !range ||
-      selection?.rangeCount !== 1 ||
+      !selection ||
       doc.activeElement?.matches("input,textarea")
     )
       return
-    const { startContainer, startOffset, endContainer, endOffset } = range
-    const from = rowOf(startContainer)
-    const to = rowOf(endContainer)
-    if (from === undefined || to === undefined) return
-    if ("key" in event) {
-      if (!layer.querySelector("[hidden]")) return
-      const end = rowElement(count - 1)
-      selection.setBaseAndExtent(rowElement(0), 0, end, end.childNodes.length)
-      event.preventDefault()
-      return
-    }
-    const data = event.clipboardData
-    if (!data || from === to) return
-    let i = from
-    while (i <= to && !rowElement(i).closest("[hidden]")) i++
-    if (i > to) return
+    // WebKit needs both ends visible when it selects the page.
+    const all = event.type === "selectstart"
+    if (all ? event.target !== doc.body : selection.isCollapsed) return
+    const range = all ? undefined : selection.getRangeAt(0)
 
-    const part = liveRange(range)
-    function copy(el: Element, isRow = false): HTMLElement | undefined {
-      const style = win.getComputedStyle(el)
-      if (
-        (style.display === "none" && !(isRow && el.hasAttribute("hidden"))) ||
-        style.userSelect === "none" ||
-        style.visibility === "hidden" ||
-        el.matches("svg,video,audio,canvas,textarea,select,iframe")
+    // Blink can report the edge of the visible block for a page-wide selection.
+    const clipped =
+      (range?.endContainer as HTMLElement)?.hidden ||
+      (range?.startContainer as HTMLElement)?.hidden
+    restoreCopy?.()
+    const hidden = Array.from(
+      layer.querySelectorAll<HTMLElement>(":scope>[hidden],:scope>*>[hidden]"),
+    ).filter((el) =>
+      range
+        ? range.intersectsNode(el) || (clipped && range.intersectsNode(layer))
+        : el.matches(":first-child,:last-child"),
+    )
+    if (!hidden.length) return
+    for (const el of hidden) setHidden(el, false)
+    layer.classList.add("fl-copy")
+    // WebKit caches the visible endpoints even after their rows are revealed.
+    if (
+      range &&
+      isWebKit &&
+      hidden.some(
+        (el) =>
+          el.contains(selection.anchorNode) || el.contains(selection.focusNode),
       )
-        return
-      const tag = el.localName
-      const safe = doc.createElement(
-        /^(div|p|br|strong|em|code|pre|ul|ol|li|table|tr|th|td|tbody|thead)$/.test(
-          tag,
-        )
-          ? tag
-          : style.display === "block"
-            ? "div"
-            : "span",
-      )
-      safe.style.whiteSpaceCollapse = style.whiteSpaceCollapse
-      for (const child of el.matches("details:not([open])")
-        ? el.querySelectorAll(":scope>summary")
-        : el.childNodes) {
-        if (!part.intersectsNode(child)) continue
-        if (child.nodeType === 3)
-          safe.append(
-            (child as Text).data.slice(
-              child === startContainer ? startOffset : 0,
-              child === endContainer ? endOffset : undefined,
-            ),
-          )
-        else if (child.nodeType === 1) {
-          const next = copy(child as Element)
-          if (next) safe.append(next)
-        }
-      }
-      return safe
+    )
+      selection.extend(selection.focusNode!, selection.focusOffset)
+    // Microtasks run before the browser reads the selection.
+    restoreCopy = () => {
+      restoreCopy = undefined
+      layer.classList.remove("fl-copy")
+      for (const el of hidden) setHidden(el, true)
     }
-    const box = doc.createElement("div")
-    box.style.position = "fixed"
-    const lines = []
-    for (i = from; i <= to; i++) {
-      const line = copy(rowElement(i), true)
-      if (!line) continue
-      lines.push(line)
-      if (line.firstElementChild) box.append(line)
-    }
-    doc.body.append(box)
-    data.setData("text/plain", lines.map((line) => line.innerText).join("\n"))
-    box.remove()
-    data.setData("text/html", lines.map((line) => line.outerHTML).join(""))
-    event.preventDefault()
+    win.requestAnimationFrame(() => restoreCopy?.())
   }
 
   // Chromium reveals nothing when the match is already visible.
@@ -688,21 +644,27 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     const height = rowStart(count - 1) + rowSize(count - 1)
     if (!hasWarnedTall && height * win.devicePixelRatio > 2 ** 24) {
       hasWarnedTall = true
-      console.warn(`find-layer: Find may miss matches at ${height}px.`)
+      console.warn(
+        `find-layer: at ${Math.round(height)}px, native Find may scroll to the wrong row or miss matches. Paginate or load fewer rows.`,
+      )
     }
     const to = rowAt(view.top + view.height - 1)
     for (let i = rowAt(view.top); i <= to; i++) {
       const row = rowElement(i)
       measured.add(row)
-      if (warnInDev && !hasWarnedHeight) {
-        const own = ownHeight(row)
-        const app = rowSize(i)
-        if (Math.abs(own - app) > 1) {
-          warnInDev(i, app, own)
-          hasWarnedHeight = true
-        }
-      }
     }
+    if (!hasWarnedHeight) hasWarnedHeight = checkHeights(view.top, to)
+  }
+
+  function checkHeights(top: number, to: number) {
+    if (!warnInDev) return true
+    for (let i = rowAt(top); i <= to; i++) {
+      const own = ownHeight(rowElement(i))
+      if (Math.abs(own - rowSize(i)) <= 1) continue
+      warnInDev(i, rowSize(i), own)
+      return true
+    }
+    return false
   }
 
   // Splitting replaces text nodes, so it waits until Find and the selection
@@ -856,15 +818,17 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     const row = rowElement(index)
     const { el } = blockOf.get(row.parentElement!)!
     const selected = selectedRange()
-    const range =
-      selected && el.contains(selected.startContainer)
-        ? liveRange(selected)
-        : undefined
+    const range = doc.createRange()
+    const isInside = !!selected && el.contains(selected.startContainer)
+    if (isInside) {
+      range.setStart(selected.startContainer, selected.startOffset)
+      range.setEnd(selected.endContainer, selected.endOffset)
+    }
     pinned = row
     openRow(row)
     if (!el.hasAttribute("tabindex")) el.tabIndex = -1
     el.focus({ preventScroll: true })
-    if (!range) return
+    if (!isInside) return
     if (isWebKit) range.collapse(true)
     selectRange(range)
   }
@@ -880,22 +844,19 @@ export function wrapText(options: TextLayerOptions): TextLayer {
           sync()
         })
   const scrollTarget: EventTarget = isWindow ? win : scrollElement
-  function setListeners(method: "addEventListener" | "removeEventListener") {
-    scrollTarget[method]("scroll", onNativeScroll, true)
-    const passive: AddEventListenerOptions = { passive: true }
-    scrollTarget[method]("scroll", sync, passive)
-    for (const type of ["wheel", "pointerdown", "keydown", "touchstart"])
-      scrollTarget[method](type, dropAnchor, passive)
-    win[method]("resize", sync)
-    layer[method]("beforematch", onBeforeMatch)
-    doc[method]("keydown", onFindKey as EventListener, true)
-    doc[method]("keydown", onSelectionAction as EventListener)
-    doc[method]("copy", onSelectionAction as EventListener)
-    doc[method]("selectionchange", onSelectionChange)
-  }
+  const inputs = ["wheel", "pointerdown", "keydown", "touchstart"]
 
   build()
-  setListeners("addEventListener")
+  scrollTarget.addEventListener("scroll", onNativeScroll, { capture: true })
+  scrollTarget.addEventListener("scroll", sync, { passive: true })
+  for (const type of inputs)
+    scrollTarget.addEventListener(type, dropAnchor, { passive: true })
+  win.addEventListener("resize", sync)
+  layer.addEventListener("beforematch", onBeforeMatch)
+  doc.addEventListener("keydown", onFindKey, true)
+  if (isWebKit) doc.addEventListener("selectstart", showForCopy)
+  doc.addEventListener("copy", showForCopy)
+  doc.addEventListener("selectionchange", onSelectionChange)
   observer?.observe(layer)
   if (!isWindow) {
     // Virtua can mount the layer while WebKit is delivering this scroller's resize.
@@ -945,7 +906,18 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     destroy() {
       isDestroyed = true
       clearTimeout(settleTimer)
-      setListeners("removeEventListener")
+      scrollTarget.removeEventListener("scroll", onNativeScroll, {
+        capture: true,
+      })
+      scrollTarget.removeEventListener("scroll", sync)
+      for (const type of inputs)
+        scrollTarget.removeEventListener(type, dropAnchor)
+      win.removeEventListener("resize", sync)
+      layer.removeEventListener("beforematch", onBeforeMatch)
+      doc.removeEventListener("keydown", onFindKey, true)
+      if (isWebKit) doc.removeEventListener("selectstart", showForCopy)
+      doc.removeEventListener("copy", showForCopy)
+      doc.removeEventListener("selectionchange", onSelectionChange)
       observer?.disconnect()
       layer.remove()
     },

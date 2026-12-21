@@ -449,33 +449,48 @@ for (const [name, type] of engines) {
 
     await t.test("copy includes skipped rows in either direction", async () => {
       await open(page)
-      const failures = await page.evaluate(() => {
+      const failures = await page.evaluate(async () => {
         const rows = Array.from({ length: 10000 }, (_, i) => `message ${i}.`)
         const { layer } = w.makeList(rows, { overscan: 0 })
         const all = layer.element.querySelectorAll(".fl-row")
         const selection = getSelection()!
+        const reference = document.createElement("div")
+        for (const text of rows) {
+          const row = document.createElement("div")
+          row.textContent = text
+          reference.append(row)
+        }
+        document.body.append(reference)
         const failures = []
         for (const n of [10, 499, 500, 501, 502, 700, 1000, 10000]) {
           const first = all[0].firstChild!
           const last = all[n - 1].firstChild!
-          const expected = rows.slice(0, n).join("\n").slice(2, -1)
+          const end = rows[n - 1].length - 1
+          selection.setBaseAndExtent(
+            reference.firstChild!.firstChild!,
+            2,
+            reference.children[n - 1].firstChild!,
+            end,
+          )
+          const expected = selection.toString()
           for (const backward of [false, true]) {
-            if (backward)
-              selection.setBaseAndExtent(last, rows[n - 1].length - 1, first, 2)
-            else
-              selection.setBaseAndExtent(first, 2, last, rows[n - 1].length - 1)
+            if (backward) selection.setBaseAndExtent(last, end, first, 2)
+            else selection.setBaseAndExtent(first, 2, last, end)
             layer.sync()
-            const event = new ClipboardEvent("copy", {
-              bubbles: true,
-              cancelable: true,
-              clipboardData: new DataTransfer(),
-            })
-            document.body.dispatchEvent(event)
-            if (
-              !event.defaultPrevented ||
-              event.clipboardData?.getData("text/plain") !== expected
+            const hidden = Array.from(
+              layer.element.querySelectorAll("[hidden]"),
             )
+            const event = new ClipboardEvent("copy", { cancelable: true })
+            document.dispatchEvent(event)
+            if (event.defaultPrevented || selection.toString() !== expected)
               failures.push([n, backward])
+            await w.frame()
+            if (
+              hidden.some((el) => !el.hasAttribute("hidden")) ||
+              selection.anchorNode !== (backward ? last : first) ||
+              selection.focusNode !== (backward ? first : last)
+            )
+              failures.push([n, "restore"])
           }
         }
         return failures
@@ -484,50 +499,96 @@ for (const [name, type] of engines) {
     })
 
     await t.test(
-      "copy keeps Markdown breaks and escapes plain text",
+      "copy matches a fully rendered conversation with styled rows and Markdown",
       async () => {
         await open(page)
-        const out = await page.evaluate(() => {
-          const rows: (string | Node)[] = Array(20).fill("middle")
+        const result = await page.evaluate(async () => {
+          const style = document.createElement("style")
+          style.textContent =
+            ".skip{user-select:none;-webkit-user-select:none}.omit{display:none}"
+          document.head.append(style)
+          const rows: (string | Node)[] = Array(150).fill("word")
           rows[0] = w.html("<strong>first</strong>")
           rows[1] = "<em>literal</em>"
-          rows[2] = w.html("<p>one<br>two</p><p>three</p>")
-          const { layer } = w.makeList(rows)
-          const range = w.rangeOn(layer.element, "irst")
-          range.setEnd(
-            layer.element.querySelectorAll(".fl-row")[19].firstChild!,
+          rows[2] = w.html("<p>one<br>two</p>\n<p>three</p>")
+          rows[50] = rows[120] = "omitted"
+          rows[121] = "skip"
+          rows[122] = w.html("line1\nline2 <a>link</a>\nline3")
+          rows[123] = w.html(
+            '<section style="display:flex">a</section><section style="display:flex">b</section><header style="display:grid">c</header>d<details open><summary>more</summary>body</details><details><summary>closed</summary>secret</details><svg><title>secret</title></svg><canvas>fallback</canvas><textarea>field</textarea>',
+          )
+          rows[124] = w.html(
+            "<p>soft\nwrapped   text</p><ul><li>a<ul><li>b</li></ul></li></ul><table><tbody><tr><td>A</td><td>B</td></tr><tr><td>C</td><td>D</td></tr></tbody></table>",
+          )
+          rows[125] = w.html(
+            '<span>shown</span><span style="display:none">secret</span><span class="skip">ignore</span><style>.unused{}</style>',
+          )
+          function getRowClass(i: number) {
+            return i === 50 || i === 120
+              ? "omit"
+              : i === 121
+                ? "skip"
+                : i === 122
+                  ? "pre"
+                  : "box text"
+          }
+          const { layer } = w.makeList(rows, { getRowClass })
+          const reference = document.createElement("div")
+          rows.forEach((content, i) => {
+            const row = document.createElement("div")
+            row.className = getRowClass(i)
+            row.append(
+              typeof content === "string" ? content : content.cloneNode(true),
+            )
+            reference.append(row)
+          })
+          document.body.append(reference)
+          const selection = getSelection()!
+          selection.setBaseAndExtent(
+            reference.querySelector("strong")!.firstChild!,
+            1,
+            reference.lastChild!.firstChild!,
             3,
           )
-          w.select(range)
-          const event = new ClipboardEvent("copy", {
-            cancelable: true,
-            clipboardData: new DataTransfer(),
-          })
-          document.dispatchEvent(event)
-          return [
-            event.clipboardData?.getData("text/plain"),
-            event.clipboardData?.getData("text/html"),
-          ]
+          const expected = selection.toString()
+          const all = layer.element.querySelectorAll(".fl-row")
+          const match = w.rangeOn(all[2], "three")
+          selection.setBaseAndExtent(
+            all[0].querySelector("strong")!.firstChild!,
+            1,
+            all[149].firstChild!,
+            3,
+          )
+          const before = w.scroller.scrollTop
+          let reveals = 0
+          layer.element.addEventListener("beforematch", () => reveals++)
+          document.dispatchEvent(new ClipboardEvent("copy"))
+          const actual = selection.toString()
+          await w.frame()
+          return {
+            actual,
+            expected,
+            match: match.toString(),
+            reveals,
+            scroll: w.scroller.scrollTop - before,
+          }
         })
-        assert.equal(
-          out[0],
-          "irst\n<em>literal</em>\none\ntwo\n\nthree\n" +
-            "middle\n".repeat(16) +
-            "mid",
-        )
-        assert.match(out[1]!, /<strong[^>]*>irst<\/strong>/)
-        assert.ok(out[1]?.includes("&lt;em&gt;literal&lt;/em&gt;"))
+        assert.equal(result.actual, result.expected)
+        assert.equal(result.match, "three")
+        assert.equal(result.reveals, 0)
+        assert.equal(result.scroll, 0)
       },
     )
 
     await t.test(
-      "Select All from a row reaches the last hidden block",
+      "Select All keeps the whole page and reaches hidden messages",
       async () => {
         await open(page)
         await page.evaluate(() => {
           const { layer } = w.makeList(
-            Array.from({ length: 700 }, (_, i) => `row ${i}`),
+            Array.from({ length: 700 }, (_, i) => `row ${i}.`),
           )
+          document.body.prepend("before")
           layer.focusRow(0)
           getSelection()!.collapse(
             layer.element.querySelector(".fl-row")!.firstChild,
@@ -535,23 +596,18 @@ for (const [name, type] of engines) {
           )
         })
         await page.keyboard.press("ControlOrMeta+a")
-        const text = await page.evaluate(() => {
-          const event = new ClipboardEvent("copy", {
-            cancelable: true,
-            clipboardData: new DataTransfer(),
-          })
-          document.dispatchEvent(event)
-          return event.clipboardData?.getData("text/plain")
+        const text = await page.evaluate(async () => {
+          await w.frame()
+          document.dispatchEvent(new ClipboardEvent("copy"))
+          return getSelection()!.toString()
         })
-        assert.equal(
-          text,
-          Array.from({ length: 700 }, (_, i) => `row ${i}`).join("\n"),
-        )
+        assert.match(text, /before/)
+        assert.equal(text.match(/row \d+\./g)?.length, 700)
       },
     )
 
     await t.test(
-      "copy leaves visible, mixed, handled and field selections alone",
+      "native copy can cross the layer and respects fields and app handlers",
       async () => {
         await open(page)
         const results = await page.evaluate(() => {
@@ -565,64 +621,52 @@ for (const [name, type] of engines) {
             })
             if (handled) event.preventDefault()
             document.dispatchEvent(event)
-            return [event.defaultPrevented, event.clipboardData?.types.length]
+            return [
+              event.defaultPrevented,
+              event.clipboardData?.types.length,
+              !!all[199].closest("[hidden]"),
+            ]
           }
           const outside = document.createTextNode("outside")
           document.body.append(outside)
           const input = document.createElement("input")
           document.body.append(input)
           const last = all[199].firstChild!
-          const out = [
-            copy(all[1].firstChild!),
-            copy(outside),
-            copy(last, true),
-          ]
+          const out = [copy(all[1].firstChild!), copy(last, true)]
           input.focus()
           out.push(copy(last))
+          input.blur()
+          out.push(copy(outside))
           return out
         })
         assert.deepEqual(results, [
-          [false, 0],
-          [false, 0],
-          [true, 0],
-          [false, 0],
+          [false, 0, true],
+          [true, 0, true],
+          [false, 0, true],
+          [false, 0, false],
         ])
       },
     )
 
     await t.test(
-      "copy keeps rendered boundaries and drops unselectable content",
+      "Select All without a keyboard reaches the last message",
       async () => {
         await open(page)
-        const result = await page.evaluate(() => {
-          const rows: (string | Node)[] = Array(150).fill("word")
-          rows[120] = w.html(
-            "<p>one</p>\n<p>soft\nwrapped   text</p><ul><li>a<ul><li>b</li></ul></li></ul><table><tbody><tr><td>A</td><td>B</td></tr><tr><td>C</td><td>D</td></tr></tbody></table>",
+        const result = await page.evaluate(async () => {
+          const { layer } = w.makeList(
+            Array.from({ length: 700 }, (_, i) => `row ${i}.`),
           )
-          rows[121] = w.html(
-            '<span onclick="void 0">shown</span><span style="display:none">secret</span><span style="user-select:none;-webkit-user-select:none">ignore</span><style>.unused{}</style><img onerror="void 0">',
-          )
-          const { layer } = w.makeList(rows)
-          const all = layer.element.querySelectorAll(".fl-row")
-          getSelection()!.setBaseAndExtent(all[0], 0, all[149], 1)
-          const event = new ClipboardEvent("copy", {
-            cancelable: true,
-            clipboardData: new DataTransfer(),
-          })
-          document.dispatchEvent(event)
-          return [
-            event.clipboardData!.getData("text/plain").slice(600, -140),
-            event.clipboardData!.getData("text/html"),
-          ]
+          const hidden = Array.from(layer.element.querySelectorAll("[hidden]"))
+          document.execCommand("selectAll")
+          await w.frame()
+          document.dispatchEvent(new ClipboardEvent("copy"))
+          const count = getSelection()!
+            .toString()
+            .match(/row \d+\./g)?.length
+          await w.frame()
+          return [count, hidden.every((el) => el.hasAttribute("hidden"))]
         })
-        assert.equal(
-          result[0],
-          "one\n\nsoft wrapped text\n\na\nb\nA\tB\nC\tD\nshown",
-        )
-        assert.doesNotMatch(
-          result[1],
-          /secret|ignore|unused|onclick|onerror|<img/,
-        )
+        assert.deepEqual(result, [700, true])
       },
     )
 
@@ -630,15 +674,13 @@ for (const [name, type] of engines) {
       "Select All on another control leaves the page selection native",
       async () => {
         await open(page)
-        const canceled = await page.evaluate(() => {
+        const result = await page.evaluate(async () => {
           const { layer } = w.makeList(Array(300).fill("word"))
           const button = document.createElement("button")
           document.body.append(button)
           button.focus()
-          getSelection()!.collapse(
-            layer.element.querySelector(".fl-row")!.firstChild,
-            1,
-          )
+          const text = layer.element.querySelector(".fl-row")!.firstChild!
+          getSelection()!.collapse(text, 1)
           const event = new KeyboardEvent("keydown", {
             key: "a",
             metaKey: true,
@@ -647,47 +689,32 @@ for (const [name, type] of engines) {
             bubbles: true,
           })
           button.dispatchEvent(event)
-          return event.defaultPrevented
+          await w.frame()
+          return [
+            event.defaultPrevented,
+            getSelection()!.anchorNode === text,
+            layer.element.lastElementChild!.hasAttribute("hidden"),
+          ]
         })
-        assert.equal(canceled, false)
+        assert.deepEqual(result, [false, true, true])
       },
     )
 
     await t.test(
-      "copy respects row styles and rendered block boundaries",
+      "scrolling during copy keeps the new viewport visible",
       async () => {
         await open(page)
-        const out = await page.evaluate(() => {
-          const sheet = document.createElement("style")
-          sheet.textContent =
-            ".skip{user-select:none;-webkit-user-select:none}.omit{display:none}"
-          document.head.append(sheet)
-          const rows: (string | Node)[] = Array(150).fill("word")
-          rows[120] = "secret"
-          rows[121] = "omit"
-          rows[122] = w.html("line1\nline2 <a>link</a>\nline3")
-          rows[123] = w.html(
-            "<section>a</section><section>b</section><details><summary>more</summary>secret</details><svg><title>secret</title></svg><canvas>secret</canvas><textarea>secret</textarea>",
-          )
-          const { layer } = w.makeList(rows, {
-            getRowClass: (i) =>
-              ({ 120: "skip", 121: "omit", 122: "pre" })[i] ?? "box text",
-          })
-          const all = layer.element.querySelectorAll(".fl-row")
-          getSelection()!.setBaseAndExtent(all[0], 0, all[149], 1)
-          const event = new ClipboardEvent("copy", {
-            cancelable: true,
-            clipboardData: new DataTransfer(),
-          })
-          document.dispatchEvent(event)
-          return [
-            event.clipboardData!.getData("text/plain").slice(600, -130),
-            event.clipboardData!.getData("text/html"),
-          ]
+        const hidden = await page.evaluate(async () => {
+          const { layer } = w.makeList(Array(700).fill("word"), { guess: 46 })
+          const rows = layer.element.querySelectorAll(".fl-row")
+          getSelection()!.setBaseAndExtent(rows[0], 0, rows[699], 1)
+          document.dispatchEvent(new ClipboardEvent("copy"))
+          w.scroller.scrollTop = 46 * 300
+          layer.sync()
+          await w.frame()
+          return !!rows[301].closest("[hidden]")
         })
-        assert.equal(out[0], "line1\nline2 link\nline3\na\nb\nmore")
-        assert.doesNotMatch(out[1], /secret|omit/)
-        assert.match(out[1], /white-space-collapse: ?preserve/)
+        assert.equal(hidden, false)
       },
     )
 
