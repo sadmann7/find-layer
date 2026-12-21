@@ -29,6 +29,7 @@ interface ChatListProps {
 
 const MAX_CACHED = 1_000
 const ESTIMATED_HEIGHT = 130
+const END_THRESHOLD = 40
 const cache = new Map<string, HTMLTemplateElement>()
 
 // The replies are written in chat-data.ts. An app would sanitize the HTML.
@@ -95,7 +96,7 @@ function useChatVirtualizer({ messages, viewport, hasLayer }: ChatListProps) {
     initialOffset: messages.length * ESTIMATED_HEIGHT,
     anchorTo: "end",
     followOnAppend: true,
-    scrollEndThreshold: 40,
+    scrollEndThreshold: END_THRESHOLD,
     paddingStart: 10,
     paddingEnd: 10,
     // Without the layer, Find would also reach the extra rows.
@@ -113,6 +114,7 @@ interface RowsProps extends ChatListProps {
 function Rows({
   messages,
   hasLayer,
+  viewport,
   handleRef,
   onView,
   virtualizer,
@@ -130,17 +132,27 @@ function Rows({
   // Reading the items brings the range up to date.
   const items = virtualizer.getVirtualItems()
   const { startIndex = 0, endIndex = 0 } = virtualizer.range ?? {}
-  const isAtEnd = virtualizer.isAtEnd()
-  const onRange = React.useEffectEvent(onView)
+  const height = virtualizer.getTotalSize()
+  const report = React.useEffectEvent(() => {
+    const { scrollHeight, scrollTop, clientHeight } = viewport
+    onView({
+      first: startIndex,
+      end: endIndex + 1,
+      isAtEnd: scrollHeight - scrollTop - clientHeight <= END_THRESHOLD,
+    })
+  })
+  React.useEffect(() => report())
   React.useEffect(() => {
-    onRange({ first: startIndex, end: endIndex + 1, isAtEnd })
-  }, [startIndex, endIndex, isAtEnd])
+    const onScroll = () => report()
+    viewport.addEventListener("scroll", onScroll, { passive: true })
+    return () => viewport.removeEventListener("scroll", onScroll)
+  }, [viewport])
 
   return (
     <div
       ref={containerRef}
       className="relative mx-auto w-[min(100%-40px,720px)]"
-      style={{ height: virtualizer.getTotalSize() }}
+      style={{ height }}
     >
       {items.map(({ key, index, start }) => (
         <MessageRow

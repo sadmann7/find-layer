@@ -111,7 +111,9 @@ export function ChatDemo() {
             hasLayer={isOn}
             viewport={viewport}
             handleRef={list}
-            onView={setView}
+            onView={(next) =>
+              setView((old) => (isSameView(old, next) ? old : next))
+            }
             onReveal={() => setHasRevealed(true)}
           />
         )}
@@ -165,6 +167,14 @@ export function ChatDemo() {
         </Button>
       </div>
     </DemoPane>
+  )
+}
+
+function isSameView(old: ChatView | null, next: ChatView) {
+  return (
+    old?.first === next.first &&
+    old.end === next.end &&
+    old.isAtEnd === next.isAtEnd
   )
 }
 
