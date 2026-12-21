@@ -398,6 +398,82 @@ for (const [name, type] of engines) {
       },
     )
 
+    for (const behavior of ["instant", "smooth"] as const)
+      await t.test(
+        `an ${behavior} app scroll after a match stays put while a reply grows`,
+        async () => {
+          await open(page)
+          const out = await page.evaluate(async (behavior) => {
+            const { scroller } = w
+            const rows = Array.from({ length: 400 }, (_, i) => `message ${i}.`)
+            const list = w.makeList(rows)
+            const range = w.rangeOn(list.layer.element, "message 250.")
+            w.reveal(range.startContainer.parentElement!.parentElement!)
+            scroller.scrollTop = list.sizes
+              .slice(0, 246)
+              .reduce((sum, size) => sum + size)
+            await w.frame()
+            const wasInView = w.isInView(range)
+            const target = scroller.scrollHeight - scroller.clientHeight
+            scroller.scrollTo({ top: target, behavior })
+            for (let i = 0; i < 80; i++) {
+              rows[399] += " more words"
+              list.layer.update(399)
+              list.sizes[399] += 2
+              list.place()
+              list.layer.measure()
+              await new Promise(requestAnimationFrame)
+            }
+            return { wasInView, left: target - scroller.scrollTop }
+          }, behavior)
+          assert.ok(out.wasInView)
+          assert.ok(out.left <= 1, JSON.stringify(out))
+        },
+      )
+
+    await t.test(
+      "a match stays held while the list adjusts for measured rows",
+      async () => {
+        await open(page)
+        const out = await page.evaluate(async () => {
+          const { scroller } = w
+          const rows = Array.from({ length: 400 }, (_, i) => `message ${i}.`)
+          const list = w.makeList(rows)
+          const range = w.rangeOn(list.layer.element, "message 250.")
+          w.reveal(range.startContainer.parentElement!.parentElement!)
+          scroller.scrollTop = list.sizes
+            .slice(0, 246)
+            .reduce((sum, size) => sum + size)
+          await w.frame()
+          const top = () => Math.round(range.getBoundingClientRect().top)
+          const grow = (row: number, by: number, scrollBy = 0) => {
+            list.sizes[row] += by
+            list.place()
+            scroller.scrollTop += scrollBy
+            list.layer.measure()
+            return top()
+          }
+          const held = top()
+          const moves = [
+            grow(100, 90, 90),
+            grow(101, 60),
+            grow(102, -70, -70),
+            grow(103, -30),
+            // This list makes up for the new height after the layer has.
+            grow(107, 500),
+            grow(108, 0, 500),
+          ]
+          // The browser can finish its own scroll after the hold starts.
+          scroller.scrollTop += 40
+          const late = [grow(104, 50), grow(105, 25, 25), grow(106, 80)]
+          return { held, moves, late }
+        })
+        assert.deepEqual(out.moves, Array(6).fill(out.held))
+        assert.equal(out.late[0], out.late[1])
+        assert.equal(out.late[1], out.late[2])
+      },
+    )
+
     await t.test("app search lands on a match in a tall message", async () => {
       await open(page)
       const out = await page.evaluate(async () => {
