@@ -60,10 +60,9 @@ Keep drawing row backgrounds, borders, and controls in your virtualizer.
 Let the layer draw the text. If you also render it in the rows, the browser
 can count each visible match twice.
 
-For a plain list, leave the layer exposed to screen readers. If you copied
-the labeled list example, remove `ariaHidden: true`, the item labels and
-only the `[role="listitem"]` selector from the shared CSS rule.
-[Grids need separate handling](/docs/react#label-rows-and-cells).
+To keep names with their controls, label each visible list item or grid
+cell, apply the [label CSS](/docs/react#label-rows-and-cells) and set
+`ariaHidden: true` on the layer.
 
 ## Keep the layer in sync
 
