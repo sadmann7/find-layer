@@ -89,8 +89,7 @@
           drawn.clear()
           let hasChanged = false
           for (let i = 0; i < rows.length; i++) {
-            if (starts[i + 1] < top || starts[i] > top + height)
-              continue
+            if (starts[i + 1] < top || starts[i] > top + height) continue
             const el = document.createElement("div")
             el.className = "app-row"
             const box = document.createElement("div")

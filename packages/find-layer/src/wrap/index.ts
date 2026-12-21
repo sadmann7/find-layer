@@ -227,10 +227,15 @@ export function wrapText(options: TextLayerOptions): TextLayer {
   // Heights include margins, which place a bubble inside the app's row.
   function ownHeight(row: HTMLElement) {
     const { marginTop, marginBottom } = win.getComputedStyle(row)
-    return (
-      row.offsetHeight +
-      (parseFloat(marginTop) || 0) +
-      (parseFloat(marginBottom) || 0)
+    // CSS zoom can round offsetHeight a pixel away from the height the list
+    // measures. The list would then scroll by that pixel and stop Find on iOS.
+    // A transform changes the rect but not offsetHeight, so it's ignored.
+    const exact =
+      row.getBoundingClientRect().height / (row.currentCSSZoom || 1) + 0.01
+    const height =
+      Math.abs(exact - row.offsetHeight) < 1 ? exact : row.offsetHeight
+    return Math.round(
+      height + (parseFloat(marginTop) || 0) + (parseFloat(marginBottom) || 0),
     )
   }
 
@@ -380,7 +385,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     // Last to first, so one resize doesn't shift the rows still to come.
     for (let j = rows.length - 1; j >= 0; j--) {
       if (measured.has(rows[j])) continue
-      if (Math.abs(sizes[j] - rowSize(first + j)) <= 1) continue
+      if (Math.abs(sizes[j] - rowSize(first + j)) < 1) continue
       setRowSize(first + j, sizes[j])
       hasChanged = true
     }

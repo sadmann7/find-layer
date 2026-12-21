@@ -700,6 +700,43 @@ for (const [name, type] of engines) {
         }
       })
 
+    await t.test(
+      "rows report the height a list measures in a zoomed or scaled page",
+      async () => {
+        for (const style of [
+          "zoom: 0.9",
+          "zoom: 1.1",
+          "zoom: 1.25",
+          "transform: scale(0.8)",
+        ]) {
+          await open(page, "?apple")
+          const wrong = await page.evaluate(async (style) => {
+            document.body.style.cssText = style
+            const sizes = new Map<number, number>()
+            const { layer } = w.makeList(
+              Array.from({ length: 5000 }, (_, i) =>
+                "some words ".repeat(1 + (i % 20)),
+              ),
+              { setRowSize: (i, size) => sizes.set(i, size) },
+            )
+            const block = layer.element.children[45] as HTMLElement
+            block.style.lineHeight = "22.5px"
+            w.reveal(block)
+            const entries = await new Promise<ResizeObserverEntry[]>((done) => {
+              const observer = new ResizeObserver(done)
+              for (const row of block.children) observer.observe(row)
+            })
+            return entries.flatMap(({ borderBoxSize }, j) => {
+              const size = Math.round(borderBoxSize[0].blockSize + 14)
+              const reported = sizes.get(4500 + j) ?? 40
+              return reported === size ? [] : [`${reported}, not ${size}`]
+            })
+          }, style)
+          assert.deepEqual(wrong, [], style)
+        }
+      },
+    )
+
     for (const kind of ["touch", "app scroll", "late selection"])
       await t.test(
         `iOS Find keeps its place after a ${kind} in a list without setRowSize`,
