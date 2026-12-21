@@ -471,6 +471,79 @@ for (const [name, type] of engines) {
       },
     )
 
+    await t.test("an update only copies the nodes that changed", async () => {
+      await open(page)
+      const out = await page.evaluate(() => {
+        let copies = 0
+        customElements.define(
+          "finished-part",
+          class extends HTMLElement {
+            constructor() {
+              super()
+              copies++
+            }
+          },
+        )
+        const reply = document.createElement("div")
+        const part = (i: number) => {
+          const el = document.createElement("finished-part")
+          el.textContent = `part ${i} `
+          return el
+        }
+        for (let i = 0; i < 20; i++) reply.append(part(i))
+        const tail = document.createTextNode("tail")
+        reply.append(tail)
+        document.body.append(reply)
+        const list = w.makeList(["first", reply])
+        const row = list.layer.element.querySelectorAll(".fl-row")[1]
+        copies = 0
+        for (let i = 0; i < 10; i++) {
+          tail.appendData(" word")
+          list.layer.update(1)
+        }
+        const streaming = copies
+        reply.insertBefore(part(20), tail)
+        copies = 0
+        list.layer.update(1)
+        return {
+          streaming,
+          added: copies,
+          same: row.innerHTML === reply.outerHTML,
+          kept: reply.isConnected && reply.childNodes.length,
+        }
+      })
+      assert.deepEqual(out, { streaming: 0, added: 1, same: true, kept: 22 })
+    })
+
+    await t.test("an update keeps text a custom element renders", async () => {
+      await open(page)
+      const texts = await page.evaluate(() => {
+        customElements.define(
+          "user-name",
+          class extends HTMLElement {
+            static observedAttributes = ["name"]
+            attributeChangedCallback(_: string, __: string, name: string) {
+              this.append(name)
+            }
+          },
+        )
+        const render = (end: string) =>
+          w.html(`<p>hi <user-name name="mango"></user-name> ${end}</p>`)
+        const reply = document.createElement("div")
+        reply.append(render("a"))
+        const list = w.makeList([render("a"), reply, "one"])
+        list.rows[0] = render("ab")
+        reply.lastElementChild!.replaceWith(render("ab"))
+        list.rows[2] = render("new")
+        for (let i = 0; i < 3; i++) list.layer.update(i)
+        return Array.from(
+          list.layer.element.querySelectorAll(".fl-row"),
+          (row) => row.textContent,
+        )
+      })
+      assert.deepEqual(texts, ["hi mango ab", "hi mango ab", "hi mango new"])
+    })
+
     await t.test("copy includes skipped rows in either direction", async () => {
       await open(page)
       const failures = await page.evaluate(async () => {
@@ -696,6 +769,70 @@ for (const [name, type] of engines) {
           return counts
         })
         assert.deepEqual(counts, [901, 901])
+      },
+    )
+
+    await t.test(
+      "text split into inline blocks acts like one text",
+      async () => {
+        await open(page)
+        const out = await page.evaluate(() => {
+          const lines = [
+            "a line that has to wrap inside a narrow bubble in the list",
+            "short",
+            "\n\nمرحبا بالعالم هذا نص طويل يلتف على عدة أسطر في القائمة",
+            "ends 👩‍💻",
+          ]
+          const pieces = (from: string[]) =>
+            w.html(
+              from.map((x) => `<span class="piece">${x}</span>`).join("\n"),
+            )
+          const style = document.createElement("style")
+          style.textContent =
+            ".pre{unicode-bidi:plaintext}.piece{display:inline-block;width:100%;unicode-bidi:inherit}"
+          document.head.append(style)
+          w.scroller.style.width = "300px"
+          const list = w.makeList([lines.join("\n"), pieces(lines)], {
+            rowClass: "box text pre",
+          })
+          const [one, split] = list.layer.element.querySelectorAll(".fl-row")
+          const read = (row: Element) => {
+            const box = row.getBoundingClientRect()
+            const place = lines.map((line) => {
+              const rect = w.rangeOn(row, line.trim()).getBoundingClientRect()
+              return [rect.x - box.x, rect.y - box.y, rect.width, rect.height]
+            })
+            const range = document.createRange()
+            range.setStart(w.rangeOn(row, "bubble").startContainer, 40)
+            range.setEnd(...endOf(w.rangeOn(row, "ends")))
+            w.select(range)
+            const part = getSelection()!.toString()
+            getSelection()!.selectAllChildren(row)
+            return {
+              size: [box.width, box.height],
+              place,
+              part,
+              all: getSelection()!.toString(),
+            }
+          }
+          const endOf = (range: Range) =>
+            [range.endContainer, range.endOffset] as const
+          const looks = [read(one), read(split)]
+          const earlier = Array.from(split.childNodes)
+          const match = w.rangeOn(split, "bubble")
+          list.rows[1] = pieces([...lines, "one more"])
+          list.layer.update(1)
+          return {
+            looks,
+            text: lines.join("\n"),
+            kept: earlier.every((node, i) => node === split.childNodes[i]),
+            match: match.toString(),
+          }
+        })
+        assert.deepEqual(out.looks[1], out.looks[0])
+        assert.equal(out.looks[1].all, out.text)
+        assert.ok(out.kept)
+        assert.equal(out.match, "bubble")
       },
     )
 

@@ -26,10 +26,15 @@ function editAttributes(el: Element, next: Element) {
     if (el.getAttribute(name) !== value) el.setAttribute(name, value)
 }
 
-/** Makes `parent`'s children match `next`'s, keeping every node that can stay. */
-export function editChildren(parent: Node, next: Node) {
+// Nodes in use on the page have to be copied before they're inserted. Copying the
+// ones that didn't change too would fill Firefox's memory while a reply streams.
+export function editChildren(
+  parent: Node,
+  next: Iterable<Node>,
+  isInUse: boolean,
+) {
   const old = Array.from(parent.childNodes)
-  const fresh = Array.from(next.childNodes)
+  const fresh = Array.from(next)
   let start = 0
   while (
     start < old.length &&
@@ -48,16 +53,18 @@ export function editChildren(parent: Node, next: Node) {
     end--
   }
   const after = old[oldEnd] ?? null
+  const take = (node: Node) =>
+    isInUse ? parent.ownerDocument!.importNode(node, true) : node
   for (let i = start; i < Math.max(oldEnd, end); i++) {
     const was = i < oldEnd ? old[i] : undefined
     const now = i < end ? fresh[i] : undefined
-    if (!was) parent.insertBefore(now!, after)
+    if (!was) parent.insertBefore(take(now!), after)
     else if (!now) parent.removeChild(was)
-    else if (was.nodeName !== now.nodeName) parent.replaceChild(now, was)
+    else if (was.nodeName !== now.nodeName) parent.replaceChild(take(now), was)
     else if (was.nodeType === 3) editText(was as Text, (now as Text).data)
     else if (was.nodeType === 1) {
       editAttributes(was as Element, now as Element)
-      editChildren(was, now)
+      editChildren(was, now.childNodes, isInUse)
     }
   }
 }

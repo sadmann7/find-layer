@@ -1,6 +1,7 @@
 // After pnpm build, run from packages/find-layer with a fresh output file.
 // xvfb-run -a -s "-screen 0 1400x1000x24" node bench/stream.ts chromium results/run.jsonl 1000 markdown 3
-// Repeat with firefox, plain and counts 100 and 10000. Set FIND to closed,
+// Repeat with firefox, plain, pieces and counts 100 and 10000. Pieces is plain
+// text drawn in inline blocks of 2,000 characters or more. Set FIND to closed,
 // pastmarker or replymarker to run one state. CAPTURE names an existing directory.
 // RATE=80 schedules STEPS=40 four-character chunks per length. BATCH=1
 // commits pending chunks once per animation frame. Samples are milliseconds
@@ -40,7 +41,7 @@ const queries = ["closed", "pastmarker", "replymarker"]
 if (
   !["chromium", "firefox"].includes(name) ||
   !out ||
-  !["plain", "markdown"].includes(format) ||
+  !["plain", "pieces", "markdown"].includes(format) ||
   ![count, rounds, STEPS, RATE].every(
     (v) => Number.isSafeInteger(+v) && +v > 0,
   ) ||
