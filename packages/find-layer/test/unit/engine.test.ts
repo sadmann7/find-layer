@@ -6,6 +6,54 @@ import { engine, type EngineReply } from "../../src/search/engine.ts"
 
 const { signal } = new AbortController()
 
+test("long rows make progress within a single batch", async (t) => {
+  let time = 0
+  t.mock.method(Date, "now", () => (time += 20))
+  const value = "x".repeat(32768) + " hit "
+  const source = createLocalSource({
+    count: 1000,
+    mainThread: true,
+    getText: (i) => value + i + "!",
+  })
+  const progress: number[] = []
+  const total = await source.count(
+    "hit",
+    { matchCase: true },
+    (p) => progress.push(p.scanned),
+    signal,
+  )
+  assert.equal(total, 1000)
+  assert.ok(progress.some((n) => n > 0 && n < 1000))
+  source.remove(200, 600)
+  assert.equal((await source.at("199!", {}, 0, signal))?.row, 199)
+  assert.equal((await source.at("800!", {}, 0, signal))?.row, 200)
+  source.destroy?.()
+})
+
+test("prepending long rows keeps search chunks balanced", async (t) => {
+  let time = 0
+  t.mock.method(Date, "now", () => (time += 20))
+  const value = "x".repeat(32760) + " hit"
+  const source = createLocalSource({
+    count: 256,
+    mainThread: true,
+    getText: () => value,
+  })
+  for (let i = 0; i < 10; i++) source.insert(0)
+  let chunks = 0
+  const total = await source.count(
+    "hit",
+    { matchCase: true },
+    (p) => {
+      if (!p.done) chunks++
+    },
+    signal,
+  )
+  assert.equal(total, 266)
+  assert.ok(chunks > 1 && chunks < 5)
+  source.destroy?.()
+})
+
 test("the row count includes every match in the last row", async () => {
   const rows = ["a", "b", "aa"]
   const source = createLocalSource({
@@ -17,6 +65,33 @@ test("the row count includes every match in the last row", async () => {
   assert.equal(await source.indexAtRow("a", {}, 2, signal), 1)
   assert.equal(await source.indexAtRow("a", {}, rows.length, signal), total)
   assert.equal(await source.indexAtRow("a", {}, rows.length + 1, signal), total)
+})
+
+test("a failed load rejects requests until the source is reset", async () => {
+  for (const failedRow of [5, 25010]) {
+    const error = new Error("Row unavailable")
+    let missing = true
+    const source = createLocalSource({
+      mainThread: true,
+      count: 30000,
+      getText(i) {
+        if (missing && i === failedRow) throw error
+        return "word"
+      },
+    })
+    const count = () => source.count("word", {}, () => {}, signal)
+    const pending = count()
+    const match = source.at("word", {}, 0, signal)
+    await Promise.all([
+      assert.rejects(pending, error),
+      assert.rejects(match, error),
+    ])
+    await assert.rejects(count(), error)
+    missing = false
+    source.reset(10)
+    assert.equal(await count(), 10)
+    source.destroy?.()
+  }
 })
 
 test("next wraps from a selection on the last row", async () => {
@@ -198,4 +273,27 @@ test("a final sigma still matches when an edit changes its chunk neighbors", asy
   rows.shift()
   source.remove(0)
   assert.equal((await source.at("ος", {}, 0, signal))?.row, 10000)
+})
+
+test("a reset during a count never reports a partially loaded source", async (t) => {
+  let time = 0
+  t.mock.method(Date, "now", () => (time += 20))
+  let text = "old"
+  const source = createLocalSource({
+    mainThread: true,
+    count: 40000,
+    getText: () => text,
+  })
+  const total = await source.count(
+    "new",
+    {},
+    (progress) => {
+      if (progress.done || text === "new") return
+      text = "new"
+      source.reset(120000)
+    },
+    signal,
+  )
+  assert.equal(total, 120000)
+  source.destroy?.()
 })
