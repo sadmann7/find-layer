@@ -31,16 +31,15 @@ for (const [name, type] of engines) {
       async () => {
         await page.goto(`${base}test/unit/fixture.html`)
         await page.waitForFunction(() => window.ready)
+        await page.addStyleTag({
+          path: path.join(root, "test/types/quickstart.css"),
+        })
         const spoken = await page.evaluate(async (reader) => {
           const rows = Array.from({ length: 2000 }, (_, i) => [
             `ID-${i}`,
             `Customer ${i}`,
             `note ${i}`,
           ])
-          const style = document.createElement("style")
-          style.textContent =
-            '[role="gridcell"]::before { content: "" / attr(aria-label) }'
-          document.head.append(style)
           const track = document.getElementById("track")!
           const scroller = document.getElementById("scroller")!
           track.style.height = rows.length * 20 + "px"
@@ -52,7 +51,10 @@ for (const [name, type] of engines) {
             row.setAttribute("role", "row")
             row.setAttribute("aria-rowindex", String(i + 1))
             row.setAttribute("aria-label", `Order ${i + 1}`)
-            row.style.cssText = `position:absolute;left:0;right:0;height:20px;top:${i * 20}px`
+            row.className = "order"
+            row.style.top = `${i * 20}px`
+            row.style.height = "20px"
+            row.style.gridTemplateColumns = "120px 120px 1fr"
             for (const text of rows[i]) {
               const cell = document.createElement("div")
               cell.setAttribute("role", "gridcell")
@@ -83,6 +85,13 @@ for (const [name, type] of engines) {
           await virtual.stop()
           return log
         }, reader)
+        if (name === "chromium" || name === "firefox") {
+          const content = await page
+            .getByRole("gridcell")
+            .first()
+            .evaluate((cell) => getComputedStyle(cell, "::before").content)
+          assert.equal(content, name === "chromium" ? '"ID-0"' : '"" / "ID-0"')
+        }
         assert.deepEqual(spoken.slice(0, 17), [
           "grid, Orders, row count 2000",
           "row, Order 1, row index 1",

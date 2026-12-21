@@ -25,3 +25,21 @@
 .fl-group {
   padding-left: 8px;
 }
+
+:is([role="gridcell"], [role="listitem"])[aria-label] {
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+:is([role="gridcell"], [role="listitem"])[aria-label]::before {
+  content: attr(aria-label);
+  opacity: 0;
+  pointer-events: none;
+  user-select: none;
+}
+
+@supports (-moz-appearance: none) {
+  :is([role="gridcell"], [role="listitem"])[aria-label]::before {
+    content: "" / attr(aria-label);
+  }
+}
