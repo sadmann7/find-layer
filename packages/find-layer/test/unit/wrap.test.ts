@@ -471,70 +471,6 @@ for (const [name, type] of engines) {
       },
     )
 
-    await t.test(
-      "text split into inline blocks acts like one text",
-      async () => {
-        await open(page)
-        const out = await page.evaluate(() => {
-          const lines = [
-            "a line that has to wrap inside a narrow bubble in the list",
-            "short",
-            "\n\nمرحبا بالعالم هذا نص طويل يلتف على عدة أسطر في القائمة",
-            "ends 👩‍💻",
-          ]
-          const pieces = (from: string[]) =>
-            w.html(
-              from.map((x) => `<span class="piece">${x}</span>`).join("\n"),
-            )
-          const style = document.createElement("style")
-          style.textContent =
-            ".pre{unicode-bidi:plaintext}.piece{display:inline-block;width:100%;unicode-bidi:inherit}"
-          document.head.append(style)
-          w.scroller.style.width = "300px"
-          const list = w.makeList([lines.join("\n"), pieces(lines)], {
-            rowClass: "box text pre",
-          })
-          const [one, split] = list.layer.element.querySelectorAll(".fl-row")
-          const read = (row: Element) => {
-            const box = row.getBoundingClientRect()
-            const place = lines.map((line) => {
-              const rect = w.rangeOn(row, line.trim()).getBoundingClientRect()
-              return [rect.x - box.x, rect.y - box.y, rect.width, rect.height]
-            })
-            const range = document.createRange()
-            range.setStart(w.rangeOn(row, "bubble").startContainer, 40)
-            range.setEnd(...endOf(w.rangeOn(row, "ends")))
-            w.select(range)
-            const part = getSelection()!.toString()
-            getSelection()!.selectAllChildren(row)
-            return {
-              size: [box.width, box.height],
-              place,
-              part,
-              all: getSelection()!.toString(),
-            }
-          }
-          const endOf = (range: Range) =>
-            [range.endContainer, range.endOffset] as const
-          const looks = [read(one), read(split)]
-          const earlier = Array.from(split.childNodes)
-          const match = w.rangeOn(split, "bubble")
-          list.rows[1] = pieces([...lines, "one more"])
-          list.layer.update(1)
-          return {
-            looks,
-            text: lines.join("\n"),
-            kept: earlier.every((node, i) => node === split.childNodes[i]),
-            match: match.toString(),
-          }
-        })
-        assert.deepEqual(out.looks[1], out.looks[0])
-        assert.equal(out.looks[1].all, out.text)
-        assert.ok(out.kept)
-        assert.equal(out.match, "bubble")
-      },
-    )
-
     await t.test("copy includes skipped rows in either direction", async () => {
       await open(page)
       const failures = await page.evaluate(async () => {
@@ -760,6 +696,70 @@ for (const [name, type] of engines) {
           return counts
         })
         assert.deepEqual(counts, [901, 901])
+      },
+    )
+
+    await t.test(
+      "text split into inline blocks acts like one text",
+      async () => {
+        await open(page)
+        const out = await page.evaluate(() => {
+          const lines = [
+            "a line that has to wrap inside a narrow bubble in the list",
+            "short",
+            "\n\nمرحبا بالعالم هذا نص طويل يلتف على عدة أسطر في القائمة",
+            "ends 👩‍💻",
+          ]
+          const pieces = (from: string[]) =>
+            w.html(
+              from.map((x) => `<span class="piece">${x}</span>`).join("\n"),
+            )
+          const style = document.createElement("style")
+          style.textContent =
+            ".pre{unicode-bidi:plaintext}.piece{display:inline-block;width:100%;unicode-bidi:inherit}"
+          document.head.append(style)
+          w.scroller.style.width = "300px"
+          const list = w.makeList([lines.join("\n"), pieces(lines)], {
+            rowClass: "box text pre",
+          })
+          const [one, split] = list.layer.element.querySelectorAll(".fl-row")
+          const read = (row: Element) => {
+            const box = row.getBoundingClientRect()
+            const place = lines.map((line) => {
+              const rect = w.rangeOn(row, line.trim()).getBoundingClientRect()
+              return [rect.x - box.x, rect.y - box.y, rect.width, rect.height]
+            })
+            const range = document.createRange()
+            range.setStart(w.rangeOn(row, "bubble").startContainer, 40)
+            range.setEnd(...endOf(w.rangeOn(row, "ends")))
+            w.select(range)
+            const part = getSelection()!.toString()
+            getSelection()!.selectAllChildren(row)
+            return {
+              size: [box.width, box.height],
+              place,
+              part,
+              all: getSelection()!.toString(),
+            }
+          }
+          const endOf = (range: Range) =>
+            [range.endContainer, range.endOffset] as const
+          const looks = [read(one), read(split)]
+          const earlier = Array.from(split.childNodes)
+          const match = w.rangeOn(split, "bubble")
+          list.rows[1] = pieces([...lines, "one more"])
+          list.layer.update(1)
+          return {
+            looks,
+            text: lines.join("\n"),
+            kept: earlier.every((node, i) => node === split.childNodes[i]),
+            match: match.toString(),
+          }
+        })
+        assert.deepEqual(out.looks[1], out.looks[0])
+        assert.equal(out.looks[1].all, out.text)
+        assert.ok(out.kept)
+        assert.equal(out.match, "bubble")
       },
     )
 
