@@ -2015,7 +2015,7 @@ for (const [name, type] of engines) {
                 container.dir = dir === "ltr" ? "rtl" : "ltr"
                 t.layer.measure()
                 container.dir = dir
-                t.layer.measure()
+                t.layer.setColumns(columns)
                 const grid = document.createElement("div")
                 grid.style.cssText = `display:grid;grid-template-columns:${template};white-space:pre`
                 for (const text of rows.flat())
@@ -2048,6 +2048,56 @@ for (const [name, type] of engines) {
             )
             assert.deepEqual(misplaced, [], `${dir} ${String(columns)}`)
           }
+        }
+      },
+    )
+
+    await context.test(
+      "text changed to Arabic or Hebrew reads the same as new text",
+      async () => {
+        for (const dir of ["ltr", "rtl"]) {
+          await page.goto("about:blank")
+          await open(page)
+          const misplaced = await page.evaluate(async (dir) => {
+            t.layer.destroy()
+            t.options.container.dir = dir
+            const rows = ["abcd", "efgh", "ijkl", "mnop"]
+            const make = () =>
+              window.lib.createTextLayer({
+                ...t.options,
+                columns: undefined,
+                count: rows.length,
+                getText: (i) => rows[i],
+              })
+            const lefts = (layer: TextLayer) =>
+              rows.map((text, i) =>
+                Array.from(text, (_, k) => {
+                  layer.select(i, 0, k, k + 1)
+                  return Math.round(
+                    getSelection()!.getRangeAt(0).getBoundingClientRect().left,
+                  )
+                }).join(),
+              )
+            const layer = make()
+            await t.frame()
+            const next = ["محمد", "يوسف", "דניאל", "دبي"]
+            rows.splice(0, 2, next[0], next[1])
+            layer.update(0)
+            layer.update(1)
+            await t.frame()
+            rows.splice(2, 2, next[2], next[3])
+            layer.update(2)
+            layer.update(3)
+            await t.frame()
+            const edited = lefts(layer)
+            layer.destroy()
+            const fresh = make()
+            await t.frame()
+            const want = lefts(fresh)
+            fresh.destroy()
+            return next.filter((_, i) => edited[i] !== want[i])
+          }, dir)
+          assert.deepEqual(misplaced, [], dir)
         }
       },
     )

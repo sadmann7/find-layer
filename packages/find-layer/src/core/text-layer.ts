@@ -328,6 +328,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   const completeShown =
     !isWebKit && reaches && !!win.CSS?.supports?.("selector(::search-text)")
   let isRtl = false
+  let rtlEdits = 0
   let destroyed = false
 
   if (options.injectStyles !== false)
@@ -549,7 +550,9 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     typeof cellPadding === "number" ? cellPadding : (cellPadding[c] ?? 0)
 
   function readColumns() {
+    const wasRtl = isRtl
     isRtl = win.getComputedStyle(layer).direction === "rtl"
+    if (isRtl !== wasRtl) for (const g of groups) g.measured = false
     layer.classList.toggle("fl-rtl", isRtl)
     let edges: number[]
     if (allCells < 2) edges = []
@@ -1359,9 +1362,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
         remeasure.push(before as Spacer)
     }
     // Firefox draws right-to-left text backwards when it's edited into a line
-    // of a contained block. A changed style reorders it, and 0 equals 0px.
-    if (hasRtl && !isWebKit)
-      g.el.style.tabSize = g.el.style.tabSize ? "" : "0px"
+    // of a contained block. A style that differs from the last one reorders it.
+    if (hasRtl && !isWebKit) g.el.style.tabSize = `${++rtlEdits * 1e-9}px`
     if (next.length > span.cells.length) {
       const row = index - g.first
       g.splitFrom = Math.min(g.splitFrom, row)
@@ -1609,9 +1611,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
 
   function measure() {
     const before = columnEdges.join()
-    const wasRtl = isRtl
     readColumns()
-    if (isRtl !== wasRtl) for (const g of groups) g.measured = false
     if (columnEdges.join() !== before)
       for (const spacer of spacersIn(layer)) placeSpacer(spacer)
     for (const g of nestGroups ? shown : groups) measureGroup(g)
@@ -1685,6 +1685,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     readColumns()
     for (const spacer of spacersIn(layer)) placeSpacer(spacer)
     if (isWebKit) for (const g of shown) if (keepsWhole(g)) layoutUncutGroup(g)
+    sync()
   }
 
   function stats(): TextLayerStats {
