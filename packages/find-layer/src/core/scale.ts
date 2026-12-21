@@ -5,7 +5,7 @@ export function scaleOf(
 ): number {
   const size = side === "width" ? el.offsetWidth : el.offsetHeight
   const drawn = el.getBoundingClientRect()[side]
-  return size && Math.abs(drawn - size) >= 1 ? drawn / size : 1
+  return size && drawn && Math.abs(drawn - size) >= 1 ? drawn / size : 1
 }
 
 // The part of the container in view, in the container's own pixels.
