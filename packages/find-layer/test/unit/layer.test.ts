@@ -2942,6 +2942,134 @@ for (const [name, type] of engines) {
       },
     )
 
+    await context.test(
+      "rows in view stay cut and in their columns inside a scaled page",
+      async () => {
+        for (const style of [
+          "zoom: 0.8",
+          "zoom: 1.5",
+          "transform: scale(0.8); transform-origin: 0 0",
+          "transform: scale(1.2, 0.7); transform-origin: 0 0",
+        ]) {
+          await open(page)
+          const result = await page.evaluate(async (style) => {
+            const { t } = window
+            document.body.style.cssText = style
+            const track = document.getElementById("track")!
+            const box = track.getBoundingClientRect()
+            const scale = box.width / track.offsetWidth
+            const scaleY = box.height / track.offsetHeight
+            const missing: number[] = []
+            const misplaced: number[] = []
+            for (const first of [1000, 1900]) {
+              t.scroller.scrollTop = first * 20
+              await t.frame()
+              const origin = track.getBoundingClientRect()
+              for (let row = first; row < first + 15; row++) {
+                const word = t.rangeOn(`word${row}`).getBoundingClientRect()
+                const id = t.rangeOn(`ID-${row}`).getBoundingClientRect()
+                if (!word.width) missing.push(row)
+                const lead =
+                  `note ${row} `.length * (id.width / `ID-${row}`.length)
+                const x = origin.left + 240 * scale + lead
+                const y = origin.top + (row + 0.5) * 20 * scaleY
+                if (
+                  Math.abs(word.left - x) > 2 ||
+                  Math.abs((word.top + word.bottom) / 2 - y) > 2
+                )
+                  misplaced.push(row)
+              }
+            }
+            document.body.removeAttribute("style")
+            return { missing, misplaced }
+          }, style)
+          assert.deepEqual(result, { missing: [], misplaced: [] }, style)
+        }
+      },
+    )
+
+    await context.test("a rotated list draws only a few rows", async () => {
+      for (const transform of ["rotate(90deg)", "rotate(45deg)"]) {
+        await open(page)
+        const shown = await page.evaluate(async (transform) => {
+          document.body.style.transform = transform
+          t.layer.sync()
+          const { shownGroups } = t.layer.stats()
+          document.body.removeAttribute("style")
+          return shownGroups
+        }, transform)
+        assert.ok(shown < 5, `${transform}: ${shown} blocks`)
+      }
+    })
+
+    for (const kind of ["columns", "wrapped text"])
+      await context.test(
+        `a far match in ${kind} is shown inside a scaled page`,
+        async () => {
+          for (const [ancestor, scroller, track] of [
+            ["zoom: 0.8", "border: 1px solid", ""],
+            ["transform: scale(0.8)", "height: 300.5px", ""],
+            ["transform: scale(0.8)", "border: 1px solid", "wrapper"],
+            ["transform: scale(1.2, 0.7)", "border: 1px solid", ""],
+            ...(kind === "columns"
+              ? [["transform: scale(1, 0.4)", "border: 1px solid", ""]]
+              : []),
+          ]) {
+            await open(page)
+            const top = await page.evaluate(
+              async ({ kind, page, scroller, track }) => {
+                t.layer.destroy()
+                document.body.style.cssText = page
+                t.scroller.style.cssText = scroller
+                const { container } = t.options
+                container.style.height = "1000000px"
+                if (track) {
+                  const wrapper = document.createElement("div")
+                  wrapper.style.height = "1000000px"
+                  container.replaceWith(wrapper)
+                  wrapper.append(container)
+                  container.style.height = "0"
+                }
+                const make =
+                  kind === "columns"
+                    ? window.lib.createTextLayer
+                    : (await import("/site/lib/find-layer-wrap.js" as string))
+                        .wrapText
+                const layer: TextLayer = make({
+                  container,
+                  scrollElement: t.scroller,
+                  count: 50000,
+                  getText: (i: number) => `row${i}`,
+                  getRowStart: (i: number) => i * 20,
+                  getRowSize: () => 20,
+                })
+                t.layer = layer
+                const range = t.rangeOn("row40000")
+                getSelection()!.removeAllRanges()
+                getSelection()!.addRange(range)
+                const hidden =
+                  range.startContainer.parentElement!.closest("[hidden]")!
+                hidden.dispatchEvent(
+                  new Event("beforematch", { bubbles: true }),
+                )
+                hidden.removeAttribute("hidden")
+                await new Promise((r) => setTimeout(r, 200))
+                const box = t.rangeOn("row40000").getBoundingClientRect()
+                const view = t.scroller.getBoundingClientRect()
+                layer.destroy()
+                document.body.removeAttribute("style")
+                return (box.top + box.bottom - view.top - view.bottom) / 2
+              },
+              { kind, page: ancestor, scroller, track },
+            )
+            assert.ok(
+              Math.abs(top) < 25,
+              `${ancestor}, ${scroller}: ${top}px off`,
+            )
+          }
+        },
+      )
+
     await context.test("no page errors", () => assert.deepEqual(errors, []))
   })
 }

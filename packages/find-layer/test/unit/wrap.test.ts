@@ -126,6 +126,30 @@ for (const [name, type] of engines) {
       },
     )
 
+    await t.test("rows in view stay open inside a scaled page", async () => {
+      await open(page)
+      const missing = await page.evaluate(async () => {
+        document.body.style.zoom = "0.8"
+        const rows = Array.from({ length: 400 }, (_, i) => `row ${i} end`)
+        const list = w.makeList(rows)
+        const out: number[] = []
+        for (const top of [4000, 12000]) {
+          w.scroller.scrollTop = top
+          await new Promise((r) => setTimeout(r, 100))
+          for (const i of list.drawn.keys()) {
+            const box = w
+              .rangeOn(list.layer.element, `row ${i} end`)
+              .getBoundingClientRect()
+            const app = list.drawn.get(i)!.getBoundingClientRect()
+            if (box.top < app.top - 1 || box.bottom > app.bottom + 1)
+              out.push(i)
+          }
+        }
+        return out
+      })
+      assert.deepEqual(missing, [])
+    })
+
     await t.test("nodes are copied and strings aren't parsed", async () => {
       await open(page)
       const out = await page.evaluate(() => {
