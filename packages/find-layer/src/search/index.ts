@@ -178,12 +178,13 @@ export function createLocalSource(options: LocalSourceOptions): LocalSource {
     })()
   }
   load()
-  async function settled() {
+  async function whenReady(run: () => void) {
     let current: Promise<void>
     do {
       current = ready
       await current
     } while (current !== ready)
+    run()
   }
   const edit = (msg: EngineMessage) => {
     if (loading) restart = true
@@ -210,20 +211,32 @@ export function createLocalSource(options: LocalSourceOptions): LocalSource {
       }
       if (signal.aborted) return abort()
       signal.addEventListener("abort", abort)
+      let dataset: Promise<void>
+      function dispatch() {
+        void whenReady(() => {
+          if (!waiting.has(id)) return
+          dataset = ready
+          send({ ...msg, id })
+        })
+      }
       waiting.set(id, {
-        onReply: (reply) =>
+        onReply: (reply) => {
+          // A count can finish while a replacement dataset is only partly loaded.
+          if (dataset !== ready) {
+            if (reply.type !== "progress") dispatch()
+            return
+          }
           onReply(reply, (value) => {
             finish()
             resolve(value)
-          }),
+          })
+        },
         reject: (error) => {
           finish()
           reject(error)
         },
       })
-      void settled().then(() => {
-        if (waiting.has(id)) send({ ...msg, id })
-      })
+      dispatch()
     })
   }
 
