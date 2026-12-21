@@ -329,7 +329,12 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
 
   const layer = doc.createElement("div")
   layer.className = "fl-layer"
-  let inFlow = fixed && reaches && !isWebKit && Number.isInteger(rowHeight)
+  // Safari 26.4 shipped grid lanes and started reporting page zoom in devicePixelRatio.
+  let inFlow =
+    fixed &&
+    reaches &&
+    Number.isInteger(rowHeight) &&
+    (!isWebKit || win.CSS.supports("display", "grid-lanes"))
   if (inFlow) layer.classList.add("fl-flow")
   if (options.ariaHidden) layer.setAttribute("aria-hidden", "true")
   if (fixed) layer.style.lineHeight = rowHeight + "px"
@@ -446,6 +451,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   function prepareRemoval(first = 0, end = groups.length) {
     if (
       !isWebKit ||
+      inFlow ||
       nestGroups ||
       end - first < WEBKIT_BULK_REMOVAL ||
       !layer.isConnected
