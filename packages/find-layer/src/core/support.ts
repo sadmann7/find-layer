@@ -5,3 +5,12 @@ export function supportsUntilFound(): boolean {
     "onbeforematch" in HTMLElement.prototype
   )
 }
+
+/** Only Blink has ::search-text, and unlike navigator.userAgentData it's also there on plain-http pages. */
+export function isBlinkFind(win: Window & typeof globalThis): boolean {
+  return (
+    supportsUntilFound() &&
+    win.navigator.vendor !== "Apple Computer, Inc." &&
+    !!win.CSS?.supports?.("selector(::search-text)")
+  )
+}

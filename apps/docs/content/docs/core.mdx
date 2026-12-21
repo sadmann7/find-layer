@@ -164,6 +164,7 @@ stays offscreen. The default centers the row.
 - `rowOf(node, offset?)` and `rowOfSelection()` return a row index or `undefined`.
 - `select(row, cell, start, end)` selects a range of characters in a cell.
 - `focusRow(row)` focuses the block so the next search can start there. [App search](/docs/app-search) handles this for you.
+  In Chromium, an `ariaHidden` layer isn’t focused, because Find starts from the selection.
 
 ## Let people select text
 
@@ -195,7 +196,7 @@ supported, and neither is a list in a shadow root in Safari.
 | Option         | Default  | What it controls                                                                                                                                |
 | -------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
 | `groupSize`    | `100`    | Rows per hidden block.                                                                                                                          |
-| `overscan`     | `3`      | Extra rows to lay out beyond the viewport.                                                                                                      |
+| `overscan`     | `3`      | Extra rows to lay out beyond the viewport. With `wrap`, the TanStack adapter defaults to the virtualizer’s.                                     |
 | `split`        | `"view"` | Use `"all"` to split every row up front. This uses more memory and avoids cuts while scrolling.                                                 |
 | `merge`        | `"lazy"` | Join hidden blocks at idle time. Use `"eager"` to join sooner or `"never"` to keep the cuts.                                                    |
 | `maxSplitRows` | `1500`   | Rows to keep split before lazy merging starts.                                                                                                  |
