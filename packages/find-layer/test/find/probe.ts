@@ -533,7 +533,7 @@ const arms: Record<string, string> = {
 }
 const settle = +process.env.SETTLE!
 const until = Date.now() + +process.env.MINUTES! * 60000
-const order = Object.keys(arms)
+const order = ["hidden", "main"]
 const tally: Record<string, number> = {}
 const bump = (k: string) => (tally[k] = (tally[k] ?? 0) + 1)
 for (let i = 0; Date.now() < until; i++) {
@@ -557,10 +557,10 @@ for (let i = 0; Date.now() < until; i++) {
             ? "MISSED"
             : "dropped"
       const before = await evaluate<unknown[]>("window.__ev.slice()")
-      keys(["key:Return"])
-      await sleep(1500)
+      keys(kind === "MISSED" ? ["key:ctrl+a", "type:mangotrio"] : ["key:Return"])
+      await sleep(2500)
       const after = await evaluate<unknown[]>(`window.__ev.slice(${before.length})`)
-      console.log("PROBE", JSON.stringify({ arm, kind, settle, sel, bar, before, after }))
+      console.log("PROBE", JSON.stringify({ arm, kind, settle, sel, bar, before, after, recovered: await evaluate("getSelection().toString()"), barAfter: findBar() }))
       if (kind === "MISSED") capture(path.join(outDir, `miss-${i}.png`))
     } else if (i < 8)
       console.log("PROBE", JSON.stringify({ arm, kind, ev: await evaluate("window.__ev") }))

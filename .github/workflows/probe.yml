@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        settle: [250, 400, 550]
+        settle: [400, 401, 402]
     steps:
       - uses: actions/checkout@v7
         with:
