@@ -2008,10 +2008,14 @@ for (const [name, type] of engines) {
                   columns,
                 })
                 await t.frame()
-                rows[0] = ["אחד", "שתיים", "three"]
+                rows[0] = ["محمد", "علي", "three"]
                 t.layer.update(0)
                 rows[1] = ["one", "two", "three"]
                 t.layer.update(1)
+                container.dir = dir === "ltr" ? "rtl" : "ltr"
+                t.layer.measure()
+                container.dir = dir
+                t.layer.measure()
                 const grid = document.createElement("div")
                 grid.style.cssText = `display:grid;grid-template-columns:${template};white-space:pre`
                 for (const text of rows.flat())

@@ -36,7 +36,7 @@ export interface TextLayerOptions {
   getRowStart?: (index: number) => number
   /** A row's height in pixels, for rows of different heights. */
   getRowSize?: (index: number) => number
-  /** Where cells sit: a CSS `grid-template-columns` value, or each cell's left edge in pixels (its right edge in right-to-left lists). */
+  /** Where cells sit: a CSS `grid-template-columns` value, or each cell's distance in pixels from the list's left side (right side in right-to-left lists). */
   columns?: string | readonly number[]
   /** Space between a cell's left edge and its text, in pixels: one number, or one per cell. */
   cellPadding?: number | readonly number[]
@@ -199,7 +199,7 @@ export const textLayerCss = `
 .fl-layer [hidden]>.fl-group{position:static;text-wrap:nowrap}
 .fl-group[hidden]{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 .fl-sp{display:inline}
-@supports not selector(::search-text){.fl-bidi::before{content:"\\200e"}.fl-rtl>.fl-group>.fl-bidi::before{content:"\\200f"}}
+.fl-bidi::before{content:"\\200e"}.fl-rtl>.fl-group>.fl-bidi::before{content:"\\200f"}
 .fl-st{display:inline-block;width:0;vertical-align:middle}
 .fl-ruler{display:grid!important;visibility:hidden;height:0;top:0;left:0;right:0}
 .fl-group:focus{outline:none}
@@ -764,9 +764,9 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     return strut
   }
 
-  // Firefox and WebKit order right-to-left cells as one run across a tab, so
-  // the spacers beside them hold a direction mark. WebKit then draws the tab
-  // one space wide, unless left-to-right text follows it.
+  // Browsers order right-to-left cells together across a tab, so the spacers
+  // beside them hold a direction mark. WebKit then draws the tab one space
+  // wide, unless left-to-right text follows it.
   function markDirection(spacer: Spacer) {
     const before = (spacer.previousSibling as Text | null)?.data ?? ""
     const after = (spacer.nextSibling as Text | null)?.data ?? ""
@@ -788,15 +788,16 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     const range = doc.createRange()
     for (const spacer of spacers) markDirection(spacer)
     let tabWidth = 0
-    const drawsTab = isWebKit && spacers.find((spacer) => spacer._drawsTab)
+    // A tab that starts its block measures zero.
+    const drawsTab =
+      isWebKit &&
+      spacers.find((spacer) => spacer._drawsTab && spacer.previousSibling)
     if (drawsTab) {
       range.setStart(drawsTab.nextSibling!, 0)
       range.setEnd(drawsTab.nextSibling!, 1)
       tabWidth = range.getBoundingClientRect().width
     }
     for (const spacer of spacers) {
-      const prev = spacer.previousSibling
-      if (!prev || prev.nodeType !== 3) continue
       if (isWebKit) {
         // A range starting after a tab can miss part of WebKit's inline advance.
         const start = (
@@ -813,7 +814,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
           (start._drawsTab ? tabWidth : 0)
         continue
       }
-      const text = prev as Text
+      const text = spacer.previousSibling as Text | null
+      if (text?.nodeType !== 3) continue
       const data = text.data
       const nl = data.lastIndexOf("\n")
       range.setStart(
@@ -1315,6 +1317,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     if (!span) return
     const next = cellsOf(textOf(index))
     const remeasure: Spacer[] = []
+    let hasRtl = false
     for (let c = span.cells.length - 1; c >= 0; c--) {
       const cell = span.cells[c]
       if (c > 0 && c >= next.length) {
@@ -1349,14 +1352,16 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
         isElement(after, SPACER)
       )
         remeasure.push(after as Spacer)
+      if (RTL_TEXT.test(value)) hasRtl = true
+      else if (!RTL_TEXT.test(old)) continue
       const before = cell.node.previousSibling
-      if (
-        cell.start === 1 &&
-        isElement(before, SPACER) &&
-        (RTL_TEXT.test(old) || RTL_TEXT.test(value))
-      )
+      if (cell.start === 1 && isElement(before, SPACER))
         remeasure.push(before as Spacer)
     }
+    // Firefox draws right-to-left text backwards when it's edited into a line
+    // of a contained block. A changed style reorders it, and 0 equals 0px.
+    if (hasRtl && !isWebKit)
+      g.el.style.tabSize = g.el.style.tabSize ? "" : "0px"
     if (next.length > span.cells.length) {
       const row = index - g.first
       g.splitFrom = Math.min(g.splitFrom, row)
@@ -1604,7 +1609,9 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
 
   function measure() {
     const before = columnEdges.join()
+    const wasRtl = isRtl
     readColumns()
+    if (isRtl !== wasRtl) for (const g of groups) g.measured = false
     if (columnEdges.join() !== before)
       for (const spacer of spacersIn(layer)) placeSpacer(spacer)
     for (const g of nestGroups ? shown : groups) measureGroup(g)
