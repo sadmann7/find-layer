@@ -2705,13 +2705,14 @@ for (const [name, type] of engines) {
       "columns stay in line when the font changes without a resize",
       async () => {
         await page.setViewportSize({ width: 500, height: 600 })
-        await open(page)
+        await open(page, "", { columns: "120px 120px 1fr" })
         await page.addStyleTag({
           content: `
             #scroller { width: 400px; font: 12px Arial, sans-serif }
             @media (min-width: 600px) { #scroller { font-size: 16px } }
             #scroller.large { font-size: 20px }
             #scroller.bold { font-weight: bold }
+            #scroller span { position: relative; width: 50px; font-size: 9px }
             #scroller.serif { font-family: serif }
           `,
         })
