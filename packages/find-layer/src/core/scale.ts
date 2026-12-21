@@ -1,5 +1,5 @@
 // CSS zoom and transforms change an element's rect but not its layout size.
-// A rotation changes the two sides differently, so it doesn't count as a scale.
+// Sides scaled more than twofold apart mean a rotation, which isn't a scale.
 export function scaleOf(
   el: HTMLElement,
   side: "width" | "height" = "height",
@@ -9,8 +9,17 @@ export function scaleOf(
   const y = rect.height / el.offsetHeight || 1
   const [size, scale] =
     side === "width" ? [el.offsetWidth, x] : [el.offsetHeight, y]
-  if (el.offsetWidth && el.offsetHeight && Math.abs(x - y) > x / 10) return 1
+  if (el.offsetWidth && el.offsetHeight && (x > y * 2 || y > x * 2)) return 1
   return Math.abs(scale - 1) * size >= 1 ? scale : 1
+}
+
+// The layer is as tall as the list, so it shows a slight tilt that the
+// scroller's own sides would pass off as a scale.
+export function scrollerScale(
+  layer: HTMLElement,
+  scroller: HTMLElement | undefined,
+): number {
+  return scroller && scaleOf(layer) !== 1 ? scaleOf(scroller) : 1
 }
 
 // The part of the container in view, in the container's own pixels. The layer
@@ -24,7 +33,7 @@ export function viewportOf(
   if (scroller === container)
     return { top: scroller.scrollTop, height: scroller.clientHeight, scale: 1 }
   const own = scaleOf(layer)
-  const outer = scroller ? scaleOf(scroller) : 1
+  const outer = scrollerScale(layer, scroller)
   const top = scroller
     ? scroller.getBoundingClientRect().top + scroller.clientTop * outer
     : 0

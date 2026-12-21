@@ -1,4 +1,4 @@
-import { scaleOf, viewEdgesOf, viewportOf } from "./scale"
+import { scaleOf, scrollerScale, viewEdgesOf, viewportOf } from "./scale"
 import { injectStyles } from "./styles"
 import { clearGhostSelection } from "./ghost-selection"
 import { supportsUntilFound } from "./support"
@@ -796,8 +796,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   function measureSpacers(spacers: Spacer[]) {
     if (!spacers.length) return
     const range = doc.createRange()
-    const scale = scaleOf(container, "width")
     for (const spacer of spacers) markDirection(spacer)
+    const scale = scaleOf(container, "width")
     let tabWidth = 0
     // A tab that starts its block measures zero.
     const drawsTab =
@@ -1222,6 +1222,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       scrollBy(
         (rowStart(i) - (view.height - rowSize(i)) / 2 - view.top) * view.scale,
       )
+      if (view.scale === 1) break
     }
   }
 
@@ -1234,7 +1235,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       scrollBy(
         (box.top + box.bottom - top - bottom) /
           2 /
-          (scroller ? scaleOf(scroller) : 1),
+          scrollerScale(layer, scroller),
       )
   }
 

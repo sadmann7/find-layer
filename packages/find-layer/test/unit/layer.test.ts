@@ -2949,14 +2949,16 @@ for (const [name, type] of engines) {
           "zoom: 0.8",
           "zoom: 1.5",
           "transform: scale(0.8); transform-origin: 0 0",
+          "transform: scale(1.2, 0.7); transform-origin: 0 0",
         ]) {
           await open(page)
           const result = await page.evaluate(async (style) => {
             const { t } = window
             document.body.style.cssText = style
             const track = document.getElementById("track")!
-            const scale =
-              track.getBoundingClientRect().width / track.offsetWidth
+            const box = track.getBoundingClientRect()
+            const scale = box.width / track.offsetWidth
+            const scaleY = box.height / track.offsetHeight
             const missing: number[] = []
             const misplaced: number[] = []
             for (const first of [1000, 1900]) {
@@ -2970,7 +2972,7 @@ for (const [name, type] of engines) {
                 const lead =
                   `note ${row} `.length * (id.width / `ID-${row}`.length)
                 const x = origin.left + 240 * scale + lead
-                const y = origin.top + (row + 0.5) * 20 * scale
+                const y = origin.top + (row + 0.5) * 20 * scaleY
                 if (
                   Math.abs(word.left - x) > 2 ||
                   Math.abs((word.top + word.bottom) / 2 - y) > 2
@@ -3008,6 +3010,10 @@ for (const [name, type] of engines) {
             ["zoom: 0.8", "border: 1px solid", ""],
             ["transform: scale(0.8)", "height: 300.5px", ""],
             ["transform: scale(0.8)", "border: 1px solid", "wrapper"],
+            ["transform: scale(1.2, 0.7)", "border: 1px solid", ""],
+            ...(kind === "columns"
+              ? [["transform: scale(1, 0.4)", "border: 1px solid", ""]]
+              : []),
           ]) {
             await open(page)
             const top = await page.evaluate(

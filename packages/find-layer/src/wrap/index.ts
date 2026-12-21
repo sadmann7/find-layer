@@ -2,7 +2,7 @@
 // box with the app's own class, so the browser breaks its lines as it does in
 // the app. Rows sit in hidden blocks, and text nodes are never cut or joined.
 import { clearGhostSelection } from "../core/ghost-selection"
-import { scaleOf, viewEdgesOf, viewportOf } from "../core/scale"
+import { scrollerScale, viewEdgesOf, viewportOf } from "../core/scale"
 import { injectStyles } from "../core/styles"
 import { supportsUntilFound } from "../core/support"
 import type { TextLayer, TextLayerOptions } from "../core/text-layer"
@@ -486,7 +486,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
       scrollBy(
         (box.top + box.bottom - top - bottom) /
           2 /
-          (isWindow ? 1 : scaleOf(scroller)),
+          scrollerScale(layer, isWindow ? undefined : scroller),
       )
     }
   }
