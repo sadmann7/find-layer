@@ -599,27 +599,34 @@ export function createAppSearch(options: AppSearchOptions): AppSearch {
           if (signal.aborted) return
           index = forward ? before : before - 1
         }
-        if (state.stale && (index < 0 || index >= state.count)) {
-          state.count = await source.count(query, opts, () => {}, signal)
-          if (signal.aborted) return
-        }
-        if (!state.count) return
-        index = ((index % state.count) + state.count) % state.count
-        const match = await source.at(query, opts, index, signal)
+        const isCounted = index >= 0 && index < state.count
+        let match = isCounted
+          ? await source.at(query, opts, index, signal)
+          : undefined
         if (signal.aborted) return
+        if (!match) {
+          if (state.stale)
+            state.count = await source.count(query, opts, () => {}, signal)
+          if (signal.aborted || !state.count) return
+          index =
+            target === "next" && index >= state.count
+              ? 0
+              : ((index % state.count) + state.count) % state.count
+          match = await source.at(query, opts, index, signal)
+          if (signal.aborted || !match) return
+        }
         Object.assign(state, { index, match })
         restoring = undefined
-        if (match && doc) {
+        if (doc) {
           forget()
           order.push(id)
         }
         emit()
-        if (match && !signal.aborted) {
-          await scrollToRow(match.row)
-          if (signal.aborted) return
-          if (order.at(-1) === id)
-            layer?.select(match.row, match.cell, match.start, match.end)
-        }
+        if (signal.aborted) return match
+        await scrollToRow(match.row)
+        if (signal.aborted) return
+        if (order.at(-1) === id)
+          layer?.select(match.row, match.cell, match.start, match.end)
         return match
       } catch (error) {
         if (!signal.aborted) throw error
@@ -636,15 +643,7 @@ export function createAppSearch(options: AppSearchOptions): AppSearch {
     const { signal } = controller
     recountTimer = undefined
     return runCount(signal, async () => {
-      let pending: Promise<void> | undefined
-      do {
-        pending = navigation
-        await pending
-      } while (!signal.aborted && pending !== navigation)
-      if (signal.aborted) return
       edited = false
-      const restore = (restoring ??= state.match)
-      const interrupted = () => signal.aborted || pending !== navigation
       const fresh = { done: true, scanned: 0, total: 0 }
       // The old count and match stay in place until the new ones are known.
       const count = await source.count(
@@ -653,11 +652,20 @@ export function createAppSearch(options: AppSearchOptions): AppSearch {
         ({ scanned, total }) => Object.assign(fresh, { scanned, total }),
         signal,
       )
-      let place
-      if (!count) place = { index: -1, match: undefined }
-      else if (restore && !interrupted())
-        place = await locate(restore, count, signal, interrupted)
-      if (signal.aborted) return
+      let place: { index: number; match?: SearchMatch } | undefined
+      let pending: Promise<void> | undefined
+      const interrupted = () => signal.aborted || pending !== navigation
+      do {
+        pending = navigation
+        await pending
+        if (signal.aborted) return
+        restoring ??= state.match
+        place =
+          count && restoring
+            ? await locate(restoring, count, signal, interrupted)
+            : { index: -1, match: undefined }
+        if (signal.aborted) return
+      } while (pending !== navigation)
       Object.assign(state, fresh, place, { count, stale: edited })
       if (!edited) restoring = undefined
       emit()
