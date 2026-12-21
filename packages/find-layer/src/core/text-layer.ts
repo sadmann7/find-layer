@@ -1328,7 +1328,13 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     }
     if (next) next.before(fragment)
     else (inside ?? layer).append(fragment)
-    groups.splice(at, 0, ...added)
+    if (added.length === 1) {
+      groups.splice(at, 0, added[0])
+    } else if (at === groups.length) {
+      for (const group of added) groups.push(group)
+    } else {
+      groups = groups.slice(0, at).concat(added, groups.slice(at))
+    }
   }
 
   // Rebuilding drops the find bar's ranges in the group, so it waits until
