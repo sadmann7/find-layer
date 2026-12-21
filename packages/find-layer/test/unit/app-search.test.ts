@@ -144,6 +144,31 @@ test("an edit during restoration recounts from the original occurrence", async (
   search.destroy()
 })
 
+test("retrying a failed reload restores the current match", async () => {
+  let offline = false
+  const source = createLocalSource({
+    count: 2,
+    mainThread: true,
+    getText() {
+      if (offline) throw new Error("offline")
+      return "x"
+    },
+  })
+  const search = createAppSearch({ source, scrollToRow() {}, recountDelay: 0 })
+  await search.find("x")
+  const match = await search.goTo(1)
+  for (const fail of [true, false]) {
+    offline = fail
+    source.reset(2)
+    search.invalidate()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    assert.equal(search.state.count, offline ? 0 : 2)
+  }
+  assert.deepEqual(search.state.match, match)
+  assert.equal(search.state.index, 1)
+  search.destroy()
+})
+
 test("a canceled recount cannot restore the old query's match", async () => {
   const source = localSource()
   const started = deferred()

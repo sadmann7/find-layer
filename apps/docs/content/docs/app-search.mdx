@@ -86,9 +86,10 @@ With a layer, press **Cmd+F** or **Ctrl+F** to select and focus the current
 match. Search for the same text in the browser to continue from there.
 See [Safari’s count limit](/docs/browser-support#safari-on-mac).
 
-On a page with several lists, only the last app search to land on a match
-hands it to the browser. Clearing that search leaves the others inactive
-until you step through one again.
+On a page with several lists, the last search you stepped through hands
+its match to the browser, even while the list scrolls. Destroying that
+search returns control to the previous one. Clearing it leaves the others
+inactive until you step through one again.
 
 If an editor handles the shortcut, call `event.preventDefault()` in its
 `keydown` handler to keep focus there. Stopping propagation also skips
