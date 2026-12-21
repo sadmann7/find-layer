@@ -27,8 +27,8 @@ export default function Home() {
                 Make <FindName /> work in virtual lists
               </h1>
               <p className="mt-3 text-[15px] leading-relaxed text-pretty text-(--subtle) max-sm:tracking-[-0.01em] xl:text-base">
-                Virtual lists only render the rows on screen, so your browser
-                can’t find the rest.{" "}
+                Long chats, logs and grids only render the rows on screen, so
+                your browser can’t find the rest.{" "}
                 <span className="whitespace-nowrap" translate="no">
                   find-layer
                 </span>{" "}

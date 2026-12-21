@@ -8,7 +8,7 @@ import type { ListView } from "@/components/comparison-list"
 export const STRIP_CELLS = 100
 
 interface ReachStripProps {
-  example: Example
+  example: Pick<Example, "count" | "matches">
   view: ListView | null
   isFull: boolean
   onPick: (row: number) => void
@@ -58,7 +58,7 @@ export function ReachStrip({ example, view, isFull, onPick }: ReachStripProps) {
 }
 
 interface StripState {
-  example: Example
+  example: Pick<Example, "count" | "matches">
   view: ListView | null
   isFull: boolean
   isDark: boolean
