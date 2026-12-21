@@ -94,8 +94,9 @@ to change the other options.
 
 The hook keeps the `onReveal` callback it received when it created the layer.
 If the callback reads `rows` from that render, it won’t see rows you append
-later. Keep the latest rows in a ref, update it in `useLayoutEffect` after
-each commit, and read `rowsRef.current` inside the callback.
+later. Keep the latest rows in a ref and read `rowsRef.current` inside
+the callback. Update the ref after each commit with `useLayoutEffect`
+in the browser. For server rendering, use `useEffect` on the server.
 
 Check that [the browser reported a row](/docs/core#handle-a-match) before
 looking it up. When `row` is undefined, `groupStart` tells you where the
