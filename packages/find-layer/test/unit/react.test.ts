@@ -101,6 +101,64 @@ for (const [name, type] of engines) {
       },
     )
 
+    await t.test("variable heights follow appended rows", async () => {
+      await page.goto(`${base}bench/tmp/react-test/index.html?variable`)
+      const lists = page.locator(".fl-layer")
+      await lists.nth(1).waitFor({ state: "attached" })
+      const layers = await lists.elementHandles()
+      for (const [text, height] of [
+        ["first", 24],
+        ["first\nsecond", 64],
+      ] as const) {
+        await page.getByRole("button", { name: "Append" }).click()
+        await page.waitForFunction(
+          (expected) =>
+            !document.querySelector(".fl-layer") ||
+            Array.from(document.querySelectorAll(".fl-layer")).every(
+              (el) => el.textContent === expected,
+            ),
+          text,
+        )
+        assert.equal(layers.length, 2)
+        for (const layer of layers) {
+          assert.deepEqual(
+            await layer.evaluate((el) => [
+              el.isConnected,
+              el.textContent,
+              el instanceof Element && el.clientHeight,
+            ]),
+            [true, text, height],
+          )
+        }
+      }
+    })
+
+    await t.test("variable heights follow a shorter result set", async () => {
+      await page.goto(`${base}bench/tmp/react-test/index.html?shrink`)
+      const lists = page.locator(".fl-layer")
+      await lists.nth(1).waitFor({ state: "attached" })
+      const layers = await lists.elementHandles()
+      await page.locator(".results").evaluateAll((lists) => {
+        for (const list of lists) list.scrollTop = list.scrollHeight
+      })
+      await page.getByRole("button", { name: "Shrink" }).click()
+      await page.waitForFunction(() =>
+        Array.from(document.querySelectorAll(".fl-layer")).every(
+          (el) => el.textContent === "0\n1\n2",
+        ),
+      )
+      assert.deepEqual(errors, [])
+      assert.equal(layers.length, 2)
+      for (const layer of layers)
+        assert.deepEqual(
+          await layer.evaluate((el) => [
+            el.isConnected,
+            el instanceof Element && el.clientHeight,
+          ]),
+          [true, 88],
+        )
+    })
+
     await t.test("rows that arrive after mount are in the layer", async () => {
       await page.addInitScript(slowScheduler)
       for (let load = 0; load < 3; load++) {
