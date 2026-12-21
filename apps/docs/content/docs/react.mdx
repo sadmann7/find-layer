@@ -67,19 +67,17 @@ row is on screen.
 
 Replace the old `::before` rule with the CSS below. NVDA in Chrome needs
 the label as generated text. Firefox can find that text, so give it the
-label as alternative text instead. If your cells are already positioned,
-keep their positioning.
+label as alternative text instead. Keep the generated text inline. With
+absolute positioning, NVDA said “blank” between cells in Chrome.
 
 ```css
 [role="gridcell"][aria-label] {
-  position: relative;
+  overflow: hidden;
+  white-space: nowrap;
 }
 
 [role="gridcell"][aria-label]::before {
   content: attr(aria-label);
-  position: absolute;
-  inset: 0;
-  overflow: hidden;
   opacity: 0;
   pointer-events: none;
   user-select: none;
