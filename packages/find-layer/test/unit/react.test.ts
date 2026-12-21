@@ -125,7 +125,7 @@ for (const [name, type] of engines) {
             await layer.evaluate((el) => [
               el.isConnected,
               el.textContent,
-              el.clientHeight,
+              el instanceof Element && el.clientHeight,
             ]),
             [true, text, height],
           )
