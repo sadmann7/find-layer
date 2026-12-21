@@ -140,6 +140,17 @@ export function wrapText(options: TextLayerOptions): TextLayer {
       : text.join("\t")
   }
 
+  // A custom element from a template can add its text only once it's copied.
+  function hasRendered(node: Node) {
+    const el = node as Element
+    const waiting = ":not(:defined)"
+    return (
+      node.ownerDocument === doc &&
+      !el.matches?.(waiting) &&
+      !el.querySelector?.(waiting)
+    )
+  }
+
   function nameRow(row: HTMLElement, index: number) {
     const name = getRowClass?.(index)
     row.className = name ? `fl-row ${name}` : "fl-row"
@@ -842,11 +853,14 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     measured.delete(row)
     nameRow(row, index)
     const content = contentOf(index)
-    let node =
-      typeof content === "string" ? doc.createTextNode(content) : content
-    // Custom elements in a template render only once they're in this document.
-    if (node.ownerDocument !== doc) node = doc.importNode(node, true)
-    editChildren(row, node.nodeType === 11 ? node.childNodes : [node])
+    const isInUse = typeof content !== "string" && hasRendered(content)
+    const node =
+      typeof content === "string"
+        ? doc.createTextNode(content)
+        : isInUse
+          ? content
+          : doc.importNode(content, true)
+    editChildren(row, node.nodeType === 11 ? node.childNodes : [node], isInUse)
   }
 
   function positionAt(row: HTMLElement, offset: number): [Text, number] {

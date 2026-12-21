@@ -26,9 +26,13 @@ function editAttributes(el: Element, next: Element) {
     if (el.getAttribute(name) !== value) el.setAttribute(name, value)
 }
 
-// The next nodes may be in use on the page, so only copies are inserted. Copying
-// nodes that didn't change fills Firefox's memory while a reply streams.
-export function editChildren(parent: Node, next: Iterable<Node>) {
+// Nodes in use on the page have to be copied before they're inserted. Copying the
+// ones that didn't change too would fill Firefox's memory while a reply streams.
+export function editChildren(
+  parent: Node,
+  next: Iterable<Node>,
+  isInUse: boolean,
+) {
   const old = Array.from(parent.childNodes)
   const fresh = Array.from(next)
   let start = 0
@@ -49,17 +53,18 @@ export function editChildren(parent: Node, next: Iterable<Node>) {
     end--
   }
   const after = old[oldEnd] ?? null
-  const copy = (node: Node) => parent.ownerDocument!.importNode(node, true)
+  const take = (node: Node) =>
+    isInUse ? parent.ownerDocument!.importNode(node, true) : node
   for (let i = start; i < Math.max(oldEnd, end); i++) {
     const was = i < oldEnd ? old[i] : undefined
     const now = i < end ? fresh[i] : undefined
-    if (!was) parent.insertBefore(copy(now!), after)
+    if (!was) parent.insertBefore(take(now!), after)
     else if (!now) parent.removeChild(was)
-    else if (was.nodeName !== now.nodeName) parent.replaceChild(copy(now), was)
+    else if (was.nodeName !== now.nodeName) parent.replaceChild(take(now), was)
     else if (was.nodeType === 3) editText(was as Text, (now as Text).data)
     else if (was.nodeType === 1) {
       editAttributes(was as Element, now as Element)
-      editChildren(was, now.childNodes)
+      editChildren(was, now.childNodes, isInUse)
     }
   }
 }

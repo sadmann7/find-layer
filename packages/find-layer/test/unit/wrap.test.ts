@@ -517,24 +517,31 @@ for (const [name, type] of engines) {
 
     await t.test("an update keeps text a custom element renders", async () => {
       await open(page)
-      const text = await page.evaluate(() => {
+      const texts = await page.evaluate(() => {
         customElements.define(
           "user-name",
           class extends HTMLElement {
             static observedAttributes = ["name"]
             attributeChangedCallback(_: string, __: string, name: string) {
-              this.textContent = name
+              this.append(name)
             }
           },
         )
         const render = (end: string) =>
           w.html(`<p>hi <user-name name="mango"></user-name> ${end}</p>`)
-        const list = w.makeList([render("a")])
+        const reply = document.createElement("div")
+        reply.append(render("a"))
+        const list = w.makeList([render("a"), reply, "one"])
         list.rows[0] = render("ab")
-        list.layer.update(0)
-        return list.layer.element.textContent
+        reply.lastElementChild!.replaceWith(render("ab"))
+        list.rows[2] = render("new")
+        for (let i = 0; i < 3; i++) list.layer.update(i)
+        return Array.from(
+          list.layer.element.querySelectorAll(".fl-row"),
+          (row) => row.textContent,
+        )
       })
-      assert.equal(text, "hi mango ab")
+      assert.deepEqual(texts, ["hi mango ab", "hi mango ab", "hi mango new"])
     })
 
     await t.test("copy includes skipped rows in either direction", async () => {
