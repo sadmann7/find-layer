@@ -95,10 +95,19 @@ export function createLocalSource(options: LocalSourceOptions): LocalSource {
     send = (msg) => receive(msg)
   }
 
-  function failWorker(reason: string) {
+  function stopWorker() {
     if (!worker) return
+    // Firefox can retain workers terminated during startup.
+    worker.onmessage = null
+    worker.onerror = null
+    worker.onmessageerror = null
     worker.terminate()
     worker = undefined
+  }
+
+  function failWorker(reason: string) {
+    if (!worker) return
+    stopWorker()
     useMainThread()
     const error = new Error(
       `find-layer: the search worker failed (${reason}); searching on the main thread from now on`,
@@ -298,8 +307,7 @@ export function createLocalSource(options: LocalSourceOptions): LocalSource {
         if (!worker) send({ type: "cancel", id })
         entry.reject(error)
       }
-      worker?.terminate()
-      worker = undefined
+      stopWorker()
       if (blobUrl) URL.revokeObjectURL(blobUrl)
     },
   }
