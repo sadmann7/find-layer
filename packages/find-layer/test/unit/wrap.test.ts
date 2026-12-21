@@ -490,10 +490,50 @@ for (const [name, type] of engines) {
         getSelection()!.selectAllChildren(text)
         await w.frame()
         await w.frame()
-        return { typed, type: getSelection()!.type }
+        const { type } = getSelection()!
+        text.replaceChildren(new Image(20, 20))
+        getSelection()!.selectAllChildren(text)
+        await w.frame()
+        await w.frame()
+        return { typed, type, imageType: getSelection()!.type }
       })
-      assert.deepEqual(out, { typed: [0, 10], type: "Range" })
+      assert.deepEqual(out, {
+        typed: [0, 10],
+        type: "Range",
+        imageType: "Range",
+      })
     })
+
+    await t.test(
+      "a destroyed layer leaves no listener on the document",
+      async () => {
+        await open(page)
+        const left = await page.evaluate(() => {
+          const live: string[] = []
+          const add = document.addEventListener
+          const remove = document.removeEventListener
+          document.addEventListener = (...args: unknown[]) => {
+            live.push(String(args[0]))
+            Reflect.apply(add, document, args)
+          }
+          document.removeEventListener = (...args: unknown[]) => {
+            const at = live.indexOf(String(args[0]))
+            if (at >= 0) live.splice(at, 1)
+            Reflect.apply(remove, document, args)
+          }
+          const options = {
+            container: w.track,
+            scrollElement: w.scroller,
+            count: 10,
+            getText: (i: number) => `row ${i}`,
+          }
+          for (const extra of [{}, { groupSize: 1 }, { wrap: w.wrapText }])
+            w.createTextLayer({ ...options, ...extra }).destroy()
+          return live
+        })
+        assert.deepEqual(left, [])
+      },
+    )
 
     await t.test(
       "a row taller or shorter than the app's warns once",
