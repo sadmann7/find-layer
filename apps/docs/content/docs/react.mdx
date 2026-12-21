@@ -60,14 +60,34 @@ once each in Chrome 159 and Firefox 162 on Windows. Both reported one
 list item. NVDA’s own Find missed a name in an undrawn row. Use the
 browser’s Ctrl+F to scroll there.
 
-For grids, pass `ariaHidden: true` and give each cell an `aria-label`.
+For grids, pass `ariaHidden: true` and give each visible cell an `aria-label`.
+Keep the cell empty. A second copy of the text adds a Find match while the
+row is on screen.
 
-Add the label as alternative text too, for screen readers that read what’s
-inside a cell and skip its label. The browser’s Find doesn’t count it.
+Replace the old `::before` rule with the CSS below. NVDA in Chrome needs
+the label as generated text. Firefox can find that text, so give it the
+label as alternative text instead. If your cells are already positioned,
+keep their positioning.
 
 ```css
+[role="gridcell"][aria-label] {
+  position: relative;
+}
+
 [role="gridcell"][aria-label]::before {
-  content: "" / attr(aria-label);
+  content: attr(aria-label);
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+  user-select: none;
+}
+
+@supports (-moz-appearance: none) {
+  [role="gridcell"][aria-label]::before {
+    content: "" / attr(aria-label);
+  }
 }
 ```
 
@@ -87,7 +107,11 @@ For a grid, give the outer element an accessible name and `aria-rowcount`. Use a
 ```
 
 Return those two values from `getText` in the same order and give the layer
-the same `columns` as the grid.
+the same `columns` as the grid. With NVDA 2026.3 on Windows, Chrome 159
+and Firefox 162 read row and column positions and cell values in browse
+mode. Browser Find can scroll to a match without moving NVDA’s reading
+position to it. For precise navigation, use [app search](/docs/app-search)
+and focus the result after rendering it.
 
 ## Update rows
 
