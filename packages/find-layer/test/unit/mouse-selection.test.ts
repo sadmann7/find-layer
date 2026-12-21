@@ -96,6 +96,23 @@ test("mouse selection", { concurrency: false }, async (context) => {
       await page.mouse.up()
       assert.equal((await selection(page)).trim(), "")
     })
+    await context.test(`${name}: a drag follows a scaled page`, async () => {
+      await open(page, true)
+      await page.evaluate(async () => {
+        document.body.style.cssText =
+          "transform: scale(0.5); transform-origin: 0 0"
+        document.getElementById("scroller")!.scrollTop = 500 * 20
+        await new Promise((r) => setTimeout(r, 100))
+      })
+      await page.mouse.move(1, 5)
+      await page.mouse.down()
+      await page.mouse.move(190, 25, { steps: 5 })
+      await page.mouse.up()
+      assert.equal(
+        await copied(page),
+        [500, 501, 502].map((i) => `ID-${i}\tAcme Corp${i}\tnote`).join("\n"),
+      )
+    })
     await context.test(`${name}: a drag selects and copies rows`, async () => {
       await open(page, true)
       await page.mouse.move(1, 10)

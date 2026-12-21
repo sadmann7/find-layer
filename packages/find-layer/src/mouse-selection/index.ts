@@ -1,3 +1,4 @@
+import { scaleOf, viewEdgesOf } from "../core/scale"
 import type { CellSpan, SelectionHost } from "../core/text-layer"
 
 interface TextPoint {
@@ -43,12 +44,8 @@ export function mouseSelection(host: SelectionHost): () => void {
   let isDragging = false
   let frame = 0
 
-  function viewEdges(): [number, number] {
-    if (isWindow) return [0, win.innerHeight]
-    const el = scrollElement as HTMLElement
-    const top = el.getBoundingClientRect().top + el.clientTop
-    return [top, top + el.clientHeight]
-  }
+  const viewEdges = () =>
+    viewEdgesOf(isWindow ? undefined : (scrollElement as HTMLElement), win)
 
   // The browser can't say which character is under the pointer, because
   // clicks pass through the layer.
@@ -59,7 +56,8 @@ export function mouseSelection(host: SelectionHost): () => void {
   ): TextPoint | undefined {
     const [top, bottom] = viewEdges()
     const inView = Math.max(top, Math.min(y, bottom - 1))
-    const cells = cellsOf(rowAt(inView - layer.getBoundingClientRect().top))
+    const offset = inView - layer.getBoundingClientRect().top
+    const cells = cellsOf(rowAt(offset / scaleOf(layer)))
     if (!cells) return undefined
     const range = doc.createRange()
     const rectOf = (node: Text, start: number, end: number) => {
@@ -291,8 +289,11 @@ export function mouseSelection(host: SelectionHost): () => void {
 
   function isOnScrollbar(event: MouseEvent) {
     const rect = container.getBoundingClientRect()
-    const x = event.clientX - rect.left - container.clientLeft
-    const y = event.clientY - rect.top - container.clientTop
+    const x =
+      (event.clientX - rect.left) / scaleOf(container, "width") -
+      container.clientLeft
+    const y =
+      (event.clientY - rect.top) / scaleOf(container) - container.clientTop
     return (
       x < 0 ||
       y < 0 ||

@@ -1,3 +1,4 @@
+import { scaleOf, scrollerScale, viewEdgesOf, viewportOf } from "./scale"
 import { injectStyles } from "./styles"
 import { clearGhostSelection } from "./ghost-selection"
 import { supportsUntilFound } from "./support"
@@ -796,6 +797,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     if (!spacers.length) return
     const range = doc.createRange()
     for (const spacer of spacers) markDirection(spacer)
+    const scale = scaleOf(container, "width")
     let tabWidth = 0
     // A tab that starts its block measures zero.
     const drawsTab =
@@ -804,7 +806,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     if (drawsTab) {
       range.setStart(drawsTab.nextSibling!, 0)
       range.setEnd(drawsTab.nextSibling!, 1)
-      tabWidth = range.getBoundingClientRect().width
+      tabWidth = range.getBoundingClientRect().width / scale
     }
     for (const spacer of spacers) {
       if (isWebKit) {
@@ -817,7 +819,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
         const from = start.getBoundingClientRect()
         const to = spacer.getBoundingClientRect()
         spacer._width =
-          (isRtl ? from.right - to.right : to.left - from.left) -
+          (isRtl ? from.right - to.right : to.left - from.left) / scale -
           (parseFloat(spacer.style.marginInlineStart) || 0) +
           (spacer._drawsTab ? tabWidth : 0) -
           (start._drawsTab ? tabWidth : 0)
@@ -832,7 +834,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
         nl >= 0 ? nl + 1 : data.charCodeAt(0) === TAB ? 1 : 0,
       )
       range.setEnd(text, data.length)
-      spacer._width = range.getBoundingClientRect().width
+      spacer._width = range.getBoundingClientRect().width / scale
     }
     if (columnEdges.length) for (const spacer of spacers) placeSpacer(spacer)
   }
@@ -1049,20 +1051,13 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     else setTimeout(run, 300)
   }
 
-  function viewport(): { top: number; height: number } {
-    if (isWindow)
-      return {
-        top: -container.getBoundingClientRect().top,
-        height: win.innerHeight,
-      }
-    const el = scrollElement as HTMLElement
-    if (el === container) return { top: el.scrollTop, height: el.clientHeight }
-    const offset =
-      container.getBoundingClientRect().top -
-      el.getBoundingClientRect().top -
-      el.clientTop
-    return { top: -offset, height: el.clientHeight }
-  }
+  const viewport = () =>
+    viewportOf(
+      container,
+      layer,
+      isWindow ? undefined : (scrollElement as HTMLElement),
+      win,
+    )
 
   function rowAt(y: number): number {
     if (fixed) return Math.min(count - 1, Math.floor(y / rowHeight))
@@ -1103,12 +1098,10 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       // Browser zoom lowers Chromium's Find limit. High-density displays
       // also raise devicePixelRatio, so the warning can come early.
       const el = scrollElement as HTMLElement
-      const scroll = isWindow
-        ? win.scrollY
-        : el === container
-          ? view.top
-          : el.scrollTop * (el.currentCSSZoom || 1)
-      const end = height * (layer.currentCSSZoom || 1) + scroll - view.top
+      const zoom = isWindow ? 1 : el.currentCSSZoom || 1
+      const scroll = isWindow ? win.scrollY : el.scrollTop * zoom
+      const start = scroll - view.top * view.scale * zoom
+      const end = start + height * (layer.currentCSSZoom || 1)
       if (end * Math.max(1, win.devicePixelRatio) > 2 ** 24) {
         warned = true
         console.warn(
@@ -1223,18 +1216,27 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
 
   function scrollToRow(i: number) {
     if (options.scrollToRow) return options.scrollToRow(i)
-    const view = viewport()
-    scrollBy(rowStart(i) - (view.height - rowSize(i)) / 2 - view.top)
+    // The scroller's scale is rounded, so the second pass corrects a long jump.
+    for (let pass = 0; pass < 2; pass++) {
+      const view = viewport()
+      scrollBy(
+        (rowStart(i) - (view.height - rowSize(i)) / 2 - view.top) * view.scale,
+      )
+      if (view.scale === 1) break
+    }
   }
 
   // Centering a row taller than the view can push its match out of view.
   function showMatchInTallRow() {
     const box = doc.getSelection()!.getRangeAt(0).getBoundingClientRect()
-    const el = scrollElement as HTMLElement
-    const top = isWindow ? 0 : el.getBoundingClientRect().top + el.clientTop
-    const { height } = viewport()
-    if (box.top < top || box.bottom > top + height)
-      scrollBy((box.top + box.bottom - height) / 2 - top)
+    const scroller = isWindow ? undefined : (scrollElement as HTMLElement)
+    const [top, bottom] = viewEdgesOf(scroller, win)
+    if (box.top < top || box.bottom > bottom)
+      scrollBy(
+        (box.top + box.bottom - top - bottom) /
+          2 /
+          scrollerScale(layer, scroller),
+      )
   }
 
   function selectedMatch(g: Group): number | undefined {
