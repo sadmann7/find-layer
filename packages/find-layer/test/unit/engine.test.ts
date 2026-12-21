@@ -19,6 +19,33 @@ test("the row count includes every match in the last row", async () => {
   assert.equal(await source.indexAtRow("a", {}, rows.length + 1, signal), total)
 })
 
+test("a failed load rejects requests until the source is reset", async () => {
+  for (const failedRow of [5, 25010]) {
+    const error = new Error("Row unavailable")
+    let missing = true
+    const source = createLocalSource({
+      mainThread: true,
+      count: 30000,
+      getText(i) {
+        if (missing && i === failedRow) throw error
+        return "word"
+      },
+    })
+    const count = () => source.count("word", {}, () => {}, signal)
+    const pending = count()
+    const match = source.at("word", {}, 0, signal)
+    await Promise.all([
+      assert.rejects(pending, error),
+      assert.rejects(match, error),
+    ])
+    await assert.rejects(count(), error)
+    missing = false
+    source.reset(10)
+    assert.equal(await count(), 10)
+    source.destroy?.()
+  }
+})
+
 test("next wraps from a selection on the last row", async () => {
   const rows = ["a", "b", "a"]
   const source = createLocalSource({
