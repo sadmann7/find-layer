@@ -26,12 +26,12 @@
   padding-left: 8px;
 }
 
-[role="gridcell"][aria-label] {
+:is([role="gridcell"], [role="listitem"])[aria-label] {
   overflow: hidden;
   white-space: nowrap;
 }
 
-[role="gridcell"][aria-label]::before {
+:is([role="gridcell"], [role="listitem"])[aria-label]::before {
   content: attr(aria-label);
   opacity: 0;
   pointer-events: none;
@@ -39,7 +39,7 @@
 }
 
 @supports (-moz-appearance: none) {
-  [role="gridcell"][aria-label]::before {
+  :is([role="gridcell"], [role="listitem"])[aria-label]::before {
     content: "" / attr(aria-label);
   }
 }
