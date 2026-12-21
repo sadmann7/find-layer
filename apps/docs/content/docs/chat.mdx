@@ -77,6 +77,11 @@ Your rules win over the layer’s, apart from `position`, `top`, `left` and
 `right`. Use margins to move the text. If the font comes from an outer element,
 put it on the class too.
 
+If you insert or remove messages, use the index only to look up the message.
+Derive both `getRowId` and `getRowClass` from that message. Existing rows keep
+their IDs and classes when they shift, so an index-based ID can point to two
+messages and an odd/even class can end up on the wrong row.
+
 In development, the console warns once when a row’s height in the layer
 differs from its height in the list. The usual cause is missing markup or a
 missing font rule.
@@ -103,8 +108,10 @@ JavaScript, such as a copy button, and keep their space with an empty element.
 
 ## Stream a reply
 
-Call `layer.update(i)` after React commits the new text. Only the changed
-letters are replaced, so a highlight stays on its word as the reply grows.
+Call `layer.update(i)` after React commits the new text. Appending text to
+the same text node preserves a Find match. When Markdown closes and a word moves
+into a new element such as `<strong>`, a match on that word can disappear just
+as it can on a fully rendered page.
 
 ```tsx
 useLayoutEffect(() => {
