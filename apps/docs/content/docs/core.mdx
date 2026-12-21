@@ -112,6 +112,13 @@ When it closes, restore the cell’s text from the saved data and call
 Search for a unique value in a visible row, then one far offscreen. Each
 should match once. Check the last column after scrolling sideways, too.
 
+A canvas can also contain a table of visible cells for assistive technology.
+If Find counts a value twice or lands on an invisible match, check that
+table. Keep the accessible cells. If the grid needs both copies, use app
+search for the grid. For a code editor, use its own search or show the
+layer in a separate read-only view. Showing both views at once can count
+a visible line twice.
+
 If the grid handles scrolling without a DOM track, use
 [app search](/docs/app-search) without a layer and draw each result
 yourself. If your editor cancels **Cmd+F** or **Ctrl+F**, the browser
