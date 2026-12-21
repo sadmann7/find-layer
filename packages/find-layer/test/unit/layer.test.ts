@@ -90,6 +90,25 @@ for (const [name, type] of engines) {
     page.on("pageerror", (e) => errors.push(e.message))
     context.after(() => browser.close())
 
+    await context.test("one append can add 150,000 groups", async () => {
+      await open(page)
+      const result = await page.evaluate(() => {
+        t.layer.destroy()
+        const layer = window.lib.createTextLayer({
+          ...t.options,
+          count: 2,
+          groupSize: 1,
+          getText: (i) => `row ${i}`,
+        })
+        layer.setCount(150002)
+        const count = layer.count
+        const last = layer.select(count - 1, 0, 0, 10)?.toString()
+        layer.destroy()
+        return { count, last }
+      })
+      assert.deepEqual(result, { count: 150002, last: "row 150001" })
+    })
+
     await context.test(
       "a track past the native Find limit warns once per layer",
       async () => {
