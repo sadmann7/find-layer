@@ -360,6 +360,14 @@ function precedes(a: SearchMatch, b: SearchMatch) {
   return a.cell < b.cell || (a.cell === b.cell && a.start < b.start)
 }
 
+const activeSearch = new WeakMap<Document, symbol>()
+
+function isFindShortcut(e: KeyboardEvent) {
+  return (
+    (e.metaKey || e.ctrlKey) && !e.altKey && (e.key === "f" || e.key === "F")
+  )
+}
+
 /**
  * App search over all of the app's rows, for data the browser's find can't
  * reach. Its count and steps are its own; landing on a match selects it in
@@ -384,16 +392,26 @@ export function createAppSearch(options: AppSearchOptions): AppSearch {
     stale: false,
   }
   const emit = () => onChange?.({ ...state })
-  // When the find bar is about to open on an app match, the match is
-  // selected and focused so the bar starts from it.
-  const stopHint = layer
-    ? onFindHint(layer.element.ownerDocument, (reason) => {
-        const m = state.match
-        if (reason !== "shortcut" || !m) return
-        layer.select(m.row, m.cell, m.start, m.end)
-        layer.focusRow(m.row)
-      })
-    : undefined
+  const doc = layer?.element.ownerDocument
+  const target = doc?.defaultView ?? doc
+  const id = Symbol()
+  function handoff(event: Event) {
+    const m = state.match
+    if (
+      !doc ||
+      !layer ||
+      !m ||
+      event.defaultPrevented ||
+      !isFindShortcut(event as KeyboardEvent) ||
+      activeSearch.get(doc) !== id
+    )
+      return
+    layer.select(m.row, m.cell, m.start, m.end)
+    layer.focusRow(m.row)
+  }
+
+  // Let the editor or grid cancel the shortcut before moving focus.
+  target?.addEventListener("keydown", handoff)
 
   function cancel() {
     clearTimeout(recountTimer)
@@ -524,6 +542,7 @@ export function createAppSearch(options: AppSearchOptions): AppSearch {
         if (match && !signal.aborted) {
           await scrollToRow(match.row)
           if (signal.aborted) return
+          if (doc) activeSearch.set(doc, id)
           layer?.select(match.row, match.cell, match.start, match.end)
         }
         return match
@@ -588,7 +607,7 @@ export function createAppSearch(options: AppSearchOptions): AppSearch {
     },
     destroy() {
       cancel()
-      stopHint?.()
+      target?.removeEventListener("keydown", handoff)
       source.destroy?.()
     },
   }
@@ -604,13 +623,7 @@ export function onFindHint(
   callback: (reason: "shortcut" | "reveal") => void,
 ): () => void {
   const key = (event: Event) => {
-    const e = event as KeyboardEvent
-    if (
-      (e.metaKey || e.ctrlKey) &&
-      !e.altKey &&
-      (e.key === "f" || e.key === "F")
-    )
-      callback("shortcut")
+    if (isFindShortcut(event as KeyboardEvent)) callback("shortcut")
   }
   const reveal = () => callback("reveal")
   target.addEventListener("keydown", key, true)
