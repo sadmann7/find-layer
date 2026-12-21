@@ -202,7 +202,8 @@ export const textLayerCss = `
 .fl-sp{display:inline}
 .fl-bidi::before{content:"\\200e"}.fl-rtl>.fl-group>.fl-bidi::before{content:"\\200f"}
 .fl-st{display:inline-block;width:0;vertical-align:middle}
-.fl-ruler{display:grid!important;visibility:hidden;height:1ch;top:0;left:0;right:0}
+.fl-ruler{display:grid!important;visibility:hidden;height:0;top:0;left:0;right:0}
+.fl-font{position:absolute}.fl-font::before{content:"Aimw 01"}
 .fl-group:focus{outline:none}
 `
 
@@ -347,6 +348,9 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   const ruler = doc.createElement("div")
   ruler.className = "fl-group fl-ruler"
   ruler.setAttribute("aria-hidden", "true")
+  const fontSample = doc.createElement("span")
+  fontSample.className = "fl-font"
+  ruler.append(fontSample)
   layer.append(ruler)
   container.append(layer)
 
@@ -555,10 +559,10 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     typeof cellPadding === "number" ? cellPadding : (cellPadding[c] ?? 0)
 
   function readColumns() {
-    const { direction, height } = win.getComputedStyle(ruler)
+    const { direction, width } = win.getComputedStyle(fontSample)
     isRtl = direction === "rtl"
-    // The ruler is 1ch tall, so its height changes with the font.
-    if (textStyle !== (textStyle = direction + height))
+    // The sample's width follows the font, and is "auto" while the list is hidden.
+    if (textStyle !== (textStyle = direction + width))
       for (const g of groups) g.measured = false
     layer.classList.toggle("fl-rtl", isRtl)
     let edges: number[]
@@ -569,11 +573,11 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     } else {
       ruler.style.gridTemplateColumns =
         columns ?? `repeat(${allCells}, minmax(0, 1fr))`
-      while (ruler.childElementCount < allCells)
+      while (ruler.childElementCount <= allCells)
         ruler.append(doc.createElement("i"))
-      while (ruler.childElementCount > allCells)
+      while (ruler.childElementCount > allCells + 1)
         ruler.lastElementChild!.remove()
-      const kids = Array.from(ruler.children) as HTMLElement[]
+      const kids = Array.from(ruler.children).slice(1) as HTMLElement[]
       const startOf = (k: HTMLElement) =>
         isRtl ? -k.offsetLeft - k.offsetWidth : k.offsetLeft
       const base = startOf(kids[0])
@@ -1735,7 +1739,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   layer.addEventListener("beforematch", onBeforeMatch)
   if (completeShown) doc.addEventListener("keydown", onFindKey, true)
   doc.addEventListener("selectionchange", onSelectionChange)
-  resizeObserver?.observe(ruler)
+  resizeObserver?.observe(layer)
+  resizeObserver?.observe(fontSample)
   if (!isWindow && resizeObserver) {
     // Virtua can mount the layer while WebKit is delivering this scroller's resize.
     const observe = () => {

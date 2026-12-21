@@ -2708,10 +2708,11 @@ for (const [name, type] of engines) {
         await open(page)
         await page.addStyleTag({
           content: `
-            #scroller { width: 400px; font: 12px monospace }
+            #scroller { width: 400px; font: 12px Arial, sans-serif }
             @media (min-width: 600px) { #scroller { font-size: 16px } }
             #scroller.large { font-size: 20px }
-            #scroller.sans { font-family: sans-serif }
+            #scroller.bold { font-weight: bold }
+            #scroller.serif { font-family: serif }
           `,
         })
         const offsets = () =>
@@ -2735,12 +2736,12 @@ for (const [name, type] of engines) {
         assert.deepEqual(await offsets(), lined)
         await page.setViewportSize({ width: 800, height: 600 })
         assert.deepEqual(await offsets(), lined, "media query")
-        for (const name of ["large", "sans"]) {
+        for (const name of ["large", "bold", "serif"]) {
           await page.evaluate((name) => t.scroller.classList.add(name), name)
           assert.deepEqual(await offsets(), lined, name)
         }
         const measured = await page.evaluate(() => {
-          t.scroller.className = ""
+          t.scroller.className = "bold"
           t.layer.measure()
           const base = t.layer.element.getBoundingClientRect().left
           return Math.round(
@@ -2748,6 +2749,14 @@ for (const [name, type] of engines) {
           )
         })
         assert.equal(measured, 240, "measure()")
+        await page.evaluate(async () => {
+          t.scroller.style.display = "none"
+          t.scroller.className = "large"
+          await t.frame()
+          t.layer.measure()
+          t.scroller.style.display = ""
+        })
+        assert.deepEqual(await offsets(), lined, "shown again")
       },
     )
 
