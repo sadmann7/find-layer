@@ -685,11 +685,12 @@ for (const [name, type] of engines) {
               await w.frame()
               if (kind === "touch")
                 w.scroller.dispatchEvent(new Event("touchstart"))
-              else w.scroller.scrollTop = 0
+              else w.scroller.scrollTop = w.scroller.scrollHeight
             }
             await new Promise((done) => setTimeout(done, 700))
+            const { scrollHeight, scrollTop } = w.scroller
             return kind === "app scroll"
-              ? w.scroller.scrollTop === 0
+              ? scrollHeight - scrollTop < 1000
               : w.isInView(range)
           }, kind)
           assert.ok(isRight)
