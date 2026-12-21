@@ -1,0 +1,37 @@
+name: Probe
+on:
+  push:
+    branches: [sadman/safari-first-search-probe]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: macos-26
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        settle: [250, 400, 550]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: ./.github/setup
+      - name: Build both versions
+        working-directory: packages/find-layer
+        run: |
+          mkdir -p bench/tmp/sites
+          pnpm build && cp -RL site bench/tmp/sites/main
+          git restore --source=c4127a21e88a0e3aee04458946265f97515d0607 --worktree -- src
+          pnpm build && cp -RL site bench/tmp/sites/pr102
+      - working-directory: packages/find-layer
+        run: node test/find/probe.ts 1000 order chat
+        env:
+          SETTLE: ${{ matrix.settle }}
+          MINUTES: 24
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: probe-${{ matrix.settle }}
+          path: packages/find-layer/results/find
+          retention-days: 3

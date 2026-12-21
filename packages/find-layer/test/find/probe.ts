@@ -1,0 +1,577 @@
+// Runs the test page's scenarios against Safari's real find bar on a Mac.
+//
+// Keys go through System Events, as a person's keyboard would, so the find bar
+// opens and steps as it does by hand. A WebDriver window can't be used: Safari
+// locks it against outside input and asks to stop the session. Pages open with
+// `open -a Safari` instead, and a script the server adds to the page answers
+// the harness's questions over HTTP. After every key the screen is captured and
+// the find bar's text and "n of m matches" are read through the accessibility
+// tree.
+//
+// osascript needs Accessibility and Automation access to System Events, which
+// GitHub's macOS runners grant. Apple events sent to Safari itself time out there.
+//
+// Usage: node test/find/safari.ts [rows] [scenario,...|all] [list] [extra=params].
+import { execFileSync, spawn } from "node:child_process"
+import fs from "node:fs"
+import http from "node:http"
+import path from "node:path"
+import { sleep } from "../../bench/lib.ts"
+import { scenarios } from "./scenarios.ts"
+
+const here = import.meta.dirname
+const root = path.resolve(here, "../..")
+const site = path.join(root, "bench/tmp/sites")
+const args = process.argv.slice(2)
+const [rowsArg = "100000", onlyArg, list = "own", extra = ""] = args
+const N = +rowsArg
+const { Q, scripts } = scenarios(N)
+const names =
+  onlyArg && onlyArg !== "all" ? onlyArg.split(",") : Object.keys(scripts)
+const outDir = path.join(
+  root,
+  "results/find",
+  `safari-${N}` +
+    (list === "own" ? "" : `-${list}`) +
+    (extra ? "-" + extra.replace(/[=&]/g, "-") : ""),
+)
+fs.mkdirSync(outDir, { recursive: true })
+
+const types: Record<string, string> = {
+  ".html": "text/html",
+  ".js": "text/javascript",
+  ".css": "text/css",
+  ".json": "application/json",
+}
+
+// Long-polls the harness for an expression, evaluates it and posts the result back.
+const bridge = `<script>
+(async () => {
+  const nav = new URLSearchParams(location.search).get("nav") || ""
+  for (;;) {
+    try {
+      const r = await fetch("/__rpc?nav=" + nav, { cache: "no-store" })
+      if (r.status !== 200) continue
+      const { id, expr } = await r.json()
+      let out
+      try { out = { value: await (0, eval)(expr) } } catch (e) { out = { error: String(e) } }
+      await fetch("/__rpc/" + id, { method: "POST", body: JSON.stringify(out ?? null) })
+    } catch {
+      await new Promise((r) => setTimeout(r, 200))
+    }
+  }
+})()
+</script>`
+
+let nav = 0
+let rpcId = 0
+let navStats = { html: 0, polls: 0, lastPollAt: 0 }
+const waiting: http.ServerResponse[] = []
+const queue: { id: number; expr: string; nav: number }[] = []
+const replies = new Map<
+  number,
+  (out: { value?: unknown; error?: string }) => void
+>()
+
+function formatStats() {
+  const age = navStats.lastPollAt
+    ? `${Date.now() - navStats.lastPollAt} ms ago`
+    : "never"
+  return `html=${navStats.html}, polls=${navStats.polls} (last ${age})`
+}
+
+function deliver() {
+  for (const res of waiting) {
+    if (res.destroyed || res.writableEnded) continue
+    const navOf = (res as http.ServerResponse & { nav?: number }).nav
+    if (navOf !== nav) continue
+    const i = queue.findIndex((c) => c.nav === nav)
+    if (i < 0) return
+    const [cmd] = queue.splice(i, 1)
+    res.writeHead(200, { "content-type": "application/json" })
+    res.end(JSON.stringify(cmd))
+  }
+}
+
+const server = http.createServer((req, res) => {
+  const url = new URL(req.url!, "http://x")
+  if (url.pathname === "/__rpc" && req.method === "GET") {
+    const reqNav = Number(url.searchParams.get("nav"))
+    if (reqNav === nav) {
+      navStats.polls++
+      navStats.lastPollAt = Date.now()
+    }
+    Object.assign(res, { nav: reqNav })
+    waiting.push(res)
+    const timer = setTimeout(() => {
+      const i = waiting.indexOf(res)
+      if (i >= 0) waiting.splice(i, 1)
+      if (!res.writableEnded) res.writeHead(204).end()
+    }, 10000)
+    res.on("close", () => {
+      clearTimeout(timer)
+      const i = waiting.indexOf(res)
+      if (i >= 0) waiting.splice(i, 1)
+    })
+    deliver()
+    return
+  }
+  if (url.pathname.startsWith("/__rpc/") && req.method === "POST") {
+    let body = ""
+    req.on("data", (d) => (body += d))
+    req.on("end", () => {
+      replies.get(Number(url.pathname.slice(7)))?.(
+        JSON.parse(body || "null") ?? {},
+      )
+      res.writeHead(204).end()
+    })
+    return
+  }
+  const file = path.join(site, decodeURIComponent(url.pathname))
+  if (
+    !file.startsWith(site) ||
+    !fs.existsSync(file) ||
+    fs.statSync(file).isDirectory()
+  ) {
+    res.writeHead(404).end()
+    return
+  }
+  if (url.pathname.endsWith("/index.html")) navStats.html++
+  const type = types[path.extname(file)] || "application/octet-stream"
+  res.writeHead(200, { "content-type": type, "cache-control": "no-store" })
+  if (type === "text/html")
+    res.end(fs.readFileSync(file, "utf8").replace("<head>", "<head>" + bridge))
+  else fs.createReadStream(file).pipe(res)
+})
+await new Promise<void>((r) => server.listen(0, "127.0.0.1", r))
+const base = `http://127.0.0.1:${(server.address() as import("node:net").AddressInfo).port}/`
+
+// A first search over 100,000 rows can keep the page busy for seconds, so reads wait long.
+async function evaluate<T>(expr: string, timeout = 30000): Promise<T> {
+  const id = ++rpcId
+  const out = await new Promise<{ value?: unknown; error?: string }>(
+    (resolve, reject) => {
+      const timer = setTimeout(() => {
+        replies.delete(id)
+        const i = queue.findIndex((c) => c.id === id)
+        if (i >= 0) queue.splice(i, 1)
+        const polls = waiting.filter(
+          (r) => (r as http.ServerResponse & { nav?: number }).nav === nav,
+        ).length
+        reject(
+          new Error(
+            `no answer from the page in ${timeout} ms (${polls} polls from it waiting; ${formatStats()}): ${expr}`,
+          ),
+        )
+      }, timeout)
+      replies.set(id, (o) => {
+        clearTimeout(timer)
+        replies.delete(id)
+        resolve(o)
+      })
+      queue.push({ id, expr, nav })
+      deliver()
+    },
+  )
+  if (out.error) throw new Error(out.error)
+  return out.value as T
+}
+
+function osascript(script: string, timeout = 20000) {
+  return execFileSync("osascript", ["-e", script], { timeout })
+    .toString()
+    .trim()
+}
+const str = (s: string) => '"' + s.replace(/["\\]/g, "\\$&") + '"'
+
+let hasTab = false
+
+function quitSafari() {
+  try {
+    execFileSync("killall", ["Safari"], { stdio: "ignore" })
+  } catch {}
+  hasTab = false
+  execFileSync("sleep", ["2"])
+}
+
+async function waitForWindow() {
+  const end = Date.now() + 20000
+  let lastError: unknown
+  while (Date.now() < end) {
+    try {
+      const windows = osascript(
+        `tell application "System Events"
+          if not (exists process "Safari") then return 0
+          return count of windows of process "Safari"
+        end tell`,
+        2000,
+      )
+      if (Number(windows) > 0) return
+      lastError = undefined
+    } catch (error) {
+      lastError = error
+    }
+    await sleep(250)
+  }
+  throw new Error(
+    `Safari didn't open a window in 20 s (${lastError ?? "no windows"})`,
+  )
+}
+
+async function sizeWindow() {
+  let lastError: unknown
+  for (let tries = 0; tries < 5; tries++) {
+    try {
+      osascript(
+        `tell application "System Events" to tell process "Safari"
+        set position of front window to {0, 25}
+        set size of front window to {1400, 1000}
+      end tell`,
+        2000,
+      )
+      return
+    } catch (error) {
+      lastError = error
+      await sleep(250)
+    }
+  }
+  console.log("couldn't size the window:", String(lastError).split("\n")[0])
+}
+
+async function open(url: string) {
+  nav++
+  navStats = { html: 0, polls: 0, lastPollAt: 0 }
+  const full = url.replace(/(#|$)/, `&nav=${nav}$1`)
+  if (hasTab) keys(["key:Escape", "sleep:200", "key:ctrl+w", "sleep:300"])
+  execFileSync("open", ["-a", "Safari", full], { timeout: 20000 })
+  await waitForWindow()
+  if (!hasTab) await sizeWindow()
+  hasTab = true
+  const stallLimit = N <= 100000 ? 15000 : 120000
+  const end = Date.now() + (N <= 100000 ? 60000 : 300000)
+  let lastError: unknown
+  while (Date.now() < end) {
+    try {
+      if (
+        await evaluate<boolean>(
+          'document.documentElement.dataset.ready === "1" && document.visibilityState === "visible" && !!window.__test',
+          3000,
+        )
+      )
+        return
+      lastError = undefined
+    } catch (error) {
+      lastError = error
+    }
+    // Safari sometimes stops running the page mid-load, and only a restart recovers it.
+    if (navStats.polls > 0 && Date.now() - navStats.lastPollAt > stallLimit) {
+      throw new Error(
+        `Safari stopped polling while loading: ${full} (${formatStats()})`,
+      )
+    }
+    await sleep(250)
+  }
+  throw new Error(
+    `the page didn't get ready: ${full} (${lastError ?? "not visible or still loading"}; ${formatStats()})`,
+  )
+}
+
+async function setup(id: string, entry: Result) {
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    try {
+      await open(scenarioUrl(id))
+      if (id !== "deep") {
+        await sleep(800)
+        await evaluate("window.__test.state().pending")
+      }
+      console.log(`safari ${id} ready on attempt ${attempt}, nav ${nav}`)
+      return
+    } catch (error) {
+      entry.setupErrors.push(String(error))
+      capture(path.join(outDir, `${id}-setup-${attempt}.png`))
+      console.log(`safari ${id} setup ${attempt} failed, nav ${nav}: ${error}`)
+      if (attempt === 2) throw error
+      quitSafari()
+    }
+  }
+}
+
+const modifiers: Record<string, string> = {
+  ctrl: "command down",
+  shift: "shift down",
+  alt: "option down",
+}
+const keyCodes: Record<string, number> = {
+  Return: 36,
+  Tab: 48,
+  BackSpace: 51,
+  Escape: 53,
+}
+
+// The X server harness's key names, with Ctrl as Cmd.
+function keys(actions: string[]) {
+  const lines = actions.map((a) => {
+    const [kind, value] = [
+      a.slice(0, a.indexOf(":")),
+      a.slice(a.indexOf(":") + 1),
+    ]
+    if (kind === "sleep") return `delay ${+value / 1000}`
+    if (kind === "type") return `keystroke ${str(value)}`
+    if (kind !== "key") throw new Error("Unknown action: " + a)
+    const parts = value.split("+")
+    const key = parts.pop()!
+    const mods = parts.map((m) => {
+      if (!(m in modifiers)) throw new Error("Unknown modifier: " + a)
+      return modifiers[m]
+    })
+    const using = mods.length ? ` using {${mods.join(", ")}}` : ""
+    if (key in keyCodes) return `key code ${keyCodes[key]}${using}`
+    if (/^[a-z]$/.test(key)) return `keystroke ${str(key)}${using}`
+    throw new Error("Unknown key: " + a)
+  })
+  const at = Date.now()
+  // Safari can move focus from its find field to the window between steps,
+  // and Return then never reaches the find bar.
+  const needsField =
+    actions.some((a) => a.endsWith("Return")) && !actions.includes("key:ctrl+f")
+  const focus = osascript(
+    `tell application "System Events"
+      set frontmost of process "Safari" to true
+      delay 0.2
+      set focusRole to "unknown"
+      try
+        set focusRole to role of (value of attribute "AXFocusedUIElement" of process "Safari")
+      end try
+      if ${needsField} and focusRole is not "AXTextField" then
+        keystroke "f" using {command down}
+        delay 0.4
+        set focusRole to focusRole & ", refocused"
+      end if
+      ${lines.join("\n      ")}
+      return focusRole
+    end tell`,
+  )
+  return { at, focus }
+}
+
+async function watchReturn() {
+  if (!process.env.SAFARI_RETURN) return
+  let pid: string
+  try {
+    pid = osascript(
+      'tell application "System Events" to get unix id of process "Safari"',
+      2000,
+    )
+  } catch {
+    return () => "unavailable"
+  }
+  const child = spawn(process.env.SAFARI_RETURN, [pid], {
+    stdio: ["ignore", "pipe", "inherit"],
+  })
+  let output = ""
+  const ready = new Promise<void>((resolve) => {
+    child.stdout.on("data", (chunk) => {
+      output += chunk
+      if (output.includes("ready")) resolve()
+    })
+    child.once("error", () => resolve())
+    child.once("close", () => resolve())
+  })
+  const timeout = setTimeout(() => child.kill(), 7000)
+  child.once("close", () => clearTimeout(timeout))
+  await ready
+  return () => {
+    child.kill()
+    return output.startsWith("ready")
+      ? output.slice(5).trim() || "not observed"
+      : "unavailable"
+  }
+}
+
+// Every text in Safari's front window outside the page: the find bar's field and count.
+function chromeText() {
+  try {
+    return osascript(
+      `on walk(el, depth)
+        set out to {}
+        if depth > 12 then return out
+        tell application "System Events"
+          try
+            set r to role of el
+          on error
+            return out
+          end try
+          if r is "AXWebArea" then return out
+          repeat with a in {"AXValue", "AXDescription", "AXTitle", "AXHelp", "AXPlaceholderValue"}
+            try
+              set v to value of attribute a of el
+              if v is not missing value and (class of v is text) and v is not "" then set end of out to (r & " " & a & ": " & v)
+            end try
+          end repeat
+          try
+            set kids to UI elements of el
+          on error
+            set kids to {}
+          end try
+        end tell
+        repeat with k in kids
+          set out to out & my walk(k, depth + 1)
+        end repeat
+        return out
+      end walk
+      tell application "System Events" to set w to front window of process "Safari"
+      set AppleScript's text item delimiters to " | "
+      return (my walk(w, 0)) as text`,
+      60000,
+    )
+  } catch (error) {
+    return "unreadable: " + String(error).split("\n")[0]
+  }
+}
+
+// The find field's text and Safari's "n of m matches" label, from chromeText().
+function findBar() {
+  const text = chromeText()
+  return {
+    query: /AXTextField AXValue: ([^|]*?) \|/.exec(text)?.[1],
+    count:
+      /AXButton AXTitle: (\d+ of \d+ matches|[\d,]+ match(?:es)?|Not found) \|/.exec(
+        text,
+      )?.[1],
+  }
+}
+
+// Scenarios that step through every match, so each step's index follows from the rows.
+const counted = new Set(["order", "drawn", "edges", "handoff"])
+function expectedCount(id: string, rows: number[], i: number) {
+  if (!counted.has(id)) return
+  const all = [...new Set(rows)].sort((a, b) => a - b)
+  return `${all.indexOf(rows[i]) + 1} of ${all.length} matches`
+}
+
+// On a fast page, Safari's index can stay at 1 on the first step, with or
+// without a layer, so short lists check only the total.
+function isExpectedCount(count?: string, expected?: string) {
+  if (!expected) return true
+  return N < 100000
+    ? count?.split(" of ")[1] === expected.split(" of ")[1]
+    : count === expected
+}
+
+function capture(file: string) {
+  try {
+    execFileSync("screencapture", ["-x", file], { timeout: 20000 })
+    return file
+  } catch (error) {
+    console.log("screencapture failed:", String(error).split("\n")[0])
+  }
+}
+
+function safariVersion() {
+  return execFileSync("defaults", [
+    "read",
+    "/Applications/Safari.app/Contents/Info",
+    "CFBundleShortVersionString",
+  ])
+    .toString()
+    .trim()
+}
+
+async function waitIdle(ms = 8000) {
+  const end = Date.now() + ms
+  while (Date.now() < end) {
+    const pending = await evaluate<number>("window.__test.state().pending")
+    if (!pending) return
+    await sleep(200)
+  }
+}
+
+type PageState = ReturnType<Window["__test"]["state"]>
+const scenarioUrl = (id: string) =>
+  `${base}index.html?n=${N}&scenario=${id}${list === "own" ? "" : "&list=" + list}${extra ? "&" + extra : ""}` +
+  (id === "deep" ? `#:~:text=${Q.deep}` : "")
+
+const watch = `<script>
+window.__ev = []
+{
+  const t0 = Date.now
+  const add = (k, d) => window.__ev.length < 300 && window.__ev.push([t0(), k, d || ""])
+  addEventListener("blur", () => add("blur"))
+  addEventListener("focus", () => add("focus"))
+  addEventListener("keydown", (e) => add("key", (e.metaKey ? "cmd+" : "") + e.key), true)
+  addEventListener("beforematch", (e) => add("beforematch", e.target.className), true)
+  addEventListener("scroll", (e) => add("scroll", String(Math.round((e.target.scrollTop ?? scrollY)))), true)
+  document.addEventListener("selectionchange", () => {
+    const s = getSelection()
+    add("selection", s.rangeCount ? (s.isCollapsed ? "caret" : s.toString().slice(0, 20)) : "none")
+  })
+}
+</script>`
+fs.mkdirSync(path.join(site, "plain"), { recursive: true })
+const plain = (hidden: boolean) =>
+  `<!doctype html><html><head><meta charset="utf-8"><title>Plain</title></head><body style="margin:0"><div id="s" style="height:700px;overflow:auto">` +
+  Array.from({ length: 1000 }, (_, i) => {
+    const text = `Row ${i} some ordinary words${[305, 610, 915].includes(i) ? " mangotrio here" : ""}`
+    return `<div style="height:28px"><div${hidden ? ' hidden="until-found"' : ""}>${text}</div></div>`
+  }).join("") +
+  `</div><script>window.__test={state:()=>({pending:0})};document.documentElement.dataset.ready="1"</script></body></html>`
+fs.writeFileSync(path.join(site, "plain/index.html"), plain(false))
+fs.writeFileSync(path.join(site, "plain/hidden.html"), plain(true))
+for (const v of ["main", "pr102"]) {
+  const f = path.join(site, v, "index.html")
+  fs.writeFileSync(f, fs.readFileSync(f, "utf8").replace("<head>", "<head>" + watch))
+}
+for (const f of ["index.html", "hidden.html"]) {
+  const p = path.join(site, "plain", f)
+  fs.writeFileSync(p, fs.readFileSync(p, "utf8").replace("<head>", "<head>" + watch))
+}
+const arms: Record<string, string> = {
+  plain: "plain/index.html?x=1",
+  hidden: "plain/hidden.html?x=1",
+  main: "main/index.html?n=1000&scenario=order&list=chat",
+  pr102: "pr102/index.html?n=1000&scenario=order&list=chat",
+}
+const settle = +process.env.SETTLE!
+const until = Date.now() + +process.env.MINUTES! * 60000
+const order = Object.keys(arms)
+const tally: Record<string, number> = {}
+const bump = (k: string) => (tally[k] = (tally[k] ?? 0) + 1)
+for (let i = 0; Date.now() < until; i++) {
+  const arm = order[i % order.length]
+  quitSafari()
+  try {
+    await open(base + arms[arm])
+    await sleep(800)
+    await evaluate("window.__ev.length = 0")
+    keys(["key:ctrl+f", `sleep:${settle}`, "type:mangotrio"])
+    await sleep(2500)
+    const sel = await evaluate<string>("getSelection().toString()")
+    let kind = "ok"
+    if (sel !== "mangotrio") {
+      const bar = findBar()
+      const late = await evaluate<string>("getSelection().toString()")
+      kind =
+        late === "mangotrio"
+          ? "late"
+          : bar.query === "mangotrio"
+            ? "MISSED"
+            : "dropped"
+      const before = await evaluate<unknown[]>("window.__ev.slice()")
+      keys(["key:Return"])
+      await sleep(1500)
+      const after = await evaluate<unknown[]>(`window.__ev.slice(${before.length})`)
+      console.log("PROBE", JSON.stringify({ arm, kind, settle, sel, bar, before, after }))
+      if (kind === "MISSED") capture(path.join(outDir, `miss-${i}.png`))
+    } else if (i < 8)
+      console.log("PROBE", JSON.stringify({ arm, kind, ev: await evaluate("window.__ev") }))
+    bump(`${arm} ${kind}`)
+  } catch (error) {
+    bump(`${arm} error`)
+    console.log("PROBE error", arm, String(error).slice(0, 300))
+  }
+  if (i % 20 === 19) console.log("TALLY", settle, i + 1, JSON.stringify(tally))
+}
+console.log("TALLY final", settle, JSON.stringify(tally))
+quitSafari()
+server.close()
+process.exit(0)
