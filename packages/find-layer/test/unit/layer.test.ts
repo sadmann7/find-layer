@@ -80,6 +80,24 @@ async function open(
   }, extra)
 }
 
+async function measureMerging<T>(page: Page, measure: (isSlow: boolean) => T) {
+  async function run(isSlow: boolean) {
+    await open(page)
+    await page.evaluate((slow) => {
+      // A coarse clock can make a cheap removal look slower than 0.5 ms.
+      let time = 0
+      performance.now = () => time
+      const remove = Text.prototype.remove
+      Text.prototype.remove = function () {
+        remove.call(this)
+        time += slow ? 1 : 0.5
+      }
+    }, isSlow)
+    return page.evaluate(measure, isSlow)
+  }
+  return { fast: await run(false), slow: await run(true) }
+}
+
 for (const [name, type] of engines) {
   test(name, async (context) => {
     const browser = await type.launch()
@@ -529,8 +547,7 @@ for (const [name, type] of engines) {
     await context.test(
       "lazy merging bounds single-column rows of different heights",
       async () => {
-        await open(page)
-        const out = await page.evaluate(() => {
+        const { fast, slow } = await measureMerging(page, () => {
           t.layer.destroy()
           const count = 10000
           const starts = [0]
@@ -563,10 +580,11 @@ for (const [name, type] of engines) {
             text: range.toString(),
           }
         })
-        assert.equal(out.hidden, 0, JSON.stringify(out))
-        assert.equal(out.splitRows, 100)
-        assert.equal(out.nodes, 399)
-        assert.equal(out.text, "word42")
+        assert.equal(fast.hidden, 0, JSON.stringify(fast))
+        assert.equal(fast.splitRows, 100)
+        assert.equal(fast.nodes, 399)
+        assert.equal(fast.text, "word42")
+        assert.equal(slow.splitRows, 10000)
       },
     )
 
@@ -637,8 +655,7 @@ for (const [name, type] of engines) {
     await context.test(
       "a hidden variable-height group can merge after an insertion",
       async () => {
-        await open(page)
-        const result = await page.evaluate(() => {
+        const { fast, slow } = await measureMerging(page, () => {
           const { layer, options, scroller } = t
           layer.destroy()
           const idle: IdleRequestCallback[] = []
@@ -659,54 +676,44 @@ for (const [name, type] of engines) {
           const first = list.element.querySelector(".fl-group:not(.fl-ruler)")!
           return [first.childNodes.length, list.stats().splitRows]
         })
-        assert.deepEqual(result, [1, 50])
+        assert.deepEqual(fast, [1, 50])
+        assert.deepEqual(slow, [102, 101])
       },
     )
 
     await context.test(
       "merging waits while many live ranges make it slow",
       async () => {
-        await open(page)
-        const merged = await page.evaluate((count) => {
+        const { fast, slow } = await measureMerging(page, (isSlow) => {
           const { layer, options, scroller } = t
           layer.destroy()
           const idle: IdleRequestCallback[] = []
           window.requestIdleCallback = (fn) => idle.push(fn)
-          const splitAfterIdle = () => {
-            idle.length = 0
-            scroller.scrollTop = 0
-            const list = window.lib.createTextLayer({
-              ...options,
-              maxSplitRows: 50,
-            })
-            scroller.scrollTop = 2200
-            list.sync()
-            scroller.scrollTop = 4400
-            list.sync()
-            const before = list.stats().splitRows
-            for (const run of idle.splice(0))
-              run({ timeRemaining: () => 50, didTimeout: false })
-            const after = list.stats().splitRows
-            list.destroy()
-            return after < before
-          }
-          const quiet = splitAfterIdle()
           const text = document.body.appendChild(
             document.createTextNode("match"),
           )
-          const ranges = Array.from({ length: count }, () => {
+          const ranges = Array.from({ length: isSlow ? 200000 : 0 }, () => {
             const range = document.createRange()
             range.setStart(text, 0)
             return range
           })
-          const searching = splitAfterIdle()
-          return { quiet, searching, held: ranges.length }
-        }, 200000)
-        assert.deepEqual(merged, {
-          quiet: true,
-          searching: false,
-          held: 200000,
+          const list = window.lib.createTextLayer({
+            ...options,
+            maxSplitRows: 50,
+          })
+          scroller.scrollTop = 2200
+          list.sync()
+          scroller.scrollTop = 4400
+          list.sync()
+          const before = list.stats().splitRows
+          for (const run of idle.splice(0))
+            run({ timeRemaining: () => 50, didTimeout: false })
+          const after = list.stats().splitRows
+          list.destroy()
+          return { merged: after < before, held: ranges.length }
         })
+        assert.deepEqual(fast, { merged: true, held: 0 })
+        assert.deepEqual(slow, { merged: false, held: 200000 })
       },
     )
 
