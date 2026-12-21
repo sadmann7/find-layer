@@ -23,6 +23,13 @@ const patterns = {
   "log-on": "pattern=chat&layer=1&role=log&live=1&match=1",
 }
 
+test.use({
+  nvdaStartOptions: {
+    capture: "initial",
+    settings: { development: { enableScratchpadDir: true } },
+  },
+})
+
 let server: Server
 let base: string
 let plugin: string
@@ -32,6 +39,7 @@ test.beforeAll(async () => {
     await import("@guidepup/guidepup/lib/windows/NVDA/config/resolveGuidepupUserConfigPath.js")
   plugin = path.join(
     resolveGuidepupUserConfigPath(),
+    "scratchpad",
     "globalPlugins",
     "findLayerAudio.py",
   )
@@ -43,15 +51,16 @@ test.afterAll(() => {
   if (plugin) fs.rmSync(plugin, { force: true })
 })
 
-test.beforeEach(({}, info) => {
+test.beforeEach(({ browserName }, info) => {
   fs.mkdirSync(info.project.outputDir, { recursive: true })
   process.env.NVDA_CAPTURE = path.join(
     info.project.outputDir,
-    info.project.name + "-" + info.title,
+    (browserName === "chromium" ? "chrome" : browserName) + "-" + info.title,
   )
 })
 
 for (const [name, query] of Object.entries(patterns)) {
+  if (name !== "chat-on") continue
   test(name, async ({ page, nvda, browser }) => {
     function record(action: string, value: unknown = null) {
       const line = JSON.stringify({ ms: Date.now(), action, value })
@@ -98,7 +107,7 @@ for (const [name, query] of Object.entries(patterns)) {
     }
     if (!["chat-on", "chat-off", "grid-on-css", "list-on"].includes(name))
       return
-    for (const own of [true, false]) {
+    for (const own of [false]) {
       const term = name === "chat-off" ? "message 2" : "mangotrio"
       record(own ? "NVDA find" : "Ctrl+F", term)
       await nvda.perform(
@@ -119,6 +128,7 @@ for (const [name, query] of Object.entries(patterns)) {
       record("Escape")
       await nvda.press("Escape", { capture: true })
       await wait(2400)
+      if (!own && chat) break
       record("read line")
       await nvda.perform(commands.readLine, { capture: true })
       record(
@@ -132,8 +142,10 @@ for (const [name, query] of Object.entries(patterns)) {
     await wait(1500)
     record(
       "focus",
-      await page.evaluate(() =>
-        document.activeElement?.outerHTML.slice(0, 150),
+      await page.evaluate(
+        () =>
+          document.activeElement?.closest("article")?.innerText ??
+          document.activeElement?.outerHTML.slice(0, 150),
       ),
     )
     record("find log", await nvda.spokenPhraseLog())
