@@ -63,8 +63,7 @@ npx serve packages/find-layer/site
 ### Check your changes
 
 ```shell
-pnpm typecheck
-pnpm lint
+pnpm check
 pnpm test
 pnpm build
 ```
