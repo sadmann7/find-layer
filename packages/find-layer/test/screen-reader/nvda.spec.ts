@@ -11,7 +11,6 @@ import type { Server } from "node:http"
 import { serve } from "../../bench/lib.ts"
 
 const patterns = {
-  "list-visible": "pattern=list&layer=1",
   "grid-visible": "pattern=grid&variant=dual",
 }
 
