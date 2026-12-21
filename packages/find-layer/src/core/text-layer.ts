@@ -203,7 +203,7 @@ export const textLayerCss = `
 .fl-bidi::before{content:"\\200e"}.fl-rtl>.fl-group>.fl-bidi::before{content:"\\200f"}
 .fl-st{display:inline-block;width:0;vertical-align:middle}
 .fl-ruler{display:grid!important;visibility:hidden;height:0;top:0;left:0;right:0}
-fl-font{position:absolute!important}fl-font::before{content:"Aimw 01"}
+flfont{position:absolute!important}flfont::before{content:"Aimw 01"}
 .fl-group:focus{outline:none}
 `
 
@@ -348,8 +348,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   const ruler = doc.createElement("div")
   ruler.className = "fl-group fl-ruler"
   ruler.setAttribute("aria-hidden", "true")
-  // Page styles for spans in the list don't match a tag of its own.
-  const fontSample = doc.createElement("fl-font")
+  // Page styles for spans and undefined custom elements miss this tag.
+  const fontSample = doc.createElement("flfont")
   ruler.append(fontSample)
   layer.append(ruler)
   container.append(layer)
