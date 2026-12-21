@@ -1,0 +1,169 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>Streaming reply</title>
+<style>
+  #view {
+    position: relative;
+    overflow: auto;
+    overflow-anchor: none;
+    width: 720px;
+    height: 560px;
+    font: 16px/22px sans-serif;
+  }
+  #track {
+    position: relative;
+  }
+  .message {
+    padding: 8px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .message :is(p, ul, pre) {
+    margin: 0;
+    white-space: pre-wrap;
+  }
+  ::search-text:current {
+    background: magenta;
+  }
+</style>
+<div id="view"><div id="track"></div></div>
+<script type="module">
+  import { createTextLayer } from "./lib/find-layer.js"
+  import { wrapText } from "./lib/find-layer-wrap.js"
+  import { marked } from "./marked.js"
+
+  const params = new URLSearchParams(location.search)
+  const count = Number(params.get("count"))
+  const rich = params.has("markdown")
+  const view = document.querySelector("#view")
+  const track = document.querySelector("#track")
+  const block =
+    "The server returns a page of messages in chronological order. Keep the cursor so the next request can resume where the last one ended.\n\n- Read the page\n- Save the cursor\n\n~~~js\nconst next = page.cursor\n~~~\n\n"
+  const source = "replymarker\n\n" + block.repeat(600)
+  const last = count - 1
+  const history = document.createElement("div")
+  if (rich) history.innerHTML = marked.parse(block)
+  else history.textContent = block
+  const older = history.cloneNode(true)
+  const walker = document.createTreeWalker(older, NodeFilter.SHOW_TEXT)
+  walker.nextNode().replaceData(0, 10, "pastmarker")
+  const reply = document.createElement("div")
+  const prefix = source.indexOf(block)
+  reply.append(document.createTextNode(source.slice(0, prefix)))
+  let complete = 0
+  const tail = document.createElement("div")
+  if (rich) reply.append(tail)
+
+  function render(length) {
+    if (!rich) {
+      const text = reply.firstChild
+      text.appendData(source.slice(text.length, length))
+      return
+    }
+    while (complete + block.length <= length - prefix) {
+      reply.insertBefore(history.cloneNode(true), tail)
+      complete += block.length
+    }
+    tail.innerHTML = marked.parse(source.slice(prefix + complete, length))
+  }
+
+  function content(i) {
+    return i === last ? reply : i === last - 1 ? older : history
+  }
+  function getText(i) {
+    return rich ? content(i) : content(i).textContent
+  }
+  function draw(i, top) {
+    const row = document.createElement("div")
+    row.className = "message"
+    row.style.cssText = `position:absolute;inset-inline:0;top:${top}px`
+    row.append(i === last ? reply : content(i).cloneNode(true))
+    if (params.has("layer")) row.style.visibility = "hidden"
+    track.append(row)
+    return row
+  }
+  const height = draw(0, 0).offsetHeight
+  const start = (i) => height * i
+  for (let i = last - 10; i < last; i++) draw(i, start(i))
+  const row = draw(last, start(last))
+  let size = row.offsetHeight
+  track.style.height = start(last) + size + "px"
+  view.scrollTop = view.scrollHeight
+  const layer =
+    params.has("layer") &&
+    createTextLayer({
+      container: track,
+      scrollElement: view,
+      count,
+      wrap: wrapText,
+      getText,
+      getRowClass: () => "message",
+      getRowStart: start,
+      getRowSize: (i) => (i === last ? size : height),
+    })
+  window.stream = async (steps, rate, batch) => {
+    const now = () => performance.now()
+    const frame = () => new Promise(requestAnimationFrame)
+    const anchor = view.scrollTop
+    const results = []
+    for (const length of [2000, 20000, 100000]) {
+      const from = Math.max(
+        results.at(-1)?.length ?? prefix,
+        length - 4 * steps,
+      )
+      const samples = []
+      const frames = []
+      let drift = 0
+      let sent = 0
+      let committed = 0
+
+      function commit() {
+        const t = now()
+        render(from + Math.floor(((length - from) * sent) / steps))
+        const rendered = now()
+        if (layer) layer.update(last)
+        const updated = now()
+        size = row.offsetHeight
+        track.style.height = start(last) + size + "px"
+        if (layer) layer.measure()
+        void view.scrollHeight
+        samples.push([
+          rendered - t,
+          updated - rendered,
+          now() - updated,
+          now() - t,
+        ])
+        committed = sent
+      }
+      function deliver() {
+        sent++
+        if (!batch) commit()
+        if (sent < steps)
+          setTimeout(deliver, begin + (sent * 1000) / rate - now())
+      }
+      // Skip to the last few characters of each range outside the timed window.
+      commit()
+      samples.length = 0
+      await frame()
+      let previous = await frame()
+      const begin = now()
+      deliver()
+      let offset = 0
+      while (true) {
+        const stamp = await frame()
+        frames.push([stamp - previous, offset !== 0])
+        previous = stamp
+        drift = Math.max(drift, Math.abs(view.scrollTop - anchor - offset))
+        if (committed === steps) break
+        if (batch && committed < sent) commit()
+        if (sent >= steps / 2) {
+          offset = Math.round(60 + 55 * Math.sin(frames.length / 4))
+          view.scrollTop = anchor + offset
+        }
+      }
+      view.scrollTop = anchor
+      results.push({ length, ms: now() - begin, drift, samples, frames })
+    }
+    return results
+  }
+</script>
