@@ -137,6 +137,9 @@ scrollElement.addEventListener("click", (event) => {
 })
 ```
 
+If your `copy` handler runs before the layer’s handler, `getSelection().toString()`
+only includes visible rows.
+
 To send the pointer to your rows instead, add `pointer-events: none` to the
 class. Text can’t be selected then, and links in the message stop working.
 

@@ -43,7 +43,7 @@ export const wrapCss = `
 .fl-block{position:absolute;left:0;right:0;contain:layout;pointer-events:auto}
 .fl-block:focus{outline:none}
 .fl-block>.fl-row{position:absolute;left:0;right:0}
-.fl-block[hidden]>.fl-row{position:static}
+.fl-block[hidden]>.fl-row,.fl-copy>.fl-block,.fl-copy>.fl-block>.fl-row{position:static}
 .fl-block[hidden] *,.fl-row[hidden],.fl-row[hidden] *{text-wrap:nowrap!important}
 .fl-block[hidden]{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 `
@@ -127,6 +127,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
   const rowTemplate = doc.createElement("div")
 
   function setHidden(el: HTMLElement, isHidden: boolean) {
+    restoreCopy?.()
     if (el.hasAttribute("hidden") === isHidden) return
     if (isHidden) el.setAttribute("hidden", hiddenValue)
     else el.removeAttribute("hidden")
@@ -595,6 +596,50 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     else center(pinned)
   }
 
+  let restoreCopy: (() => void) | undefined
+
+  function showForCopy(event: Event) {
+    const selection = doc.getSelection()
+    if (event.defaultPrevented || !selection) return
+    // WebKit needs both ends visible when it selects the page.
+    const all = event.type === "selectstart"
+    if (all ? event.target !== doc.body : selection.isCollapsed) return
+    const range = all ? undefined : selection.getRangeAt(0)
+
+    // Blink can report the edge of the visible block for a page-wide selection.
+    const clipped =
+      (range?.endContainer as HTMLElement)?.hidden ||
+      (range?.startContainer as HTMLElement)?.hidden
+    restoreCopy?.()
+    const hidden = Array.from(
+      layer.querySelectorAll<HTMLElement>(":scope>[hidden],:scope>*>[hidden]"),
+    ).filter((el) =>
+      range
+        ? range.intersectsNode(el) || (clipped && range.intersectsNode(layer))
+        : el.matches(":first-child,:last-child"),
+    )
+    if (!hidden.length) return
+    for (const el of hidden) setHidden(el, false)
+    layer.classList.add("fl-copy")
+    // WebKit caches the visible endpoints even after their rows are revealed.
+    if (
+      range &&
+      isWebKit &&
+      hidden.some(
+        (el) =>
+          el.contains(selection.anchorNode) || el.contains(selection.focusNode),
+      )
+    )
+      selection.extend(selection.focusNode!, selection.focusOffset)
+    // Microtasks run before the browser reads the selection.
+    restoreCopy = () => {
+      restoreCopy = undefined
+      layer.classList.remove("fl-copy")
+      for (const el of hidden) setHidden(el, true)
+    }
+    win.requestAnimationFrame(() => restoreCopy?.())
+  }
+
   // Chromium reveals nothing when the match is already visible.
   function onFindKey(event: KeyboardEvent) {
     const { key, ctrlKey, metaKey, altKey } = event
@@ -880,6 +925,8 @@ export function wrapText(options: TextLayerOptions): TextLayer {
   win.addEventListener("resize", sync)
   layer.addEventListener("beforematch", onBeforeMatch)
   doc.addEventListener("keydown", onFindKey, true)
+  if (isWebKit) doc.addEventListener("selectstart", showForCopy)
+  doc.addEventListener("copy", showForCopy)
   doc.addEventListener("selectionchange", onSelectionChange)
   observer?.observe(layer)
   if (!isWindow) {
@@ -940,6 +987,8 @@ export function wrapText(options: TextLayerOptions): TextLayer {
       win.removeEventListener("resize", sync)
       layer.removeEventListener("beforematch", onBeforeMatch)
       doc.removeEventListener("keydown", onFindKey, true)
+      if (isWebKit) doc.removeEventListener("selectstart", showForCopy)
+      doc.removeEventListener("copy", showForCopy)
       doc.removeEventListener("selectionchange", onSelectionChange)
       observer?.disconnect()
       layer.remove()
