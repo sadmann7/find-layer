@@ -80,6 +80,24 @@ async function open(
   }, extra)
 }
 
+async function measureMerging<T>(page: Page, measure: () => T) {
+  async function run(isSlow: boolean) {
+    await open(page)
+    await page.evaluate((slow) => {
+      // A coarse clock can make a cheap removal look slower than 0.5 ms.
+      let time = 0
+      performance.now = () => time
+      const remove = Text.prototype.remove
+      Text.prototype.remove = function () {
+        if (this.isConnected) time += slow ? 1 : 0.5
+        remove.call(this)
+      }
+    }, isSlow)
+    return page.evaluate(measure)
+  }
+  return { fast: await run(false), slow: await run(true) }
+}
+
 for (const [name, type] of engines) {
   test(name, async (context) => {
     const browser = await type.launch()
@@ -576,8 +594,7 @@ for (const [name, type] of engines) {
     await context.test(
       "lazy merging bounds single-column rows of different heights",
       async () => {
-        await open(page)
-        const out = await page.evaluate(() => {
+        const { fast, slow } = await measureMerging(page, () => {
           t.layer.destroy()
           const count = 10000
           const starts = [0]
@@ -610,10 +627,11 @@ for (const [name, type] of engines) {
             text: range.toString(),
           }
         })
-        assert.equal(out.hidden, 0, JSON.stringify(out))
-        assert.equal(out.splitRows, 100)
-        assert.equal(out.nodes, 399)
-        assert.equal(out.text, "word42")
+        assert.equal(fast.hidden, 0, JSON.stringify(fast))
+        assert.equal(fast.splitRows, 100)
+        assert.equal(fast.nodes, 399)
+        assert.equal(fast.text, "word42")
+        assert.equal(slow.splitRows, 10000)
       },
     )
 
@@ -684,8 +702,7 @@ for (const [name, type] of engines) {
     await context.test(
       "a hidden variable-height group can merge after an insertion",
       async () => {
-        await open(page)
-        const result = await page.evaluate(() => {
+        const { fast, slow } = await measureMerging(page, () => {
           const { layer, options, scroller } = t
           layer.destroy()
           const idle: IdleRequestCallback[] = []
@@ -706,7 +723,8 @@ for (const [name, type] of engines) {
           const first = list.element.querySelector(".fl-group:not(.fl-ruler)")!
           return [first.childNodes.length, list.stats().splitRows]
         })
-        assert.deepEqual(result, [1, 50])
+        assert.deepEqual(fast, [1, 50])
+        assert.deepEqual(slow, [102, 101])
       },
     )
 
@@ -737,7 +755,11 @@ for (const [name, type] of engines) {
             list.destroy()
             return after < before
           }
+          // Only the run with live ranges needs the real removal time.
+          const now = performance.now
+          performance.now = () => 0
           const quiet = splitAfterIdle()
+          performance.now = now
           const text = document.body.appendChild(
             document.createTextNode("match"),
           )
