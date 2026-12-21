@@ -133,12 +133,11 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     else el.removeAttribute("hidden")
   }
 
-  // A node may be in use on the page, so the layer always takes a copy.
-  function contentOf(index: number): Node {
+  function contentOf(index: number): string | Node {
     const text = getText(index)
-    if (typeof text === "string") return doc.createTextNode(text)
-    if ("nodeType" in text) return doc.importNode(text, true)
-    return doc.createTextNode(text.join("\t"))
+    return typeof text === "string" || "nodeType" in text
+      ? text
+      : text.join("\t")
   }
 
   function nameRow(row: HTMLElement, index: number) {
@@ -150,7 +149,11 @@ export function wrapText(options: TextLayerOptions): TextLayer {
   function makeRow(index: number) {
     const row = rowTemplate.cloneNode(false) as HTMLElement
     nameRow(row, index)
-    row.append(contentOf(index))
+    const content = contentOf(index)
+    // A node may be in use on the page, so the layer takes a copy.
+    row.append(
+      typeof content === "string" ? content : doc.importNode(content, true),
+    )
     return row
   }
 
@@ -838,9 +841,10 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     const row = rowElement(index)
     measured.delete(row)
     nameRow(row, index)
-    const next = doc.createElement("div")
-    next.append(contentOf(index))
-    editChildren(row, next)
+    const content = contentOf(index)
+    const node =
+      typeof content === "string" ? doc.createTextNode(content) : content
+    editChildren(row, node.nodeType === 11 ? node.childNodes : [node])
   }
 
   function positionAt(row: HTMLElement, offset: number): [Text, number] {
