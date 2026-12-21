@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import {build} from 'esbuild'
 const root=path.resolve(import.meta.dirname,'../..')
-const read=file=>fs.readFileSync(path.join(root,file),'utf8')
+const read=file=>fs.readFileSync(path.join(root,file),'utf8').replaceAll('\r','')
 const example=read('../../apps/docs/content/docs/react-window.mdx').split('```tsx\n')[1].split('```')[0]
 const css=read('../../apps/docs/content/docs/react.mdx').split('```css\n')[1].split('```')[0]
 const grid=read('test/types/quickstart.tsx')
