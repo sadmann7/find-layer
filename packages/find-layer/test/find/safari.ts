@@ -45,8 +45,14 @@ const types: Record<string, string> = {
 }
 
 // Long-polls the harness for an expression, evaluates it and posts the result back.
+// It also notes whether Safari has revealed or selected anything.
 const bridge = `<script>
-(async () => {
+window.__sawMatch = false
+document.addEventListener("beforematch", () => { window.__sawMatch = true }, true)
+document.addEventListener("selectionchange", () => {
+  if (!getSelection().isCollapsed) window.__sawMatch = true
+})
+;(async () => {
   const nav = new URLSearchParams(location.search).get("nav") || ""
   for (;;) {
     try {
@@ -185,6 +191,7 @@ function osascript(script: string, timeout = 20000) {
 const str = (s: string) => '"' + s.replace(/["\\]/g, "\\$&") + '"'
 
 let hasTab = false
+let launchNav = 0
 
 function quitSafari() {
   try {
@@ -245,7 +252,10 @@ async function open(url: string) {
   if (hasTab) keys(["key:Escape", "sleep:200", "key:ctrl+w", "sleep:300"])
   execFileSync("open", ["-a", "Safari", full], { timeout: 20000 })
   await waitForWindow()
-  if (!hasTab) await sizeWindow()
+  if (!hasTab) {
+    launchNav = nav
+    await sizeWindow()
+  }
   hasTab = true
   const stallLimit = N <= 100000 ? 15000 : 120000
   const end = Date.now() + (N <= 100000 ? 60000 : 300000)
@@ -560,10 +570,19 @@ for (const id of names) {
       let bar = findBar()
       // Safari can drop the first letter typed into a find bar that just opened.
       const typed = actions.find((a) => a.startsWith("type:"))?.slice(5)
-      const retyped = typed !== undefined && bar.query !== typed
+      const dropped = typed !== undefined && bar.query !== typed
+      // The first search after a launch can count the matches without going to
+      // one, on any page. A layer that failed to scroll would have seen a match.
+      const skipped =
+        typed !== undefined &&
+        !dropped &&
+        nav === launchNav &&
+        /^\d+ of/.test(bar.count ?? "") &&
+        !(await evaluate<boolean>("window.__sawMatch"))
+      const retyped = dropped || skipped
       if (retyped) {
         console.log(
-          `safari ${id} step ${i + 1}: field read "${bar.query}", retyping "${typed}"`,
+          `safari ${id} step ${i + 1}: field read "${bar.query}"${skipped ? ` with ${bar.count}, but Safari went to none` : ""}, retyping "${typed}"`,
         )
         keys(["key:ctrl+a", "type:" + typed])
         await sleep(wait)
