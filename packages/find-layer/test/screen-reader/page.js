@@ -77,6 +77,11 @@ function makeRow(i) {
     })
     if (!hasLayer) row.textContent = lineOf(i)
     else if (isLabeled) row.setAttribute("aria-label", lineOf(i))
+    if (params.has("button") && i === 3) {
+      const button = element("button", { type: "button" }, "Edit")
+      button.style.cssText = "position:absolute;left:250px;top:0"
+      row.append(button)
+    }
     return row
   }
   const row = element("article", {
