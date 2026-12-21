@@ -605,13 +605,16 @@ export function createAppSearch(options: AppSearchOptions): AppSearch {
           : undefined
         if (signal.aborted) return
         if (!match) {
-          if (state.stale)
-            state.count = await source.count(query, opts, () => {}, signal)
-          if (signal.aborted || !state.count) return
-          index =
-            target === "next" && index >= state.count
-              ? 0
-              : ((index % state.count) + state.count) % state.count
+          const count = state.stale
+            ? await source.count(query, opts, () => {}, signal)
+            : state.count
+          if (signal.aborted) return
+          state.count = count
+          if (!count) return
+          if (typeof target === "number")
+            index = ((index % count) + count) % count
+          else if (index < 0 || index >= count)
+            index = target === "next" ? 0 : count - 1
           match = await source.at(query, opts, index, signal)
           if (signal.aborted || !match) return
         }
@@ -643,30 +646,31 @@ export function createAppSearch(options: AppSearchOptions): AppSearch {
     const { signal } = controller
     recountTimer = undefined
     return runCount(signal, async () => {
-      edited = false
-      const fresh = { done: true, scanned: 0, total: 0 }
-      // The old count and match stay in place until the new ones are known.
-      const count = await source.count(
-        state.query,
-        opts,
-        ({ scanned, total }) => Object.assign(fresh, { scanned, total }),
-        signal,
-      )
+      const fresh = { count: 0, done: true, scanned: 0, total: 0 }
       let place: { index: number; match?: SearchMatch } | undefined
       let pending: Promise<void> | undefined
       const interrupted = () => signal.aborted || pending !== navigation
+      // The old count and match stay in place until the new ones are known.
       do {
         pending = navigation
         await pending
-        if (signal.aborted) return
+        if (interrupted()) continue
+        edited = false
+        fresh.count = await source.count(
+          state.query,
+          opts,
+          ({ scanned, total }) => Object.assign(fresh, { scanned, total }),
+          signal,
+        )
+        if (interrupted()) continue
         restoring ??= state.match
         place =
-          count && restoring
-            ? await locate(restoring, count, signal, interrupted)
+          fresh.count && restoring
+            ? await locate(restoring, fresh.count, signal, interrupted)
             : { index: -1, match: undefined }
-        if (signal.aborted) return
-      } while (pending !== navigation)
-      Object.assign(state, fresh, place, { count, stale: edited })
+      } while (!signal.aborted && pending !== navigation)
+      if (signal.aborted) return
+      Object.assign(state, fresh, place, { stale: edited })
       if (!edited) restoring = undefined
       emit()
     })

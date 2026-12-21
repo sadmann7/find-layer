@@ -471,13 +471,15 @@ test("next finds the first match to arrive after an empty count", async () => {
 })
 
 test("a step after matches were removed lands on a match that still exists", async () => {
-  // Rows left, the match to start on, and the row Next goes to.
-  for (const [left, start, row] of [
-    [99, 99, 0],
-    [70, 99, 0],
-    [40, 60, 0],
-    [40, 10, 11],
-  ]) {
+  for (const [step, left, start, row] of [
+    ["next", 99, 99, 0],
+    ["next", 70, 99, 0],
+    ["next", 40, 60, 0],
+    ["next", 40, 10, 11],
+    ["prev", 70, 99, 69],
+    ["prev", 40, 60, 39],
+    ["prev", 40, 10, 9],
+  ] as const) {
     const source = createLocalSource({
       count: 100,
       mainThread: true,
@@ -492,12 +494,12 @@ test("a step after matches were removed lands on a match that still exists", asy
     await search.goTo(start)
     source.remove(left, 100 - left)
     search.invalidate()
-    const step = `${start} of ${left}`
-    assert.equal((await search.next())?.row, row, step)
+    const label = `${step} from ${start} of ${left}`
+    assert.equal((await search[step]())?.row, row, label)
     await wait(20)
-    assert.equal(search.state.count, left, step)
-    assert.equal(search.state.index, row, step)
-    assert.equal(search.state.stale, false, step)
+    assert.equal(search.state.count, left, label)
+    assert.equal(search.state.index, row, label)
+    assert.equal(search.state.stale, false, label)
     search.destroy()
   }
 })
@@ -532,5 +534,34 @@ test("a failed step during a recount leaves the current match in range", async (
   assert.equal(search.state.count, 40)
   assert.equal(search.state.index, 39)
   assert.equal(search.state.match?.row, 39)
+  search.destroy()
+})
+
+test("a count from before an edit can't move a step that came after it", async () => {
+  const { source, append } = liveLog()
+  const { count } = source
+  const search = createAppSearch({ source, scrollToRow() {}, recountDelay: 0 })
+  await search.find("hit")
+  await search.goTo(HITS - 1)
+  const counting = deferred()
+  const finish = deferred()
+  source.count = async (...args) => {
+    const old = await count(...args)
+    source.count = count
+    counting.resolve()
+    await finish.promise
+    return old
+  }
+  search.invalidate()
+  await counting.promise
+  append()
+  search.invalidate()
+  const step = await search.next()
+  assert.equal(step?.row, 10_099)
+  finish.resolve()
+  await wait(20)
+  assert.deepEqual(search.state.match, step)
+  assert.equal(search.state.index, HITS)
+  assert.equal(search.state.count, HITS + 1)
   search.destroy()
 })
