@@ -107,6 +107,9 @@ for (const [name, type] of engines) {
     const errors: string[] = []
     page.on("pageerror", (e) => errors.push(e.message))
     context.after(() => browser.close())
+    const usesFlow =
+      name !== "webkit" ||
+      (await page.evaluate(() => CSS.supports("display", "grid-lanes")))
 
     await context.test("one append can add many groups", async () => {
       await open(page)
@@ -130,7 +133,30 @@ for (const [name, type] of engines) {
     })
 
     await context.test(
-      "fixed-height groups stay in flow when the host unmounts before cleanup",
+      "WebKit keeps absolute offsets when page zoom can go undetected",
+      { skip: name !== "webkit" },
+      async () => {
+        await open(page)
+        const result = await page.evaluate(() => {
+          t.layer.destroy()
+          const supports = CSS.supports.bind(CSS)
+          CSS.supports = (property: string, value?: string) =>
+            value === undefined
+              ? supports(property)
+              : !(property === "display" && value === "grid-lanes") &&
+                supports(property, value)
+          const layer = window.lib.createTextLayer(t.options)
+          const last = layer.element.lastElementChild as HTMLElement
+          const position = getComputedStyle(last).position
+          layer.destroy()
+          return [position, last.style.top]
+        })
+        assert.deepEqual(result, ["absolute", "39000px"])
+      },
+    )
+
+    await context.test(
+      "fixed-height groups keep their offsets until the host unmounts",
       async () => {
         await open(page, "", { groupSize: 1 })
         const result = await page.evaluate(() => {
@@ -145,7 +171,7 @@ for (const [name, type] of engines) {
           return { position, top, removed: !layer.element.parentNode }
         })
         assert.deepEqual(result, {
-          position: "relative",
+          position: usesFlow ? "relative" : "absolute",
           top: 1999 * 20,
           removed: true,
         })
@@ -2196,7 +2222,7 @@ for (const [name, type] of engines) {
         assert.equal(out.top, 1706 * 20)
         assert.equal(out.text, "ID-1800")
         assert.equal(out.same, true)
-        assert.equal(out.writes, 0)
+        if (usesFlow) assert.equal(out.writes, 0)
       },
     )
 
