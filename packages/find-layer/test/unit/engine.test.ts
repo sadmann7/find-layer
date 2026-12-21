@@ -247,3 +247,26 @@ test("a final sigma still matches when an edit changes its chunk neighbors", asy
   source.remove(0)
   assert.equal((await source.at("ος", {}, 0, signal))?.row, 10000)
 })
+
+test("a reset during a count never reports a partially loaded source", async (t) => {
+  let time = 0
+  t.mock.method(Date, "now", () => (time += 20))
+  let text = "old"
+  const source = createLocalSource({
+    mainThread: true,
+    count: 40000,
+    getText: () => text,
+  })
+  const total = await source.count(
+    "new",
+    {},
+    (progress) => {
+      if (progress.done || text === "new") return
+      text = "new"
+      source.reset(120000)
+    },
+    signal,
+  )
+  assert.equal(total, 120000)
+  source.destroy?.()
+})
