@@ -165,14 +165,14 @@ export function useTextLayer(options: UseTextLayerOptions): TextLayer | null {
     const scrollElement =
       options.scrollRef === "window" ? window : options.scrollRef.current
     if (!container || !scrollElement) return undefined
+    // A resize can still measure removed rows before the count effect runs.
+    const sizes = (i: number) =>
+      i < latest.current.count ? latest.current : applied.current
     return {
       container,
       scrollElement,
       create(rows) {
         const { getRowStart, getRowSize } = options
-        // A resize can still measure removed rows before the count effect runs.
-        const sizes = (i: number) =>
-          i < latest.current.count ? latest.current : applied.current
         const layer = createTextLayer({
           ...options,
           ...rows,
