@@ -230,3 +230,34 @@ test("an empty query finishes instead of hanging", async () => {
     timeout,
   ])
 })
+
+test("edits during a sliced load keep the rows already read", async () => {
+  const rows = Array<string>(75000).fill("log")
+  let reads = 0
+  const source = createLocalSource({
+    count: rows.length,
+    mainThread: true,
+    getText(i) {
+      if (i === 0) reads++
+      return rows[i]
+    },
+  })
+  const { signal } = new AbortController()
+  const pending = source.count("hit", {}, () => {}, signal)
+  rows.push("hit")
+  source.insert(rows.length - 1)
+  rows[7] = "hit"
+  source.update(7)
+  rows.splice(24999, 3)
+  source.remove(24999, 3)
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  rows.splice(3, 0, "hit")
+  source.insert(3)
+  rows.splice(49998, 3)
+  source.remove(49998, 3)
+  assert.equal(await pending, 3)
+  assert.equal((await source.at("hit", {}, 1, signal))?.row, 8)
+  assert.equal((await source.at("hit", {}, 2, signal))?.row, rows.length - 1)
+  assert.equal(reads, 1)
+  source.destroy?.()
+})
