@@ -32,13 +32,12 @@ for (const list of lists.split(",")) {
     await frame()
     await new Promise((r) => setTimeout(r, 300))
     const stats = t.layer.stats()
-    const groupTop = t.layer.element.querySelector<HTMLElement>(
+    const group = t.layer.element.querySelector<HTMLElement>(
       ".fl-group:not([hidden])",
-    )?.offsetTop
+    )
+    const groupTop = group?.offsetTop
     const firstRow = Math.ceil(s.scrollTop / t.ROW)
-    const text = t.layer.element.querySelector(".fl-group:not([hidden])")
-      ? true
-      : false
+    const text = group !== null
     let maxGap = 0
     let last = performance.now()
     let watching = true

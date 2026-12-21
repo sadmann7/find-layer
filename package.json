@@ -15,7 +15,7 @@
     "bench": "pnpm --filter=find-layer bench",
     "check": "pnpm lint && pnpm format:check && pnpm typecheck",
     "typecheck": "turbo typecheck",
-    "lint": "oxlint .",
+    "lint": "oxlint --deny-warnings .",
     "lint:fix": "oxlint --fix .",
     "format": "oxfmt --write",
     "format:check": "oxfmt --check",
