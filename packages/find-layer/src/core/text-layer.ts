@@ -1,7 +1,7 @@
 import { scaleOf, scrollerScale, viewEdgesOf, viewportOf } from "./scale"
 import { injectStyles } from "./styles"
 import { clearGhostSelection } from "./ghost-selection"
-import { supportsUntilFound } from "./support"
+import { isBlinkFind, supportsUntilFound } from "./support"
 
 export type RowText = string | readonly string[]
 
@@ -323,11 +323,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   let completeQueued = false
   const incomplete = new Set<Group>()
   const oversized = new Set<Group>()
-  // Only Blink needs idle completion to keep its find highlights. Only Blink
-  // has ::search-text, and unlike navigator.userAgentData it's also there on
-  // plain-http pages.
-  const completeShown =
-    !isWebKit && reaches && !!win.CSS?.supports?.("selector(::search-text)")
+  // Only Blink needs idle completion to keep its find highlights.
+  const completeShown = isBlinkFind(win)
   let isRtl = false
   let rtlEdits = 0
   let destroyed = false

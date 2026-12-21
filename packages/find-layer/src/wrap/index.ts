@@ -4,7 +4,7 @@
 import { clearGhostSelection } from "../core/ghost-selection"
 import { scrollerScale, viewEdgesOf, viewportOf } from "../core/scale"
 import { injectStyles } from "../core/styles"
-import { supportsUntilFound } from "../core/support"
+import { isBlinkFind, supportsUntilFound } from "../core/support"
 import type { TextLayer, TextLayerOptions } from "../core/text-layer"
 import { editChildren } from "./edit"
 
@@ -295,6 +295,16 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     return lo
   }
 
+  // TanStack draws up to the first row that ends at the bottom edge or below
+  // it. When the edge falls in a gap, that's the row after the gap.
+  function lastRowAt(bottom: number) {
+    const endOf = (i: number) => rowStart(i) + rowSize(i)
+    let i = rowAt(bottom)
+    if (i < count - 1 && endOf(i) < bottom) i++
+    while (i > 0 && endOf(i - 1) >= bottom) i--
+    return i
+  }
+
   function selectedRange(): AbstractRange | undefined {
     const selection = doc.getSelection()
     if (!selection?.rangeCount) return undefined
@@ -332,7 +342,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     if (isDestroyed || !count) return
     const view = viewport()
     const from = Math.max(0, rowAt(view.top) - overscan)
-    const to = Math.min(count - 1, rowAt(view.top + view.height - 1) + overscan)
+    const to = Math.min(count - 1, lastRowAt(view.top + view.height) + overscan)
     if (pinned && !revealed) {
       const index = indexOf(pinned)
       if (index >= from && index <= to) pinned = undefined
@@ -897,6 +907,8 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     }
     pinned = row
     openRow(row)
+    // Blink searches from the selection, and ignores aria-hidden around focus.
+    if (options.ariaHidden && isBlinkFind(win)) return
     if (!el.hasAttribute("tabindex")) el.tabIndex = -1
     el.focus({ preventScroll: true })
     if (!isInside) return

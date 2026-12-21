@@ -196,7 +196,7 @@ supported, and neither is a list in a shadow root in Safari.
 | Option         | Default  | What it controls                                                                                                                                |
 | -------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
 | `groupSize`    | `100`    | Rows per hidden block.                                                                                                                          |
-| `overscan`     | `3`      | Extra rows to lay out beyond the viewport.                                                                                                      |
+| `overscan`     | `3`      | Extra rows to lay out beyond the viewport. With `wrap`, the TanStack adapter defaults to the virtualizer’s.                                     |
 | `split`        | `"view"` | Use `"all"` to split every row up front. This uses more memory and avoids cuts while scrolling.                                                 |
 | `merge`        | `"lazy"` | Join hidden blocks at idle time. Use `"eager"` to join sooner or `"never"` to keep the cuts.                                                    |
 | `maxSplitRows` | `1500`   | Rows to keep split before lazy merging starts.                                                                                                  |

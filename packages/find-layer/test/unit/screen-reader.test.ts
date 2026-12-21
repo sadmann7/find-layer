@@ -130,6 +130,51 @@ for (const [name, type] of engines) {
         },
       )
 
+    await t.test(
+      "wrapped rows with gaps show what TanStack draws",
+      async () => {
+        await page.goto(`${base}test/unit/wrap.html`)
+        await page.waitForFunction(() => window.ready)
+        const out = await page.evaluate(async () => {
+          w.track.style.height = "7200px"
+          const layer = w.createTextLayer({
+            container: w.track,
+            scrollElement: w.scroller,
+            count: 100,
+            wrap: w.wrapText,
+            overscan: 0,
+            ariaHidden: true,
+            getText: (i) => `message ${i}`,
+            getRowStart: (i) => i * 72,
+            getRowSize: () => 60,
+          })
+          const shown: Record<number, number[]> = {}
+          // The bottom edge falls in a row, in a gap and on a row's end.
+          for (const top of [3017, 3005, 3000]) {
+            w.scroller.scrollTop = top
+            await w.frame()
+            shown[top] = Array.from(
+              layer.element.querySelectorAll(
+                ".fl-block:not([hidden]) > .fl-row:not([hidden])",
+              ),
+              (el) => layer.rowOf(el)!,
+            )
+          }
+          layer.select(43, 0, 0, 7)
+          layer.focusRow(43)
+          return { shown, focused: document.activeElement!.className }
+        })
+        assert.deepEqual(out, {
+          shown: {
+            3000: [41, 42, 43, 44, 45],
+            3005: [41, 42, 43, 44, 45, 46],
+            3017: [41, 42, 43, 44, 45, 46],
+          },
+          focused: name === "chromium" ? "" : "fl-block",
+        })
+      },
+    )
+
     for (const row of [0, 100])
       await t.test(
         `a chat at message ${row} shows text only in the messages it draws`,
