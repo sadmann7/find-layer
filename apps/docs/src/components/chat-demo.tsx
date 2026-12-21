@@ -10,8 +10,7 @@ import {
   getStreamed,
   toMessages,
 } from "@/components/chat-data"
-import type { ChatListHandle } from "@/components/chat-list"
-import type { ListView } from "@/components/comparison-list"
+import type { ChatListHandle, ChatView } from "@/components/chat-list"
 import { DemoPane } from "@/components/demo-pane"
 import { useReachesHiddenRows } from "@/components/find-steps"
 import { ReachStrip } from "@/components/reach-strip"
@@ -28,7 +27,7 @@ const TOKEN_MS = 40
 export function ChatDemo() {
   const [viewport, setViewport] = React.useState<HTMLElement | null>(null)
   const [isOn, setIsOn] = React.useState(true)
-  const [view, setView] = React.useState<ListView | null>(null)
+  const [view, setView] = React.useState<ChatView | null>(null)
   const [hasRevealed, setHasRevealed] = React.useState(false)
   const { messages, isStreaming, start, stop } = useSampleReply()
   const list = React.useRef<ChatListHandle>(null)
@@ -40,7 +39,7 @@ export function ChatDemo() {
   const drawn = view ? format(view.end - view.first) : "a few"
   const isMatchInView =
     !!view && chatMatch >= view.first && chatMatch < view.end
-  const isAtEnd = !view || view.end === count
+  const isAtEnd = !view || view.isAtEnd
 
   function onBrowse() {
     setHasRevealed(false)
@@ -140,6 +139,7 @@ export function ChatDemo() {
             onClick={() => {
               onBrowse()
               list.current?.scrollToEnd()
+              viewport?.focus({ preventScroll: true })
             }}
           >
             Latest

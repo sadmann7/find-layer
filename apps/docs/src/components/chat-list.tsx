@@ -9,6 +9,10 @@ import { chatMatch, type Message } from "@/components/chat-data"
 import type { ListView } from "@/components/comparison-list"
 import { cn } from "@/lib/utils"
 
+export interface ChatView extends ListView {
+  isAtEnd: boolean
+}
+
 export interface ChatListHandle {
   scrollToRow: (row: number) => void
   scrollToEnd: () => void
@@ -19,7 +23,7 @@ interface ChatListProps {
   hasLayer: boolean
   viewport: HTMLElement
   handleRef: React.Ref<ChatListHandle>
-  onView: (view: ListView) => void
+  onView: (view: ChatView) => void
   onReveal: () => void
 }
 
@@ -82,7 +86,7 @@ function LayeredList(props: ChatListProps) {
   )
 }
 
-function useChatVirtualizer({ messages, viewport }: ChatListProps) {
+function useChatVirtualizer({ messages, viewport, hasLayer }: ChatListProps) {
   const virtualizer = useVirtualizer({
     count: messages.length,
     getScrollElement: () => viewport,
@@ -94,7 +98,8 @@ function useChatVirtualizer({ messages, viewport }: ChatListProps) {
     scrollEndThreshold: 40,
     paddingStart: 10,
     paddingEnd: 10,
-    overscan: 4,
+    // Without the layer, Find would also reach the extra rows.
+    overscan: hasLayer ? 4 : 0,
   })
   React.useLayoutEffect(() => virtualizer.scrollToEnd(), [virtualizer])
   return virtualizer
@@ -122,11 +127,14 @@ function Rows({
     [virtualizer],
   )
 
+  // Reading the items brings the range up to date.
+  const items = virtualizer.getVirtualItems()
   const { startIndex = 0, endIndex = 0 } = virtualizer.range ?? {}
+  const isAtEnd = virtualizer.isAtEnd()
   const onRange = React.useEffectEvent(onView)
   React.useEffect(() => {
-    onRange({ first: startIndex, end: endIndex + 1 })
-  }, [startIndex, endIndex])
+    onRange({ first: startIndex, end: endIndex + 1, isAtEnd })
+  }, [startIndex, endIndex, isAtEnd])
 
   return (
     <div
@@ -134,7 +142,7 @@ function Rows({
       className="relative mx-auto w-[min(100%-40px,720px)]"
       style={{ height: virtualizer.getTotalSize() }}
     >
-      {virtualizer.getVirtualItems().map(({ key, index, start }) => (
+      {items.map(({ key, index, start }) => (
         <MessageRow
           key={key}
           ref={virtualizer.measureElement}
