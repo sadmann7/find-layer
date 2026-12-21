@@ -1,7 +1,16 @@
 import React, { useEffect, useRef, useState } from "react"
 import { createRoot } from "react-dom/client"
 import { useVirtualizer } from "@tanstack/react-virtual"
-import { useTanstackTextLayer, useTextLayer } from "../../src/react/index.ts"
+import {
+  List,
+  type ListImperativeAPI,
+  type RowComponentProps,
+} from "react-window"
+import {
+  useReactWindowTextLayer,
+  useTanstackTextLayer,
+  useTextLayer,
+} from "../../src/react/index.ts"
 
 const ROW = 20
 
@@ -70,6 +79,66 @@ function App() {
   )
 }
 
+function Row({ ariaAttributes, style }: RowComponentProps) {
+  return <div {...ariaAttributes} style={style} />
+}
+
+function VariableLists() {
+  const [rows, setRows] = useState<
+    { name: string; start: number; size: number }[]
+  >([])
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const containerRef = useRef<HTMLDivElement>(null)
+  const listRef = useRef<ListImperativeAPI>(null)
+  const count = rows.length
+  const getText = (i: number) => rows[i].name
+  const rowHeight = (i: number) => rows[i].size
+  const last = rows[count - 1]
+  useTextLayer({
+    containerRef,
+    scrollRef,
+    count,
+    getText,
+    getRowStart: (i) => rows[i].start,
+    getRowSize: rowHeight,
+  })
+  useReactWindowTextLayer({ listRef, count, getText, rowHeight })
+
+  return (
+    <>
+      <button
+        onClick={() =>
+          setRows([
+            ...rows,
+            count === 0
+              ? { name: "first", start: 0, size: 24 }
+              : { name: "second", start: 24, size: 40 },
+          ])
+        }
+      >
+        Append
+      </button>
+      <div ref={scrollRef} style={{ height: 100, overflow: "auto" }}>
+        <div
+          ref={containerRef}
+          style={{
+            position: "relative",
+            height: last ? last.start + last.size : 0,
+          }}
+        />
+      </div>
+      <List
+        listRef={listRef}
+        rowComponent={Row}
+        rowProps={{}}
+        rowCount={count}
+        rowHeight={rowHeight}
+        style={{ height: 100 }}
+      />
+    </>
+  )
+}
+
 function DelayedList() {
   const containerRef = useRef<HTMLDivElement>(null)
   useTextLayer({
@@ -108,4 +177,10 @@ function Results({
 const host = document.getElementById("root")!
 const root =
   location.search === "?shadow" ? host.attachShadow({ mode: "open" }) : host
-createRoot(root).render(location.search ? <DelayedList /> : <App />)
+const Page =
+  location.search === "?variable"
+    ? VariableLists
+    : location.search
+      ? DelayedList
+      : App
+createRoot(root).render(<Page />)

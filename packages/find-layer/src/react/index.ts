@@ -43,10 +43,10 @@ interface Target {
   create(rows: RowOptions): Handle
 }
 
-function useLayer(
+function useLayer<T extends RowOptions>(
   count: number,
-  rows: RowOptions,
-  target: () => Target | undefined,
+  rows: T,
+  target: (latest: RefObject<T>) => Target | undefined,
 ): TextLayer | null {
   const [handle, setHandle] = useState<Handle | null>(null)
   const rowsRef = useRef(rows)
@@ -65,7 +65,7 @@ function useLayer(
     let delay = 32
     function attach() {
       clearTimeout(timer)
-      const next = target()
+      const next = target(rowsRef)
       const current = attached.current
       if (current) {
         if (
@@ -159,7 +159,7 @@ export interface UseTextLayerOptions
 
 /** Creates a text layer on mount and keeps its count in step. */
 export function useTextLayer(options: UseTextLayerOptions): TextLayer | null {
-  return useLayer(options.count, options, () => {
+  return useLayer(options.count, options, (latest) => {
     const container = options.containerRef.current
     const scrollElement =
       options.scrollRef === "window" ? window : options.scrollRef.current
@@ -168,9 +168,15 @@ export function useTextLayer(options: UseTextLayerOptions): TextLayer | null {
       container,
       scrollElement,
       create(rows) {
+        const { getRowStart, getRowSize } = options
         const layer = createTextLayer({
           ...options,
           ...rows,
+          getRowStart:
+            getRowStart &&
+            ((i) => (latest.current.getRowStart ?? getRowStart)(i)),
+          getRowSize:
+            getRowSize && ((i) => (latest.current.getRowSize ?? getRowSize)(i)),
           container,
           scrollElement,
         })
@@ -242,14 +248,24 @@ export interface UseReactWindowTextLayerOptions extends ReactWindowTextLayerOpti
 export function useReactWindowTextLayer(
   options: UseReactWindowTextLayerOptions,
 ): TextLayer | null {
-  return useLayer(options.count, options, () => {
+  return useLayer(options.count, options, (latest) => {
     const list = options.listRef.current
     if (!list?.element) return undefined
     return {
       container: list.element,
       scrollElement: list.element,
       create: (rows) =>
-        createReactWindowTextLayer(list, { ...options, ...rows }),
+        createReactWindowTextLayer(list, {
+          ...options,
+          ...rows,
+          rowHeight:
+            typeof options.rowHeight === "number"
+              ? options.rowHeight
+              : (i) => {
+                  const height = latest.current.rowHeight
+                  return typeof height === "number" ? height : height(i)
+                },
+        }),
     }
   })
 }
