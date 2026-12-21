@@ -533,13 +533,13 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     if (
       event.defaultPrevented ||
       ("key" in event &&
-        (event.key !== "a" ||
+        (!/^a$/i.test(event.key) ||
           !(/Mac|iP/.test(win.navigator.platform)
             ? event.metaKey
             : event.ctrlKey) ||
           event.altKey ||
           event.shiftKey ||
-          doc.activeElement !== doc.body))
+          (doc.activeElement !== doc.body && !blockOf.has(doc.activeElement!))))
     )
       return
     const selection = doc.getSelection()
@@ -568,45 +568,50 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     if (i > to) return
 
     const part = liveRange(range)
-    function copy(node: Node, parent: HTMLElement) {
-      for (const child of node.childNodes) {
+    function copy(el: Element, isRow = false): HTMLElement | undefined {
+      const style = win.getComputedStyle(el)
+      if (
+        (style.display === "none" && !(isRow && el.hasAttribute("hidden"))) ||
+        style.userSelect === "none" ||
+        style.visibility === "hidden" ||
+        el.matches("svg,video,audio,canvas,textarea,select,iframe")
+      )
+        return
+      const tag = el.localName
+      const safe = doc.createElement(
+        /^(div|p|br|strong|em|code|pre|ul|ol|li|table|tr|th|td|tbody|thead)$/.test(
+          tag,
+        )
+          ? tag
+          : style.display === "block"
+            ? "div"
+            : "span",
+      )
+      safe.style.whiteSpaceCollapse = style.whiteSpaceCollapse
+      for (const child of el.matches("details:not([open])")
+        ? el.querySelectorAll(":scope>summary")
+        : el.childNodes) {
         if (!part.intersectsNode(child)) continue
         if (child.nodeType === 3)
-          parent.append(
+          safe.append(
             (child as Text).data.slice(
               child === startContainer ? startOffset : 0,
               child === endContainer ? endOffset : undefined,
             ),
           )
         else if (child.nodeType === 1) {
-          const el = child as HTMLElement
-          const style = win.getComputedStyle(el)
-          if (
-            style.display === "none" ||
-            style.userSelect === "none" ||
-            style.visibility === "hidden" ||
-            el.hidden
-          )
-            continue
-          const tag = el.localName
-          const safe = doc.createElement(
-            /^(p|br|div|strong|em|code|pre|[uo]l|li|blockquote|h[1-6]|t(able|head|body|r|h|d))$/.test(
-              tag,
-            )
-              ? tag
-              : "span",
-          )
-          parent.append(safe)
-          copy(el, safe)
+          const next = copy(child as Element)
+          if (next) safe.append(next)
         }
       }
+      return safe
     }
     const box = doc.createElement("div")
     box.style.position = "fixed"
     const lines = []
     for (i = from; i <= to; i++) {
-      const line = doc.createElement("div")
-      copy(rowElement(i), line)
+      const line = copy(rowElement(i), true)
+      if (!line) continue
       lines.push(line)
       if (line.firstElementChild) box.append(line)
     }

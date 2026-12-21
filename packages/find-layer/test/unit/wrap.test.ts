@@ -515,7 +515,7 @@ for (const [name, type] of engines) {
             "middle\n".repeat(16) +
             "mid",
         )
-        assert.ok(out[1]?.includes("<strong>irst</strong>"))
+        assert.match(out[1]!, /<strong[^>]*>irst<\/strong>/)
         assert.ok(out[1]?.includes("&lt;em&gt;literal&lt;/em&gt;"))
       },
     )
@@ -528,6 +528,7 @@ for (const [name, type] of engines) {
           const { layer } = w.makeList(
             Array.from({ length: 700 }, (_, i) => `row ${i}`),
           )
+          layer.focusRow(0)
           getSelection()!.collapse(
             layer.element.querySelector(".fl-row")!.firstChild,
             1,
@@ -649,6 +650,44 @@ for (const [name, type] of engines) {
           return event.defaultPrevented
         })
         assert.equal(canceled, false)
+      },
+    )
+
+    await t.test(
+      "copy respects row styles and rendered block boundaries",
+      async () => {
+        await open(page)
+        const out = await page.evaluate(() => {
+          const sheet = document.createElement("style")
+          sheet.textContent =
+            ".skip{user-select:none;-webkit-user-select:none}.omit{display:none}"
+          document.head.append(sheet)
+          const rows: (string | Node)[] = Array(150).fill("word")
+          rows[120] = "secret"
+          rows[121] = "omit"
+          rows[122] = w.html("line1\nline2 <a>link</a>\nline3")
+          rows[123] = w.html(
+            "<section>a</section><section>b</section><details><summary>more</summary>secret</details><svg><title>secret</title></svg><canvas>secret</canvas><textarea>secret</textarea>",
+          )
+          const { layer } = w.makeList(rows, {
+            getRowClass: (i) =>
+              ({ 120: "skip", 121: "omit", 122: "pre" })[i] ?? "box text",
+          })
+          const all = layer.element.querySelectorAll(".fl-row")
+          getSelection()!.setBaseAndExtent(all[0], 0, all[149], 1)
+          const event = new ClipboardEvent("copy", {
+            cancelable: true,
+            clipboardData: new DataTransfer(),
+          })
+          document.dispatchEvent(event)
+          return [
+            event.clipboardData!.getData("text/plain").slice(600, -130),
+            event.clipboardData!.getData("text/html"),
+          ]
+        })
+        assert.equal(out[0], "line1\nline2 link\nline3\na\nb\nmore")
+        assert.doesNotMatch(out[1], /secret|omit/)
+        assert.match(out[1], /white-space-collapse: ?preserve/)
       },
     )
 
