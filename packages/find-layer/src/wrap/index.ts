@@ -29,6 +29,7 @@ interface Anchor {
 const BLOCK_SIZE = 100
 const KEPT_SELECTION_ROWS = 500
 const SETTLE_MS = 500
+const LAND_MS = 150
 const HOLD_MS = 1000
 const STYLE_ID = "find-layer-wrap-styles"
 
@@ -100,6 +101,10 @@ export function wrapText(options: TextLayerOptions): TextLayer {
   let pinned: HTMLElement | undefined
   let revealed: Reveal | undefined
   let anchor: Anchor | undefined
+  // Without setRowSize, the list moves rows as it draws them, so the block
+  // Find on iOS aims at stays put until the scroll ends.
+  let aimed: Block | undefined
+  let landTimer: ReturnType<typeof setTimeout> | undefined
   let matchBlock: Block | undefined
   let lastRevealAt = -Infinity
   let settleTimer: ReturnType<typeof setTimeout> | undefined
@@ -178,7 +183,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     measured = new WeakSet()
     shown.clear()
     oversized.clear()
-    pinned = revealed = anchor = matchBlock = undefined
+    pinned = revealed = anchor = aimed = matchBlock = undefined
     addBlocks(0, count, 0)
     resize()
   }
@@ -384,7 +389,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
 
   function place() {
     resize()
-    for (const block of shown) placeBlock(block)
+    for (const block of shown) if (block !== aimed) placeBlock(block)
   }
 
   // A list without setRowSize keeps its guesses until it draws the rows, so the
@@ -416,8 +421,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     const last = block.first + block.count - 1
     const { top, height } = viewport()
     const before = rowStart(block.first)
-    const isNear =
-      before < top + height && rowStart(last) + rowSize(last) > top
+    const isNear = before < top + height && rowStart(last) + rowSize(last) > top
     const previous = blocks[blocks.indexOf(block) - 1]
     if (previous && setRowSize) openBlock(previous)
     openBlock(block)
@@ -426,6 +430,34 @@ export function wrapText(options: TextLayerOptions): TextLayer {
       ? top + start - before
       : (start + rowStart(last) + rowSize(last) - height) / 2
     scrollBy(next - viewport().top)
+    if (!setRowSize) aimed = block
+  }
+
+  function land() {
+    if (!aimed || isDestroyed) return
+    const row = rowInMiddle(aimed)
+    aimed = undefined
+    lastRevealAt = performance.now()
+    holdRevealed(row)
+  }
+
+  function rowInMiddle(block: Block) {
+    const view = viewport()
+    const middle = view.top + view.height / 2
+    let row: HTMLElement | undefined
+    for (const child of block.el.children) {
+      const next = child as HTMLElement
+      if (row && topOf(next) > middle) break
+      row = next
+    }
+    return row
+  }
+
+  function holdRevealed(row: HTMLElement | undefined) {
+    revealed = undefined
+    if (!row) return
+    pinned = row
+    hold(row)
   }
 
   function startReveal(block: Block, row: HTMLElement | undefined) {
@@ -433,7 +465,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     matchBlock = block
     held = new WeakSet([block])
     pinned = row
-    anchor = undefined
+    anchor = aimed = undefined
     lastRevealAt = performance.now()
   }
 
@@ -466,23 +498,16 @@ export function wrapText(options: TextLayerOptions): TextLayer {
   // The browser has just centered the match. Runs before the virtualizer's own
   // scroll listener, which can measure rows above the match and move it.
   function onNativeScroll() {
+    if (aimed) {
+      clearTimeout(landTimer)
+      landTimer = setTimeout(land, LAND_MS)
+      return
+    }
     if (!revealed) return
     const { block } = revealed
     const match = selectedMatch(block)
     if (isWebKit && !match) return
-    const view = viewport()
-    const middle = view.top + view.height / 2
-    let row = match?.row ?? revealed.row
-    if (!row)
-      for (const child of block.el.children) {
-        const next = child as HTMLElement
-        if (row && topOf(next) > middle) break
-        row = next
-      }
-    revealed = undefined
-    if (!row) return
-    pinned = row
-    hold(row)
+    holdRevealed(match?.row ?? revealed.row ?? rowInMiddle(block))
   }
 
   function hold(row: HTMLElement) {
@@ -577,6 +602,9 @@ export function wrapText(options: TextLayerOptions): TextLayer {
 
   function dropAnchor() {
     anchor = undefined
+    if (!aimed) return
+    aimed = undefined
+    place()
   }
 
   function measure() {
@@ -605,6 +633,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     if (isDestroyed || !count) return
     if (performance.now() - lastRevealAt < HOLD_MS) return scheduleSettle()
     anchor = undefined
+    land()
     if (revealed) {
       revealed = undefined
       sync()
@@ -716,6 +745,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
       oversized.delete(block)
       if (revealed?.block === block) revealed = undefined
       if (matchBlock === block) matchBlock = undefined
+      if (aimed === block) aimed = undefined
     }
     shiftBlocks(k, -n)
     count -= n
@@ -874,6 +904,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     destroy() {
       isDestroyed = true
       clearTimeout(settleTimer)
+      clearTimeout(landTimer)
       scrollTarget.removeEventListener("scroll", onNativeScroll, {
         capture: true,
       })

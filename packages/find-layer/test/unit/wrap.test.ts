@@ -569,7 +569,7 @@ for (const [name, type] of engines) {
     )
 
     await t.test(
-      "WebKit path lays out a block revealed without a selection",
+      "WebKit path opens a block in view when nothing is selected",
       async () => {
         await open(page, "?apple")
         const out = await page.evaluate(async () => {
@@ -584,18 +584,81 @@ for (const [name, type] of engines) {
               (row) => row.getBoundingClientRect().top,
             ),
           )
-          const start = block.getBoundingClientRect().top
-          const top = w.scroller.getBoundingClientRect().top
+          const box = block.children[50].getBoundingClientRect()
+          const view = w.scroller.getBoundingClientRect()
+          w.scroller.scrollTop = 0
           await new Promise((done) => setTimeout(done, 2000))
           return {
             tops: tops.size,
-            isBelow: start > top + 1000,
+            isInView: box.top < view.bottom && box.bottom > view.top,
             isHiddenLater: block.hasAttribute("hidden"),
           }
         })
-        assert.deepEqual(out, { tops: 100, isBelow: true, isHiddenLater: true })
+        assert.deepEqual(out, {
+          tops: 100,
+          isInView: true,
+          isHiddenLater: true,
+        })
       },
     )
+
+    // Find on iOS selects nothing. It aims at the match once, glides there, and
+    // stops when anything else scrolls the list.
+    for (const kind of [
+      "rows that grow when drawn",
+      "a list that scrolls when a row grows",
+      "a list without setRowSize",
+    ])
+      await t.test(`iOS Find ends on each match in ${kind}`, async () => {
+        await open(page, "?apple")
+        const out = await page.evaluate(async (kind) => {
+          const matches = [700, 1599, 2450]
+          const rows = Array.from({ length: 3000 }, (_, i) =>
+            matches.includes(i)
+              ? `the mango${i} word`
+              : "some words to wrap ".repeat(5 + (i % 9)),
+          )
+          const list = w.makeList(
+            rows,
+            kind === "a list without setRowSize"
+              ? { setRowSize: undefined }
+              : {},
+          )
+          if (kind === "a list that scrolls when a row grows") {
+            const { draw } = list
+            list.draw = () => {
+              const first = Math.min(...list.drawn.keys())
+              const above = () =>
+                list.sizes.slice(0, first).reduce((sum, size) => sum + size, 0)
+              const before = above()
+              draw()
+              w.scroller.scrollTop += above() - before
+            }
+          }
+          const middleOf = (box: DOMRect) => (box.top + box.bottom) / 2
+          const seen: boolean[] = []
+          for (const index of [...matches, 700, 2450, 1599]) {
+            const range = w.rangeOn(list.layer.element, `mango${index}`)
+            const text = range.startContainer.parentElement!
+            const hidden = text.closest<HTMLElement>("[hidden]")
+            if (hidden) w.reveal(hidden)
+            const from = w.scroller.scrollTop
+            const distance =
+              middleOf(range.getBoundingClientRect()) -
+              middleOf(w.scroller.getBoundingClientRect())
+            for (let step = 1; step <= 12; step++) {
+              w.scroller.scrollTop = from + (distance * step) / 12
+              const aimed = w.scroller.scrollTop
+              await new Promise(requestAnimationFrame)
+              if (Math.abs(w.scroller.scrollTop - aimed) > 0.5) break
+            }
+            await new Promise((done) => setTimeout(done, 300))
+            seen.push(w.isInView(range))
+          }
+          return seen
+        }, kind)
+        assert.deepEqual(out, [true, true, true, true, true, true])
+      })
 
     await t.test(
       "WebKit path reveals a match selected without an event",
@@ -660,7 +723,7 @@ for (const [name, type] of engines) {
                 ...options,
               },
             )
-            w.reveal(layer.element.children[2])
+            w.reveal(layer.element.children[0])
             destroy()
             container.remove()
             return calls
