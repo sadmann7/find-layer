@@ -164,6 +164,7 @@ stays offscreen. The default centers the row.
 - `rowOf(node, offset?)` and `rowOfSelection()` return a row index or `undefined`.
 - `select(row, cell, start, end)` selects a range of characters in a cell.
 - `focusRow(row)` focuses the block so the next search can start there. [App search](/docs/app-search) handles this for you.
+  In Chromium, an `ariaHidden` layer isn’t focused, because Find starts from the selection.
 
 ## Let people select text
 

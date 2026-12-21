@@ -160,6 +160,11 @@ read between the author and the buttons instead of apart from them.
 </article>
 ```
 
+Text the layer shows without a matching row is read on its own, and a row
+drawn without its text sounds empty. The TanStack Virtual adapter uses the
+virtualizer’s `overscan` to avoid both. With another list, set the layer’s
+`overscan` to the number of extra rows your list draws.
+
 ## Use other lists
 
 The TanStack Virtual adapter tells the virtualizer a message’s real height

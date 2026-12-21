@@ -10,7 +10,11 @@ import {
  * fits, whatever its element types or package copy.
  */
 export interface TanstackVirtualizer {
-  readonly options: { readonly count: number; readonly scrollMargin?: number }
+  readonly options: {
+    readonly count: number
+    readonly overscan?: number
+    readonly scrollMargin?: number
+  }
   readonly scrollElement: Element | Window | null
   readonly measurementsCache: readonly {
     readonly start: number
@@ -74,6 +78,10 @@ export function createTanstackTextLayer(
 
   const layer = createTextLayer({
     ...options,
+    // A wrapped row's text belongs to the row the app draws, so both draw the same ones.
+    overscan:
+      options.overscan ??
+      (options.wrap ? virtualizer.options.overscan : undefined),
     scrollElement,
     count: virtualizer.options.count,
     getRowStart: fixed ? undefined : (i) => (items()[i]?.start ?? 0) - margin(),

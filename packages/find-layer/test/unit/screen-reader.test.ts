@@ -1,5 +1,5 @@
-// What a screen reader says for the accessible grid pattern: a grid in
-// the list's rows with labeled cells, and the layer hidden with ariaHidden.
+// What a screen reader gets from the patterns in the docs: a grid with labeled
+// cells and the layer hidden with ariaHidden, and a chat that owns its text.
 // Transcripts come from Guidepup's Virtual Screen Reader in a real browser.
 import { test, before, after } from "node:test"
 import assert from "node:assert/strict"
@@ -37,6 +37,10 @@ for (const [name, type] of engines) {
             `Customer ${i}`,
             `note ${i}`,
           ])
+          const style = document.createElement("style")
+          style.textContent =
+            '[role="gridcell"]::before { content: "" / attr(aria-label) }'
+          document.head.append(style)
           const track = document.getElementById("track")!
           const scroller = document.getElementById("scroller")!
           track.style.height = rows.length * 20 + "px"
@@ -57,7 +61,7 @@ for (const [name, type] of engines) {
             }
             track.append(row)
           }
-          window.lib.createTextLayer({
+          const layer = window.lib.createTextLayer({
             container: track,
             scrollElement: scroller,
             count: rows.length,
@@ -66,6 +70,7 @@ for (const [name, type] of engines) {
             columns: [0, 120, 240],
             ariaHidden: true,
           })
+          window.app = { layer, rows: rows.length }
           const { virtual }: typeof import("@guidepup/virtual-screen-reader") =
             await import(
               URL.createObjectURL(
@@ -99,5 +104,62 @@ for (const [name, type] of engines) {
         ])
       },
     )
+
+    if (name === "chromium")
+      await t.test(
+        "only the labels are text, even after a handoff",
+        async () => {
+          await page.evaluate(() => {
+            const input = document.createElement("input")
+            document.body.append(input)
+            input.focus()
+            window.app.layer!.select(1, 2, 0, 4)
+            window.app.layer!.focusRow(1)
+          })
+          const cdp = await page.context().newCDPSession(page)
+          const { nodes } = await cdp.send("Accessibility.getFullAXTree")
+          const text = nodes
+            .filter(
+              (node) => !node.ignored && node.role?.value === "StaticText",
+            )
+            .map((node) => node.name?.value)
+          assert.deepEqual(
+            text,
+            [0, 1, 2].flatMap((i) => [`ID-${i}`, `Customer ${i}`, `note ${i}`]),
+          )
+        },
+      )
+
+    for (const row of [0, 100])
+      await t.test(
+        `a chat at message ${row} shows text only in the messages it draws`,
+        async () => {
+          await page.goto(`${base}site/chat.html?n=200&plain=1`)
+          await page.waitForSelector("html[data-ready]")
+          const { drawn, silent, stray } = await page.evaluate(async (row) => {
+            const chat = window.__chat
+            const height = document.querySelector(".message")!.clientHeight
+            chat.scroller().scrollTop = row * height
+            for (let k = 0; k < 10; k++) await chat.frame()
+            const owned = Array.from(
+              document.querySelectorAll("[aria-owns]"),
+              (el) => el.getAttribute("aria-owns")!,
+            )
+            const shown = Array.from(
+              document.querySelectorAll(
+                ".fl-block:not([hidden]) > .fl-row:not([hidden])",
+              ),
+              (el) => el.id,
+            )
+            return {
+              drawn: owned.length,
+              silent: owned.filter((id) => !shown.includes(id)),
+              stray: shown.filter((id) => !owned.includes(id)),
+            }
+          }, row)
+          assert.ok(drawn > 4)
+          assert.deepEqual({ silent, stray }, { silent: [], stray: [] })
+        },
+      )
   })
 }

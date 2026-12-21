@@ -1679,6 +1679,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     const spacers: Spacer[] = []
     ensureMeasured(g, spacers)
     measureSpacers(spacers)
+    // Blink searches from the selection, and ignores aria-hidden around focus.
+    if (completeShown && options.ariaHidden) return
     if (!g.el.hasAttribute("tabindex")) g.el.tabIndex = -1
     g.el.focus({ preventScroll: true })
     if (range) {

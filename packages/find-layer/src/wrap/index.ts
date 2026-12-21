@@ -332,7 +332,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     if (isDestroyed || !count) return
     const view = viewport()
     const from = Math.max(0, rowAt(view.top) - overscan)
-    const to = Math.min(count - 1, rowAt(view.top + view.height) + overscan)
+    const to = Math.min(count - 1, rowAt(view.top + view.height - 1) + overscan)
     if (pinned && !revealed) {
       const index = indexOf(pinned)
       if (index >= from && index <= to) pinned = undefined
