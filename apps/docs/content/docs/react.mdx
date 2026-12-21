@@ -58,7 +58,8 @@ items empty and keep their positioning styles and list attributes.
 With NVDA 2026.3 in browse mode, Down Arrow read the first four names
 once each in Chrome 159 and Firefox 162 on Windows. Both reported one
 list item. NVDA’s own Find missed a name in an undrawn row. Use the
-browser’s Ctrl+F to scroll there.
+browser’s Ctrl+F to scroll there. After Escape, NVDA can resume on an
+earlier row. In both browsers it read Name 1400 for a match at index 1500.
 
 For grids, pass `ariaHidden: true` and give each cell an `aria-label`.
 

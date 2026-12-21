@@ -62,7 +62,8 @@ can count each visible match twice.
 
 For a plain list, leave the layer exposed to screen readers. If you copied
 the labeled list example, remove `ariaHidden: true`, the item labels and
-their `::before` rule. [Grids need separate handling](/docs/react#label-rows-and-cells).
+only the `[role="listitem"]` selector from the shared CSS rule.
+[Grids need separate handling](/docs/react#label-rows-and-cells).
 
 ## Keep the layer in sync
 

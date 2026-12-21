@@ -68,10 +68,7 @@ export interface TextLayerOptions {
   onReveal?: (detail: RevealDetail) => void
   /** Adds the layer's base styles to its document or shadow root. */
   injectStyles?: boolean
-  /**
-   * Hides the layer from screen readers, for lists whose rows and cells carry
-   * the text as `aria-label`s. Find in page still searches it.
-   */
+  /** Hides the layer from screen readers when grid cells already expose the text. */
   ariaHidden?: boolean
 }
 
