@@ -152,6 +152,7 @@ export function createLocalSource(options: LocalSourceOptions): LocalSource {
   let loading = false
   let restart = false
   let ready: Promise<void> = Promise.resolve()
+  let failure: { error: unknown } | undefined
   const yieldTask = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
   function load() {
     if (loading) {
@@ -159,6 +160,7 @@ export function createLocalSource(options: LocalSourceOptions): LocalSource {
       return
     }
     loading = true
+    failure = undefined
     ready = (async () => {
       do {
         restart = false
@@ -179,7 +181,16 @@ export function createLocalSource(options: LocalSourceOptions): LocalSource {
         }
       } while (restart)
       loading = false
-    })()
+    })().catch((error: unknown) => {
+      loading = false
+      if (destroyed) return
+      if (restart) return load()
+      failure = { error }
+      for (const [id, entry] of waiting) {
+        send({ type: "cancel", id })
+        entry.reject(error)
+      }
+    })
   }
   load()
   async function whenReady(run: () => void) {
@@ -204,6 +215,7 @@ export function createLocalSource(options: LocalSourceOptions): LocalSource {
   ): Promise<T> {
     if (destroyed)
       return Promise.reject(new DOMException("Destroyed", "AbortError"))
+    if (failure && !signal.aborted) return Promise.reject(failure.error)
     const id = nextId++
     return new Promise<T>((resolve, reject) => {
       const finish = () => {
