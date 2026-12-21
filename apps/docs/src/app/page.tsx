@@ -24,14 +24,15 @@ export default function Home() {
           intro={
             <div className="px-5 pt-6 sm:px-6 lg:p-0">
               <h1 className="text-[28px] leading-[1.12] font-semibold tracking-[-0.035em] text-balance xl:text-[34px]">
-                <FindName /> only sees the rows your virtual list has drawn
+                Make <FindName /> work in virtual lists
               </h1>
-              <p className="mt-3 text-[15px] leading-relaxed text-pretty text-(--subtle) xl:text-base">
+              <p className="mt-3 text-[15px] leading-relaxed text-pretty text-(--subtle) max-sm:tracking-[-0.01em] xl:text-base">
+                Virtual lists only render the rows on screen, so your browser
+                can’t find the rest.{" "}
                 <span className="whitespace-nowrap" translate="no">
                   find-layer
                 </span>{" "}
-                is a JavaScript library that puts every row’s text in the page,
-                so your browser’s own Find reaches all of them.
+                makes every row searchable with the browser’s own Find.
               </p>
             </div>
           }
