@@ -36,6 +36,25 @@
       .is-labeled [role="listitem"][aria-label]::before {
         content: "" / attr(aria-label);
       }
+      .dual [role="gridcell"][aria-label] {
+        position: relative;
+      }
+
+      .dual [role="gridcell"][aria-label]::before {
+        content: attr(aria-label);
+        position: absolute;
+        inset: 0;
+        overflow: hidden;
+        opacity: 0;
+        pointer-events: none;
+        user-select: none;
+      }
+
+      @supports (-moz-appearance: none) {
+        .dual [role="gridcell"][aria-label]::before {
+          content: "" / attr(aria-label);
+        }
+      }
       .generated [role="gridcell"]::before {
         content: attr(aria-label);
         opacity: 0;
