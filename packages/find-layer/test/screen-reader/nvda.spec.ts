@@ -11,7 +11,8 @@ import type { Server } from "node:http"
 import { serve } from "../../bench/lib.ts"
 
 const patterns = {
-  "grid-visible": "pattern=grid&variant=dual",
+  "list-window": "list",
+  "list-edit": "button",
 }
 
 test.use({
@@ -25,6 +26,7 @@ let server: Server
 let base: string
 let plugin: string
 test.beforeAll(async () => {
+  await import("./examples.mjs")
   ;({ server, base } = await serve(path.resolve(import.meta.dirname, "../..")))
   const { resolveGuidepupUserConfigPath } =
     await import("@guidepup/guidepup/lib/windows/NVDA/config/resolveGuidepupUserConfigPath.js")
@@ -58,9 +60,10 @@ for (const [name, query] of Object.entries(patterns)) {
       console.log(name, line)
     }
     const wait = (ms: number) => page.waitForTimeout(ms)
-    await page.goto(`${base}test/screen-reader/page.html?${query}`)
+    await page.goto(`${base}test/screen-reader/${query}.html`)
     await page.waitForSelector("html[data-ready]")
     record("browser", browser.version())
+    record("list", await page.locator("#scroller").evaluate(el=>[el.getAttribute("role"), el.clientHeight, el.querySelectorAll('[role="listitem"]').length, el.querySelector(".fl-layer")?.getAttribute("aria-hidden")]))
     await nvda.navigateToWebContent()
     expect.soft(fs.existsSync(process.env.NVDA_CAPTURE + ".wav")).toBe(true)
     await nvda.clearSpokenPhraseLog()
@@ -83,7 +86,7 @@ for (const [name, query] of Object.entries(patterns)) {
     const grid = name.startsWith("grid")
     const chat = name.startsWith("chat")
     let count = 0
-    for (let i = 0; i < 38 && count < 31; i++) {
+    for (let i = 0; i < 19 && count < (name === "list-edit" ? 14 : 13); i++) {
       record("Down")
       await nvda.next({ capture: true })
       const spoken = await nvda.lastSpokenPhrase()
@@ -100,8 +103,7 @@ for (const [name, query] of Object.entries(patterns)) {
         await wait(900)
       }
     }
-    if (grid)
-      return
+    if (name === "list-edit") return
     for (const own of [true, false]) {
       const term = name === "chat-off" ? "message 2" : "mangotrio"
       record(own ? "NVDA find" : "Ctrl+F", term)
