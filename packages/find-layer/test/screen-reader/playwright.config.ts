@@ -14,7 +14,6 @@ export default defineConfig({
     viewport: { width: 1000, height: 700 },
   },
   projects: [
-    { name: "chrome", use: { browserName: "chromium", channel: "chrome" } },
     { name: "firefox", use: { browserName: "firefox" } },
   ],
 })

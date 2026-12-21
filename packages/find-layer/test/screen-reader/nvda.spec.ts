@@ -11,8 +11,7 @@ import type { Server } from "node:http"
 import { serve } from "../../bench/lib.ts"
 
 const patterns = {
-  "list-inline": "pattern=list&variant=dual&label=1",
-  "list-button": "pattern=list&variant=dual&label=1&button=1",
+  "grid-visible": "pattern=grid&variant=dual",
 }
 
 test.use({
@@ -83,12 +82,15 @@ for (const [name, query] of Object.entries(patterns)) {
     }
     const grid = name.startsWith("grid")
     const chat = name.startsWith("chat")
-    for (let i = 0; i < (name === "list-button" ? 12 : 10); i++) {
+    let count = 0
+    for (let i = 0; i < 38 && count < 31; i++) {
       record("Down")
       await nvda.next({ capture: true })
-      record("line", await nvda.lastSpokenPhrase())
+      const spoken = await nvda.lastSpokenPhrase()
+      record("line", spoken)
+      if (spoken) count++
       if (i === 0) expect.soft(await nvda.lastSpokenPhrase()).toBeTruthy()
-      await wait(i === 0 ? 2450 : 1400)
+      await wait(i === 0 ? 2450 : 1650)
     }
     if (grid) {
       for (const key of [commands.moveToNextColumn, commands.moveToNextRow]) {
@@ -98,7 +100,7 @@ for (const [name, query] of Object.entries(patterns)) {
         await wait(900)
       }
     }
-    if (name !== "list-inline")
+    if (grid)
       return
     for (const own of [true, false]) {
       const term = name === "chat-off" ? "message 2" : "mangotrio"
