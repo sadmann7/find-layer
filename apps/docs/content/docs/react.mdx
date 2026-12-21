@@ -57,7 +57,8 @@ If your virtualizer draws list items or grid cells, pass `ariaHidden: true`
 to the hook. Give each item or cell an `aria-label` with its text. Keep
 the virtualizer’s attributes and positioning styles. The layer draws the
 values and lets the browser find them. Keep controls inside their rows
-and give each button a name that identifies its row.
+and give each button a name that identifies its row, such as
+`aria-label="Edit Name 3"`.
 
 If you copied the old `::before` rule, replace it with this CSS.
 NVDA in Chrome reads the label as inline generated text. Firefox can find
@@ -89,11 +90,13 @@ Scope the rule to your virtualized list or grid. The invisible label takes up
 space in Chrome. Position row buttons separately so a long name can’t
 push them out of view.
 
-With NVDA 2026.3 in browse mode on Windows, Chrome 159 and Firefox 162
-read all ten visible names once each. Both read “Name 3”, then its Edit
-button, then “Name 4”. Both announced “one item” and skipped item positions. NVDA’s own
-Find missed an undrawn name. Browser Ctrl+F scrolled to it, but after
-Escape NVDA resumed on an earlier row.
+In the [react-window example](/docs/react-window), NVDA 2026.3 in browse
+mode on Windows read names 0–12 once each in Chrome 159 and Firefox 162.
+With a button in row 3, it read “Name 3”, “button Edit Name 3”, then
+“Name 4”. It counted the 15 mounted items and skipped item positions.
+NVDA’s own Find missed an undrawn name. Browser Ctrl+F scrolled to it,
+but after Escape NVDA resumed on an earlier row.
+[VoiceOver can repeat positions](/docs/browser-support#screen-readers-and-find).
 
 For a grid, give the outer element an accessible name and `aria-rowcount`. Use a one-based
 `aria-rowindex` on each visible row. Keep the virtualizer’s styles.
@@ -111,9 +114,10 @@ For a grid, give the outer element an accessible name and `aria-rowcount`. Use a
 ```
 
 Return those two values from `getText` in the same order and give the layer
-the same `columns` as the grid. In the same NVDA checks, both browsers
-read row and column positions and cell values. For precise navigation,
-use [app search](/docs/app-search) and focus the result after rendering it.
+the same `columns` as the grid. In a three-column grid, NVDA read all 30
+visible cells with row and column positions in Chrome and Firefox.
+[VoiceOver repeated the sampled values](/docs/browser-support#screen-readers-and-find)
+in Safari and Chrome on Mac.
 
 ## Update rows
 

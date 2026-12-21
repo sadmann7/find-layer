@@ -110,6 +110,36 @@ widths or rows have different heights. Use `split: "all"` for exact spacing
 if the list fits in memory. These links can also
 [freeze a long chat in Safari](/docs/chat#know-the-limits).
 
+## Screen readers and Find
+
+Browser Find can scroll to a match without moving a screen reader’s
+reading position to it. For precise navigation, use [app search](/docs/app-search)
+and focus the result after rendering it.
+
+In the [react-window example](/docs/react-window), NVDA 2026.3 on Windows
+resumed before a match at index 1500. After Escape it read Name 1497 and
+then restarted at Name 1491 in Chrome 159. In Firefox 162 it read Name 1499.
+
+In a Mac spot check of the same example,
+VoiceOver in Safari reported 2,000 items and named rows 0–11 with
+positions. In Safari and Chrome it called sampled items “empty group”
+and repeated positions. In a version with a button, Tab reached
+“Edit Name 3” in both. Safari also repeated the row name while browsing.
+
+Both browsers found the unique name at index 1500 once. After Escape,
+the next VoiceOver command moved to Name 1491. With the button present,
+it moved to web content in Safari and Name 1491 in Chrome.
+
+Leaving the text layer exposed instead broke the link between names and
+items in a comparable Safari test. VoiceOver reported one item, reached
+Edit without its row name and resumed at Name 1400 after Find.
+
+In a three-column grid with 2,000 rows, VoiceOver in both Safari and
+Chrome announced row and column positions but repeated each sampled
+value. Find counted one match and scrolled to row 1501, column 3.
+After Escape, the next VoiceOver command reached the button after the
+grid.
+
 ## Shared limits
 
 By default, each row uses one line of plain text. Give cells enough room to keep
