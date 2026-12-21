@@ -96,7 +96,7 @@
   "scripts": {
     "build": "tsdown",
     "typecheck": "tsc --noEmit",
-    "test": "tsc -p test/types && tsc -p tsconfig.test.json && node --test \"test/unit/*.test.ts\"",
+    "test": "node test/bundle-size.ts && tsc -p test/types && tsc -p tsconfig.test.json && node --test \"test/unit/*.test.ts\"",
     "test:find": "node test/find/run.ts",
     "bench": "bash bench/run-bench-all.sh"
   },
