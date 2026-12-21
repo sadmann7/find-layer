@@ -82,14 +82,15 @@ When you append rows, `useTextLayer` reads the latest `getRowStart` and
 `getRowSize` callbacks. The react-window hook does the same for a
 `rowHeight` function. These callbacks can read from React state. If heights
 change without a count change, call `layer?.measure()` with `useTextLayer`
-or use the imperative react-window adapter and call `adapter.refresh()`.
+or use the [imperative react-window adapter](/docs/react-window#use-variable-heights)
+and call `adapter.refresh()`.
 
 A new callback alone won’t rewrite existing text. After React commits an
 edit, call `layer?.update(index)`. Use `insert` or `remove` for changes
 in the middle, before the hook applies a new count. Use `reset` after sorting.
 
-For variable heights in [react-window](/docs/react-window#use-variable-heights),
-use the imperative adapter for middle edits. Call `adapter.layer.insert` or
+For variable heights in react-window, use the imperative adapter for
+middle edits. Call `adapter.layer.insert` or
 `adapter.layer.remove`, then `adapter.refresh(rows.length)` to recalculate
 the offsets even when the layer already has the new count.
 
