@@ -36,6 +36,14 @@
       .is-labeled [role="listitem"][aria-label]::before {
         content: "" / attr(aria-label);
       }
+      .generated [role="gridcell"]::before {
+        content: attr(aria-label);
+        opacity: 0;
+        user-select: none;
+      }
+      .space [role="gridcell"]::before {
+        content: "\200b" / attr(aria-label);
+      }
       .is-hidden {
         visibility: hidden;
       }

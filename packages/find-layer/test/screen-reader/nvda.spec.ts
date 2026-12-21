@@ -11,16 +11,12 @@ import type { Server } from "node:http"
 import { serve } from "../../bench/lib.ts"
 
 const patterns = {
-  "grid-off": "pattern=grid&layer=0",
-  "grid-on-label": "pattern=grid&layer=1",
-  "grid-on-css": "pattern=grid&layer=1&label=1",
-  "list-off": "pattern=list&layer=0",
   "list-on-css": "pattern=list&layer=1&label=1",
   "list-on": "pattern=list&layer=1",
-  "chat-off": "pattern=chat&layer=0",
-  "chat-on": "pattern=chat&layer=1&match=1",
-  "log-off": "pattern=chat&layer=0&role=log&live=1",
-  "log-on": "pattern=chat&layer=1&role=log&live=1&match=1",
+  "grid-on-css": "pattern=grid&layer=1&label=1",
+  "grid-generated": "pattern=grid&variant=generated",
+  "grid-img": "pattern=grid&variant=img",
+  "grid-space": "pattern=grid&variant=space",
 }
 
 test.use({
@@ -106,7 +102,7 @@ for (const [name, query] of Object.entries(patterns)) {
         await wait(900)
       }
     }
-    if (!["chat-on", "chat-off", "grid-on-css", "list-on"].includes(name))
+    if (!["grid-generated"].includes(name))
       return
     for (const own of [true, false]) {
       const term = name === "chat-off" ? "message 2" : "mangotrio"

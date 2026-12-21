@@ -60,7 +60,9 @@ function makeRow(i) {
     })
     cells(i).forEach((text, c) => {
       const cell = element("div", { role: "gridcell", "aria-colindex": c + 1 })
-      if (hasLayer) cell.setAttribute("aria-label", text)
+      if (params.get("variant") === "img") {
+        cell.append(element("span", { role: "img", "aria-label": text }))
+      } else if (hasLayer) cell.setAttribute("aria-label", text)
       else cell.textContent = text
       row.append(cell)
     })
@@ -119,6 +121,7 @@ function render() {
   }
 }
 
+document.body.classList.add(params.get("variant") || "base")
 document.body.classList.toggle("is-labeled", isLabeled)
 render()
 scroller.addEventListener("scroll", render)
