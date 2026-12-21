@@ -30,7 +30,7 @@ export function DemoPane({
           <h3 className="text-[15px] font-semibold tracking-tight">{title}</h3>
           <p
             className={cn(
-              "mt-0.5 truncate text-sm tabular-nums",
+              "mt-0.5 text-sm md:truncate tabular-nums",
               isFull ? "text-foreground" : "text-(--subtle)",
             )}
           >

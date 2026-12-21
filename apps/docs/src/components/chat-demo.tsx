@@ -60,7 +60,7 @@ export function ChatDemo() {
   return (
     <DemoPane
       title="Sample AI chat"
-      reach={`Find can reach ${reaches ? "all" : `${drawn} of`} ${format(count)} messages`}
+      reach={`Find reaches ${reaches ? "all" : `${drawn} of`} ${format(count)} messages`}
       result={
         hasRevealed && isMatchInView
           ? `Jumped to message ${format(chatMatch + 1)}`
@@ -116,9 +116,12 @@ export function ChatDemo() {
           />
         )}
       </div>
-      <div className="flex min-h-12 shrink-0 items-center gap-1 border-t px-5 py-2">
+      <div className="flex min-h-12 shrink-0 items-center justify-end gap-1 border-t px-5 py-2">
         <p
-          className="me-auto text-[13px] text-(--subtle) tabular-nums"
+          className={cn(
+            "me-auto text-[13px] text-(--subtle) tabular-nums",
+            !isAtEnd && "max-sm:hidden",
+          )}
           aria-hidden
         >
           {view && (
