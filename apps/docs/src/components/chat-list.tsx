@@ -120,14 +120,23 @@ function Rows({
   virtualizer,
   containerRef,
 }: RowsProps) {
-  React.useImperativeHandle(
-    handleRef,
-    () => ({
-      scrollToRow: (row) => virtualizer.scrollToIndex(row, { align: "center" }),
-      scrollToEnd: () => virtualizer.scrollToEnd(),
-    }),
-    [virtualizer],
-  )
+  React.useImperativeHandle(handleRef, () => {
+    // find-layer scrolls back to a match for a second after Find lands on it,
+    // unless the list itself gets a pointer or key event.
+    function releaseMatch() {
+      viewport.dispatchEvent(new Event("pointerdown"))
+    }
+    return {
+      scrollToRow: (row) => {
+        releaseMatch()
+        virtualizer.scrollToIndex(row, { align: "center" })
+      },
+      scrollToEnd: () => {
+        releaseMatch()
+        virtualizer.scrollToEnd()
+      },
+    }
+  }, [virtualizer, viewport])
 
   // Reading the items brings the range up to date.
   const items = virtualizer.getVirtualItems()
