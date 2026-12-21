@@ -2,7 +2,7 @@ name: Check
 
 on:
   pull_request:
-    branches: ["*"]
+    branches: ["**"]
   push:
     branches: ["main"]
 
@@ -47,13 +47,20 @@ jobs:
 
   typecheck:
     runs-on: ubuntu-latest
-    name: Typecheck
+    name: Format, lint and typecheck
     steps:
       - name: Checkout repo
         uses: actions/checkout@v7
       - uses: ./.github/setup
+        id: setup
+
+      - run: pnpm format:check
+
+      - run: pnpm lint
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
 
       - run: pnpm typecheck
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
 
   test:
     runs-on: ubuntu-latest
