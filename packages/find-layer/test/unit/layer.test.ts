@@ -2986,6 +2986,20 @@ for (const [name, type] of engines) {
       },
     )
 
+    await context.test("a rotated list draws only a few rows", async () => {
+      for (const transform of ["rotate(90deg)", "rotate(45deg)"]) {
+        await open(page)
+        const shown = await page.evaluate(async (transform) => {
+          document.body.style.transform = transform
+          t.layer.sync()
+          const { shownGroups } = t.layer.stats()
+          document.body.removeAttribute("style")
+          return shownGroups
+        }, transform)
+        assert.ok(shown < 5, `${transform}: ${shown} blocks`)
+      }
+    })
+
     for (const kind of ["columns", "wrapped text"])
       await context.test(
         `a far match in ${kind} is shown inside a scaled page`,

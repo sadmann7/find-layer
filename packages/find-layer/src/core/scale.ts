@@ -1,11 +1,16 @@
 // CSS zoom and transforms change an element's rect but not its layout size.
+// A rotation changes the two sides differently, so it doesn't count as a scale.
 export function scaleOf(
   el: HTMLElement,
   side: "width" | "height" = "height",
 ): number {
-  const size = side === "width" ? el.offsetWidth : el.offsetHeight
-  const drawn = el.getBoundingClientRect()[side]
-  return size && drawn && Math.abs(drawn - size) >= 1 ? drawn / size : 1
+  const rect = el.getBoundingClientRect()
+  const x = rect.width / el.offsetWidth || 1
+  const y = rect.height / el.offsetHeight || 1
+  const [size, scale] =
+    side === "width" ? [el.offsetWidth, x] : [el.offsetHeight, y]
+  if (el.offsetWidth && el.offsetHeight && Math.abs(x - y) > x / 10) return 1
+  return Math.abs(scale - 1) * size >= 1 ? scale : 1
 }
 
 // The part of the container in view, in the container's own pixels. The layer
