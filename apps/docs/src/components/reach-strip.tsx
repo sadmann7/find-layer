@@ -31,7 +31,11 @@ export function ReachStrip({ example, view, isFull, onPick }: ReachStripProps) {
   }, [])
 
   React.useEffect(() => {
-    drawStrip(canvas.current, { example, view, isFull, isDark })
+    // The theme's class lands after this effect, so the colors are read a frame later.
+    const frame = requestAnimationFrame(() =>
+      drawStrip(canvas.current, { example, view, isFull, isDark }),
+    )
+    return () => cancelAnimationFrame(frame)
   }, [example, view, isFull, isDark])
 
   function onClick(event: React.MouseEvent<HTMLCanvasElement>) {

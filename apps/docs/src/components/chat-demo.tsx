@@ -13,7 +13,7 @@ import {
 import type { ChatListHandle, ChatView } from "@/components/chat-list"
 import { DemoPane } from "@/components/demo-pane"
 import { useReachesHiddenRows } from "@/components/find-steps"
-import { ReachStrip } from "@/components/reach-strip"
+import { ReachStrip, STRIP_CELLS } from "@/components/reach-strip"
 import { Button } from "@/components/ui/button"
 import { Switch } from "@/components/ui/switch"
 import { focusRing } from "@/lib/focus-ring"
@@ -73,7 +73,8 @@ export function ChatDemo() {
           isFull={reaches}
           onPick={(row) => {
             onBrowse()
-            list.current?.scrollToRow(row)
+            if (row >= count - count / STRIP_CELLS) list.current?.scrollToEnd()
+            else list.current?.scrollToRow(row)
           }}
         />
       }
@@ -126,7 +127,8 @@ export function ChatDemo() {
           {view && (
             <>
               <span className="max-sm:hidden">Showing </span>
-              {format(view.first + 1)}–{format(view.end)} of {format(count)}
+              {view.end - view.first > 1 && `${format(view.first + 1)}–`}
+              {format(view.end)} of {format(count)}
               <span className="max-sm:hidden"> messages</span>
             </>
           )}
@@ -180,7 +182,8 @@ function useSampleReply() {
 
   function start() {
     const [ask, reply] = getStreamed((messages.length - chatCount) / 2)
-    const words = reply.split(/(?= )/)
+    // List markers and bold text arrive whole, so no raw Markdown shows.
+    const words = reply.match(/\s*(?:(?:-|\d\.) )?(?:\*\*[^*]+\*\*|\S+)/g)!
     const [question, answer] = toMessages([ask, words[0]], messages.length)
     const before = [...messages, question]
     let said = 1
