@@ -90,9 +90,11 @@ for (const [name, type] of engines) {
     page.on("pageerror", (e) => errors.push(e.message))
     context.after(() => browser.close())
 
-    await context.test("one append can add 150,000 groups", async () => {
+    await context.test("one append can add many groups", async () => {
       await open(page)
-      const result = await page.evaluate(() => {
+      // Only Chromium rejects 150,000 arguments to splice.
+      const next = name === "chromium" ? 150002 : 2002
+      const result = await page.evaluate((next) => {
         t.layer.destroy()
         const layer = window.lib.createTextLayer({
           ...t.options,
@@ -100,14 +102,59 @@ for (const [name, type] of engines) {
           groupSize: 1,
           getText: (i) => `row ${i}`,
         })
-        layer.setCount(150002)
+        layer.setCount(next)
         const count = layer.count
         const last = layer.select(count - 1, 0, 0, 10)?.toString()
         layer.destroy()
         return { count, last }
-      })
-      assert.deepEqual(result, { count: 150002, last: "row 150001" })
+      }, next)
+      assert.deepEqual(result, { count: next, last: `row ${next - 1}` })
     })
+
+    await context.test(
+      "WebKit takes only discarded groups out of absolute positioning",
+      { skip: name !== "webkit" },
+      async () => {
+        await open(page)
+        const result = await page.evaluate(() => {
+          t.layer.destroy()
+          const layer = window.lib.createTextLayer({
+            ...t.options,
+            count: 6000,
+            groupSize: 2,
+            getText: String,
+          })
+          const last = layer.select(3999, 0, 0, 4)!
+          const node = last.startContainer
+          const readStyle = window.getComputedStyle
+          const flushed: string[] = []
+          window.getComputedStyle = (el, pseudo) => {
+            const style = readStyle(el, pseudo)
+            if (!layer.element.contains(el)) return style
+            return new Proxy(style, {
+              get(target, key) {
+                const value = Reflect.get(target, key)
+                if (key === "position" && el.isConnected) flushed.push(value)
+                return value
+              },
+            })
+          }
+          layer.remove(1, 3998)
+          const kept = [layer.element.children[1], node.parentElement!].map(
+            (el) => readStyle(el).position,
+          )
+          const text = last.toString()
+          layer.reset(4000)
+          layer.destroy()
+          return { kept, text, flushed }
+        })
+        assert.deepEqual(result, {
+          kept: ["absolute", "absolute"],
+          text: "3999",
+          flushed: ["static", "static", "static"],
+        })
+      },
+    )
 
     await context.test(
       "a track past the native Find limit warns once per layer",

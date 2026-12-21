@@ -181,6 +181,7 @@ const STRUT = "fl-st"
 const STYLE_ID = "find-layer-styles"
 const STEP_SETTLE_MS = 1000
 const ROWS_PER_PARENT = 100
+const WEBKIT_BULK_REMOVAL = 1000
 
 // The layer sits above the rows so their backgrounds never cover the text.
 // Groups skip style containment: with it, Firefox 162 doesn't lay out a group's
@@ -442,7 +443,22 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     return g
   }
 
+  function prepareRemoval(first = 0, end = groups.length) {
+    if (
+      !isWebKit ||
+      nestGroups ||
+      end - first < WEBKIT_BULK_REMOVAL ||
+      !layer.isConnected
+    )
+      return
+    // WebKit takes quadratic time to detach absolutely positioned siblings.
+    // Flush the style change before removal so it applies to the render tree.
+    for (let k = first; k < end; k++) groups[k].el.style.position = "static"
+    void win.getComputedStyle(groups[first].el).position
+  }
+
   function build() {
+    prepareRemoval()
     while (ruler.nextSibling) ruler.nextSibling.remove()
     groups = []
     shown.clear()
@@ -1448,6 +1464,11 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     const first = groupIndexOfRow(index)
     let k = first
     let a = index - groups[k].first
+    if (isWebKit && n >= WEBKIT_BULK_REMOVAL) {
+      const end =
+        index + n === count ? groups.length : groupIndexOfRow(index + n)
+      prepareRemoval(a === 0 ? first : first + 1, end)
+    }
     while (left > 0 && k < groups.length) {
       const g = groups[k]
       const b = Math.min(g.count, a + left)
@@ -1709,6 +1730,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       doc.removeEventListener("selectionchange", onSelectionChange)
       resizeObserver?.disconnect()
       doc.fonts?.removeEventListener?.("loadingdone", onFonts)
+      prepareRemoval()
       layer.remove()
     },
   }
