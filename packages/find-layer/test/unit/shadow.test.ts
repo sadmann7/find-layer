@@ -136,11 +136,12 @@ for (const [, engine] of engines) {
             "/site/lib/find-layer-search.js" as string
           )) as typeof import("find-layer/search")
           const roots = [makeRoot(), makeRoot()]
+          let onScroll: (() => void) | undefined
           const searches = roots.map((root) => {
             const layer = mount(root)
             return createAppSearch({
               layer,
-              scrollToRow() {},
+              scrollToRow: () => onScroll?.(),
               source: createLocalSource({
                 count: layer.count,
                 getText: (i) => ["row " + i, "value"],
@@ -175,18 +176,54 @@ for (const [, engine] of engines) {
           )
           press()
           const canceled = roots[0].activeElement === editor
-          press()
-          const active = roots.findIndex((root) =>
-            root.activeElement?.classList.contains("fl-group"),
+          function handoff() {
+            editor.focus()
+            press()
+            return roots.findIndex((root) =>
+              root.activeElement?.classList.contains("fl-group"),
+            )
+          }
+          editor.addEventListener(
+            "keydown",
+            (event) => event.stopPropagation(),
+            {
+              once: true,
+            },
           )
-          searches[0].destroy()
-          editor.focus()
-          press()
-          const released = roots[0].activeElement === editor
+          const stopped = handoff()
+          const active = handoff()
+          let scrolling = -1
+          onScroll = () => {
+            scrolling = handoff()
+            throw new Error("offline")
+          }
+          await searches[1].next().catch(() => {})
+          const failed = handoff()
+          onScroll = undefined
+          await searches[1].next()
           searches[1].destroy()
-          return { canceled, active, released }
+          const fallback = handoff()
+          searches[0].destroy()
+          const released = handoff()
+          return {
+            canceled,
+            stopped,
+            active,
+            scrolling,
+            failed,
+            fallback,
+            released,
+          }
         })
-        assert.deepEqual(result, { canceled: true, active: 0, released: true })
+        assert.deepEqual(result, {
+          canceled: true,
+          stopped: -1,
+          active: 0,
+          scrolling: 1,
+          failed: 1,
+          fallback: 0,
+          released: -1,
+        })
       },
     )
 

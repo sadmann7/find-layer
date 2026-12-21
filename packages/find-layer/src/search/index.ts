@@ -393,7 +393,7 @@ function precedes(a: SearchMatch, b: SearchMatch) {
   return a.cell < b.cell || (a.cell === b.cell && a.start < b.start)
 }
 
-const activeSearch = new WeakMap<Document, symbol>()
+const searchOrder = new WeakMap<Document, symbol[]>()
 
 function isFindShortcut(e: KeyboardEvent) {
   return (
@@ -428,6 +428,12 @@ export function createAppSearch(options: AppSearchOptions): AppSearch {
   const doc = layer?.element.ownerDocument
   const target = doc?.defaultView ?? doc
   const id = Symbol()
+  const order = (doc && searchOrder.get(doc)) ?? []
+  if (doc) searchOrder.set(doc, order)
+  function forget() {
+    const index = order.indexOf(id)
+    if (index !== -1) order.splice(index, 1)
+  }
   function handoff(event: Event) {
     const m = state.match
     if (
@@ -436,7 +442,7 @@ export function createAppSearch(options: AppSearchOptions): AppSearch {
       !m ||
       event.defaultPrevented ||
       !isFindShortcut(event as KeyboardEvent) ||
-      activeSearch.get(doc) !== id
+      order.at(-1) !== id
     )
       return
     layer.select(m.row, m.cell, m.start, m.end)
@@ -470,6 +476,7 @@ export function createAppSearch(options: AppSearchOptions): AppSearch {
     emit()
     if (!query || signal.aborted) return
     const interrupted = () => signal.aborted || navigation || state.stale
+    let failed = false
     try {
       await source.count(
         query,
@@ -530,9 +537,10 @@ export function createAppSearch(options: AppSearchOptions): AppSearch {
       Object.assign(state, { index, match })
       emit()
     } catch (error) {
+      failed = true
       if (!signal.aborted) throw error
     } finally {
-      if (!signal.aborted && !state.stale) restoring = undefined
+      if (!failed && !signal.aborted && !state.stale) restoring = undefined
     }
   }
 
@@ -571,12 +579,16 @@ export function createAppSearch(options: AppSearchOptions): AppSearch {
         const match = await source.at(query, opts, index, signal)
         if (signal.aborted) return
         Object.assign(state, { index, match })
+        if (match && doc) {
+          forget()
+          order.push(id)
+        }
         emit()
         if (match && !signal.aborted) {
           await scrollToRow(match.row)
           if (signal.aborted) return
-          if (doc) activeSearch.set(doc, id)
-          layer?.select(match.row, match.cell, match.start, match.end)
+          if (order.at(-1) === id)
+            layer?.select(match.row, match.cell, match.start, match.end)
         }
         return match
       } catch (error) {
@@ -627,6 +639,8 @@ export function createAppSearch(options: AppSearchOptions): AppSearch {
     },
     clear() {
       cancel()
+      if (order.at(-1) === id) order.length = 0
+      else forget()
       Object.assign(state, {
         query: "",
         count: 0,
@@ -640,6 +654,7 @@ export function createAppSearch(options: AppSearchOptions): AppSearch {
     },
     destroy() {
       cancel()
+      forget()
       target?.removeEventListener("keydown", handoff)
       source.destroy?.()
     },
