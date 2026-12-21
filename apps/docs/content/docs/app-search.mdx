@@ -96,4 +96,5 @@ the handoff, but the browser can still open Find.
 
 `onFindHint(document, callback)` from `find-layer/search` reports a shortcut
 or a reveal. It returns a cleanup function. A menu command can open Find
-without a key event. The hint never includes the browser’s query.
+without a key event. The hint can fire before an editor cancels the
+shortcut. It never includes the browser’s query.
