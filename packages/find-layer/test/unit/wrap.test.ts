@@ -470,6 +470,31 @@ for (const [name, type] of engines) {
       )
     })
 
+    await t.test("selections in inputs and shadow roots stay", async () => {
+      await open(page)
+      const out = await page.evaluate(async () => {
+        w.makeList(["one", "two"])
+        const input = document.createElement("input")
+        input.value = "typed text"
+        const host = document.createElement("div")
+        document.body.append(input, host)
+        const text = document.createElement("p")
+        text.textContent = "shadow text"
+        host.attachShadow({ mode: "open" }).append(text)
+        input.focus()
+        input.select()
+        await w.frame()
+        await w.frame()
+        const typed = [input.selectionStart, input.selectionEnd]
+        input.blur()
+        getSelection()!.selectAllChildren(text)
+        await w.frame()
+        await w.frame()
+        return { typed, type: getSelection()!.type }
+      })
+      assert.deepEqual(out, { typed: [0, 10], type: "Range" })
+    })
+
     await t.test(
       "a row taller or shorter than the app's warns once",
       async () => {

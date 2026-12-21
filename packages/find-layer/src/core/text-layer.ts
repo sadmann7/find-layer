@@ -1,4 +1,5 @@
 import { injectStyles } from "./styles"
+import { clearGhostSelection } from "./ghost-selection"
 import { supportsUntilFound } from "./support"
 
 export type RowText = string | readonly string[]
@@ -1190,6 +1191,10 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   }
 
   function onSelectionChange() {
+    if (!isWebKit) {
+      if (nestGroups) clearGhostSelection(doc)
+      return
+    }
     const g = groupOfElement(selectionGroupEl())
     if (!g || (g !== pendingMatch && shown.has(g))) return
     const row = selectedMatch(g)
@@ -1634,7 +1639,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   win.addEventListener("resize", sync)
   layer.addEventListener("beforematch", onBeforeMatch)
   if (completeShown) doc.addEventListener("keydown", onFindKey, true)
-  if (isWebKit) doc.addEventListener("selectionchange", onSelectionChange)
+  doc.addEventListener("selectionchange", onSelectionChange)
   resizeObserver?.observe(layer)
   if (!isWindow && resizeObserver) {
     // Virtua can mount the layer while WebKit is delivering this scroller's resize.
