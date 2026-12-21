@@ -558,10 +558,8 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     holdRevealed(match?.row ?? revealed.row ?? rowInMiddle(block))
   }
 
-  const placeOf = (row: HTMLElement) => topOf(row) - viewport().top
-
   function hold(row: HTMLElement) {
-    anchor = { row, y: placeOf(row) }
+    anchor = { row, y: topOf(row) - viewport().top }
     notePlace()
     place()
     holdAnchor()
@@ -588,24 +586,25 @@ export function wrapText(options: TextLayerOptions): TextLayer {
   function holdAnchor() {
     if (!anchor || performance.now() - lastRevealAt > HOLD_MS) return
     const { row, y } = anchor
+    const index = indexOf(row)
     if (!readPlace().some((at, i) => isNear(at, lastPlace[i]))) {
-      const next = placeOf(row)
+      const isOnTheWay =
+        (y > viewport().height || y < -rowSize(index)) &&
+        Math.abs(topOf(row) - viewport().top) < Math.abs(y)
       // The app scrolled, unless the browser is still on its way to the match.
-      const isAway =
-        isOutside(row.getBoundingClientRect()) && Math.abs(next) > Math.abs(y)
-      anchor = isAway ? undefined : { row, y: next }
-      return notePlace()
+      anchor = undefined
+      if (isOnTheWay) hold(row)
+      return
     }
     const { scrollTop } = scroller
-    const index = indexOf(row)
     let offset = -y
     // The list draws and measures a row only while the view is inside the
     // height it guessed.
     if (!setRowSize && rowSize(index) < ownHeight(row) - 1)
       offset = Math.min(offset, rowSize(index) / 2)
     scrollToTop(rowStart(index) + offset)
-    if (!isNear(scroller.scrollTop, lastPlace[0]))
-      notePlace(scroller.scrollTop - scrollTop)
+    const corrected = scroller.scrollTop - scrollTop
+    if (corrected || !isNear(scrollTop, lastPlace[0])) notePlace(corrected)
   }
 
   const viewEdges = () => viewEdgesOf(isWindow ? undefined : scroller, win)
