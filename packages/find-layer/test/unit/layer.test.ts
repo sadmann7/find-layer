@@ -2814,6 +2814,70 @@ for (const [name, type] of engines) {
       },
     )
 
+    for (const kind of ["columns", "wrapped text"])
+      await context.test(
+        `a far match in ${kind} is shown inside a scaled page`,
+        async () => {
+          for (const [ancestor, scroller, track] of [
+            ["zoom: 0.8", "border: 1px solid", ""],
+            ["transform: scale(0.8)", "height: 300.5px", ""],
+            ["transform: scale(0.8)", "border: 1px solid", "wrapper"],
+          ]) {
+            await open(page)
+            const top = await page.evaluate(
+              async ({ kind, page, scroller, track }) => {
+                t.layer.destroy()
+                document.body.style.cssText = page
+                t.scroller.style.cssText = scroller
+                const { container } = t.options
+                container.style.height = "1000000px"
+                if (track) {
+                  const wrapper = document.createElement("div")
+                  wrapper.style.height = "1000000px"
+                  container.replaceWith(wrapper)
+                  wrapper.append(container)
+                  container.style.height = "0"
+                }
+                const make =
+                  kind === "columns"
+                    ? window.lib.createTextLayer
+                    : (await import("/site/lib/find-layer-wrap.js" as string))
+                        .wrapText
+                const layer: TextLayer = make({
+                  container,
+                  scrollElement: t.scroller,
+                  count: 50000,
+                  getText: (i: number) => `row${i}`,
+                  getRowStart: (i: number) => i * 20,
+                  getRowSize: () => 20,
+                })
+                t.layer = layer
+                const range = t.rangeOn("row40000")
+                getSelection()!.removeAllRanges()
+                getSelection()!.addRange(range)
+                const hidden =
+                  range.startContainer.parentElement!.closest("[hidden]")!
+                hidden.dispatchEvent(
+                  new Event("beforematch", { bubbles: true }),
+                )
+                hidden.removeAttribute("hidden")
+                await new Promise((r) => setTimeout(r, 200))
+                const box = t.rangeOn("row40000").getBoundingClientRect()
+                const view = t.scroller.getBoundingClientRect()
+                layer.destroy()
+                document.body.removeAttribute("style")
+                return (box.top + box.bottom - view.top - view.bottom) / 2
+              },
+              { kind, page: ancestor, scroller, track },
+            )
+            assert.ok(
+              Math.abs(top) < 25,
+              `${ancestor}, ${scroller}: ${top}px off`,
+            )
+          }
+        },
+      )
+
     await context.test("no page errors", () => assert.deepEqual(errors, []))
   })
 }

@@ -1001,6 +1001,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   const viewport = () =>
     viewportOf(
       container,
+      layer,
       isWindow ? undefined : (scrollElement as HTMLElement),
       win,
     )
@@ -1044,10 +1045,10 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       // Browser zoom lowers Chromium's Find limit. High-density displays
       // also raise devicePixelRatio, so the warning can come early.
       const el = scrollElement as HTMLElement
-      const scroll = isWindow
-        ? win.scrollY
-        : el.scrollTop * (el.currentCSSZoom || 1)
-      const end = (height - view.top) * (layer.currentCSSZoom || 1) + scroll
+      const zoom = isWindow ? 1 : el.currentCSSZoom || 1
+      const scroll = isWindow ? win.scrollY : el.scrollTop * zoom
+      const start = scroll - view.top * view.scale * zoom
+      const end = start + height * (layer.currentCSSZoom || 1)
       if (end * Math.max(1, win.devicePixelRatio) > 2 ** 24) {
         warned = true
         console.warn(
@@ -1162,10 +1163,13 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
 
   function scrollToRow(i: number) {
     if (options.scrollToRow) return options.scrollToRow(i)
-    const view = viewport()
-    scrollBy(
-      (rowStart(i) - (view.height - rowSize(i)) / 2 - view.top) * view.scale,
-    )
+    // The scroller's scale is rounded, so the second pass corrects a long jump.
+    for (let pass = 0; pass < 2; pass++) {
+      const view = viewport()
+      scrollBy(
+        (rowStart(i) - (view.height - rowSize(i)) / 2 - view.top) * view.scale,
+      )
+    }
   }
 
   // Centering a row taller than the view can push its match out of view.

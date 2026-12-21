@@ -255,7 +255,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
   }
 
   const viewport = () =>
-    viewportOf(container, isWindow ? undefined : scroller, win)
+    viewportOf(container, layer, isWindow ? undefined : scroller, win)
 
   function scrollBy(top: number) {
     if (Math.abs(top) > 0.5) scroller.scrollBy({ top, behavior: "instant" })
@@ -470,19 +470,25 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     // height it guessed.
     if (!setRowSize && rowSize(index) < ownHeight(row) - 1)
       offset = Math.min(offset, rowSize(index) / 2)
-    const view = viewport()
-    scrollBy((start + offset - view.top) * view.scale)
+    // The scroller's scale is rounded, so the second pass corrects a long jump.
+    for (let pass = 0; pass < 2; pass++) {
+      const view = viewport()
+      scrollBy((start + offset - view.top) * view.scale)
+    }
   }
 
   const viewEdges = () => viewEdgesOf(isWindow ? undefined : scroller, win)
 
-  function center(box: DOMRect) {
-    const [top, bottom] = viewEdges()
-    scrollBy(
-      (box.top + box.bottom - top - bottom) /
-        2 /
-        (isWindow ? 1 : scaleOf(scroller)),
-    )
+  function center(target: Range | HTMLElement) {
+    for (let pass = 0; pass < 2; pass++) {
+      const [top, bottom] = viewEdges()
+      const box = target.getBoundingClientRect()
+      scrollBy(
+        (box.top + box.bottom - top - bottom) /
+          2 /
+          (isWindow ? 1 : scaleOf(scroller)),
+      )
+    }
   }
 
   function isOutside(box: DOMRect) {
@@ -494,7 +500,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     const [top, bottom] = viewEdges()
     const box = range.getBoundingClientRect()
     if (box.top >= top && box.bottom <= bottom) return
-    center(box)
+    center(range)
     hold(row)
     sync()
   }
@@ -515,7 +521,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     const box = pinned.getBoundingClientRect()
     if (!isOutside(box)) return
     if (options.scrollToRow) options.scrollToRow(indexOf(pinned))
-    else center(box)
+    else center(pinned)
   }
 
   // Chromium reveals nothing when the match is already visible.

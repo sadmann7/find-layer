@@ -57,7 +57,7 @@ export function mouseSelection(host: SelectionHost): () => void {
     const [top, bottom] = viewEdges()
     const inView = Math.max(top, Math.min(y, bottom - 1))
     const offset = inView - layer.getBoundingClientRect().top
-    const cells = cellsOf(rowAt(offset / scaleOf(container)))
+    const cells = cellsOf(rowAt(offset / scaleOf(layer)))
     if (!cells) return undefined
     const range = doc.createRange()
     const rectOf = (node: Text, start: number, end: number) => {

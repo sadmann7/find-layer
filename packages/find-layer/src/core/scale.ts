@@ -8,15 +8,17 @@ export function scaleOf(
   return size && drawn && Math.abs(drawn - size) >= 1 ? drawn / size : 1
 }
 
-// The part of the container in view, in the container's own pixels.
+// The part of the container in view, in the container's own pixels. The layer
+// is as tall as the list, so its scale holds over long distances.
 export function viewportOf(
   container: HTMLElement,
+  layer: HTMLElement,
   scroller: HTMLElement | undefined,
   win: Window,
 ): { top: number; height: number; scale: number } {
   if (scroller === container)
     return { top: scroller.scrollTop, height: scroller.clientHeight, scale: 1 }
-  const own = scaleOf(container)
+  const own = scaleOf(layer)
   const outer = scroller ? scaleOf(scroller) : 1
   const top = scroller
     ? scroller.getBoundingClientRect().top + scroller.clientTop * outer
