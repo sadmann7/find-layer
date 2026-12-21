@@ -612,7 +612,7 @@ for (const [name, type] of engines) {
       await t.test(`iOS Find ends on each match in ${kind}`, async () => {
         await open(page, "?apple")
         const out = await page.evaluate(async (kind) => {
-          const matches = [700, 1599, 2450]
+          const matches = [700, 1599, 2999]
           const rows = Array.from({ length: 3000 }, (_, i) =>
             matches.includes(i)
               ? `the mango${i} word`
@@ -637,7 +637,7 @@ for (const [name, type] of engines) {
           }
           const middleOf = (box: DOMRect) => (box.top + box.bottom) / 2
           const seen: boolean[] = []
-          for (const index of [...matches, 700, 2450, 1599]) {
+          for (const index of [...matches, 700, 2999, 1599]) {
             const range = w.rangeOn(list.layer.element, `mango${index}`)
             const text = range.startContainer.parentElement!
             const hidden = text.closest<HTMLElement>("[hidden]")
@@ -659,6 +659,42 @@ for (const [name, type] of engines) {
         }, kind)
         assert.deepEqual(out, [true, true, true, true, true, true])
       })
+
+    for (const kind of ["touch", "app scroll", "late selection"])
+      await t.test(
+        `iOS Find keeps its place after a ${kind} in a list without setRowSize`,
+        async () => {
+          await open(page, "?apple")
+          const isRight = await page.evaluate(async (kind) => {
+            const list = w.makeList(
+              Array.from(
+                { length: 3000 },
+                (_, i) =>
+                  `row${i} ` + "some words to wrap ".repeat(5 + (i % 9)),
+              ),
+              { setRowSize: undefined },
+            )
+            const range = w.rangeOn(list.layer.element, "row1560")
+            const text = range.startContainer.parentElement!
+            w.reveal(text.closest<HTMLElement>("[hidden]")!)
+            if (kind === "late selection") w.select(range)
+            else {
+              const view = w.scroller.getBoundingClientRect()
+              w.scroller.scrollTop +=
+                range.getBoundingClientRect().top - view.top - 140
+              await w.frame()
+              if (kind === "touch")
+                w.scroller.dispatchEvent(new Event("touchstart"))
+              else w.scroller.scrollTop = 0
+            }
+            await new Promise((done) => setTimeout(done, 700))
+            return kind === "app scroll"
+              ? w.scroller.scrollTop === 0
+              : w.isInView(range)
+          }, kind)
+          assert.ok(isRight)
+        },
+      )
 
     await t.test(
       "WebKit path reveals a match selected without an event",

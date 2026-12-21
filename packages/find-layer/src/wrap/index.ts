@@ -234,7 +234,11 @@ export function wrapText(options: TextLayerOptions): TextLayer {
   }
 
   function resize() {
-    layer.style.height = `${count ? rowStart(count - 1) + rowSize(count - 1) : 0}px`
+    const height = count ? rowStart(count - 1) + rowSize(count - 1) : 0
+    // The last block's real rows can end below the list's guessed height.
+    const last = aimed?.el.lastElementChild as HTMLElement | undefined
+    const end = last ? topOf(last) + ownHeight(last) : 0
+    layer.style.height = `${Math.max(height, end)}px`
   }
 
   function placeBlock({ el, first }: Block) {
@@ -429,14 +433,22 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     const next = isNear
       ? top + start - before
       : (start + rowStart(last) + rowSize(last) - height) / 2
+    if (!setRowSize) {
+      aimed = block
+      resize()
+    }
     scrollBy(next - viewport().top)
-    if (!setRowSize) aimed = block
   }
 
   function land() {
     if (!aimed || isDestroyed) return
     const row = rowInMiddle(aimed)
     aimed = undefined
+    // The app may have scrolled somewhere else meanwhile.
+    if (!row || isOutside(row.getBoundingClientRect())) {
+      revealed = undefined
+      return place()
+    }
     lastRevealAt = performance.now()
     holdRevealed(row)
   }
@@ -466,6 +478,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     held = new WeakSet([block])
     pinned = row
     anchor = aimed = undefined
+    clearTimeout(landTimer)
     lastRevealAt = performance.now()
   }
 
@@ -560,6 +573,10 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     if (performance.now() - lastRevealAt > HOLD_MS) return
     const match = selectedMatch(matchBlock)
     if (match) {
+      if (aimed) {
+        aimed = undefined
+        place()
+      }
       openRow(match.row)
       pinned = match.row
       revealed = undefined
@@ -601,10 +618,14 @@ export function wrapText(options: TextLayerOptions): TextLayer {
   }
 
   function dropAnchor() {
-    anchor = undefined
-    if (!aimed) return
-    aimed = undefined
-    place()
+    if (!aimed) {
+      anchor = undefined
+      return
+    }
+    // The list still has to draw and measure the rows around the match.
+    land()
+    clearTimeout(landTimer)
+    landTimer = setTimeout(dropAnchor, LAND_MS)
   }
 
   function measure() {
