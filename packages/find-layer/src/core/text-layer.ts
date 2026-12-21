@@ -41,7 +41,7 @@ export interface TextLayerOptions {
   columns?: string | readonly number[]
   /** Space between a cell's left edge and its text, in pixels: one number, or one per cell. */
   cellPadding?: number | readonly number[]
-  /** Rows per hidden group. */
+  /** Rows per hidden group; 100 by default, and fewer when rows have more than 20 cells. */
   groupSize?: number
   /**
    * Which cells go in the layer, by position; all by default. Cells left out
@@ -278,7 +278,6 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   const {
     container,
     scrollElement,
-    groupSize: requestedGroupSize = 100,
     overscan = 3,
     cellPadding = 0,
     maxSplitRows = 1500,
@@ -286,7 +285,6 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     onReveal,
   } = options
   const getText = options.getText as (index: number) => RowText
-  const groupSize = Math.max(1, Math.floor(requestedGroupSize) || 1)
   const cutAll = split === "all"
   const merge = cutAll ? "never" : (options.merge ?? "lazy")
   const doc = container.ownerDocument
@@ -306,6 +304,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   let hiddenAttribute = "hidden"
   let hiddenValue = reaches ? "until-found" : ""
   let groupTemplate: HTMLElement
+  let groupSize = 1
   let cellCount = 1
   let allCells = 1
   let kept: number[] | undefined
@@ -491,6 +490,13 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
           )
         : undefined
     cellCount = kept ? kept.length : allCells
+    // Showing a row lays out its whole block, so wide rows go in smaller blocks.
+    groupSize = Math.max(
+      1,
+      Math.floor(
+        options.groupSize ?? Math.max(10, Math.min(100, 2000 / cellCount)),
+      ) || 1,
+    )
     // Without beforematch, cutting cells after Find scrolls loses its highlight.
     if (
       !reaches &&
