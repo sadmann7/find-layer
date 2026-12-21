@@ -310,10 +310,14 @@ export function wrapText(options: TextLayerOptions): TextLayer {
       return undefined
     const row = rowElementOf(range.startContainer)
     if (!row) return undefined
+    return { row, range: liveRange(range) }
+  }
+
+  function liveRange(range: AbstractRange) {
     const live = doc.createRange()
     live.setStart(range.startContainer, range.startOffset)
     live.setEnd(range.endContainer, range.endOffset)
-    return { row, range: live }
+    return live
   }
 
   function sync() {
@@ -528,6 +532,94 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     else center(box)
   }
 
+  function onSelectionAction(event: KeyboardEvent | ClipboardEvent) {
+    if (
+      event.defaultPrevented ||
+      ("key" in event &&
+        (event.key !== "a" ||
+          !(/Mac|iP/.test(win.navigator.platform)
+            ? event.metaKey
+            : event.ctrlKey) ||
+          event.altKey ||
+          event.shiftKey ||
+          doc.activeElement !== doc.body))
+    )
+      return
+    const selection = doc.getSelection()
+    const range = selectedRange()
+    if (
+      !range ||
+      selection?.rangeCount !== 1 ||
+      doc.activeElement?.matches("input,textarea")
+    )
+      return
+    const { startContainer, startOffset, endContainer, endOffset } = range
+    const from = rowOf(startContainer)
+    const to = rowOf(endContainer)
+    if (from === undefined || to === undefined) return
+    if ("key" in event) {
+      if (!layer.querySelector("[hidden]")) return
+      const end = rowElement(count - 1)
+      selection.setBaseAndExtent(rowElement(0), 0, end, end.childNodes.length)
+      event.preventDefault()
+      return
+    }
+    const data = event.clipboardData
+    if (!data || from === to) return
+    let i = from
+    while (i <= to && !rowElement(i).closest("[hidden]")) i++
+    if (i > to) return
+
+    const part = liveRange(range)
+    function copy(node: Node, parent: HTMLElement) {
+      for (const child of node.childNodes) {
+        if (!part.intersectsNode(child)) continue
+        if (child.nodeType === 3)
+          parent.append(
+            (child as Text).data.slice(
+              child === startContainer ? startOffset : 0,
+              child === endContainer ? endOffset : undefined,
+            ),
+          )
+        else if (child.nodeType === 1) {
+          const el = child as HTMLElement
+          const style = win.getComputedStyle(el)
+          if (
+            style.display === "none" ||
+            style.userSelect === "none" ||
+            style.visibility === "hidden" ||
+            el.hidden
+          )
+            continue
+          const tag = el.localName
+          const safe = doc.createElement(
+            /^(p|br|div|strong|em|code|pre|[uo]l|li|blockquote|h[1-6]|t(able|head|body|r|h|d))$/.test(
+              tag,
+            )
+              ? tag
+              : "span",
+          )
+          parent.append(safe)
+          copy(el, safe)
+        }
+      }
+    }
+    const box = doc.createElement("div")
+    box.style.position = "fixed"
+    const lines = []
+    for (i = from; i <= to; i++) {
+      const line = doc.createElement("div")
+      copy(rowElement(i), line)
+      lines.push(line)
+      if (line.firstElementChild) box.append(line)
+    }
+    doc.body.append(box)
+    data.setData("text/plain", lines.map((line) => line.innerText).join("\n"))
+    box.remove()
+    data.setData("text/html", lines.map((line) => line.outerHTML).join(""))
+    event.preventDefault()
+  }
+
   // Chromium reveals nothing when the match is already visible.
   function onFindKey(event: KeyboardEvent) {
     const { key, ctrlKey, metaKey, altKey } = event
@@ -602,19 +694,15 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     for (let i = rowAt(view.top); i <= to; i++) {
       const row = rowElement(i)
       measured.add(row)
+      if (warnInDev && !hasWarnedHeight) {
+        const own = ownHeight(row)
+        const app = rowSize(i)
+        if (Math.abs(own - app) > 1) {
+          warnInDev(i, app, own)
+          hasWarnedHeight = true
+        }
+      }
     }
-    if (!hasWarnedHeight) hasWarnedHeight = checkHeights(view.top, to)
-  }
-
-  function checkHeights(top: number, to: number) {
-    if (!warnInDev) return true
-    for (let i = rowAt(top); i <= to; i++) {
-      const own = ownHeight(rowElement(i))
-      if (Math.abs(own - rowSize(i)) <= 1) continue
-      warnInDev(i, rowSize(i), own)
-      return true
-    }
-    return false
   }
 
   // Splitting replaces text nodes, so it waits until Find and the selection
@@ -768,17 +856,15 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     const row = rowElement(index)
     const { el } = blockOf.get(row.parentElement!)!
     const selected = selectedRange()
-    const range = doc.createRange()
-    const isInside = !!selected && el.contains(selected.startContainer)
-    if (isInside) {
-      range.setStart(selected.startContainer, selected.startOffset)
-      range.setEnd(selected.endContainer, selected.endOffset)
-    }
+    const range =
+      selected && el.contains(selected.startContainer)
+        ? liveRange(selected)
+        : undefined
     pinned = row
     openRow(row)
     if (!el.hasAttribute("tabindex")) el.tabIndex = -1
     el.focus({ preventScroll: true })
-    if (!isInside) return
+    if (!range) return
     if (isWebKit) range.collapse(true)
     selectRange(range)
   }
@@ -804,6 +890,8 @@ export function wrapText(options: TextLayerOptions): TextLayer {
   win.addEventListener("resize", sync)
   layer.addEventListener("beforematch", onBeforeMatch)
   doc.addEventListener("keydown", onFindKey, true)
+  doc.addEventListener("keydown", onSelectionAction)
+  doc.addEventListener("copy", onSelectionAction)
   doc.addEventListener("selectionchange", onSelectionChange)
   observer?.observe(layer)
   if (!isWindow) {
@@ -863,6 +951,8 @@ export function wrapText(options: TextLayerOptions): TextLayer {
       win.removeEventListener("resize", sync)
       layer.removeEventListener("beforematch", onBeforeMatch)
       doc.removeEventListener("keydown", onFindKey, true)
+      doc.removeEventListener("keydown", onSelectionAction)
+      doc.removeEventListener("copy", onSelectionAction)
       doc.removeEventListener("selectionchange", onSelectionChange)
       observer?.disconnect()
       layer.remove()
