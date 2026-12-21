@@ -98,6 +98,8 @@
     "typecheck": "tsc --noEmit",
     "test": "node test/bundle-size.ts && tsc -p test/types && tsc -p tsconfig.test.json && node --test \"test/unit/*.test.ts\"",
     "test:find": "node test/find/run.ts",
+    "test:nvda": "playwright test -c test/screen-reader/playwright.config.ts",
+    "test:nvda:install": "guidepup install",
     "bench": "bash bench/run-bench-all.sh"
   },
   "peerDependencies": {
@@ -135,8 +137,12 @@
     "@angular/platform-browser": "^22.3.4",
     "@arethetypeswrong/core": "^0.18.5",
     "@find-layer/config": "workspace:*",
+    "@guidepup/guidepup": "^0.40.0",
+    "@guidepup/playwright": "^0.21.0",
+    "@guidepup/setup": "^0.29.3",
     "@guidepup/virtual-screen-reader": "0.33.0",
     "@lit-labs/virtualizer": "^2.1.1",
+    "@playwright/test": "1.66.0",
     "@solidjs/web": "^2.0.5",
     "@tanstack/angular-virtual": "^6.2.3",
     "@tanstack/react-virtual": "^3.15.3",

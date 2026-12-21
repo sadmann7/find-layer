@@ -6,4 +6,5 @@ minimumReleaseAge: 1440
 
 allowBuilds:
   esbuild: true
+  ffmpeg-static: false
   sharp: true

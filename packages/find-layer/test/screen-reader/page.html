@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Screen reader check</title>
+    <link rel="icon" href="data:," />
+    <style>
+      body {
+        margin: 0;
+        font: 13px/20px monospace;
+      }
+      #scroller {
+        position: relative;
+        width: 600px;
+        height: 200px;
+        overflow: auto;
+      }
+      #track {
+        position: relative;
+      }
+      .row {
+        position: absolute;
+        left: 0;
+        right: 0;
+      }
+      [role="row"] {
+        display: grid;
+        grid-template-columns: 120px 240px 240px;
+        height: 20px;
+      }
+      .body {
+        margin: 0;
+        width: 400px;
+      }
+      .is-labeled [role] [aria-label]::before {
+        content: "" / attr(aria-label);
+      }
+      .is-hidden {
+        visibility: hidden;
+      }
+      .fl-layer .fl-row {
+        margin-block: 20px;
+      }
+      h3 {
+        margin: 0;
+        font: inherit;
+      }
+      button {
+        height: 20px;
+        padding: 0;
+      }
+    </style>
+  </head>
+  <body>
+    <button id="before">Before</button>
+    <div id="scroller"><div id="track"></div></div>
+    <button id="after">After</button>
+    <script type="module" src="page.js"></script>
+  </body>
+</html>
