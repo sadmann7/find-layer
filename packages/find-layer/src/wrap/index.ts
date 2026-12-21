@@ -533,12 +533,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
 
   function showForCopy(event: Event) {
     const selection = doc.getSelection()
-    if (
-      event.defaultPrevented ||
-      !selection ||
-      doc.activeElement?.matches("input,textarea")
-    )
-      return
+    if (event.defaultPrevented || !selection) return
     // WebKit needs both ends visible when it selects the page.
     const all = event.type === "selectstart"
     if (all ? event.target !== doc.body : selection.isCollapsed) return

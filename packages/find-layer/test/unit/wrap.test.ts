@@ -607,7 +607,7 @@ for (const [name, type] of engines) {
     )
 
     await t.test(
-      "native copy can cross the layer and respects fields and app handlers",
+      "native copy can cross the layer and respects app handlers",
       async () => {
         await open(page)
         const results = await page.evaluate(() => {
@@ -629,24 +629,74 @@ for (const [name, type] of engines) {
           }
           const outside = document.createTextNode("outside")
           document.body.append(outside)
-          const input = document.createElement("input")
-          document.body.append(input)
           const last = all[199].firstChild!
           const out = [copy(all[1].firstChild!), copy(last, true)]
-          input.focus()
-          out.push(copy(last))
-          input.blur()
           out.push(copy(outside))
           return out
         })
         assert.deepEqual(results, [
           [false, 0, true],
           [true, 0, true],
-          [false, 0, true],
           [false, 0, false],
         ])
       },
     )
+
+    await t.test(
+      "copy with a focused checkbox or button includes hidden rows",
+      async () => {
+        await open(page)
+        const counts = await page.evaluate(async () => {
+          const { layer } = w.makeList(Array(901).fill("message"))
+          const rows = layer.element.querySelectorAll(".fl-row")
+          const counts = []
+          for (const type of ["checkbox", "button"]) {
+            const input = document.createElement("input")
+            input.type = type
+            document.body.append(input)
+            input.focus()
+            getSelection()!.setBaseAndExtent(
+              rows[0].firstChild!,
+              0,
+              rows[900].firstChild!,
+              7,
+            )
+            input.dispatchEvent(new ClipboardEvent("copy", { bubbles: true }))
+            counts.push(
+              getSelection()!
+                .toString()
+                .match(/message/g)?.length,
+            )
+            await w.frame()
+          }
+          return counts
+        })
+        assert.deepEqual(counts, [901, 901])
+      },
+    )
+
+    await t.test("a textarea keeps its own selection on copy", async () => {
+      await open(page)
+      const result = await page.evaluate(() => {
+        const { layer } = w.makeList(Array(901).fill("message"))
+        getSelection()!.selectAllChildren(layer.element)
+        const field = document.createElement("textarea")
+        field.value = "one two three"
+        document.body.append(field)
+        field.focus()
+        field.setSelectionRange(4, 7)
+        const event = new ClipboardEvent("copy", {
+          bubbles: true,
+          cancelable: true,
+        })
+        field.dispatchEvent(event)
+        return [
+          event.defaultPrevented,
+          field.value.slice(field.selectionStart, field.selectionEnd),
+        ]
+      })
+      assert.deepEqual(result, [false, "two"])
+    })
 
     await t.test(
       "Select All without a keyboard reaches the last message",
