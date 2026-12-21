@@ -2031,6 +2031,128 @@ for (const [name, type] of engines) {
     )
 
     await context.test(
+      "Arabic and Hebrew cells stay in the columns a plain grid gives them",
+      async () => {
+        const template = "120px 240px 200px"
+        for (const dir of ["ltr", "rtl"]) {
+          for (const columns of [template, [0, 120, 360]]) {
+            await page.goto("about:blank")
+            await open(page)
+            const misplaced = await page.evaluate(
+              async ({ dir, columns, template }) => {
+                const rows = [
+                  ["one", "two", "three"],
+                  ["محمد", "علي", "يوسف"],
+                  ["R", "محمد علي", "דניאל"],
+                  ["R", "علي", "note"],
+                  ["שלום", "abc", "دبي"],
+                ]
+                t.layer.destroy()
+                const { container } = t.options
+                container.dir = dir
+                container.style.width = "600px"
+                t.layer = window.lib.createTextLayer({
+                  ...t.options,
+                  count: rows.length,
+                  getText: (i) => rows[i],
+                  columns,
+                })
+                await t.frame()
+                rows[0] = ["محمد", "علي", "three"]
+                t.layer.update(0)
+                rows[1] = ["one", "two", "three"]
+                t.layer.update(1)
+                container.dir = dir === "ltr" ? "rtl" : "ltr"
+                t.layer.measure()
+                container.dir = dir
+                t.layer.setColumns(columns)
+                const grid = document.createElement("div")
+                grid.style.cssText = `display:grid;grid-template-columns:${template};white-space:pre`
+                for (const text of rows.flat())
+                  grid.append(
+                    Object.assign(document.createElement("span"), {
+                      textContent: text,
+                    }),
+                  )
+                container.append(grid)
+                const range = document.createRange()
+                const out: string[] = []
+                rows.forEach((row, i) =>
+                  row.forEach((text, c) => {
+                    t.layer.select(i, c, 0, text.length)
+                    const drawn = getSelection()!
+                      .getRangeAt(0)
+                      .getBoundingClientRect()
+                    range.selectNodeContents(grid.children[i * row.length + c])
+                    const want = range.getBoundingClientRect()
+                    if (
+                      Math.abs(drawn.left - want.left) > 1.5 ||
+                      Math.abs(drawn.right - want.right) > 1.5
+                    )
+                      out.push(text)
+                  }),
+                )
+                return out
+              },
+              { dir, columns, template },
+            )
+            assert.deepEqual(misplaced, [], `${dir} ${String(columns)}`)
+          }
+        }
+      },
+    )
+
+    await context.test(
+      "text changed to Arabic or Hebrew reads the same as new text",
+      async () => {
+        for (const dir of ["ltr", "rtl"]) {
+          await page.goto("about:blank")
+          await open(page)
+          const misplaced = await page.evaluate(async (dir) => {
+            t.layer.destroy()
+            t.options.container.dir = dir
+            const rows = ["abcd", "efgh", "ijkl", "mnop"]
+            const make = () =>
+              window.lib.createTextLayer({
+                ...t.options,
+                columns: undefined,
+                count: rows.length,
+                getText: (i) => rows[i],
+              })
+            const lefts = (layer: TextLayer) =>
+              rows.map((text, i) =>
+                Array.from(text, (_, k) => {
+                  layer.select(i, 0, k, k + 1)
+                  return Math.round(
+                    getSelection()!.getRangeAt(0).getBoundingClientRect().left,
+                  )
+                }).join(),
+              )
+            const layer = make()
+            await t.frame()
+            const next = ["محمد", "يوسف", "דניאל", "دبي"]
+            rows.splice(0, 2, next[0], next[1])
+            layer.update(0)
+            layer.update(1)
+            await t.frame()
+            rows.splice(2, 2, next[2], next[3])
+            layer.update(2)
+            layer.update(3)
+            await t.frame()
+            const edited = lefts(layer)
+            layer.destroy()
+            const fresh = make()
+            await t.frame()
+            const want = lefts(fresh)
+            fresh.destroy()
+            return next.filter((_, i) => edited[i] !== want[i])
+          }, dir)
+          assert.deepEqual(misplaced, [], dir)
+        }
+      },
+    )
+
+    await context.test(
       "a window resize moves fluid columns without a page error",
       async () => {
         await page.goto("about:blank")
