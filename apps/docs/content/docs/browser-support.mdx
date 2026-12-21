@@ -120,27 +120,27 @@ In the [react-window example](/docs/react-window), NVDA 2026.3 on Windows
 resumed before a match at index 1500. After Escape it read Name 1497 and
 then restarted at Name 1491 in Chrome 159. In Firefox 162 it read Name 1499.
 
-The VoiceOver spot checks below used Safari on a Mac. The macOS and
-Safari versions weren’t recorded.
+The Mac spot checks used VoiceOver. The macOS, Safari and Chrome
+versions weren’t recorded.
 
-In the same example, VoiceOver reported 2,000 items and named rows 0–11
-with positions. It called sampled items “empty group” and repeated
-positions. In a version with a button, VoiceOver repeated the row name
-while browsing. Tab reached “Edit Name 3”.
+In Safari, VoiceOver reported 2,000 items and named rows 0–11. It called
+items “empty group” and repeated positions. Chrome did the same for the
+two items sampled there. Tab reached “Edit Name 3” in both browsers.
+Safari repeated the row name while browsing. Chrome announced the group
+name and position after the button.
 
-Safari found the unique name at index 1500 once. After Escape, the next
-VoiceOver command moved to Name 1491. With the button present, it moved
-to web content.
+Both browsers found the unique name at index 1500 once and scrolled to
+it. After Escape, VoiceOver’s next step reached Name 1491. With a button
+in the list, it reached web content in Safari and Name 1491 in Chrome.
 
 Leaving the text layer exposed instead broke the link between names and
 items in a comparable Safari test. VoiceOver reported one item, reached
 Edit without its row name and resumed at Name 1400 after Find.
 
-In a three-column grid with 2,000 rows, VoiceOver in Safari
-announced row and column positions but repeated each sampled
-value. Find counted one match and scrolled to row 1501, column 3.
-After Escape, the next VoiceOver command reached the button after the
-grid.
+In Safari and Chrome, VoiceOver reported three columns and 2,000 rows
+but read each sampled cell value twice. Find counted one match and
+scrolled to row 1501, column 3. After Escape, VoiceOver’s next step
+reached the button after the grid.
 
 ## Shared limits
 
