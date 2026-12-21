@@ -389,14 +389,14 @@ export function createAppSearch(options: AppSearchOptions): AppSearch {
   const doc = layer?.element.ownerDocument
   const target = doc?.defaultView ?? doc
   const id = Symbol()
-  function handoff(event: KeyboardEvent) {
+  function handoff(event: Event) {
     const m = state.match
     if (
       !doc ||
       !layer ||
       !m ||
       event.defaultPrevented ||
-      !isFindShortcut(event) ||
+      !isFindShortcut(event as KeyboardEvent) ||
       activeSearch.get(doc) !== id
     )
       return

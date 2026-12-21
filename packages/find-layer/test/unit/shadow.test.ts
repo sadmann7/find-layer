@@ -148,8 +148,14 @@ for (const [, engine] of engines) {
               }),
             })
           })
-          const press = (target: Element) =>
-            target.dispatchEvent(
+          for (const search of searches) {
+            await search.find("value")
+            await search.next()
+          }
+          await searches[0].next()
+          const editor = document.createElement("input")
+          const press = () =>
+            editor.dispatchEvent(
               new KeyboardEvent("keydown", {
                 key: "f",
                 ctrlKey: true,
@@ -158,12 +164,6 @@ for (const [, engine] of engines) {
                 cancelable: true,
               }),
             )
-          for (const search of searches) {
-            await search.find("value")
-            await search.next()
-          }
-          await searches[0].next()
-          const editor = document.createElement("input")
           roots[0].append(editor)
           editor.focus()
           document.addEventListener(
@@ -173,15 +173,15 @@ for (const [, engine] of engines) {
               once: true,
             },
           )
-          press(editor)
+          press()
           const canceled = roots[0].activeElement === editor
-          press(editor)
+          press()
           const active = roots.findIndex((root) =>
             root.activeElement?.classList.contains("fl-group"),
           )
           searches[0].destroy()
           editor.focus()
-          press(editor)
+          press()
           const released = roots[0].activeElement === editor
           searches[1].destroy()
           return { canceled, active, released }
