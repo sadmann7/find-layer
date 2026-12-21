@@ -119,11 +119,12 @@ useLayoutEffect(() => {
 }, [layer, lastMessage.text])
 ```
 
-For a long Markdown reply, keep one node, change only its last block and return
-that same node from `getText`. The layer then copies just the part that changed.
-Building a new node for every update of a 100,000-character reply left Firefox
-162 holding about 1.1 GB until it next collected garbage. Reusing the node kept
-it at 166 MB.
+For a long Markdown reply, keep one element from `document.createElement`, change
+only its last block and return that same element from `getText`. The layer then
+copies just the part that changed. With a template’s `content` it copies
+everything. Building a new node for every update of a 100,000-character reply
+left Firefox 162 holding about 1.1 GB until it next collected garbage. Reusing
+the element kept it at 166 MB.
 
 Use `insert` and `remove` for messages added or removed above the end, as in
 [Update rows](/docs/react#update-rows).

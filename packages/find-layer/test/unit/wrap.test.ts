@@ -515,6 +515,28 @@ for (const [name, type] of engines) {
       assert.deepEqual(out, { streaming: 0, added: 1, same: true, kept: 22 })
     })
 
+    await t.test("an update keeps text a custom element renders", async () => {
+      await open(page)
+      const text = await page.evaluate(() => {
+        customElements.define(
+          "user-name",
+          class extends HTMLElement {
+            static observedAttributes = ["name"]
+            attributeChangedCallback(_: string, __: string, name: string) {
+              this.textContent = name
+            }
+          },
+        )
+        const render = (end: string) =>
+          w.html(`<p>hi <user-name name="mango"></user-name> ${end}</p>`)
+        const list = w.makeList([render("a")])
+        list.rows[0] = render("ab")
+        list.layer.update(0)
+        return list.layer.element.textContent
+      })
+      assert.equal(text, "hi mango ab")
+    })
+
     await t.test("copy includes skipped rows in either direction", async () => {
       await open(page)
       const failures = await page.evaluate(async () => {

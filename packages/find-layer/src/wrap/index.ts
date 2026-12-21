@@ -842,8 +842,10 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     measured.delete(row)
     nameRow(row, index)
     const content = contentOf(index)
-    const node =
+    let node =
       typeof content === "string" ? doc.createTextNode(content) : content
+    // Custom elements in a template render only once they're in this document.
+    if (node.ownerDocument !== doc) node = doc.importNode(node, true)
     editChildren(row, node.nodeType === 11 ? node.childNodes : [node])
   }
 
