@@ -13,6 +13,11 @@
   border-bottom: 1px solid var(--row-line);
 }
 
+/* Chromium drops the label below from the accessibility tree when it’s a grid item. */
+.rows > .line:empty {
+  display: block;
+}
+
 /* Screen readers that skip a row’s label read this, and Find doesn’t count it. */
 .rows > .line[aria-label]:empty::before {
   content: "" / attr(aria-label);
