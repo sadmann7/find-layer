@@ -25,3 +25,23 @@
 .fl-group {
   padding-left: 8px;
 }
+
+[role="gridcell"][aria-label] {
+  position: relative;
+}
+
+[role="gridcell"][aria-label]::before {
+  content: attr(aria-label);
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+  user-select: none;
+}
+
+@supports (-moz-appearance: none) {
+  [role="gridcell"][aria-label]::before {
+    content: "" / attr(aria-label);
+  }
+}
