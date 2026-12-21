@@ -79,6 +79,52 @@ Keep the original column numbers when calling `layer.select`. The customer
 is still cell `1`. The mask only affects the text layer. [App search](/docs/app-search)
 uses the values you return from its own source.
 
+## Connect a grid or canvas
+
+Use the element whose `scrollTop` changes as you move through the rows
+as `scrollElement`. Inside it, use a positioned track for `container`.
+Make it as tall as all the data rows and as wide as all the columns.
+Start the track below any headers, at the left edge of the first column.
+
+[Draw each value once](/docs#draw-each-value-once). Keep the grid lines,
+backgrounds and controls in the grid. Let the layer draw the searchable
+text. Match the font, column widths and padding. When a user resizes a
+column, pass the new grid template or column left edges to
+`layer.setColumns()` and adjust the track width.
+
+If the canvas stays the size of the viewport, put the track over it in
+the scrolling area. Set `pointer-events: none` on the track so it doesn’t
+block clicks on the canvas. Give editors inside that track
+`pointer-events: auto` so they can receive clicks.
+
+For an editable grid, keep the grid’s own cell selection and copy handler.
+Leave `selectable` off if a double-click opens the editor. If app search
+selects a match but you can’t see the selection, check whether the grid
+sets `user-select: none`. Set `layer.element.style.userSelect = "text"`
+to let the browser show the selection.
+
+Open the editor above the layer. To avoid matching
+both the editor and the saved value, have `getText` return an empty string
+for that cell while editing. Call `layer.update(i)` when the editor opens.
+When it closes, restore the cell’s text from the saved data and call
+`layer.update(i)` again, even on cancel.
+
+Search for a unique value in a visible row, then one far offscreen. Each
+should match once. Check the last column after scrolling sideways, too.
+
+A canvas can also contain a table of visible cells for assistive technology.
+If Find counts a value twice or lands on an invisible match, check that
+table. Keep the accessible cells. If the grid needs both copies, use app
+search for the grid. For a code editor, use its own search or show the
+layer in a separate read-only view. Showing both views at once can count
+a visible line twice.
+
+If the grid handles scrolling without a DOM track, use
+[app search](/docs/app-search) without a layer and draw each result
+yourself. If your editor cancels **Cmd+F** or **Ctrl+F**, the browser
+won’t open Find for that shortcut. App search can tell you the row and
+cell of each match. Native Find doesn’t always tell you which row it found.
+
 ## Wrap long text
 
 Rows are one line by default. For messages, transcripts and logs, pass
