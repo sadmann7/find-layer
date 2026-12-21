@@ -182,7 +182,10 @@ export function createLocalSource(options: LocalSourceOptions): LocalSource {
       if (destroyed) return
       if (restart) return load()
       failure = { error }
-      for (const entry of waiting.values()) entry.reject(error)
+      for (const [id, entry] of waiting) {
+        send({ type: "cancel", id })
+        entry.reject(error)
+      }
     })
   }
   load()
