@@ -35,6 +35,8 @@ export function engine(post: (reply: EngineReply) => void) {
     rows: number
   }
   const CHUNK = 20000
+  // A row limit alone can make join() exceed the engine's string length limit.
+  const MAX_CHARS = 8 * 1024 * 1024
   // The rows are kept only as chunk text; an edit splits the chunks it
   // touches back into lines.
   let chunks: Chunk[] = []
@@ -61,8 +63,21 @@ export function engine(post: (reply: EngineReply) => void) {
 
   function makeChunks(lines: string[], size = CHUNK) {
     const parts: Chunk[] = []
+    function split(start: number, end: number) {
+      let chars = end - start - 1
+      for (let i = start; i < end; i++) {
+        chars += lines[i].length
+        if (chars > MAX_CHARS && end - start > 1) {
+          const mid = start + Math.floor((end - start) / 2)
+          split(start, mid)
+          split(mid, end)
+          return
+        }
+      }
+      parts.push(makeChunk(lines.slice(start, end)))
+    }
     for (let i = 0; i < lines.length; i += size)
-      parts.push(makeChunk(lines.slice(i, i + size)))
+      split(i, Math.min(i + size, lines.length))
     return parts
   }
 
