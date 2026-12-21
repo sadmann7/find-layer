@@ -133,12 +133,22 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     else el.removeAttribute("hidden")
   }
 
-  // A node may be in use on the page, so the layer always takes a copy.
-  function contentOf(index: number): Node {
+  function contentOf(index: number): string | Node {
     const text = getText(index)
-    if (typeof text === "string") return doc.createTextNode(text)
-    if ("nodeType" in text) return doc.importNode(text, true)
-    return doc.createTextNode(text.join("\t"))
+    return typeof text === "string" || "nodeType" in text
+      ? text
+      : text.join("\t")
+  }
+
+  // A custom element from a template can add its text only once it's copied.
+  function hasRendered(node: Node) {
+    const el = node as Element
+    const waiting = ":not(:defined)"
+    return (
+      node.ownerDocument === doc &&
+      !el.matches?.(waiting) &&
+      !el.querySelector?.(waiting)
+    )
   }
 
   function nameRow(row: HTMLElement, index: number) {
@@ -150,7 +160,11 @@ export function wrapText(options: TextLayerOptions): TextLayer {
   function makeRow(index: number) {
     const row = rowTemplate.cloneNode(false) as HTMLElement
     nameRow(row, index)
-    row.append(contentOf(index))
+    const content = contentOf(index)
+    // A node may be in use on the page, so the layer takes a copy.
+    row.append(
+      typeof content === "string" ? content : doc.importNode(content, true),
+    )
     return row
   }
 
@@ -838,9 +852,15 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     const row = rowElement(index)
     measured.delete(row)
     nameRow(row, index)
-    const next = doc.createElement("div")
-    next.append(contentOf(index))
-    editChildren(row, next)
+    const content = contentOf(index)
+    const isInUse = typeof content !== "string" && hasRendered(content)
+    const node =
+      typeof content === "string"
+        ? doc.createTextNode(content)
+        : isInUse
+          ? content
+          : doc.importNode(content, true)
+    editChildren(row, node.nodeType === 11 ? node.childNodes : [node], isInUse)
   }
 
   function positionAt(row: HTMLElement, offset: number): [Text, number] {
