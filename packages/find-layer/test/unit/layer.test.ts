@@ -80,7 +80,7 @@ async function open(
   }, extra)
 }
 
-async function measureMerging<T>(page: Page, measure: (isSlow: boolean) => T) {
+async function measureMerging<T>(page: Page, measure: () => T) {
   async function run(isSlow: boolean) {
     await open(page)
     await page.evaluate((slow) => {
@@ -89,11 +89,11 @@ async function measureMerging<T>(page: Page, measure: (isSlow: boolean) => T) {
       performance.now = () => time
       const remove = Text.prototype.remove
       Text.prototype.remove = function () {
+        if (this.isConnected) time += slow ? 1 : 0.5
         remove.call(this)
-        time += slow ? 1 : 0.5
       }
     }, isSlow)
-    return page.evaluate(measure, isSlow)
+    return page.evaluate(measure)
   }
   return { fast: await run(false), slow: await run(true) }
 }
@@ -731,36 +731,51 @@ for (const [name, type] of engines) {
     await context.test(
       "merging waits while many live ranges make it slow",
       async () => {
-        const { fast, slow } = await measureMerging(page, (isSlow) => {
+        await open(page)
+        const merged = await page.evaluate((count) => {
           const { layer, options, scroller } = t
           layer.destroy()
           const idle: IdleRequestCallback[] = []
           window.requestIdleCallback = (fn) => idle.push(fn)
+          const splitAfterIdle = () => {
+            idle.length = 0
+            scroller.scrollTop = 0
+            const list = window.lib.createTextLayer({
+              ...options,
+              maxSplitRows: 50,
+            })
+            scroller.scrollTop = 2200
+            list.sync()
+            scroller.scrollTop = 4400
+            list.sync()
+            const before = list.stats().splitRows
+            for (const run of idle.splice(0))
+              run({ timeRemaining: () => 50, didTimeout: false })
+            const after = list.stats().splitRows
+            list.destroy()
+            return after < before
+          }
+          // Only the run with live ranges needs the real removal time.
+          const now = performance.now
+          performance.now = () => 0
+          const quiet = splitAfterIdle()
+          performance.now = now
           const text = document.body.appendChild(
             document.createTextNode("match"),
           )
-          const ranges = Array.from({ length: isSlow ? 200000 : 0 }, () => {
+          const ranges = Array.from({ length: count }, () => {
             const range = document.createRange()
             range.setStart(text, 0)
             return range
           })
-          const list = window.lib.createTextLayer({
-            ...options,
-            maxSplitRows: 50,
-          })
-          scroller.scrollTop = 2200
-          list.sync()
-          scroller.scrollTop = 4400
-          list.sync()
-          const before = list.stats().splitRows
-          for (const run of idle.splice(0))
-            run({ timeRemaining: () => 50, didTimeout: false })
-          const after = list.stats().splitRows
-          list.destroy()
-          return { merged: after < before, held: ranges.length }
+          const searching = splitAfterIdle()
+          return { quiet, searching, held: ranges.length }
+        }, 200000)
+        assert.deepEqual(merged, {
+          quiet: true,
+          searching: false,
+          held: 200000,
         })
-        assert.deepEqual(fast, { merged: true, held: 0 })
-        assert.deepEqual(slow, { merged: false, held: 200000 })
       },
     )
 
