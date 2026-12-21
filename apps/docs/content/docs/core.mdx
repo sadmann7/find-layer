@@ -44,7 +44,7 @@ heights change. Use `layer.sync()` to read the scroll position immediately.
 Scrolling already triggers a sync.
 
 Give `columns` a CSS grid template or the left edge of each cell in pixels,
-such as `[0, 140, 320]`. Match the column widths in your grid. Change them
+such as `[0, 140, 320]`. In a right-to-left list, count from the right side. Match the column widths in your grid. Change them
 with `layer.setColumns(columns)`.
 
 If your cells have left padding, pass the same number of pixels as
@@ -133,8 +133,8 @@ Rows are one line by default. For messages, transcripts and logs, pass
 | Option                | What it does                                                             |
 | --------------------- | ------------------------------------------------------------------------ |
 | `getText(i)`          | Can also return a node with the markup the app draws.                    |
-| `getRowClass(i)`      | Returns the class that sets the row’s font, padding and width.           |
-| `getRowId(i)`         | Returns an ID for the row’s text, for `aria-owns`.                       |
+| `getRowClass(i)`      | Returns a stable class from the item for font, padding and width.        |
+| `getRowId(i)`         | Returns a stable ID from the item for `aria-owns`.                       |
 | `setRowSize(i, size)` | Tells your list a row’s real height just before Find scrolls to the row. |
 
 [Chats and logs](/docs/chat) shows a full example with Markdown and streaming.

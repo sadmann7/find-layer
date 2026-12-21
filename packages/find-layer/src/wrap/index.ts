@@ -2,6 +2,7 @@
 // box with the app's own class, so the browser breaks its lines as it does in
 // the app. Rows sit in hidden blocks, and text nodes are never cut or joined.
 import { clearGhostSelection } from "../core/ghost-selection"
+import { scrollerScale, viewEdgesOf, viewportOf } from "../core/scale"
 import { injectStyles } from "../core/styles"
 import { supportsUntilFound } from "../core/support"
 import type { TextLayer, TextLayerOptions } from "../core/text-layer"
@@ -262,23 +263,19 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     for (const row of block.el.children) setHidden(row as HTMLElement, false)
   }
 
-  function viewport() {
-    if (isWindow)
-      return {
-        top: -container.getBoundingClientRect().top,
-        height: win.innerHeight,
-      }
-    const height = scroller.clientHeight
-    if (scroller === container) return { top: scroller.scrollTop, height }
-    const top =
-      scroller.getBoundingClientRect().top +
-      scroller.clientTop -
-      container.getBoundingClientRect().top
-    return { top, height }
-  }
+  const viewport = () =>
+    viewportOf(container, layer, isWindow ? undefined : scroller, win)
 
   function scrollBy(top: number) {
     if (Math.abs(top) > 0.5) scroller.scrollBy({ top, behavior: "instant" })
+  }
+
+  // The scroller's scale is rounded, so the second pass corrects a long jump.
+  function scrollToTop(top: number) {
+    for (let pass = 0; pass < 2; pass++) {
+      const view = viewport()
+      scrollBy((top - view.top) * view.scale)
+    }
   }
 
   function rowAt(y: number) {
@@ -437,7 +434,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
       aimed = block
       resize()
     }
-    scrollBy(next - viewport().top)
+    scrollToTop(next)
   }
 
   function land() {
@@ -539,18 +536,21 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     // height it guessed.
     if (!setRowSize && rowSize(index) < ownHeight(row) - 1)
       offset = Math.min(offset, rowSize(index) / 2)
-    scrollBy(start + offset - viewport().top)
+    scrollToTop(start + offset)
   }
 
-  function viewEdges(): [number, number] {
-    if (isWindow) return [0, win.innerHeight]
-    const top = scroller.getBoundingClientRect().top + scroller.clientTop
-    return [top, top + scroller.clientHeight]
-  }
+  const viewEdges = () => viewEdgesOf(isWindow ? undefined : scroller, win)
 
-  function center(box: DOMRect) {
-    const [top, bottom] = viewEdges()
-    scrollBy((box.top + box.bottom - top - bottom) / 2)
+  function center(target: Range | HTMLElement) {
+    for (let pass = 0; pass < 2; pass++) {
+      const [top, bottom] = viewEdges()
+      const box = target.getBoundingClientRect()
+      scrollBy(
+        (box.top + box.bottom - top - bottom) /
+          2 /
+          scrollerScale(layer, isWindow ? undefined : scroller),
+      )
+    }
   }
 
   function isOutside(box: DOMRect) {
@@ -562,7 +562,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     const [top, bottom] = viewEdges()
     const box = range.getBoundingClientRect()
     if (box.top >= top && box.bottom <= bottom) return
-    center(box)
+    center(range)
     hold(row)
     sync()
   }
@@ -587,7 +587,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     const box = pinned.getBoundingClientRect()
     if (!isOutside(box)) return
     if (options.scrollToRow) options.scrollToRow(indexOf(pinned))
-    else center(box)
+    else center(pinned)
   }
 
   // Chromium reveals nothing when the match is already visible.

@@ -126,6 +126,30 @@ for (const [name, type] of engines) {
       },
     )
 
+    await t.test("rows in view stay open inside a scaled page", async () => {
+      await open(page)
+      const missing = await page.evaluate(async () => {
+        document.body.style.zoom = "0.8"
+        const rows = Array.from({ length: 400 }, (_, i) => `row ${i} end`)
+        const list = w.makeList(rows)
+        const out: number[] = []
+        for (const top of [4000, 12000]) {
+          w.scroller.scrollTop = top
+          await new Promise((r) => setTimeout(r, 100))
+          for (const i of list.drawn.keys()) {
+            const box = w
+              .rangeOn(list.layer.element, `row ${i} end`)
+              .getBoundingClientRect()
+            const app = list.drawn.get(i)!.getBoundingClientRect()
+            if (box.top < app.top - 1 || box.bottom > app.bottom + 1)
+              out.push(i)
+          }
+        }
+        return out
+      })
+      assert.deepEqual(missing, [])
+    })
+
     await t.test("nodes are copied and strings aren't parsed", async () => {
       await open(page)
       const out = await page.evaluate(() => {
@@ -610,54 +634,70 @@ for (const [name, type] of engines) {
       "a list without setRowSize",
     ])
       await t.test(`iOS Find ends on each match in ${kind}`, async () => {
-        await open(page, "?apple")
-        const out = await page.evaluate(async (kind) => {
-          const matches = [700, 1599, 2999]
-          const rows = Array.from({ length: 3000 }, (_, i) =>
-            matches.includes(i)
-              ? `the mango${i} word`
-              : "some words to wrap ".repeat(5 + (i % 9)),
+        for (const scaled of ["", "page", "list"]) {
+          await open(page, "?apple")
+          const out = await page.evaluate(
+            async ({ kind, scaled }) => {
+              const el = { page: document.body, list: w.track }[scaled]
+              if (el)
+                el.style.cssText =
+                  "transform: scale(0.8); transform-origin: 0 0"
+              const scale = scaled === "page" ? 0.8 : 1
+              const matches = [700, 1599, 2999]
+              const rows = Array.from({ length: 3000 }, (_, i) =>
+                matches.includes(i)
+                  ? `the mango${i} word`
+                  : "some words to wrap ".repeat(5 + (i % 9)),
+              )
+              const list = w.makeList(
+                rows,
+                kind === "a list without setRowSize"
+                  ? { setRowSize: undefined }
+                  : {},
+              )
+              if (kind === "a list that scrolls when a row grows") {
+                const { draw } = list
+                list.draw = () => {
+                  const first = Math.min(...list.drawn.keys())
+                  const above = () =>
+                    list.sizes
+                      .slice(0, first)
+                      .reduce((sum, size) => sum + size, 0)
+                  const before = above()
+                  draw()
+                  w.scroller.scrollTop += above() - before
+                }
+              }
+              const middleOf = (box: DOMRect) => (box.top + box.bottom) / 2
+              const seen: boolean[] = []
+              for (const index of [...matches, 700, 2999, 1599]) {
+                const range = w.rangeOn(list.layer.element, `mango${index}`)
+                const text = range.startContainer.parentElement!
+                const hidden = text.closest<HTMLElement>("[hidden]")
+                if (hidden) w.reveal(hidden)
+                const from = w.scroller.scrollTop
+                const distance =
+                  middleOf(range.getBoundingClientRect()) -
+                  middleOf(w.scroller.getBoundingClientRect())
+                for (let step = 1; step <= 12; step++) {
+                  w.scroller.scrollTop = from + (distance * step) / 12 / scale
+                  const aimed = w.scroller.scrollTop
+                  await new Promise(requestAnimationFrame)
+                  if (Math.abs(w.scroller.scrollTop - aimed) > 0.5) break
+                }
+                await new Promise((done) => setTimeout(done, 300))
+                seen.push(w.isInView(range) && Math.abs(distance) < 10000)
+              }
+              return seen
+            },
+            { kind, scaled },
           )
-          const list = w.makeList(
-            rows,
-            kind === "a list without setRowSize"
-              ? { setRowSize: undefined }
-              : {},
+          assert.deepEqual(
+            out,
+            [true, true, true, true, true, true],
+            `scaled ${scaled}`,
           )
-          if (kind === "a list that scrolls when a row grows") {
-            const { draw } = list
-            list.draw = () => {
-              const first = Math.min(...list.drawn.keys())
-              const above = () =>
-                list.sizes.slice(0, first).reduce((sum, size) => sum + size, 0)
-              const before = above()
-              draw()
-              w.scroller.scrollTop += above() - before
-            }
-          }
-          const middleOf = (box: DOMRect) => (box.top + box.bottom) / 2
-          const seen: boolean[] = []
-          for (const index of [...matches, 700, 2999, 1599]) {
-            const range = w.rangeOn(list.layer.element, `mango${index}`)
-            const text = range.startContainer.parentElement!
-            const hidden = text.closest<HTMLElement>("[hidden]")
-            if (hidden) w.reveal(hidden)
-            const from = w.scroller.scrollTop
-            const distance =
-              middleOf(range.getBoundingClientRect()) -
-              middleOf(w.scroller.getBoundingClientRect())
-            for (let step = 1; step <= 12; step++) {
-              w.scroller.scrollTop = from + (distance * step) / 12
-              const aimed = w.scroller.scrollTop
-              await new Promise(requestAnimationFrame)
-              if (Math.abs(w.scroller.scrollTop - aimed) > 0.5) break
-            }
-            await new Promise((done) => setTimeout(done, 300))
-            seen.push(w.isInView(range))
-          }
-          return seen
-        }, kind)
-        assert.deepEqual(out, [true, true, true, true, true, true])
+        }
       })
 
     for (const kind of ["touch", "app scroll", "late selection"])
