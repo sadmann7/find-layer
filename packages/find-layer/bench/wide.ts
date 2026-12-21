@@ -33,7 +33,6 @@ try {
             columns: Array.from({ length: width }, (_, i) => i * 120),
             getText: (i) => [...cells, `end ${i}`],
           })
-          // oxlint-disable-next-line unicorn/consistent-function-scoping -- Playwright runs this callback in the page.
           const frame = () =>
             new Promise<number>((r) => requestAnimationFrame(r))
           const intervals = []
