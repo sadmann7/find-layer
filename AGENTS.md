@@ -20,7 +20,7 @@ The library, tests, and benchmarks live in `packages/find-layer`. Paths below ar
 
 - `src/core`: the text layer. `src/wrap`: the layer for text that wraps, in its own export so other apps don't load it. `src/search`: app search and its worker. `src/mouse-selection`: selecting text with the mouse. `src/adapters`: TanStack Virtual, virtua and react-window. React, Vue, Svelte, Solid and Angular each have a folder under `src`.
 - `test/unit`: unit tests in headless Chromium and Firefox (`pnpm test`). `test/types`: type tests for the integration examples.
-- `test/find/run.ts`: drives the real find bar through XTEST on an X server. `test/find/safari.ts`: drives Safari's find bar through System Events on a Mac. `test/find/home-chat.ts`: drives the find bar over the chat on the docs home page. `bench`: benchmarks and capture scripts.
+- `test/find/run.ts`: drives the real find bar through XTEST on an X server. `test/find/safari.ts`: drives Safari's find bar through System Events on a Mac. `test/find/home-chat.ts`: drives the find bar over the chat on the docs home page, and `home-chat-latest.ts` checks its Latest button right after a jump. `bench`: benchmarks and capture scripts.
 - `site`: the test page, and `chat.html`, a React chat with Markdown and streaming. `bench/fixtures`: pages used by the benchmarks, including the Apache-2.0 UI SDK comparison in `bench/fixtures/vendor`.
 
 At the workspace root, `apps/docs` is the Next.js and Fumadocs site.
