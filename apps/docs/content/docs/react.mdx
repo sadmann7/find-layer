@@ -88,7 +88,12 @@ Keep the generated text inline. With absolute positioning, NVDA said
 
 Scope the rule to your virtualized list or grid. The invisible label takes up
 space in Chrome. Position row buttons separately so a long name can’t
-push them out of view.
+push them out of view. Render menus in a portal outside the row so
+`overflow: hidden` doesn’t clip them.
+
+If the virtualizer doesn’t supply list attributes, put `role="list"`
+on the container. Give each row `role="listitem"`, a one-based
+`aria-posinset` and the total `aria-setsize`.
 
 In the [react-window example](/docs/react-window), NVDA 2026.3 in browse
 mode on Windows read names 0–12 once each in Chrome 159 and Firefox 162.
