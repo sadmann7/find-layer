@@ -133,8 +133,8 @@ Rows are one line by default. For messages, transcripts and logs, pass
 | Option                | What it does                                                             |
 | --------------------- | ------------------------------------------------------------------------ |
 | `getText(i)`          | Can also return a node with the markup the app draws.                    |
-| `getRowClass(i)`      | Returns the class that sets the row’s font, padding and width.           |
-| `getRowId(i)`         | Returns an ID for the row’s text, for `aria-owns`.                       |
+| `getRowClass(i)`      | Returns a stable class from the item for font, padding and width.        |
+| `getRowId(i)`         | Returns a stable ID from the item for `aria-owns`.                       |
 | `setRowSize(i, size)` | Tells your list a row’s real height just before Find scrolls to the row. |
 
 [Chats and logs](/docs/chat) shows a full example with Markdown and streaming.

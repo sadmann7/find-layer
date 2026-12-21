@@ -24,9 +24,9 @@ export interface TextLayerOptions {
    * chat messages. The options for cells and groups don't apply then.
    */
   wrap?: (options: TextLayerOptions) => TextLayer
-  /** With `wrap`, the class that gives a row the app's font, padding and width. */
+  /** With `wrap`, derive the class for font, padding and width from the item, independent of its position. */
   getRowClass?: (index: number) => string
-  /** With `wrap`, an `id` for a row's text, so the app's row can point to it with `aria-owns`. */
+  /** With `wrap`, return a stable `id` based on the item for the app's `aria-owns` reference. */
   getRowId?: (index: number) => string
   /** With `wrap`, tells the list the height of a row it hasn't drawn yet, before Find scrolls there. */
   setRowSize?: (index: number, size: number) => void
