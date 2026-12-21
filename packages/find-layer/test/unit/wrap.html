@@ -80,13 +80,16 @@
       },
       draw() {
         for (let pass = 0; pass < 5; pass++) {
-          const top = scroller.scrollTop
+          const scale = track.getBoundingClientRect().width / track.offsetWidth
+          const outer =
+            scroller.getBoundingClientRect().width / scroller.offsetWidth
+          const top = (scroller.scrollTop * outer) / scale
+          const height = (scroller.clientHeight * outer) / scale
           for (const el of drawn.values()) el.remove()
           drawn.clear()
           let hasChanged = false
           for (let i = 0; i < rows.length; i++) {
-            if (starts[i + 1] < top || starts[i] > top + scroller.clientHeight)
-              continue
+            if (starts[i + 1] < top || starts[i] > top + height) continue
             const el = document.createElement("div")
             el.className = "app-row"
             const box = document.createElement("div")

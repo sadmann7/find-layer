@@ -914,7 +914,7 @@ for (const [name, type] of engines) {
     )
 
     await t.test(
-      "WebKit path lays out a block revealed without a selection",
+      "WebKit path opens a block in view when nothing is selected",
       async () => {
         await open(page, "?apple")
         const out = await page.evaluate(async () => {
@@ -929,18 +929,171 @@ for (const [name, type] of engines) {
               (row) => row.getBoundingClientRect().top,
             ),
           )
-          const start = block.getBoundingClientRect().top
-          const top = w.scroller.getBoundingClientRect().top
+          const box = block.children[50].getBoundingClientRect()
+          const view = w.scroller.getBoundingClientRect()
+          w.scroller.scrollTop = 0
           await new Promise((done) => setTimeout(done, 2000))
           return {
             tops: tops.size,
-            isBelow: start > top + 1000,
+            isInView: box.top < view.bottom && box.bottom > view.top,
             isHiddenLater: block.hasAttribute("hidden"),
           }
         })
-        assert.deepEqual(out, { tops: 100, isBelow: true, isHiddenLater: true })
+        assert.deepEqual(out, {
+          tops: 100,
+          isInView: true,
+          isHiddenLater: true,
+        })
       },
     )
+
+    // Find on iOS selects nothing. It aims at the match once, glides there, and
+    // stops when anything else scrolls the list.
+    for (const kind of [
+      "rows that grow when drawn",
+      "a list that scrolls when a row grows",
+      "a list without setRowSize",
+    ])
+      await t.test(`iOS Find ends on each match in ${kind}`, async () => {
+        for (const scaled of ["", "page", "list"]) {
+          await open(page, "?apple")
+          const out = await page.evaluate(
+            async ({ kind, scaled }) => {
+              const el = { page: document.body, list: w.track }[scaled]
+              if (el)
+                el.style.cssText =
+                  "transform: scale(0.8); transform-origin: 0 0"
+              const scale = scaled === "page" ? 0.8 : 1
+              const matches = [700, 1599, 2999]
+              const rows = Array.from({ length: 3000 }, (_, i) =>
+                matches.includes(i)
+                  ? `the mango${i} word`
+                  : "some words to wrap ".repeat(5 + (i % 9)),
+              )
+              const list = w.makeList(
+                rows,
+                kind === "a list without setRowSize"
+                  ? { setRowSize: undefined }
+                  : {},
+              )
+              if (kind === "a list that scrolls when a row grows") {
+                const { draw } = list
+                list.draw = () => {
+                  const first = Math.min(...list.drawn.keys())
+                  const above = () =>
+                    list.sizes
+                      .slice(0, first)
+                      .reduce((sum, size) => sum + size, 0)
+                  const before = above()
+                  draw()
+                  w.scroller.scrollTop += above() - before
+                }
+              }
+              const middleOf = (box: DOMRect) => (box.top + box.bottom) / 2
+              const seen: boolean[] = []
+              for (const index of [...matches, 700, 2999, 1599]) {
+                const range = w.rangeOn(list.layer.element, `mango${index}`)
+                const text = range.startContainer.parentElement!
+                const hidden = text.closest<HTMLElement>("[hidden]")
+                if (hidden) w.reveal(hidden)
+                const from = w.scroller.scrollTop
+                const distance =
+                  middleOf(range.getBoundingClientRect()) -
+                  middleOf(w.scroller.getBoundingClientRect())
+                for (let step = 1; step <= 12; step++) {
+                  w.scroller.scrollTop = from + (distance * step) / 12 / scale
+                  const aimed = w.scroller.scrollTop
+                  await new Promise(requestAnimationFrame)
+                  if (Math.abs(w.scroller.scrollTop - aimed) > 0.5) break
+                }
+                await new Promise((done) => setTimeout(done, 300))
+                seen.push(w.isInView(range) && Math.abs(distance) < 10000)
+              }
+              return seen
+            },
+            { kind, scaled },
+          )
+          assert.deepEqual(
+            out,
+            [true, true, true, true, true, true],
+            `scaled ${scaled}`,
+          )
+        }
+      })
+
+    await t.test(
+      "rows report the height a list measures in a zoomed or scaled page",
+      async () => {
+        for (const style of [
+          "zoom: 0.9",
+          "zoom: 1.1",
+          "zoom: 1.25",
+          "transform: scale(0.8)",
+        ]) {
+          await open(page, "?apple")
+          const wrong = await page.evaluate(async (style) => {
+            document.body.style.cssText = style
+            const sizes = new Map<number, number>()
+            const { layer } = w.makeList(
+              Array.from({ length: 5000 }, (_, i) =>
+                "some words ".repeat(1 + (i % 20)),
+              ),
+              { setRowSize: (i, size) => sizes.set(i, size) },
+            )
+            const block = layer.element.children[45] as HTMLElement
+            block.style.lineHeight = "22.5px"
+            w.reveal(block)
+            const entries = await new Promise<ResizeObserverEntry[]>((done) => {
+              const observer = new ResizeObserver(done)
+              for (const row of block.children) observer.observe(row)
+            })
+            return entries.flatMap(({ borderBoxSize }, j) => {
+              const size = Math.round(borderBoxSize[0].blockSize + 14)
+              const reported = sizes.get(4500 + j) ?? 40
+              return reported === size ? [] : [`${reported}, not ${size}`]
+            })
+          }, style)
+          assert.deepEqual(wrong, [], style)
+        }
+      },
+    )
+
+    for (const kind of ["touch", "app scroll", "late selection"])
+      await t.test(
+        `iOS Find keeps its place after a ${kind} in a list without setRowSize`,
+        async () => {
+          await open(page, "?apple")
+          const isRight = await page.evaluate(async (kind) => {
+            const list = w.makeList(
+              Array.from(
+                { length: 3000 },
+                (_, i) =>
+                  `row${i} ` + "some words to wrap ".repeat(5 + (i % 9)),
+              ),
+              { setRowSize: undefined },
+            )
+            const range = w.rangeOn(list.layer.element, "row1560")
+            const text = range.startContainer.parentElement!
+            w.reveal(text.closest<HTMLElement>("[hidden]")!)
+            if (kind === "late selection") w.select(range)
+            else {
+              const view = w.scroller.getBoundingClientRect()
+              w.scroller.scrollTop +=
+                range.getBoundingClientRect().top - view.top - 140
+              await w.frame()
+              if (kind === "touch")
+                w.scroller.dispatchEvent(new Event("touchstart"))
+              else w.scroller.scrollTop = w.scroller.scrollHeight
+            }
+            await new Promise((done) => setTimeout(done, 700))
+            const { scrollHeight, scrollTop } = w.scroller
+            return kind === "app scroll"
+              ? scrollHeight - scrollTop < 1000
+              : w.isInView(range)
+          }, kind)
+          assert.ok(isRight)
+        },
+      )
 
     await t.test(
       "WebKit path reveals a match selected without an event",
@@ -1005,7 +1158,7 @@ for (const [name, type] of engines) {
                 ...options,
               },
             )
-            w.reveal(layer.element.children[2])
+            w.reveal(layer.element.children[0])
             destroy()
             container.remove()
             return calls
