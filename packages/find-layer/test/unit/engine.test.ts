@@ -6,6 +6,54 @@ import { engine, type EngineReply } from "../../src/search/engine.ts"
 
 const { signal } = new AbortController()
 
+test("long rows make progress within a single batch", async (t) => {
+  let time = 0
+  t.mock.method(Date, "now", () => (time += 20))
+  const value = "x".repeat(32768) + " hit "
+  const source = createLocalSource({
+    count: 1000,
+    mainThread: true,
+    getText: (i) => value + i + "!",
+  })
+  const progress: number[] = []
+  const total = await source.count(
+    "hit",
+    { matchCase: true },
+    (p) => progress.push(p.scanned),
+    signal,
+  )
+  assert.equal(total, 1000)
+  assert.ok(progress.some((n) => n > 0 && n < 1000))
+  source.remove(200, 600)
+  assert.equal((await source.at("199!", {}, 0, signal))?.row, 199)
+  assert.equal((await source.at("800!", {}, 0, signal))?.row, 200)
+  source.destroy?.()
+})
+
+test("prepending long rows keeps search chunks balanced", async (t) => {
+  let time = 0
+  t.mock.method(Date, "now", () => (time += 20))
+  const value = "x".repeat(32760) + " hit"
+  const source = createLocalSource({
+    count: 256,
+    mainThread: true,
+    getText: () => value,
+  })
+  for (let i = 0; i < 10; i++) source.insert(0)
+  let chunks = 0
+  const total = await source.count(
+    "hit",
+    { matchCase: true },
+    (p) => {
+      if (!p.done) chunks++
+    },
+    signal,
+  )
+  assert.equal(total, 266)
+  assert.ok(chunks > 1 && chunks < 5)
+  source.destroy?.()
+})
+
 test("the row count includes every match in the last row", async () => {
   const rows = ["a", "b", "aa"]
   const source = createLocalSource({
