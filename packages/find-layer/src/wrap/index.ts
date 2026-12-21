@@ -1,6 +1,7 @@
 // A text layer for rows whose text wraps, such as chat messages. Each row is a
 // box with the app's own class, so the browser breaks its lines as it does in
 // the app. Rows sit in hidden blocks, and text nodes are never cut or joined.
+import { clearGhostSelection } from "../core/ghost-selection"
 import { injectStyles } from "../core/styles"
 import { supportsUntilFound } from "../core/support"
 import type { TextLayer, TextLayerOptions } from "../core/text-layer"
@@ -540,6 +541,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
   // WebKit can select a match without revealing it when it found the match
   // while the row was still in view.
   function onSelectionChange() {
+    if (!isWebKit) return clearGhostSelection(doc)
     if (revealed) return showMatch()
     const range = selectedRange()
     if (!range || range.collapsed) return
@@ -802,7 +804,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
   win.addEventListener("resize", sync)
   layer.addEventListener("beforematch", onBeforeMatch)
   doc.addEventListener("keydown", onFindKey, true)
-  if (isWebKit) doc.addEventListener("selectionchange", onSelectionChange)
+  doc.addEventListener("selectionchange", onSelectionChange)
   observer?.observe(layer)
   if (!isWindow) {
     // Virtua can mount the layer while WebKit is delivering this scroller's resize.
