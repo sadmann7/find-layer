@@ -89,14 +89,14 @@ export function wrapText(options: TextLayerOptions): TextLayer {
   const isWebKit = reaches && win.navigator.vendor === "Apple Computer, Inc."
   const hiddenValue = reaches ? "until-found" : ""
   let count = options.count
-  let blocks: Block[] = []
-  let blockOf = new WeakMap<Element, Block>()
+  let blocks: Block[]
+  let blockOf: WeakMap<Element, Block>
   const shown = new Set<Block>()
   const oversized = new Set<Block>()
   // Blocks that may hold Find's current match.
   let held = new WeakSet<Block>()
   // Rows the app has drawn and measured at the current width.
-  let measured = new WeakSet<Element>()
+  let measured: WeakSet<Element>
   let pinned: HTMLElement | undefined
   let revealed: Reveal | undefined
   let anchor: Anchor | undefined
@@ -325,11 +325,8 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     const view = viewport()
     const from = Math.max(0, rowAt(view.top) - overscan)
     const to = Math.min(count - 1, rowAt(view.top + view.height) + overscan)
-    if (pinned && !revealed) {
-      const index = indexOf(pinned)
-      if (index >= from && index <= to) pinned = undefined
-    }
     const pin = pinned ? indexOf(pinned) : -1
+    if (!revealed && pin >= from && pin <= to) pinned = undefined
     const selected = selectedRows()
     // A drag can cross more rows than fit in view, and copying skips hidden ones.
     const isLong = selected && selected[1] - selected[0] > KEPT_SELECTION_ROWS
@@ -686,9 +683,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     const height = rowStart(count - 1) + rowSize(count - 1)
     if (!hasWarnedTall && height * win.devicePixelRatio > 2 ** 24) {
       hasWarnedTall = true
-      console.warn(
-        `find-layer: at ${Math.round(height)}px, native Find may scroll to the wrong row or miss matches. Paginate or load fewer rows.`,
-      )
+      console.warn(`find-layer: Find may miss matches at ${height}px.`)
     }
     const to = rowAt(view.top + view.height - 1)
     for (let i = rowAt(view.top); i <= to; i++) {
@@ -880,19 +875,22 @@ export function wrapText(options: TextLayerOptions): TextLayer {
           sync()
         })
   const scrollTarget: EventTarget = isWindow ? win : scrollElement
-  const inputs = ["wheel", "pointerdown", "keydown", "touchstart"]
+  function setListeners(method: "addEventListener" | "removeEventListener") {
+    scrollTarget[method]("scroll", onNativeScroll, true)
+    const passive: AddEventListenerOptions = { passive: true }
+    scrollTarget[method]("scroll", sync, passive)
+    for (const type of ["wheel", "pointerdown", "keydown", "touchstart"])
+      scrollTarget[method](type, dropAnchor, passive)
+    win[method]("resize", sync)
+    layer[method]("beforematch", onBeforeMatch)
+    doc[method]("keydown", onFindKey as EventListener, true)
+    doc[method]("keydown", onSelectionAction as EventListener)
+    doc[method]("copy", onSelectionAction as EventListener)
+    doc[method]("selectionchange", onSelectionChange)
+  }
 
   build()
-  scrollTarget.addEventListener("scroll", onNativeScroll, { capture: true })
-  scrollTarget.addEventListener("scroll", sync, { passive: true })
-  for (const type of inputs)
-    scrollTarget.addEventListener(type, dropAnchor, { passive: true })
-  win.addEventListener("resize", sync)
-  layer.addEventListener("beforematch", onBeforeMatch)
-  doc.addEventListener("keydown", onFindKey, true)
-  doc.addEventListener("keydown", onSelectionAction)
-  doc.addEventListener("copy", onSelectionAction)
-  doc.addEventListener("selectionchange", onSelectionChange)
+  setListeners("addEventListener")
   observer?.observe(layer)
   if (!isWindow) {
     // Virtua can mount the layer while WebKit is delivering this scroller's resize.
@@ -942,18 +940,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     destroy() {
       isDestroyed = true
       clearTimeout(settleTimer)
-      scrollTarget.removeEventListener("scroll", onNativeScroll, {
-        capture: true,
-      })
-      scrollTarget.removeEventListener("scroll", sync)
-      for (const type of inputs)
-        scrollTarget.removeEventListener(type, dropAnchor)
-      win.removeEventListener("resize", sync)
-      layer.removeEventListener("beforematch", onBeforeMatch)
-      doc.removeEventListener("keydown", onFindKey, true)
-      doc.removeEventListener("keydown", onSelectionAction)
-      doc.removeEventListener("copy", onSelectionAction)
-      doc.removeEventListener("selectionchange", onSelectionChange)
+      setListeners("removeEventListener")
       observer?.disconnect()
       layer.remove()
     },
