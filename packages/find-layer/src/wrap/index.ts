@@ -409,6 +409,25 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     reportSizes(indexOf(row), [row])
   }
 
+  // Find on iOS never says which row it found. It glides to where the match is
+  // now, and a row measured on the way would move the match or stop the glide.
+  // So every row it can pass is measured first, and the glide starts nearby.
+  function openUnselected(block: Block) {
+    const last = block.first + block.count - 1
+    const { top, height } = viewport()
+    const before = rowStart(block.first)
+    const isNear =
+      before < top + height && rowStart(last) + rowSize(last) > top
+    const previous = blocks[blocks.indexOf(block) - 1]
+    if (previous && setRowSize) openBlock(previous)
+    openBlock(block)
+    const start = rowStart(block.first)
+    const next = isNear
+      ? top + start - before
+      : (start + rowStart(last) + rowSize(last) - height) / 2
+    scrollBy(next - viewport().top)
+  }
+
   function startReveal(block: Block, row: HTMLElement | undefined) {
     revealed = { block, row }
     matchBlock = block
@@ -434,9 +453,10 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     if (!block) return
     const row = rowElementOf(target) ?? selectedMatch(block)?.row
     startReveal(block, row)
+    if (isWebKit && !selectedMatch(block)) openUnselected(block)
     // WebKit scrolls before it reveals the match, so there a known row is
     // measured and centered afterwards.
-    if (!isWebKit || !row) {
+    else if (!isWebKit || !row) {
       if (target === block.el) openBlock(block)
       else openRow(row!)
     }
