@@ -129,6 +129,68 @@ the element kept it at 166 MB.
 Use `insert` and `remove` for messages added or removed above the end, as in
 [Update rows](/docs/react#update-rows).
 
+### Split very long plain text
+
+A browser lays out a text node again when it grows, which gets slow near
+100,000 characters. Split long plain text into inline blocks after every
+2,000 characters or so, always between two lines. Only the last piece changes
+as the reply grows.
+
+```tsx
+function splitText(text: string) {
+  const pieces: string[] = []
+  let from = 0
+  for (const { index } of text.matchAll(/[^\n]\n(?=[^])/g)) {
+    if (index - from < 2000) continue
+    pieces.push(text.slice(from, index + 1))
+    from = index + 2
+  }
+  pieces.push(text.slice(from))
+  return pieces
+}
+
+function MessageText({ text }: { text: string }) {
+  return splitText(text).map((piece, i) => (
+    <Fragment key={i}>
+      {i > 0 && "\n"}
+      <span className="piece">{piece}</span>
+    </Fragment>
+  ))
+}
+
+function toNode(text: string) {
+  const node = document.createDocumentFragment()
+  splitText(text).forEach((piece, i) => {
+    if (i > 0) node.append("\n")
+    const el = document.createElement("span")
+    el.className = "piece"
+    el.append(piece)
+    node.append(el)
+  })
+  return node
+}
+```
+
+Draw `MessageText` in your row and pass `getText: (i) => toNode(messages[i].text)`.
+
+```css
+.message-text {
+  white-space: pre-wrap;
+}
+
+.piece {
+  display: inline-block;
+  width: 100%;
+  unicode-bidi: inherit;
+}
+```
+
+Keep the line break between the pieces, and don’t use a `<div>` or
+`display: block`. Firefox then stops matching a phrase that runs from one
+piece into the next. In Chromium 160 and Firefox 162, Find, copying and
+wrapping work as they do on unsplit text. Safari hasn’t been tested. Text
+without line breaks stays in one piece, so it doesn’t get faster.
+
 ## Keep rows clickable
 
 People can select the layer’s text and follow its links. The row underneath

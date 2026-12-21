@@ -53,19 +53,55 @@ export function Names({ rows }: { rows: string[] }) {
 
 ## Label rows and cells
 
-If your virtualizer renders list items or grid cells, pass `ariaHidden: true`
-to the hook. The browser can still find the layer’s text. Give each list item
-or cell an `aria-label` so a screen reader gets each value once.
+If your virtualizer draws list items or grid cells, pass `ariaHidden: true`
+to the hook. Give each item or cell an `aria-label` with its text. Keep
+the virtualizer’s attributes and positioning styles. The layer draws the
+values and lets the browser find them. Keep controls inside their rows
+and give each button a name that identifies its row, such as
+`aria-label="Edit Name 3"`.
 
-Add the label as alternative text too, for screen readers that read what’s
-inside a cell and skip its label. The browser’s Find doesn’t count it.
+If you copied the old `::before` rule, replace it with this CSS.
+NVDA in Chrome reads the label as inline generated text. Firefox can find
+that text twice, so give it the label as alternative text instead.
+Keep the generated text inline. With absolute positioning, NVDA said
+“blank” between grid cells in Chrome.
 
 ```css
-[role="listitem"][aria-label]::before,
-[role="gridcell"][aria-label]::before {
-  content: "" / attr(aria-label);
+:is([role="gridcell"], [role="listitem"])[aria-label] {
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+:is([role="gridcell"], [role="listitem"])[aria-label]::before {
+  content: attr(aria-label);
+  opacity: 0;
+  pointer-events: none;
+  user-select: none;
+}
+
+@supports (-moz-appearance: none) {
+  :is([role="gridcell"], [role="listitem"])[aria-label]::before {
+    content: "" / attr(aria-label);
+  }
 }
 ```
+
+Scope the rule to your virtualized list or grid. The invisible label takes up
+space in Chrome. Position row buttons separately so a long name can’t
+push them out of view. Render menus in a portal outside the row so
+`overflow: hidden` doesn’t clip them.
+
+If the virtualizer doesn’t supply list attributes, put `role="list"`
+on the container. Give each row `role="listitem"`, a one-based
+`aria-posinset` and the total `aria-setsize`.
+
+In the [react-window example](/docs/react-window), NVDA 2026.3 in browse
+mode on Windows read names 0–12 once each in Chrome 159 and Firefox 162.
+With a button in row 3, it read “Name 3”, “button Edit Name 3”, then
+“Name 4”. It counted the 15 mounted items and skipped item positions.
+NVDA’s own Find missed an undrawn name. Browser Ctrl+F scrolled to it,
+but after Escape NVDA resumed on an earlier row.
+[VoiceOver can repeat positions](/docs/browser-support#screen-readers-and-find).
 
 For a grid, give the outer element an accessible name and `aria-rowcount`. Use a one-based
 `aria-rowindex` on each visible row. Keep the virtualizer’s styles.
@@ -83,7 +119,10 @@ For a grid, give the outer element an accessible name and `aria-rowcount`. Use a
 ```
 
 Return those two values from `getText` in the same order and give the layer
-the same `columns` as the grid.
+the same `columns` as the grid. In a three-column grid, NVDA read all 30
+visible cells with row and column positions in Chrome and Firefox.
+[VoiceOver repeated the sampled values](/docs/browser-support#screen-readers-and-find)
+in Safari and Chrome on Mac.
 
 ## Update rows
 
