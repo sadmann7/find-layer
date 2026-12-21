@@ -60,9 +60,9 @@ Keep drawing row backgrounds, borders, and controls in your virtualizer.
 Let the layer draw the text. If you also render it in the rows, the browser
 can count each visible match twice.
 
-The layer’s text sits outside your rows, so a list or grid with empty rows
-sounds empty to a screen reader. Label each visible row or cell and set
-`ariaHidden: true` on the layer. See [Label rows and cells](/docs/react#label-rows-and-cells).
+For a plain list, leave the layer exposed to screen readers. If you copied
+the labeled list example, remove `ariaHidden: true`, the item labels and
+their `::before` rule. [Grids need separate handling](/docs/react#label-rows-and-cells).
 
 ## Keep the layer in sync
 
