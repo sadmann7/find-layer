@@ -218,7 +218,8 @@ for (const [name, type] of engines) {
             getRowSize: () => 20,
           })
           const group = t.rangeOn("row400end").startContainer.parentElement!
-          const adjust = () => getComputedStyle(group).getPropertyValue("text-size-adjust")
+          const adjust = () =>
+            getComputedStyle(group).getPropertyValue("text-size-adjust")
           const hidden = adjust()
           group.parentElement!.removeAttribute("hidden")
           const parentShown = adjust()
