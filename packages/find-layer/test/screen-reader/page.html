@@ -32,7 +32,8 @@
         margin: 0;
         width: 400px;
       }
-      .is-labeled [role] [aria-label]::before {
+      .is-labeled [role="gridcell"][aria-label]::before,
+      .is-labeled [role="listitem"][aria-label]::before {
         content: "" / attr(aria-label);
       }
       .is-hidden {

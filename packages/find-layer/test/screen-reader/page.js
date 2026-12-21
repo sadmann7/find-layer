@@ -1,7 +1,7 @@
 // One list per pattern the docs recommend, with and without the layer:
 // ?pattern=grid|list|chat &layer=0|1 &live=1 for a status beside a chat.
-import { createTextLayer } from "/site/lib/find-layer.js"
-import { wrapText } from "/site/lib/find-layer-wrap.js"
+import { createTextLayer } from "../../site/lib/find-layer.js"
+import { wrapText } from "../../site/lib/find-layer-wrap.js"
 
 const params = new URLSearchParams(location.search)
 const pattern = params.get("pattern") ?? "grid"
@@ -172,10 +172,8 @@ window.check = {
       await new Promise((done) => setTimeout(done, every))
       texts.set(i, words.slice(0, k).join(" "))
       const own = drawn.get(i)?.querySelector("p")
-      if (own)
-        own.firstChild
-          ? (own.firstChild.data = bodyOf(i))
-          : (own.textContent = bodyOf(i))
+      if (own?.firstChild) own.firstChild.data = bodyOf(i)
+      else if (own) own.textContent = bodyOf(i)
       layer?.update(i)
     }
     if (status) status.textContent = "Reply finished"
