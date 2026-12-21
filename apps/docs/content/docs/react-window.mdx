@@ -25,8 +25,7 @@ Call `adapter.refresh(newCount)` after appending or dropping rows and
 ## Use the React hook
 
 Give `List` and the hook the same ref, count, and height. Keep each row’s
-positioning styles and let the layer draw the text. The rows carry the text as
-labels for screen readers. Add the [CSS for labels](/docs/react#label-rows-and-cells) too.
+positioning styles and let the layer draw the text.
 
 ```tsx
 import { useRef } from "react"
@@ -37,13 +36,8 @@ import {
 } from "react-window"
 import { useReactWindowTextLayer } from "find-layer/react"
 
-function Row({
-  ariaAttributes,
-  index,
-  rows,
-  style,
-}: RowComponentProps<{ rows: string[] }>) {
-  return <div {...ariaAttributes} aria-label={rows[index]} style={style} />
+function Row({ ariaAttributes, style }: RowComponentProps) {
+  return <div {...ariaAttributes} style={style} />
 }
 
 export function Names({ rows }: { rows: string[] }) {
@@ -53,14 +47,13 @@ export function Names({ rows }: { rows: string[] }) {
     count: rows.length,
     rowHeight: 32,
     getText: (i) => rows[i],
-    ariaHidden: true,
   })
 
   return (
     <List
       listRef={listRef}
       rowComponent={Row}
-      rowProps={{ rows }}
+      rowProps={{}}
       rowCount={rows.length}
       rowHeight={32}
       style={{ height: 360, overflowAnchor: "none" }}
