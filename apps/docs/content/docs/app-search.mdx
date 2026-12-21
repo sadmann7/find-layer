@@ -82,10 +82,19 @@ in milliseconds to group rapid edits. The source also has `insert(index, n)`,
 
 ## Continue in the browser
 
-With a layer, the app selects and focuses the current match when you press
-**Cmd+F** or **Ctrl+F**. Search for the same text to continue from there.
+With a layer, press **Cmd+F** or **Ctrl+F** to select and focus the current
+match. Search for the same text in the browser to continue from there.
 See [Safari’s count limit](/docs/browser-support#safari-on-mac).
+
+On a page with several lists, only the last app search to land on a match
+hands it to the browser. Clearing that search leaves the others inactive
+until you step through one again.
+
+If an editor handles the shortcut, call `event.preventDefault()` in its
+`keydown` handler to keep focus there. Stopping propagation also skips
+the handoff, but the browser can still open Find.
 
 `onFindHint(document, callback)` from `find-layer/search` reports a shortcut
 or a reveal. It returns a cleanup function. A menu command can open Find
-without a key event. The hint never includes the browser’s query.
+without a key event. The hint can fire before an editor cancels the
+shortcut. It never includes the browser’s query.

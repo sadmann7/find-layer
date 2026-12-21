@@ -50,6 +50,31 @@ for (const [name, type] of engines) {
     await page.goto(`${base}bench/tmp/worker-test/index.html`)
     await page.waitForFunction(() => window.ready)
 
+    await t.test(
+      "destroy releases handlers before the worker stops",
+      async () => {
+        const released = await page.evaluate(() => {
+          const terminate = Worker.prototype.terminate
+          let detached = false
+          Worker.prototype.terminate = function () {
+            detached = !this.onmessage && !this.onerror && !this.onmessageerror
+            terminate.call(this)
+          }
+          try {
+            const source = window.workerLib.createLocalSource({
+              count: 1,
+              getText: () => "log",
+            })
+            source.destroy!()
+            return detached
+          } finally {
+            Worker.prototype.terminate = terminate
+          }
+        })
+        assert.equal(released, true)
+      },
+    )
+
     await t.test("two rapid Next clicks advance exactly twice", async () => {
       const site = await browser.newPage()
       try {

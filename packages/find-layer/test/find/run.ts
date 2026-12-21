@@ -40,6 +40,7 @@ const isChrome = browserName === "chromium"
 
 const { Q, scripts: SCRIPTS } = scenarios(N)
 
+type TestPage = Window["__test"]
 type HighlightKind =
   | "chrome-find"
   | "chrome-deep"
@@ -61,18 +62,18 @@ function isHighlightPixel(
 
 function highlightRow(
   png: PNG,
-  scrollTop: number,
-  rowHeight: number,
+  boxes: ReturnType<TestPage["rowsInView"]>,
   kind: HighlightKind,
 ) {
   const counts = new Map<number, number>()
   for (let y = 0; y < png.height; y++) {
+    const row = boxes.find((box) => y >= box.top && y < box.bottom)?.row
+    if (row === undefined) continue
     for (let xx = 0; xx < png.width; xx++) {
       const i = (y * png.width + xx) * 4
       if (
         isHighlightPixel(png.data[i], png.data[i + 1], png.data[i + 2], kind)
       ) {
-        const row = Math.floor((y + scrollTop) / rowHeight)
         counts.set(row, (counts.get(row) || 0) + 1)
       }
     }
@@ -100,14 +101,13 @@ async function pixelMatch(kind: HighlightKind) {
       y: r.top + s.clientTop,
       w: s.clientWidth,
       h: s.clientHeight,
-      scrollTop: s.scrollTop,
-      row: window.__test.ROW,
+      boxes: window.__test.rowsInView(),
     }
   })
   const buf = await page.screenshot({
     clip: { x: info.x, y: info.y, width: info.w, height: info.h },
   })
-  return highlightRow(PNG.sync.read(buf), info.scrollTop, info.row, kind)
+  return highlightRow(PNG.sync.read(buf), info.boxes, kind)
 }
 
 async function waitIdle(ms = 8000) {
@@ -119,7 +119,6 @@ async function waitIdle(ms = 8000) {
   }
 }
 
-type TestPage = Window["__test"]
 type PageState = ReturnType<TestPage["state"]>
 interface Result {
   steps: {

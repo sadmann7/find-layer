@@ -48,7 +48,7 @@ export interface SearchSource {
   destroy?(): void
 }
 
-/** A source that keeps every row's text and can be told about edits. */
+/** Update this copy of the rows' text in the same task that changes the data. */
 export interface LocalSource extends SearchSource {
   update(index: number): void
   insert(index: number, count?: number): void
@@ -95,10 +95,19 @@ export function createLocalSource(options: LocalSourceOptions): LocalSource {
     send = (msg) => receive(msg)
   }
 
-  function failWorker(reason: string) {
+  function stopWorker() {
     if (!worker) return
+    // Firefox can retain workers terminated during startup.
+    worker.onmessage = null
+    worker.onerror = null
+    worker.onmessageerror = null
     worker.terminate()
     worker = undefined
+  }
+
+  function failWorker(reason: string) {
+    if (!worker) return
+    stopWorker()
     useMainThread()
     const error = new Error(
       `find-layer: the search worker failed (${reason}); searching on the main thread from now on`,
@@ -145,12 +154,14 @@ export function createLocalSource(options: LocalSourceOptions): LocalSource {
   }
 
   // Reading a million rows takes the main thread a second or two, so they
-  // go over in slices, one task each. Requests wait for the load; an edit
-  // during the load restarts it from the current data instead.
+  // go over in slices, one task each. Edits only need to reach the prefix
+  // already sent. The next slice reads the rest from the updated data.
   const SLICE = 25000
+  let loaded = 0
   let loading = false
   let restart = false
   let ready: Promise<void> = Promise.resolve()
+  let failure: { error: unknown } | undefined
   const yieldTask = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
   function load() {
     if (loading) {
@@ -158,36 +169,52 @@ export function createLocalSource(options: LocalSourceOptions): LocalSource {
       return
     }
     loading = true
+    failure = undefined
     ready = (async () => {
       do {
         restart = false
-        send({ type: "load", lines: lines(0, Math.min(count, SLICE)) })
-        for (let from = SLICE; from < count && !restart; from += SLICE) {
+        loaded = Math.min(count, SLICE)
+        send({ type: "load", lines: lines(0, loaded) })
+        while (loaded < count && !restart) {
           await yieldTask()
           if (destroyed) return
-          if (restart) break
+          if (restart || loaded >= count) break
+          const n = Math.min(SLICE, count - loaded)
           send({
             type: "splice",
-            start: from,
+            start: loaded,
             removed: 0,
-            lines: lines(from, Math.min(SLICE, count - from)),
+            lines: lines(loaded, n),
           })
+          loaded += n
         }
       } while (restart)
       loading = false
-    })()
+    })().catch((error: unknown) => {
+      loading = false
+      if (destroyed) return
+      if (restart) return load()
+      failure = { error }
+      for (const [id, entry] of waiting) {
+        send({ type: "cancel", id })
+        entry.reject(error)
+      }
+    })
   }
   load()
-  async function settled() {
+  async function whenReady(run: () => void) {
     let current: Promise<void>
     do {
       current = ready
       await current
     } while (current !== ready)
+    run()
   }
-  const edit = (msg: EngineMessage) => {
-    if (loading) restart = true
-    else send(msg)
+  function edit(start: number, remove: number, add: number) {
+    if (restart || (loading && start >= loaded)) return
+    const removed = loading ? Math.min(remove, loaded - start) : remove
+    send({ type: "splice", start, removed, lines: lines(start, add) })
+    loaded += add - removed
   }
 
   function request<T>(
@@ -197,6 +224,7 @@ export function createLocalSource(options: LocalSourceOptions): LocalSource {
   ): Promise<T> {
     if (destroyed)
       return Promise.reject(new DOMException("Destroyed", "AbortError"))
+    if (failure && !signal.aborted) return Promise.reject(failure.error)
     const id = nextId++
     return new Promise<T>((resolve, reject) => {
       const finish = () => {
@@ -210,20 +238,32 @@ export function createLocalSource(options: LocalSourceOptions): LocalSource {
       }
       if (signal.aborted) return abort()
       signal.addEventListener("abort", abort)
+      let dataset: Promise<void>
+      function dispatch() {
+        void whenReady(() => {
+          if (!waiting.has(id)) return
+          dataset = ready
+          send({ ...msg, id })
+        })
+      }
       waiting.set(id, {
-        onReply: (reply) =>
+        onReply: (reply) => {
+          // A count can finish while a replacement dataset is only partly loaded.
+          if (dataset !== ready) {
+            if (reply.type !== "progress") dispatch()
+            return
+          }
           onReply(reply, (value) => {
             finish()
             resolve(value)
-          }),
+          })
+        },
         reject: (error) => {
           finish()
           reject(error)
         },
       })
-      void settled().then(() => {
-        if (waiting.has(id)) send({ ...msg, id })
-      })
+      dispatch()
     })
   }
 
@@ -270,12 +310,12 @@ export function createLocalSource(options: LocalSourceOptions): LocalSource {
     },
     update(index) {
       if (destroyed || index < 0 || index >= count) return
-      edit({ type: "splice", start: index, removed: 1, lines: lines(index, 1) })
+      edit(index, 1, 1)
     },
     insert(index, n = 1) {
       if (destroyed) return
       count += n
-      edit({ type: "splice", start: index, removed: 0, lines: lines(index, n) })
+      edit(index, 0, n)
     },
     remove(index, n = 1) {
       if (destroyed) return
@@ -283,7 +323,7 @@ export function createLocalSource(options: LocalSourceOptions): LocalSource {
       n = Math.min(n, count - index)
       if (n <= 0) return
       count -= n
-      edit({ type: "splice", start: index, removed: n, lines: [] })
+      edit(index, n, 0)
     },
     reset(next) {
       if (destroyed) return
@@ -298,8 +338,7 @@ export function createLocalSource(options: LocalSourceOptions): LocalSource {
         if (!worker) send({ type: "cancel", id })
         entry.reject(error)
       }
-      worker?.terminate()
-      worker = undefined
+      stopWorker()
       if (blobUrl) URL.revokeObjectURL(blobUrl)
     },
   }
@@ -354,6 +393,14 @@ function precedes(a: SearchMatch, b: SearchMatch) {
   return a.cell < b.cell || (a.cell === b.cell && a.start < b.start)
 }
 
+const activeSearch = new WeakMap<Document, symbol>()
+
+function isFindShortcut(e: KeyboardEvent) {
+  return (
+    (e.metaKey || e.ctrlKey) && !e.altKey && (e.key === "f" || e.key === "F")
+  )
+}
+
 /**
  * App search over all of the app's rows, for data the browser's find can't
  * reach. Its count and steps are its own; landing on a match selects it in
@@ -378,16 +425,26 @@ export function createAppSearch(options: AppSearchOptions): AppSearch {
     stale: false,
   }
   const emit = () => onChange?.({ ...state })
-  // When the find bar is about to open on an app match, the match is
-  // selected and focused so the bar starts from it.
-  const stopHint = layer
-    ? onFindHint(layer.element.ownerDocument, (reason) => {
-        const m = state.match
-        if (reason !== "shortcut" || !m) return
-        layer.select(m.row, m.cell, m.start, m.end)
-        layer.focusRow(m.row)
-      })
-    : undefined
+  const doc = layer?.element.ownerDocument
+  const target = doc?.defaultView ?? doc
+  const id = Symbol()
+  function handoff(event: Event) {
+    const m = state.match
+    if (
+      !doc ||
+      !layer ||
+      !m ||
+      event.defaultPrevented ||
+      !isFindShortcut(event as KeyboardEvent) ||
+      activeSearch.get(doc) !== id
+    )
+      return
+    layer.select(m.row, m.cell, m.start, m.end)
+    layer.focusRow(m.row)
+  }
+
+  // Let the editor or grid cancel the shortcut before moving focus.
+  target?.addEventListener("keydown", handoff)
 
   function cancel() {
     clearTimeout(recountTimer)
@@ -518,6 +575,7 @@ export function createAppSearch(options: AppSearchOptions): AppSearch {
         if (match && !signal.aborted) {
           await scrollToRow(match.row)
           if (signal.aborted) return
+          if (doc) activeSearch.set(doc, id)
           layer?.select(match.row, match.cell, match.start, match.end)
         }
         return match
@@ -582,7 +640,7 @@ export function createAppSearch(options: AppSearchOptions): AppSearch {
     },
     destroy() {
       cancel()
-      stopHint?.()
+      target?.removeEventListener("keydown", handoff)
       source.destroy?.()
     },
   }
@@ -598,13 +656,7 @@ export function onFindHint(
   callback: (reason: "shortcut" | "reveal") => void,
 ): () => void {
   const key = (event: Event) => {
-    const e = event as KeyboardEvent
-    if (
-      (e.metaKey || e.ctrlKey) &&
-      !e.altKey &&
-      (e.key === "f" || e.key === "F")
-    )
-      callback("shortcut")
+    if (isFindShortcut(event as KeyboardEvent)) callback("shortcut")
   }
   const reveal = () => callback("reveal")
   target.addEventListener("keydown", key, true)

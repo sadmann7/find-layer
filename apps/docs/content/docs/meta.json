@@ -3,6 +3,7 @@
   "pages": [
     "index",
     "core",
+    "chat",
     "---Adapters---",
     "tanstack-virtual",
     "virtua",

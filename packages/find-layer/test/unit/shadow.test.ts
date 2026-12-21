@@ -129,6 +129,68 @@ for (const [, engine] of engines) {
     })
 
     await t.test(
+      "only the last search hands off an unclaimed shortcut",
+      async () => {
+        const result = await page.evaluate(async () => {
+          const { createAppSearch, createLocalSource } = (await import(
+            "/site/lib/find-layer-search.js" as string
+          )) as typeof import("find-layer/search")
+          const roots = [makeRoot(), makeRoot()]
+          const searches = roots.map((root) => {
+            const layer = mount(root)
+            return createAppSearch({
+              layer,
+              scrollToRow() {},
+              source: createLocalSource({
+                count: layer.count,
+                getText: (i) => ["row " + i, "value"],
+                mainThread: true,
+              }),
+            })
+          })
+          for (const search of searches) {
+            await search.find("value")
+            await search.next()
+          }
+          await searches[0].next()
+          const editor = document.createElement("input")
+          const press = () =>
+            editor.dispatchEvent(
+              new KeyboardEvent("keydown", {
+                key: "f",
+                ctrlKey: true,
+                composed: true,
+                bubbles: true,
+                cancelable: true,
+              }),
+            )
+          roots[0].append(editor)
+          editor.focus()
+          document.addEventListener(
+            "keydown",
+            (event) => event.preventDefault(),
+            {
+              once: true,
+            },
+          )
+          press()
+          const canceled = roots[0].activeElement === editor
+          press()
+          const active = roots.findIndex((root) =>
+            root.activeElement?.classList.contains("fl-group"),
+          )
+          searches[0].destroy()
+          editor.focus()
+          press()
+          const released = roots[0].activeElement === editor
+          searches[1].destroy()
+          return { canceled, active, released }
+        })
+        assert.deepEqual(result, { canceled: true, active: 0, released: true })
+      },
+    )
+
+    await t.test(
       "keeps the selection and handles shortcuts and local reveals",
       async () => {
         const result = await page.evaluate(async () => {

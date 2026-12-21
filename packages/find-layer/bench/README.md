@@ -47,3 +47,25 @@ whole milliseconds here, so treat small differences at 10,000 rows as noise.
 `contentMiB` estimates the largest renderer or content process using the
 command-line filter in `memory.ts`. The native count can still be changing at
 the second memory sample.
+
+# Wrapped text
+
+`bench/chat.ts` times a plain chat with `wrapText` against the build in
+`lib-base`, where every message is its own one-row block. `bench/chat-find.ts`
+searches the React chat with the real find bar and fails when the highlight's
+pixels aren't on the app's word.
+
+```sh
+xvfb-run -a -s "-screen 0 1400x1000x24" node bench/chat.ts chromium results/chat.jsonl 4 "main=variant=main&n=10000" "wrap=variant=wrap&n=10000"
+xvfb-run -a -s "-screen 0 1400x1000x24" node bench/chat-find.ts chromium results/chat steps tall known stream
+```
+
+## Wide grids
+
+After building the package, run `node bench/wide.ts` from the package directory.
+It compares 3 and 200 searchable columns over 10,000 rows in headless Chromium
+and Firefox. Each case jumps down the grid in 40 frames,
+scrolling sideways when the columns overflow. It checks that the last cell's
+text is in view. Each JSON line includes the bundle hash, frame intervals and
+node counts before and after scrolling. Chromium can finish splitting rows
+during the run. Compare builds on the same machine and browser version.

@@ -21,6 +21,7 @@ export interface TanstackVirtualizer {
     index: number,
     options?: { align?: "start" | "center" | "end" | "auto" },
   ): void
+  resizeItem?(index: number, size: number): void
 }
 
 export interface TanstackTextLayerOptions extends Omit<
@@ -55,8 +56,21 @@ export function createTanstackTextLayer(
       "find-layer: the virtualizer has no scroll element yet; create the layer after mount",
     )
   const margin = () => virtualizer.options.scrollMargin ?? 0
-  const items = () => virtualizer.measurementsCache
+  let isStale = false
+  function items() {
+    // resizeItem() leaves the cache as it was until the next read through the virtualizer.
+    if (isStale) virtualizer.getTotalSize()
+    isStale = false
+    return virtualizer.measurementsCache
+  }
   const fixed = options.rowHeight !== undefined
+  // Before 3.7, resizeItem() took the item instead of its index.
+  const takesIndex =
+    !!virtualizer.resizeItem && !("measureElementCache" in virtualizer)
+  function setRowSize(index: number, size: number) {
+    virtualizer.resizeItem!(index, size)
+    isStale = true
+  }
 
   const layer = createTextLayer({
     ...options,
@@ -64,6 +78,9 @@ export function createTanstackTextLayer(
     count: virtualizer.options.count,
     getRowStart: fixed ? undefined : (i) => (items()[i]?.start ?? 0) - margin(),
     getRowSize: fixed ? undefined : (i) => items()[i]?.size ?? 0,
+    setRowSize: fixed
+      ? undefined
+      : (options.setRowSize ?? (takesIndex ? setRowSize : undefined)),
     scrollToRow:
       options.scrollToRow ??
       ((i) => virtualizer.scrollToIndex(i, { align: "center" })),

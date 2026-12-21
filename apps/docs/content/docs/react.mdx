@@ -89,3 +89,15 @@ the offsets even when the layer already has the new count.
 
 Use `layer?.setColumns(columns)` for a new column layout. Remount the list
 to change the other options.
+
+## Read current rows in a reveal handler
+
+The hook keeps the `onReveal` callback it received when it created the layer.
+If the callback reads `rows` from that render, it won’t see rows you append
+later. Keep the latest rows in a ref and read `rowsRef.current` inside
+the callback. Update the ref after each commit with `useLayoutEffect`
+in the browser. For server rendering, use `useEffect` on the server.
+
+Check that [the browser reported a row](/docs/core#handle-a-match) before
+looking it up. When `row` is undefined, `groupStart` tells you where the
+block begins. The match can be anywhere in that block.

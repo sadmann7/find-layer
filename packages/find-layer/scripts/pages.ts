@@ -17,6 +17,7 @@ export async function buildPages(worker: string) {
       entryPoints: {
         ...entries,
         "find-layer": "src/core/index.ts",
+        "find-layer-wrap": "src/wrap/index.ts",
         "find-layer-search": "src/search/index.ts",
         "find-layer-mouse-selection": "src/mouse-selection/index.ts",
       },
