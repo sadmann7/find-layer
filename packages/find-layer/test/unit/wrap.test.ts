@@ -487,7 +487,8 @@ for (const [name, type] of engines) {
               from.map((x) => `<span class="piece">${x}</span>`).join("\n"),
             )
           const style = document.createElement("style")
-          style.textContent = ".piece{display:inline-block;width:100%}"
+          style.textContent =
+            ".pre{unicode-bidi:plaintext}.piece{display:inline-block;width:100%;unicode-bidi:inherit}"
           document.head.append(style)
           w.scroller.style.width = "300px"
           const list = w.makeList([lines.join("\n"), pieces(lines)], {
