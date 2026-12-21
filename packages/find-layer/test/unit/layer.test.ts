@@ -112,6 +112,29 @@ for (const [name, type] of engines) {
     })
 
     await context.test(
+      "fixed-height groups stay in flow when the host unmounts before cleanup",
+      async () => {
+        await open(page, "", { groupSize: 1 })
+        const result = await page.evaluate(() => {
+          const { layer, scroller } = t
+          const last = layer.element.lastElementChild!
+          const position = getComputedStyle(last).position
+          const top =
+            last.getBoundingClientRect().top -
+            layer.element.getBoundingClientRect().top
+          scroller.remove()
+          layer.destroy()
+          return { position, top, removed: !layer.element.parentNode }
+        })
+        assert.deepEqual(result, {
+          position: "relative",
+          top: 1999 * 20,
+          removed: true,
+        })
+      },
+    )
+
+    await context.test(
       "WebKit takes only discarded groups out of absolute positioning",
       { skip: name !== "webkit" },
       async () => {
@@ -122,6 +145,7 @@ for (const [name, type] of engines) {
             ...t.options,
             count: 6000,
             groupSize: 2,
+            rowHeight: 20.5,
             getText: String,
           })
           const last = layer.select(3999, 0, 0, 4)!
@@ -2150,7 +2174,7 @@ for (const [name, type] of engines) {
         assert.equal(out.top, 1706 * 20)
         assert.equal(out.text, "ID-1800")
         assert.equal(out.same, true)
-        if (name !== "webkit") assert.equal(out.writes, 0)
+        assert.equal(out.writes, 0)
       },
     )
 
