@@ -22,6 +22,10 @@
     margin: 0;
     white-space: pre-wrap;
   }
+  .piece {
+    display: inline-block;
+    width: 100%;
+  }
   ::search-text:current {
     background: magenta;
   }
@@ -35,6 +39,7 @@
   const params = new URLSearchParams(location.search)
   const count = Number(params.get("count"))
   const rich = params.has("markdown")
+  const split = params.has("pieces")
   const view = document.querySelector("#view")
   const track = document.querySelector("#track")
   const block =
@@ -49,12 +54,41 @@
   walker.nextNode().replaceData(0, 10, "pastmarker")
   const reply = document.createElement("div")
   const prefix = source.indexOf(block)
-  reply.append(document.createTextNode(source.slice(0, prefix)))
+  if (split) render(prefix)
+  else reply.append(document.createTextNode(source.slice(0, prefix)))
   let complete = 0
   const tail = document.createElement("div")
   if (rich) reply.append(tail)
 
+  function splitText(text) {
+    const pieces = []
+    let from = 0
+    for (const { index } of text.matchAll(/[^\n]\n(?=[^])/g)) {
+      if (index - from < 2000) continue
+      pieces.push(text.slice(from, index + 1))
+      from = index + 2
+    }
+    pieces.push(text.slice(from))
+    return pieces
+  }
+
   function render(length) {
+    if (split) {
+      const pieces = splitText(source.slice(0, length))
+      const from = Math.max(0, reply.childElementCount - 1)
+      for (let i = from; i < pieces.length; i++) {
+        let piece = reply.children[i]
+        if (!piece) {
+          piece = document.createElement("span")
+          piece.className = "piece"
+          if (i) reply.append("\n")
+          reply.append(piece)
+        }
+        if (piece.firstChild) piece.firstChild.nodeValue = pieces[i]
+        else piece.textContent = pieces[i]
+      }
+      return
+    }
     if (!rich) {
       const text = reply.firstChild
       text.appendData(source.slice(text.length, length))
@@ -71,7 +105,7 @@
     return i === last ? reply : i === last - 1 ? older : history
   }
   function getText(i) {
-    return rich ? content(i) : content(i).textContent
+    return rich || (split && i === last) ? content(i) : content(i).textContent
   }
   function draw(i, top) {
     const row = document.createElement("div")
