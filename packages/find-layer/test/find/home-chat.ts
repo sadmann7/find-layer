@@ -26,7 +26,7 @@ page.on("console", (message) => {
   if (message.text().includes("find-layer:")) errors.push(message.text())
 })
 await page.goto(url)
-await page.locator("[data-index]").first().waitFor()
+await page.getByRole("feed").getByRole("article").first().waitFor()
 await sleep(1000)
 
 const isFirefox = name === "firefox"
