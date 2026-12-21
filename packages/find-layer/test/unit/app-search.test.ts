@@ -162,7 +162,7 @@ test("retrying a failed reload restores the current match", async () => {
     source.reset(2)
     search.invalidate()
     await new Promise((resolve) => setTimeout(resolve, 0))
-    assert.equal(search.state.count, offline ? 0 : 2)
+    assert.equal(search.state.stale, offline)
   }
   assert.deepEqual(search.state.match, match)
   assert.equal(search.state.index, 1)
@@ -359,5 +359,112 @@ test("a recount also waits for steps queued during the first scroll", async () =
   finish.resolve()
   assert.equal((await first)?.row, 1)
   assert.equal((await second)?.row, 3)
+  search.destroy()
+})
+
+const HITS = 100
+const ROWS_PER_HIT = 100
+
+// A log with a hit in the last row of every hundred.
+function liveLog() {
+  const source = createLocalSource({
+    count: HITS * ROWS_PER_HIT,
+    mainThread: true,
+    getText: (i) => ((i + 1) % ROWS_PER_HIT ? "row" : "hit"),
+  })
+  let count = HITS * ROWS_PER_HIT
+  return {
+    source,
+    append() {
+      source.insert(count, ROWS_PER_HIT)
+      count += ROWS_PER_HIT
+    },
+  }
+}
+
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
+test("next after the last match goes to a match that arrived since the count", async () => {
+  const { source, append } = liveLog()
+  const search = createAppSearch({ source, scrollToRow() {} })
+  await search.find("hit")
+  await search.goTo(HITS - 1)
+  append()
+  search.invalidate()
+  assert.equal((await search.next())?.row, 10_099)
+  assert.equal(search.state.count, HITS + 1)
+  assert.equal((await search.next())?.row, 99)
+  append()
+  search.invalidate()
+  assert.equal((await search.prev())?.row, 10_199)
+  search.destroy()
+})
+
+test("the count keeps up while rows arrive faster than the recount delay", async () => {
+  const { source, append } = liveLog()
+  const steps: number[] = []
+  const search = createAppSearch({
+    source,
+    scrollToRow() {},
+    recountDelay: 40,
+    onChange(state) {
+      if (steps.length) steps.push(state.index)
+    },
+  })
+  await search.find("hit")
+  const last = await search.goTo(HITS - 1)
+  steps.push(HITS - 1)
+  for (let i = 0; i < 20; i++) {
+    append()
+    search.invalidate()
+    await wait(10)
+  }
+  assert.ok(search.state.count > HITS, `${search.state.count}`)
+  assert.deepEqual(search.state.match, last)
+  assert.deepEqual(new Set(steps), new Set([HITS - 1]))
+  await wait(100)
+  assert.equal(search.state.count, HITS + 20)
+  assert.equal(search.state.stale, false)
+  search.destroy()
+})
+
+test("edits don't cancel a count slower than the recount delay", async () => {
+  const { source, append } = liveLog()
+  let canceled = 0
+  const count = source.count
+  source.count = async (query, options, onProgress, signal) => {
+    signal.addEventListener("abort", () => canceled++)
+    await wait(30)
+    return count(query, options, onProgress, signal)
+  }
+  const search = createAppSearch({ source, scrollToRow() {}, recountDelay: 0 })
+  const found = search.find("hit")
+  for (let i = 0; i < 20; i++) {
+    append()
+    search.invalidate()
+    await wait(10)
+  }
+  await found
+  assert.ok(search.state.count > HITS, `${search.state.count}`)
+  assert.equal(canceled, 0)
+  await wait(100)
+  assert.equal(search.state.count, HITS + 20)
+  search.destroy()
+})
+
+test("next finds the first match to arrive after an empty count", async () => {
+  const rows = ["a"]
+  const source = createLocalSource({
+    count: 1,
+    mainThread: true,
+    getText: (i) => rows[i],
+  })
+  const search = createAppSearch({ source, scrollToRow() {} })
+  await search.find("hit")
+  assert.equal(await search.next(), undefined)
+  rows.push("hit")
+  source.insert(1)
+  search.invalidate()
+  assert.equal((await search.next())?.row, 1)
   search.destroy()
 })
