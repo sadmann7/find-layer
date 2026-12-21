@@ -84,9 +84,16 @@ function Row({ ariaAttributes, style }: RowComponentProps) {
 }
 
 function VariableLists() {
-  const [rows, setRows] = useState<
-    { name: string; start: number; size: number }[]
-  >([])
+  const [rows, setRows] = useState(() =>
+    Array.from(
+      { length: location.search === "?shrink" ? 1000 : 0 },
+      (_, i) => ({
+        name: String(i),
+        start: Math.floor(i / 2) * 64 + (i % 2) * 24,
+        size: i % 2 ? 40 : 24,
+      }),
+    ),
+  )
   const scrollRef = useRef<HTMLDivElement>(null)
   const containerRef = useRef<HTMLDivElement>(null)
   const listRef = useRef<ListImperativeAPI>(null)
@@ -103,6 +110,9 @@ function VariableLists() {
     getRowSize: rowHeight,
   })
   useReactWindowTextLayer({ listRef, count, getText, rowHeight })
+  React.useLayoutEffect(() => {
+    if (count === 3) window.dispatchEvent(new Event("resize"))
+  }, [count])
 
   return (
     <>
@@ -118,7 +128,14 @@ function VariableLists() {
       >
         Append
       </button>
-      <div ref={scrollRef} style={{ height: 100, overflow: "auto" }}>
+      <button onClick={() => setTimeout(() => setRows(rows.slice(0, 3)), 0)}>
+        Shrink
+      </button>
+      <div
+        className="results"
+        ref={scrollRef}
+        style={{ maxHeight: 200, overflow: "auto" }}
+      >
         <div
           ref={containerRef}
           style={{
@@ -129,6 +146,7 @@ function VariableLists() {
       </div>
       <List
         listRef={listRef}
+        className="results"
         rowComponent={Row}
         rowProps={{}}
         rowCount={count}
@@ -178,7 +196,7 @@ const host = document.getElementById("root")!
 const root =
   location.search === "?shadow" ? host.attachShadow({ mode: "open" }) : host
 const Page =
-  location.search === "?variable"
+  location.search === "?variable" || location.search === "?shrink"
     ? VariableLists
     : location.search
       ? DelayedList

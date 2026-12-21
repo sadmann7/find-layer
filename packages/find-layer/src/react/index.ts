@@ -159,7 +159,8 @@ export interface UseTextLayerOptions
 
 /** Creates a text layer on mount and keeps its count in step. */
 export function useTextLayer(options: UseTextLayerOptions): TextLayer | null {
-  return useLayer(options.count, options, (latest) => {
+  const applied = useRef(options)
+  const layer = useLayer(options.count, options, (latest) => {
     const container = options.containerRef.current
     const scrollElement =
       options.scrollRef === "window" ? window : options.scrollRef.current
@@ -169,14 +170,16 @@ export function useTextLayer(options: UseTextLayerOptions): TextLayer | null {
       scrollElement,
       create(rows) {
         const { getRowStart, getRowSize } = options
+        // A resize can still measure removed rows before the count effect runs.
+        const sizes = (i: number) =>
+          i < latest.current.count ? latest.current : applied.current
         const layer = createTextLayer({
           ...options,
           ...rows,
           getRowStart:
-            getRowStart &&
-            ((i) => (latest.current.getRowStart ?? getRowStart)(i)),
+            getRowStart && ((i) => (sizes(i).getRowStart ?? getRowStart)(i)),
           getRowSize:
-            getRowSize && ((i) => (latest.current.getRowSize ?? getRowSize)(i)),
+            getRowSize && ((i) => (sizes(i).getRowSize ?? getRowSize)(i)),
           container,
           scrollElement,
         })
@@ -184,6 +187,10 @@ export function useTextLayer(options: UseTextLayerOptions): TextLayer | null {
       },
     }
   })
+  useEffect(() => {
+    applied.current = options
+  })
+  return layer
 }
 
 export interface UseTanstackTextLayerOptions
