@@ -111,6 +111,42 @@ for (const [name, type] of engines) {
       name !== "webkit" ||
       (await page.evaluate(() => CSS.supports("display", "grid-lanes")))
 
+    await context.test("wide rows go in smaller groups", async () => {
+      await open(page)
+      const groups = await page.evaluate(() => {
+        t.layer.destroy()
+        let cells = 3
+        const options: TextLayerOptions = {
+          ...t.options,
+          count: 1000,
+          groupSize: undefined,
+          columns: undefined,
+          getText: (i) => Array.from({ length: cells }, (_, c) => `r${i}c${c}`),
+        }
+        const count = (options: TextLayerOptions) => {
+          const layer = window.lib.createTextLayer(options)
+          const { groups } = layer.stats()
+          layer.destroy()
+          return groups
+        }
+        const out: number[] = []
+        for (cells of [3, 20, 50, 200, 400]) out.push(count(options))
+        out.push(count({ ...options, groupSize: 100 }))
+        cells = 3
+        const layer = window.lib.createTextLayer(options)
+        cells = 200
+        layer.reset()
+        out.push(layer.stats().groups)
+        const word = layer.select(999, 199, 0, 8)?.toString()
+        layer.destroy()
+        return { out, word }
+      })
+      assert.deepEqual(groups, {
+        out: [10, 10, 25, 100, 100, 10, 100],
+        word: "r999c199",
+      })
+    })
+
     await context.test("one append can add many groups", async () => {
       await open(page)
       // Only Chromium rejects 150,000 arguments to splice.
