@@ -25,7 +25,7 @@ export function useFindName() {
     () => matchMedia("(pointer: coarse)").matches,
     () => false,
   )
-  return isTouch ? "Find in page" : mod === "Cmd" ? "⌘F" : "Ctrl+F"
+  return isTouch ? "Find in page" : `${mod}+F`
 }
 
 export function useReachesHiddenRows() {
@@ -35,6 +35,16 @@ export function useReachesHiddenRows() {
     () => true,
   )
 }
+
+const switchStep = (
+  <>
+    Then switch{" "}
+    <span className="whitespace-nowrap" translate="no">
+      find-layer
+    </span>{" "}
+    off and search again: no results.
+  </>
+)
 
 const ADVANCE = 0.6
 
@@ -79,7 +89,7 @@ export function TermButton({
       await navigator.clipboard.writeText(term)
       setStatus("Copied")
     } catch {
-      setStatus("Couldn’t copy. Type the word instead.")
+      setStatus("Couldn’t copy. Type it instead.")
     }
   }
 
@@ -91,7 +101,7 @@ export function TermButton({
           focusRing,
           className,
         )}
-        aria-label={`Copy the search word ${term}`}
+        aria-label={`Copy ${term}`}
         onClick={onCopy}
       >
         <canvas
@@ -123,13 +133,20 @@ export function Key({ children }: { children: React.ReactNode }) {
   )
 }
 
-export function FindSteps({ className }: { className?: string }) {
+export function FindSteps({
+  hasSwitch,
+  className,
+}: {
+  hasSwitch: boolean
+  className?: string
+}) {
   const mod = useModKey()
   const reaches = useReachesHiddenRows()
   if (!reaches)
     return (
       <p role="status" className={className}>
-        This browser can only search the rows on screen, in either list. See{" "}
+        This browser can only search the rows on screen, with or without
+        find-layer. See{" "}
         <Link
           href="/docs/browser-support"
           className={cn("rounded-sm underline underline-offset-4", focusRing)}
@@ -142,10 +159,16 @@ export function FindSteps({ className }: { className?: string }) {
   return (
     <div className={className}>
       <p className="pointer-coarse:hidden">
-        Press <Key>{mod === "Cmd" ? "⌘ F" : "Ctrl F"}</Key> and paste the word.{" "}
-        <Key>Enter</Key> goes to the next match.
+        Press <Key>{mod}+F</Key> and paste it.{" "}
+        {hasSwitch ? (
+          switchStep
+        ) : (
+          <>
+            <Key>Enter</Key> goes to the next match.
+          </>
+        )}
       </p>
-      <TouchSteps />
+      <TouchSteps hasSwitch={hasSwitch} />
     </div>
   )
 }
@@ -192,7 +215,7 @@ const touchMenus = {
   other: { menu: "your browser’s menu", item: "Find in page", icon: null },
 }
 
-function TouchSteps() {
+function TouchSteps({ hasSwitch }: { hasSwitch: boolean }) {
   const browser = React.useSyncExternalStore<TouchBrowser>(
     subscribe,
     getTouchBrowser,
@@ -201,7 +224,7 @@ function TouchSteps() {
   const { menu, item, icon: Icon } = touchMenus[browser]
   return (
     <p className="hidden pointer-coarse:block">
-      Copy the word, open{" "}
+      Copy it, open{" "}
       <strong className="font-medium text-foreground">{menu}</strong>
       {Icon && (
         <>
@@ -210,7 +233,8 @@ function TouchSteps() {
         </>
       )}
       , choose <strong className="font-medium text-foreground">{item}</strong>{" "}
-      and paste it. The arrows go to the next match.
+      and paste it.{" "}
+      {hasSwitch ? switchStep : "The arrows go to the next match."}
     </p>
   )
 }

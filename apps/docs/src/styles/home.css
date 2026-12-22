@@ -1,4 +1,4 @@
-/* Rows come from comparison-list.ts and the text groups from find-layer, so neither can carry utilities. */
+/* Rows come from comparison-list.ts, replies from Markdown and the text groups from find-layer, so none can carry utilities. */
 .track .fl-group {
   padding-inline-start: var(--pad);
 }
@@ -13,50 +13,94 @@
   border-bottom: 1px solid var(--row-line);
 }
 
-.rows > .line[data-sample],
-.rows > .message[data-sample]::before {
+/* NVDA in Chrome reads a label only as inline text, which a grid would turn into a block. */
+.rows > .line:empty {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.rows > .line:empty::before {
+  content: attr(aria-label);
+  opacity: 0;
+  pointer-events: none;
+  user-select: none;
+}
+
+/* Firefox’s Find would count the label as a second match. */
+@supports (-moz-appearance: none) {
+  .rows > .line:empty::before {
+    content: "" / attr(aria-label);
+  }
+}
+
+.rows > .line[data-sample] {
   background: color-mix(in srgb, #ffd24c 22%, var(--color-fd-background));
 }
 
-.rows > .message,
-[data-example="Chat"] .fl-group {
-  position: absolute;
-  inset-inline: var(--pad) calc(15% + var(--pad));
-  padding: 37px 12px 8px;
-  white-space: normal;
+.chat-text {
+  overflow-wrap: anywhere;
 }
 
-.rows > .message[data-reply],
-[data-example="Chat"] .fl-group[data-reply] {
-  inset-inline: calc(15% + var(--pad)) var(--pad);
+/* The layer’s copy starts at the top of the row, so its margin matches the row’s padding. */
+.fl-row.chat-text {
+  margin-block: 10px;
 }
 
-.rows > .message {
-  isolation: isolate;
+.chat-text.mine {
+  padding: 8px 14px;
 }
 
-.rows > .message::before {
-  content: attr(data-author);
-  position: absolute;
-  z-index: -1;
-  inset: 10px 0 0;
-  padding: 7px 12px;
-  border-radius: 12px 12px 12px 3px;
-  background: var(--color-fd-muted);
-  font-size: 12px;
+.fl-row.chat-text.mine {
+  box-sizing: border-box;
+  width: fit-content;
+  max-width: 85%;
+  margin-inline: auto 0;
+}
+
+.chat-text > * {
+  margin-block: 0 10px;
+}
+
+.chat-text > :last-child {
+  margin-bottom: 0;
+}
+
+.chat-text :is(ul, ol) {
+  padding-inline-start: 22px;
+}
+
+.chat-text ul {
+  list-style: disc;
+}
+
+.chat-text ol {
+  list-style: decimal;
+}
+
+.chat-text li + li {
+  margin-top: 4px;
+}
+
+.chat-text strong {
   font-weight: 600;
 }
 
-.rows > .message[data-reply]::before {
-  border-radius: 12px 12px 3px 12px;
+.chat-text code {
+  font-family: var(--font-geist-mono), monospace;
+  font-size: 13px;
 }
 
-/* WebKit gives an unsplit group the full row height as its line height. */
-[data-example="Chat"] .fl-group {
-  line-height: inherit !important;
+.chat-text :not(pre) > code {
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--color-fd-muted);
 }
 
-/* Each message has its own positioned group, so its strut must not stretch the last line. */
-[data-example="Chat"] .fl-st {
-  position: absolute;
+.chat-text pre {
+  padding: 10px 14px;
+  border: 1px solid var(--color-fd-border);
+  border-radius: 8px;
+  background: var(--color-fd-card);
+  white-space: pre-wrap;
 }

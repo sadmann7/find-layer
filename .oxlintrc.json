@@ -47,7 +47,11 @@
   },
   "overrides": [
     {
-      "files": ["packages/find-layer/site/**", "packages/find-layer/test/**"],
+      "files": [
+        "apps/docs/src/components/chat-list.tsx",
+        "packages/find-layer/site/**",
+        "packages/find-layer/test/**"
+      ],
       "rules": { "react/incompatible-library": "off" }
     },
     {

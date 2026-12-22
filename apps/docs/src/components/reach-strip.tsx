@@ -8,7 +8,7 @@ import type { ListView } from "@/components/comparison-list"
 export const STRIP_CELLS = 100
 
 interface ReachStripProps {
-  example: Example
+  example: Pick<Example, "count" | "matches">
   view: ListView | null
   isFull: boolean
   onPick: (row: number) => void
@@ -31,7 +31,11 @@ export function ReachStrip({ example, view, isFull, onPick }: ReachStripProps) {
   }, [])
 
   React.useEffect(() => {
-    drawStrip(canvas.current, { example, view, isFull, isDark })
+    // The theme's class lands after this effect, so the colors are read a frame later.
+    const frame = requestAnimationFrame(() =>
+      drawStrip(canvas.current, { example, view, isFull, isDark }),
+    )
+    return () => cancelAnimationFrame(frame)
   }, [example, view, isFull, isDark])
 
   function onClick(event: React.MouseEvent<HTMLCanvasElement>) {
@@ -58,7 +62,7 @@ export function ReachStrip({ example, view, isFull, onPick }: ReachStripProps) {
 }
 
 interface StripState {
-  example: Example
+  example: Pick<Example, "count" | "matches">
   view: ListView | null
   isFull: boolean
   isDark: boolean

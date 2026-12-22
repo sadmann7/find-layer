@@ -2,8 +2,11 @@
 
 import * as React from "react"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { chatCount, chatTerm } from "@/components/chat-data"
+import { ChatDemo } from "@/components/chat-demo"
 import { examples, type Example } from "@/components/comparison-data"
 import { mountList, type ListView } from "@/components/comparison-list"
+import { DemoPane } from "@/components/demo-pane"
 import {
   FindSteps,
   TermButton,
@@ -11,10 +14,16 @@ import {
 } from "@/components/find-steps"
 import { ReachStrip, STRIP_CELLS } from "@/components/reach-strip"
 import { focusRing } from "@/lib/focus-ring"
+import { formatNumber as format } from "@/lib/format-number"
 import { cn } from "@/lib/utils"
 
-const number = new Intl.NumberFormat("en-US")
-const format = (value: number) => number.format(value)
+const chat = {
+  name: "AI chat",
+  unit: "messages",
+  count: chatCount,
+  term: chatTerm,
+}
+const demos = [chat, ...examples]
 
 interface ComparisonProps {
   intro: React.ReactNode
@@ -22,9 +31,9 @@ interface ComparisonProps {
 }
 
 export function Comparison({ intro, install }: ComparisonProps) {
-  const [name, setName] = React.useState("Chat")
-  const example = examples.find((item) => item.name === name)!
-  const unitPerCell = example.count / STRIP_CELLS
+  const [name, setName] = React.useState(chat.name)
+  const demo = demos.find((item) => item.name === name)!
+  const example = examples.find((item) => item.name === name)
 
   return (
     <Tabs
@@ -43,9 +52,12 @@ export function Comparison({ intro, install }: ComparisonProps) {
             <h2 className="text-[17px] font-semibold tracking-tight">
               Try it: search for
             </h2>
-            <TermButton key={example.term} term={example.term} />
+            <TermButton key={demo.term} term={demo.term} />
           </div>
-          <FindSteps className="mt-3 text-sm leading-[1.7] text-pretty text-(--subtle)" />
+          <FindSteps
+            hasSwitch={!example}
+            className="mt-3 text-sm leading-[1.7] text-pretty text-(--subtle)"
+          />
         </section>
         <section
           aria-label="Install"
@@ -61,7 +73,7 @@ export function Comparison({ intro, install }: ComparisonProps) {
             activateOnFocus
             className="pointer-coarse:group-data-horizontal/tabs:h-auto"
           >
-            {examples.map(({ name }) => (
+            {demos.map(({ name }) => (
               <TabsTrigger
                 key={name}
                 value={name}
@@ -74,23 +86,17 @@ export function Comparison({ intro, install }: ComparisonProps) {
               </TabsTrigger>
             ))}
           </TabsList>
-          <Legend
-            unit={
-              unitPerCell === 1
-                ? `a ${example.unit.slice(0, -1)}`
-                : `${format(unitPerCell)} ${example.unit}`
-            }
-          />
+          <Legend unit={`${format(demo.count / STRIP_CELLS)} ${demo.unit}`} />
         </div>
         {/* WebKit restyles every message when its panel becomes the last child. */}
         <div className="contents">
           <TabsContent
-            key={example.name}
-            value={example.name}
+            key={name}
+            value={name}
             tabIndex={-1}
-            className="grid min-h-0 flex-1 md:grid-cols-2"
+            className={cn("grid min-h-0 flex-1", example && "md:grid-cols-2")}
           >
-            <Panes example={example} />
+            {example ? <Panes example={example} /> : <ChatDemo />}
           </TabsContent>
         </div>
       </div>
@@ -106,7 +112,7 @@ function Legend({ unit }: { unit: string }) {
       <Swatch className="bg-foreground">On screen</Swatch>
       {reaches && <Swatch className="bg-foreground/40">Find reaches it</Swatch>}
       <Swatch className="bg-[#ffd24c] ring-1 ring-[#8a6500] dark:ring-[#ffd24c]">
-        Has the word
+        Has the match
       </Swatch>
     </ul>
   )
@@ -141,7 +147,7 @@ function Panes({ example }: { example: Example }) {
 
   return (
     <>
-      <Pane
+      <DemoPane
         title="Without find-layer"
         reach={`Find can reach ${drawn} of ${format(example.count)} ${example.unit}`}
         result={
@@ -167,8 +173,8 @@ function Panes({ example }: { example: Example }) {
           scrollRef={scrollPlain}
           className="h-[230px] md:h-[420px] lg:h-auto lg:flex-1"
         />
-      </Pane>
-      <Pane
+      </DemoPane>
+      <DemoPane
         title="With find-layer"
         reach={
           reaches
@@ -203,50 +209,8 @@ function Panes({ example }: { example: Example }) {
           onBrowse={() => setHasRevealed(false)}
           className="h-[230px] md:h-[420px] lg:h-auto lg:flex-1"
         />
-      </Pane>
+      </DemoPane>
     </>
-  )
-}
-
-function Pane({
-  title,
-  reach,
-  result,
-  isFull = false,
-  strip,
-  className,
-  children,
-}: {
-  title: string
-  reach: string
-  result?: string
-  isFull?: boolean
-  strip: React.ReactNode
-  className?: string
-  children: React.ReactNode
-}) {
-  return (
-    <section
-      aria-label={title}
-      className={cn("flex min-h-0 min-w-0 flex-col", className)}
-    >
-      <div className="shrink-0 border-b px-5 py-3">
-        <h3 className="text-[15px] font-semibold tracking-tight">{title}</h3>
-        <p
-          className={cn(
-            "mt-0.5 truncate text-sm tabular-nums",
-            isFull ? "text-foreground" : "text-(--subtle)",
-          )}
-        >
-          <span hidden={result !== undefined}>{reach}</span>
-          <span role="status">{result}</span>
-        </p>
-      </div>
-      <div className="flex min-h-0 flex-1">
-        <div className="w-7 shrink-0 border-e p-1.5 sm:w-9 sm:p-2">{strip}</div>
-        <div className="flex min-w-0 flex-1 flex-col">{children}</div>
-      </div>
-    </section>
   )
 }
 
@@ -328,13 +292,10 @@ function DemoList({
           ref={viewport}
           className={cn(
             "viewport relative h-full overflow-y-scroll overscroll-contain outline-none [overflow-anchor:none] [scrollbar-width:thin] [--row-line:color-mix(in_srgb,var(--color-fd-border)_65%,transparent)] focus-visible:inset-ring-2 focus-visible:inset-ring-ring",
-            example.rowHeight && example.name !== "Invoices"
-              ? "font-mono text-[13px]"
-              : "font-sans text-sm",
-            example.name === "Invoices" && "tabular-nums",
-            example.rowHeight
-              ? "max-h-[round(down,100%,var(--row))] leading-(--row)"
-              : "leading-5",
+            "max-h-[round(down,100%,var(--row))] leading-(--row)",
+            example.name === "Invoices"
+              ? "font-sans text-sm tabular-nums"
+              : "font-mono text-[13px]",
           )}
           role="list"
           tabIndex={0}
@@ -345,12 +306,9 @@ function DemoList({
               onBrowse?.()
           }}
           aria-label={`${example.name} ${label}`}
-          data-example={example.name}
-          data-rows={example.rowHeight}
-          data-layer={hasLayer || undefined}
           style={
             {
-              "--row": example.rowHeight && `${example.rowHeight}px`,
+              "--row": `${example.rowHeight}px`,
             } as React.CSSProperties
           }
         >
@@ -358,9 +316,6 @@ function DemoList({
             <div className="rows" />
           </div>
         </div>
-        {!example.rowHeight && (
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 z-2 me-3 h-10 bg-linear-to-t from-background from-20% to-transparent" />
-        )}
       </div>
       <p
         className="shrink-0 border-t px-(--pad) py-2 text-[13px] text-(--subtle) tabular-nums"
