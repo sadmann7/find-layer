@@ -133,13 +133,7 @@ export function Key({ children }: { children: React.ReactNode }) {
   )
 }
 
-export function FindSteps({
-  hasSwitch,
-  className,
-}: {
-  hasSwitch: boolean
-  className?: string
-}) {
+export function FindSteps({ className }: { className?: string }) {
   const mod = useModKey()
   const reaches = useReachesHiddenRows()
   if (!reaches)
@@ -159,16 +153,9 @@ export function FindSteps({
   return (
     <div className={className}>
       <p className="pointer-coarse:hidden">
-        Press <Key>{mod}+F</Key> and paste it.{" "}
-        {hasSwitch ? (
-          switchStep
-        ) : (
-          <>
-            <Key>Enter</Key> goes to the next match.
-          </>
-        )}
+        Press <Key>{mod}+F</Key> and paste it. {switchStep}
       </p>
-      <TouchSteps hasSwitch={hasSwitch} />
+      <TouchSteps />
     </div>
   )
 }
@@ -215,7 +202,7 @@ const touchMenus = {
   other: { menu: "your browser’s menu", item: "Find in page", icon: null },
 }
 
-function TouchSteps({ hasSwitch }: { hasSwitch: boolean }) {
+function TouchSteps() {
   const browser = React.useSyncExternalStore<TouchBrowser>(
     subscribe,
     getTouchBrowser,
@@ -233,8 +220,7 @@ function TouchSteps({ hasSwitch }: { hasSwitch: boolean }) {
         </>
       )}
       , choose <strong className="font-medium text-foreground">{item}</strong>{" "}
-      and paste it.{" "}
-      {hasSwitch ? switchStep : "The arrows go to the next match."}
+      and paste it. {switchStep}
     </p>
   )
 }

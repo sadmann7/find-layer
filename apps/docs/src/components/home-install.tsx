@@ -36,7 +36,7 @@ export function HomeInstall({ className }: { className?: string }) {
       <TabsList
         variant="line"
         aria-label="Install with"
-        className="-ms-3 gap-0 pointer-coarse:-ms-3.5 pointer-coarse:group-data-horizontal/tabs:h-auto"
+        className="-ms-3 gap-0 max-[359px]:-ms-2.5 pointer-coarse:group-data-horizontal/tabs:h-auto"
       >
         {Object.keys(commands).map((name) => (
           <InstallTab key={name} value={name}>

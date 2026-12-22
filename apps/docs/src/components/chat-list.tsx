@@ -151,7 +151,7 @@ function Rows({
   return (
     <div
       ref={containerRef}
-      className="relative mx-auto w-[min(100%-40px,720px)]"
+      className="relative mx-auto w-[min(100%-2*var(--pad),720px)]"
       style={{ height }}
     >
       {items.map(({ key, index, start }) => (
