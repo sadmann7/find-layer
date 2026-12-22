@@ -12,7 +12,7 @@ import {
   TermButton,
   useReachesHiddenRows,
 } from "@/components/find-steps"
-import { ReachStrip, STRIP_CELLS } from "@/components/reach-strip"
+import { STRIP_CELLS } from "@/components/reach-strip"
 import { focusRing } from "@/lib/focus-ring"
 import { formatNumber as format } from "@/lib/format-number"
 import { cn } from "@/lib/utils"
@@ -39,7 +39,7 @@ export function Comparison({ intro, install }: ComparisonProps) {
     <Tabs
       value={name}
       onValueChange={setName}
-      className="min-h-0 flex-1 gap-0 lg:grid lg:grid-cols-[340px_minmax(0,1fr)] xl:grid-cols-[400px_minmax(0,1fr)] 2xl:grid-cols-[460px_minmax(0,1fr)]"
+      className="min-h-0 flex-1 gap-0 [--pad:20px] sm:[--pad:24px] lg:grid lg:grid-cols-[400px_minmax(0,1fr)] xl:grid-cols-[428px_minmax(0,1fr)] 2xl:grid-cols-[460px_minmax(0,1fr)]"
     >
       <div className="contents lg:flex lg:min-h-0 lg:flex-col lg:overflow-y-auto lg:p-6 lg:pt-8">
         {intro}
@@ -54,20 +54,17 @@ export function Comparison({ intro, install }: ComparisonProps) {
             </h2>
             <TermButton key={demo.term} term={demo.term} />
           </div>
-          <FindSteps
-            hasSwitch={!example}
-            className="mt-3 text-sm leading-[1.7] text-pretty text-(--subtle)"
-          />
+          <FindSteps className="mt-3 text-sm leading-[1.7] text-pretty text-(--subtle)" />
         </section>
         <section
           aria-label="Install"
-          className="order-last border-t p-5 sm:px-6 lg:mt-auto lg:border-0 lg:p-0 lg:pt-8 2xl:mt-6"
+          className="order-last border-t p-5 sm:px-6 lg:border-0 lg:p-0 lg:pt-8"
         >
           {install}
         </section>
       </div>
-      <div className="mt-5 flex min-h-0 min-w-0 flex-col border-t lg:mt-0 lg:border-s lg:border-t-0">
-        <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-5 gap-y-2 border-b px-5 py-2">
+      <div className="mt-5 @container flex min-h-0 min-w-0 flex-col border-t lg:mt-0 lg:border-s lg:border-t-0">
+        <div className="flex shrink-0 flex-col items-start gap-y-2 border-b px-(--pad) py-2 @min-[820px]:flex-row @min-[820px]:items-center @min-[820px]:justify-between">
           <TabsList
             aria-label="Example"
             activateOnFocus
@@ -94,9 +91,9 @@ export function Comparison({ intro, install }: ComparisonProps) {
             key={name}
             value={name}
             tabIndex={-1}
-            className={cn("grid min-h-0 flex-1", example && "md:grid-cols-2")}
+            className="grid min-h-0 flex-1"
           >
-            {example ? <Panes example={example} /> : <ChatDemo />}
+            {example ? <ListDemo example={example} /> : <ChatDemo />}
           </TabsContent>
         </div>
       </div>
@@ -108,7 +105,7 @@ function Legend({ unit }: { unit: string }) {
   const reaches = useReachesHiddenRows()
   return (
     <ul className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px] text-(--subtle)">
-      <li>Each square is {unit}</li>
+      <li className="max-sm:basis-full">Each square is {unit}</li>
       <Swatch className="bg-foreground">On screen</Swatch>
       {reaches && <Swatch className="bg-foreground/40">Find reaches it</Swatch>}
       <Swatch className="bg-[#ffd24c] ring-1 ring-[#8a6500] dark:ring-[#ffd24c]">
@@ -133,118 +130,70 @@ function Swatch({
   )
 }
 
-function Panes({ example }: { example: Example }) {
-  const [plain, setPlain] = React.useState<ListView | null>(null)
-  const [layer, setLayer] = React.useState<ListView | null>(null)
+function ListDemo({ example }: { example: Example }) {
+  const [isOn, setIsOn] = React.useState(true)
+  const [view, setView] = React.useState<ListView | null>(null)
   const [hasRevealed, setHasRevealed] = React.useState(false)
-  const reaches = useReachesHiddenRows()
-  const scrollPlain = React.useRef<(row: number) => void>(null)
-  const scrollLayer = React.useRef<(row: number) => void>(null)
-  const found = getFoundRow(example, layer, hasRevealed)
-  const total = example.matches.length
-  const drawn = plain ? format(plain.end - plain.first) : "a few"
-  const layerDrawn = layer ? format(layer.end - layer.first) : "a few"
+  const list = React.useRef<ReturnType<typeof mountList>>(null)
+
+  function onBrowse() {
+    setHasRevealed(false)
+  }
 
   return (
-    <>
-      <DemoPane
-        title="Without find-layer"
-        reach={`Find can reach ${drawn} of ${format(example.count)} ${example.unit}`}
-        result={
-          found === undefined
-            ? undefined
-            : `${countMatches(example, plain)} of ${total} matches in reach`
+    <DemoPane
+      title={`Sample ${example.name.toLowerCase()}`}
+      unit={example.unit}
+      count={example.count}
+      matches={example.matches}
+      view={view}
+      hasRevealed={hasRevealed}
+      isOn={isOn}
+      onSwitch={(next) => {
+        onBrowse()
+        setIsOn(next)
+      }}
+      onPick={(row) => {
+        onBrowse()
+        list.current?.scrollToRow(row)
+      }}
+    >
+      <DemoList
+        example={example}
+        hasLayer={isOn}
+        listRef={list}
+        onView={(next) =>
+          setView((old) =>
+            old?.first === next.first && old.end === next.end ? old : next,
+          )
         }
-        className="max-md:order-last max-md:border-t md:border-e"
-        strip={
-          <ReachStrip
-            example={example}
-            view={plain}
-            isFull={false}
-            onPick={(row) => scrollPlain.current?.(row)}
-          />
-        }
-      >
-        <DemoList
-          example={example}
-          hasLayer={false}
-          view={plain}
-          onView={setPlain}
-          scrollRef={scrollPlain}
-          className="h-[230px] md:h-[420px] lg:h-auto lg:flex-1"
-        />
-      </DemoPane>
-      <DemoPane
-        title="With find-layer"
-        reach={
-          reaches
-            ? `Find can reach all ${format(example.count)} ${example.unit}`
-            : `Find can reach ${layerDrawn} of ${format(example.count)} ${example.unit}`
-        }
-        result={
-          found === undefined
-            ? undefined
-            : `Jumped to ${example.unit.slice(0, -1)} ${format(found + 1)}`
-        }
-        isFull
-        strip={
-          <ReachStrip
-            example={example}
-            view={layer}
-            isFull={reaches}
-            onPick={(row) => {
-              setHasRevealed(false)
-              scrollLayer.current?.(row)
-            }}
-          />
-        }
-      >
-        <DemoList
-          example={example}
-          hasLayer
-          view={layer}
-          onView={setLayer}
-          scrollRef={scrollLayer}
-          onReveal={() => setHasRevealed(true)}
-          onBrowse={() => setHasRevealed(false)}
-          className="h-[230px] md:h-[420px] lg:h-auto lg:flex-1"
-        />
-      </DemoPane>
-    </>
+        onReveal={() => setHasRevealed(true)}
+        onBrowse={onBrowse}
+      />
+    </DemoPane>
   )
 }
 
 interface DemoListProps {
   example: Example
   hasLayer: boolean
-  view: ListView | null
+  listRef: React.RefObject<ReturnType<typeof mountList> | null>
   onView: (view: ListView) => void
-  onReveal?: () => void
-  onBrowse?: () => void
-  scrollRef?: React.Ref<(row: number) => void>
-  className?: string
+  onReveal: () => void
+  onBrowse: () => void
 }
 
 function DemoList({
   example,
   hasLayer,
-  view,
+  listRef,
   onView,
   onReveal,
   onBrowse,
-  scrollRef,
-  className,
 }: DemoListProps) {
   const viewport = React.useRef<HTMLDivElement>(null)
-  const list = React.useRef<ReturnType<typeof mountList>>(null)
-  const last = React.useRef("")
-  const onViewChange = React.useEffectEvent((next: ListView) => {
-    const key = Object.values(next).join()
-    if (key === last.current) return
-    last.current = key
-    onView(next)
-  })
-  const onRowReveal = React.useEffectEvent(() => onReveal?.())
+  const onViewChange = React.useEffectEvent(onView)
+  const onRowReveal = React.useEffectEvent(onReveal)
 
   React.useEffect(() => {
     const element = viewport.current!
@@ -252,34 +201,26 @@ function DemoList({
       onView: (next) => onViewChange(next),
       onRevealSample: hasLayer ? () => onRowReveal() : undefined,
     })
-    list.current = mounted
+    listRef.current = mounted
     return () => {
       mounted.destroy()
       element.scrollTop = 0
     }
-  }, [example, hasLayer])
+  }, [example, hasLayer, listRef])
 
-  React.useImperativeHandle(
-    scrollRef,
-    () => (row: number) => list.current?.scrollToRow(row),
-    [],
-  )
-
-  const label = hasLayer ? "with find-layer" : "without find-layer"
   return (
     <div
       className={cn(
-        "@container flex min-h-0 flex-col [--pad:20px]",
+        "@container flex min-h-0 flex-1 flex-col",
         example.name === "Invoices"
           ? "[--columns:35cqw_34cqw_1fr]"
           : "[--columns:10ch_7ch_1fr]",
-        className,
       )}
       data-example={example.name}
     >
       {example.fields && (
         <div
-          className="grid shrink-0 grid-cols-(--columns) border-b py-2 ps-(--pad) text-xs font-medium text-(--subtle)"
+          className="grid shrink-0 grid-cols-(--columns) border-b py-2.5 ps-(--pad) text-xs font-medium text-(--subtle)"
           aria-hidden
         >
           {example.fields.map((field) => (
@@ -292,7 +233,7 @@ function DemoList({
           ref={viewport}
           className={cn(
             "viewport relative h-full overflow-y-scroll overscroll-contain outline-none [overflow-anchor:none] [scrollbar-width:thin] [--row-line:color-mix(in_srgb,var(--color-fd-border)_65%,transparent)] focus-visible:inset-ring-2 focus-visible:inset-ring-ring",
-            "max-h-[round(down,100%,var(--row))] leading-(--row)",
+            "leading-(--row)",
             example.name === "Invoices"
               ? "font-sans text-sm tabular-nums"
               : "font-mono text-[13px]",
@@ -303,9 +244,9 @@ function DemoList({
           onPointerDown={onBrowse}
           onKeyDown={(event) => {
             if (event.key !== "Tab" && !event.ctrlKey && !event.metaKey)
-              onBrowse?.()
+              onBrowse()
           }}
-          aria-label={`${example.name} ${label}`}
+          aria-label={example.name}
           style={
             {
               "--row": `${example.rowHeight}px`,
@@ -317,29 +258,6 @@ function DemoList({
           </div>
         </div>
       </div>
-      <p
-        className="shrink-0 border-t px-(--pad) py-2 text-[13px] text-(--subtle) tabular-nums"
-        aria-hidden
-      >
-        {view
-          ? `Showing ${format(view.first + 1)}–${format(view.end)} of ${format(example.count)} ${example.unit}`
-          : "\u00a0"}
-      </p>
     </div>
   )
-}
-
-function countMatches(example: Example, view: ListView | null) {
-  if (!view) return 0
-  return example.matches.filter((row) => row >= view.first && row < view.end)
-    .length
-}
-
-function getFoundRow(
-  example: Example,
-  view: ListView | null,
-  hasRevealed: boolean,
-) {
-  if (!view || !hasRevealed) return
-  return example.matches.find((row) => row >= view.first && row < view.end)
 }
