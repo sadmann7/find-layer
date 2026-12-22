@@ -398,6 +398,113 @@ for (const [name, type] of engines) {
       },
     )
 
+    // Selected first, so find-layer centers the match in every engine.
+    const landOnMatch = (index: number) =>
+      page.evaluateHandle(async (index) => {
+        const rows = Array.from({ length: 400 }, (_, i) => `message ${i}.`)
+        const list = w.makeList(rows)
+        const range = w.rangeOn(list.layer.element, `message ${index}.`)
+        w.select(range)
+        w.reveal(range.startContainer.parentElement!.parentElement!)
+        await w.frame()
+        if (!w.isInView(range)) throw new Error("The match isn't in view")
+        const grow = (row: number, by: number, scrollBy = 0) => {
+          list.sizes[row] += by
+          list.place()
+          if (scrollBy) w.scroller.scrollTop += scrollBy
+          list.layer.measure()
+        }
+        return { range, grow }
+      }, index)
+
+    for (const behavior of ["instant", "smooth"] as const)
+      await t.test(
+        `the list stays where an ${behavior} app scroll goes after a match`,
+        async () => {
+          await open(page)
+          const list = await landOnMatch(250)
+          const left = await list.evaluate(async ({ grow }, behavior) => {
+            const { scroller } = w
+            const target = scroller.scrollHeight - scroller.clientHeight
+            scroller.scrollTo({ top: target, behavior })
+            for (let i = 0; i < 80; i++) {
+              grow(399, 2)
+              // A picture loads above the match.
+              if (i === 3) grow(100, 30)
+              await new Promise(requestAnimationFrame)
+            }
+            return target - scroller.scrollTop
+          }, behavior)
+          assert.ok(left <= 1, `${left}px short`)
+        },
+      )
+
+    await t.test("an app follows a reply next to a match", async () => {
+      for (const index of [394, 398]) {
+        await open(page)
+        const list = await landOnMatch(index)
+        const gaps = await list.evaluate(({ grow }) => {
+          const { scroller } = w
+          const { scrollHeight, clientHeight } = scroller
+          scroller.scrollTop = scrollHeight - clientHeight
+          return Array.from({ length: 12 }, () => {
+            grow(399, 20, 1e6)
+            const { scrollHeight, scrollTop, clientHeight } = scroller
+            return Math.round(scrollHeight - scrollTop - clientHeight)
+          })
+        })
+        // Already at the end, the app's first scroll looks like the list's own.
+        if (index === 398) gaps.shift()
+        assert.deepEqual(gaps, Array(gaps.length).fill(0), `row ${index}`)
+      }
+    })
+
+    await t.test(
+      "a match stays held while the list adjusts for measured rows",
+      async () => {
+        await open(page)
+        const list = await landOnMatch(250)
+        const [held, ...moves] = await list.evaluate(({ range, grow }) => {
+          const top = () => Math.round(range.getBoundingClientRect().top)
+          const steps: [number, number, number?][] = [
+            [100, 90, 90],
+            [101, 60],
+            [102, -70, -70],
+            [103, -30],
+            // This list makes up for the new height after the layer has.
+            [107, 500],
+            [108, 0, 500],
+          ]
+          const before = top()
+          return [before, ...steps.map((step) => (grow(...step), top()))]
+        })
+        assert.deepEqual(moves, Array(6).fill(held))
+      },
+    )
+
+    await t.test(
+      "a match stays held when the browser reaches it late",
+      async () => {
+        await open(page)
+        const list = await landOnMatch(250)
+        const tops = await list.evaluate(({ range, grow }) => {
+          const { scroller } = w
+          const end = scroller.scrollTop
+          w.reveal(range.startContainer.parentElement!.parentElement!)
+          return [900, 500, 0].map((left) => {
+            scroller.scrollTop = end - left
+            // Runs the layer's listener before a frame can center the match.
+            if (left === 900) scroller.dispatchEvent(new Event("scroll"))
+            grow(399, 2)
+            const { top } = range.getBoundingClientRect()
+            grow(100, 50)
+            return Math.round(range.getBoundingClientRect().top - top)
+          })
+        })
+        assert.deepEqual(tops, [0, 0, 0])
+      },
+    )
+
     await t.test("app search lands on a match in a tall message", async () => {
       await open(page)
       const out = await page.evaluate(async () => {
