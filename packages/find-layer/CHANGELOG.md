@@ -1,5 +1,18 @@
 # find-layer
 
+## 0.6.1
+
+### Patch Changes
+
+- f668d3d: A wrapped list goes where the app scrolls it right after a Find jump, and stays there. For a second after each jump, `wrapText` scrolled back to the match whenever a row changed height, so a “Latest” button could need two clicks while a reply streamed.
+- a645da2: Keep columns in line when a list's font changes. After a responsive font size, a font class or `measure()`, the text in the second and later columns stayed where the old font put it, so Find's highlight sat beside the word. The layer now measures those columns again as soon as the font changes, with or without a resize.
+- 51be8a4: Keep memory low while a Markdown reply streams. `wrapText` copied the whole message on every `update`, and Firefox could hold about a gigabyte of those copies after a long reply. It now copies only the parts that changed.
+- bbe477e: Keep app search in step with a live log. `next()` at the last match went back to the top while rows kept arriving, because every `invalidate()` put the recount off again. The count now refreshes at least once per `recountDelay`, one count at a time, and a step that would wrap counts again first. During a recount, `state.count`, `index` and `match` keep their last values and `stale` stays `true`, instead of dropping to zero and coming back.
+- aac57c9: Screen readers hear every message a wrapped TanStack Virtual chat draws, and only those. In Chromium, an `ariaHidden` layer stays hidden from them after app search continues in the browser’s Find.
+  
+  If you copied the list or grid example, keep `ariaHidden: true` and the item or cell labels. Replace the old `::before` rule with the [label CSS](https://find-layer.vercel.app/docs/react#label-rows-and-cells) so NVDA reads the values in Chrome. Firefox still counts each match once.
+- e2cd386: Scroll wide grids faster. Rows with more than 20 columns now go in smaller hidden blocks by default, because the browser lays out a whole block when one of its rows comes into view. Pass `groupSize` to choose the size yourself.
+
 ## 0.6.0
 
 ### Minor Changes
