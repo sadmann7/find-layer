@@ -1159,8 +1159,10 @@ function appSearch() {
     },
     onChange: (st) => {
       if (!st.done && st.scanned === 0) countStart = performance.now()
-      if (st.done && st.query && !st.stale)
+      if (st.done && st.query && countStart) {
         lastCountMs = Math.round(performance.now() - countStart)
+        countStart = 0
+      }
       renderAppSearch(st)
     },
   })
@@ -1198,7 +1200,8 @@ function renderAppSearch(st?: AppSearchState) {
   if (!st?.query)
     text =
       "Searches every row in a worker. Typing here never shows up in the find bar's count: the field is the only place the words are."
-  else if (st.stale) text = "The data changed. Recounting…"
+  else if (st.stale)
+    text = `${fmt(st.count)} matches. The data changed. Recounting…`
   else if (!st.done)
     text = `Counting… ${fmt(st.count)} so far, ${Math.round((100 * st.scanned) / Math.max(1, st.total))}% of rows`
   else
