@@ -6,7 +6,6 @@ export interface Message {
 
 export const chatTerm = "blue heron"
 export const chatCount = 4_000
-/** The one message that holds `chatTerm`. */
 export const chatMatch = 1_182
 
 type Exchange = [ask: string, reply: string]
