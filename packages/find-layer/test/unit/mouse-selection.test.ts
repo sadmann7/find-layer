@@ -48,7 +48,8 @@ async function open(page: Page, selectable: boolean) {
   }, selectable)
 }
 
-const selection = (page: Page) => page.evaluate(() => String(getSelection()))
+const selection = (page: Page) =>
+  page.evaluate(() => String(getSelection()).replaceAll("\x1f", ""))
 const log = (page: Page) =>
   page.evaluate(() =>
     (window as unknown as { list: { log: string[] } }).list.log.splice(0),

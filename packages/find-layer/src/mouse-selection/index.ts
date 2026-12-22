@@ -165,7 +165,7 @@ export function mouseSelection(host: SelectionHost): () => void {
           part.setStart(range.startContainer, range.startOffset)
         if (group.contains(range.endContainer))
           part.setEnd(range.endContainer, range.endOffset)
-        return part.toString()
+        return part.toString().replaceAll("\x1f", "")
       })
       .join("\n")
   }

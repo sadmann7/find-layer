@@ -9,14 +9,14 @@ const limits: Record<string, number> = {
   "./search/worker": 2000,
   "./mouse-selection": 3000,
   "./tanstack-virtual": 10500,
-  "./virtua": 10000,
+  "./virtua": 10100,
   "./react-window": 10500,
   "./lit-virtualizer": 10000,
   "./react": 11500,
-  "./vue": 11000,
+  "./vue": 11100,
   "./svelte": 11000,
   "./solid": 11000,
-  "./angular": 11000,
+  "./angular": 11100,
 }
 
 const rows = []

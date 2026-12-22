@@ -59,7 +59,7 @@ async function exercise({ bundle, kind }: { bundle: string; kind: string }) {
     )
     snapshots.push({
       count: layer.count,
-      text: layer.element.textContent.trim(),
+      text: layer.element.textContent.replaceAll("\x1f", "").trim(),
       same:
         track.querySelector(".fl-layer") === layer.element &&
         track.querySelectorAll(".fl-layer").length === 1,

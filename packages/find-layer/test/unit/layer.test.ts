@@ -519,7 +519,8 @@ for (const [name, type] of engines) {
           const row = layer.rowOf(node)
           t.scroller.scrollTop = row! * 30
           layer.sync()
-          const inOrder = layer.element.textContent === rows.join("")
+          const inOrder =
+            layer.element.textContent.replaceAll("\x1f", "") === rows.join("")
           const sameNode = node === match.startContainer
           const top = node.parentElement!.style.top
           const visible = !node.parentElement!.closest("[hidden]")
@@ -531,7 +532,9 @@ for (const [name, type] of engines) {
             expected: rows.indexOf("word310"),
             top,
             visible,
-            reset: layer.element.textContent === rows.slice(0, 3).join(""),
+            reset:
+              layer.element.textContent.replaceAll("\x1f", "") ===
+              rows.slice(0, 3).join(""),
           }
         })
         assert.equal(result.inOrder, true)
@@ -566,7 +569,8 @@ for (const [name, type] of engines) {
             rows.splice(150, 0, "inserted" + i)
             layer.insert(150)
           }
-          const inOrder = layer.element.textContent === rows.join("")
+          const inOrder =
+            layer.element.textContent.replaceAll("\x1f", "") === rows.join("")
           const selected = layer.select(152, 0, 0, 11)!
           const group = selected.startContainer.parentElement!
           const parent = group.parentElement!
@@ -594,7 +598,8 @@ for (const [name, type] of engines) {
               range.startContainer === node && range.toString() === "row-173",
             restored:
               layer.rowOf(node) === 173 &&
-              layer.element.textContent === rows.join(""),
+              layer.element.textContent.replaceAll("\x1f", "") ===
+                rows.join(""),
           }
         })
         assert.deepEqual(out, {
@@ -750,7 +755,7 @@ for (const [name, type] of engines) {
           t.options.getRowSize = () => 32
           t.layer.measure()
           return {
-            text: t.layer.element.textContent,
+            text: t.layer.element.textContent.replaceAll("\x1f", ""),
             heights: Array.from(
               t.layer.element.querySelectorAll<HTMLElement>(".fl-st"),
               (el) => el.style.height,
@@ -778,7 +783,7 @@ for (const [name, type] of engines) {
             t.layer.remove(1)
             t.rows[0] = ["filled"]
             t.layer.update(0)
-            return t.layer.element.textContent
+            return t.layer.element.textContent.replaceAll("\x1f", "")
           })
           assert.equal(text, "filled")
         }
@@ -974,7 +979,9 @@ for (const [name, type] of engines) {
                     }
                     if (struts && struts !== row + 1)
                       throw new Error(`${struts} struts for ${row + 1} rows`)
-                    for (const line of group.textContent.split("\n")) {
+                    for (const line of group.textContent
+                      .replaceAll("\x1f", "")
+                      .split("\n")) {
                       if (line !== rows[index]?.join("\t"))
                         throw new Error(
                           `row ${index}: ${line} instead of ${rows[index]}`,
@@ -1068,7 +1075,7 @@ for (const [name, type] of engines) {
           })
           layer.update(0)
           layer.insert(2)
-          const text = layer.element.textContent
+          const text = layer.element.textContent.replaceAll("\x1f", "")
           const selected = !!layer.select(1, 0, 0, 6)
           layer.destroy()
           return { text, selected }
@@ -1198,9 +1205,9 @@ for (const [name, type] of engines) {
           return {
             a: r.toString(),
             b: r2.toString(),
-            has: t.layer.element.textContent.includes(
-              "ID-42\trenamed\tnote 42 word42",
-            ),
+            has: t.layer.element.textContent
+              .replaceAll("\x1f", "")
+              .includes("ID-42\trenamed\tnote 42 word42"),
           }
         })
         assert.deepEqual(out, { a: "word42", b: "word43", has: true })
@@ -1465,7 +1472,7 @@ for (const [name, type] of engines) {
           t.rows.push(["NEW-3", "w", "appended"])
           t.layer.setCount(t.rows.length)
           await t.frame()
-          const text = t.layer.element.textContent
+          const text = t.layer.element.textContent.replaceAll("\x1f", "")
           let at = 0
           let order: boolean | number = true
           for (let i = 0; i < t.rows.length; i++) {
@@ -1966,7 +1973,7 @@ for (const [name, type] of engines) {
               .getBoundingClientRect().left
             const left = (w: string) =>
               Math.round(t.rangeOn(w).getBoundingClientRect().left - base)
-            const text = t.layer.element.textContent
+            const text = t.layer.element.textContent.replaceAll("\x1f", "")
             const sel = t.layer.select(3, 2, 0, 4)?.toString()
             t.rows[3] = ["ID-3", "renamed", "note 3 word3"]
             t.layer.update(3)
@@ -2535,7 +2542,7 @@ for (const [name, type] of engines) {
           t.scroller.scrollTop = 15000 * 20
           await t.frame()
           const afterInsert = Math.max(...sizes())
-          const text = t.layer.element.textContent
+          const text = t.layer.element.textContent.replaceAll("\x1f", "")
           let at = 0
           let order: boolean | number = true
           for (let i = 0; i < t.rows.length; i++) {
@@ -2839,7 +2846,7 @@ for (const [name, type] of engines) {
       async () => {
         await open(page, "", { count: 3 })
         const out = await page.evaluate(() => {
-          t.rows[0] = ["a\tb", "c\nd", "e\rf"]
+          t.rows[0] = ["a\tb", "c\nd", "e\x1ff"]
           t.rows[1] = ["row1", "mid", "tail"]
           t.layer.reset(2)
           const selected = t.layer.select(0, 2, 0, 3)?.toString()
@@ -2847,7 +2854,7 @@ for (const [name, type] of engines) {
           return {
             selected,
             row: t.layer.rowOf(range.startContainer, range.startOffset),
-            text: t.layer.element.textContent,
+            text: t.layer.element.textContent.replaceAll("\x1f", ""),
           }
         })
         assert.deepEqual(out, {
@@ -2857,6 +2864,106 @@ for (const [name, type] of engines) {
         })
       },
     )
+
+    for (const variable of [false, true])
+      await context.test(
+        `a query with a space stays inside one cell (variable=${variable})`,
+        async () => {
+          await open(page, "", { variable })
+          const out = await page.evaluate(() => {
+            const cells = (id: string) => [id, "Ann Smith", "Open"]
+            t.rows.forEach((_, i) => (t.rows[i] = cells(`ID${i}`)))
+            t.layer.reset()
+            const found = () => {
+              const queries = [
+                "Ann Smith",
+                "Smith Open",
+                "Open ID",
+                "Smith ",
+                "Open ",
+              ]
+              return queries.filter((query) => {
+                getSelection()!.removeAllRanges()
+                return (
+                  window as unknown as { find: (query: string) => boolean }
+                ).find(query)
+              })
+            }
+            const out = [found()]
+            t.rows.splice(1, 0, cells("IDa"), cells("IDb"))
+            t.layer.insert(1, 2)
+            t.rows.splice(60, 3)
+            t.layer.remove(60, 3)
+            t.rows.push(cells("IDc"))
+            t.layer.setCount(t.rows.length)
+            for (const i of [0, 1999]) {
+              t.rows[i] = ["ID"]
+              t.layer.update(i)
+              t.rows[i] = cells("ID")
+              t.layer.update(i)
+            }
+            out.push(found())
+            return out
+          })
+          assert.deepEqual(out, [["Ann Smith"], ["Ann Smith"]])
+        },
+      )
+
+    await context.test(
+      "copying the page keeps tabs between cells",
+      async () => {
+        await open(page, "", { count: 30 })
+        await page.evaluate(() => {
+          document.body.insertAdjacentHTML(
+            "beforeend",
+            "<p>after</p><textarea>field</textarea>",
+          )
+        })
+        const key = process.platform === "darwin" ? "Meta" : "Control"
+        const paste = async () => {
+          await page.focus("textarea")
+          await page.keyboard.press(`${key}+a`)
+          await page.keyboard.press(`${key}+v`)
+          return page.inputValue("textarea")
+        }
+        await page.keyboard.press(`${key}+a`)
+        await page.keyboard.press(`${key}+c`)
+        const text = await paste()
+        const rows = await page.evaluate(() =>
+          t.rows.slice(0, 30).map((row) => row.join("\t")),
+        )
+        assert.deepEqual(text.split(/\r?\n/).slice(0, 30), rows)
+        assert.ok(text.includes("after"))
+        await page.fill("textarea", "field")
+        await page.evaluate(() =>
+          getSelection()!.selectAllChildren(t.layer.element),
+        )
+        await page.focus("textarea")
+        await page.keyboard.press(`${key}+a`)
+        await page.keyboard.press(`${key}+c`)
+        assert.equal(await paste(), "field")
+      },
+    )
+
+    if (name === "firefox")
+      await context.test(
+        "cells keep plain tabs where Firefox draws control characters",
+        async () => {
+          const nightly = await type.launch({
+            firefoxUserPrefs: { "layout.css.control-characters.visible": true },
+          })
+          try {
+            const page = await nightly.newPage()
+            await open(page, "", { count: 1 })
+            assert.equal(
+              await page.evaluate(() => t.layer.element.textContent),
+              "ID-0\tname0\tnote 0 word0",
+            )
+          } finally {
+            await nightly.close()
+          }
+        },
+      )
 
     await context.test(
       "TanStack scrollMargin and Virtua startMargin offset group tops",

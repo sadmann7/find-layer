@@ -207,27 +207,12 @@ flfont{position:absolute!important}flfont::before{content:"Aimw 01"}
 .fl-group:focus{outline:none}
 `
 
-function cleanCell(text: string): string {
-  if (
-    text.indexOf("\t") < 0 &&
-    text.indexOf("\n") < 0 &&
-    text.indexOf("\r") < 0
-  )
-    return text
-  return text.replace(/[\t\n\r]/g, " ")
-}
+const cleanCell = (text: string) =>
+  // oxlint-disable-next-line no-control-regex -- Cells in Firefox end in \x1f.
+  /[\t\n\r\x1f]/.test(text) ? text.replace(/[\t\n\r\x1f]/g, " ") : text
 
-function lineOf(text: RowText): string {
-  if (typeof text === "string") return cleanCell(text)
-  let line = ""
-  for (let c = 0; c < text.length; c++)
-    line += (c ? "\t" : "") + cleanCell(text[c])
-  return line
-}
-
-function cellsOf(text: RowText): string[] {
-  return typeof text === "string" ? [cleanCell(text)] : text.map(cleanCell)
-}
+const cellsOf = (text: RowText) =>
+  typeof text === "string" ? [cleanCell(text)] : text.map(cleanCell)
 
 const isElement = (node: Node | null, className: string): node is HTMLElement =>
   !!node &&
@@ -353,11 +338,32 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   layer.append(ruler)
   container.append(layer)
 
+  // A space in a Firefox query matches a tab or a line break, so cells end in
+  // a control character there. Firefox Nightly draws it as a box.
+  let cellEnd = ""
+  if ("MozOrient" in layer.style) {
+    const probe = doc.createRange()
+    fontSample.append("\x1f")
+    probe.selectNodeContents(fontSample)
+    if (!probe.getBoundingClientRect().width) cellEnd = "\x1f"
+    fontSample.textContent = ""
+  }
+
   const rowStart = (i: number) =>
     fixed ? i * rowHeight : options.getRowStart!(i)
   const rowSize = (i: number) => (fixed ? rowHeight : options.getRowSize!(i))
   let height = 0
   let warned = false
+
+  const cellBreak = cellEnd + "\t"
+
+  function lineOf(text: RowText) {
+    if (typeof text === "string") return cleanCell(text) + cellEnd
+    let line = ""
+    for (let c = 0; c < text.length; c++)
+      line += (c ? cellBreak : "") + cleanCell(text[c])
+    return line + cellEnd
+  }
 
   function totalSize() {
     height = count ? rowStart(count - 1) + rowSize(count - 1) : 0
@@ -604,11 +610,11 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   }
 
   // The cells of row j, as spans of text nodes, plus where the row starts
-  // (its newline, or the group's start) and ends.
+  // (its newline, or the group's start).
   function rowSpan(
     g: Group,
     j: number,
-  ): { start: Pos; end: Pos; cells: CellSpan[] } | undefined {
+  ): { start: Pos; cells: CellSpan[] } | undefined {
     const texts = textNodes(g.el)
     if (!texts.length) return undefined
     let ti = 0
@@ -647,16 +653,15 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       )
         p++
       if (p < data.length) {
-        cells.push({ node, start: cellStart, end: p })
-        if (data.charCodeAt(p) === NEWLINE)
-          return { start, end: { node, offset: p }, cells }
+        cells.push({ node, start: cellStart, end: p - cellEnd.length })
+        if (data.charCodeAt(p) === NEWLINE) return { start, cells }
         cellStart = p + 1
         continue
       }
       const next = texts[++ti]
       if (!next) {
-        cells.push({ node, start: cellStart, end: p })
-        return { start, end: { node, offset: p }, cells }
+        cells.push({ node, start: cellStart, end: p - cellEnd.length })
+        return { start, cells }
       }
       const first = next.data.charCodeAt(0)
       if (cellStart === p && first !== TAB && first !== NEWLINE) {
@@ -664,9 +669,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
         cellStart = 0
         continue
       }
-      cells.push({ node, start: cellStart, end: p })
-      if (first === NEWLINE)
-        return { start, end: { node: next, offset: 0 }, cells }
+      cells.push({ node, start: cellStart, end: p - cellEnd.length })
+      if (first === NEWLINE) return { start, cells }
       node = next
       cellStart = first === TAB ? 1 : 0
     }
@@ -1327,6 +1331,19 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     win.requestAnimationFrame(() => scrollToMatch(g))
   }
 
+  function onCopy(event: ClipboardEvent) {
+    const text = String(doc.getSelection())
+    // Firefox keeps a field's selection apart from the document's.
+    if (
+      event.defaultPrevented ||
+      !text.includes(cellEnd) ||
+      (event.composedPath()[0] as Element).matches?.("input,textarea")
+    )
+      return
+    event.clipboardData!.setData("text/plain", text.replaceAll(cellEnd, ""))
+    event.preventDefault()
+  }
+
   function shiftGroups(from: number, delta: number) {
     for (let k = from; k < groups.length; k++) groups[k].first += delta
   }
@@ -1350,14 +1367,19 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
             splitTotal--
           }
         }
-        cell.node.deleteData(cell.start - 1, cell.end - cell.start + 1)
+        cell.node.deleteData(
+          cell.start - 1,
+          cell.end - cell.start + cellBreak.length,
+        )
         if (!cell.node.length && cell.node !== span.cells[c - 1].node)
           cell.node.remove()
         continue
       }
       const old = cell.node.data.slice(cell.start, cell.end)
       const value =
-        c === span.cells.length - 1 ? next.slice(c).join("\t") : (next[c] ?? "")
+        c === span.cells.length - 1
+          ? next.slice(c).join(cellBreak)
+          : (next[c] ?? "")
       if (old === value) continue
       // Only the changed middle is replaced, so a match elsewhere in the cell
       // keeps its range.
@@ -1369,7 +1391,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       )
       const after = cell.node.nextSibling
       if (
-        cell.start + value.length === cell.node.data.length &&
+        cell.start + value.length + cellEnd.length === cell.node.data.length &&
         isElement(after, SPACER)
       )
         remeasure.push(after as Spacer)
@@ -1769,6 +1791,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     sync,
     onStart: () => (pendingMatch = undefined),
   })
+  if (cellEnd) doc.addEventListener("copy", onCopy)
   sync()
 
   return {
@@ -1802,6 +1825,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     destroy() {
       destroyed = true
       removeSelection?.()
+      doc.removeEventListener("copy", onCopy)
       scrollTarget.removeEventListener("scroll", onScroll)
       win.removeEventListener("resize", sync)
       layer.removeEventListener("beforematch", onBeforeMatch)
