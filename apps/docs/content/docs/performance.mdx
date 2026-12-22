@@ -70,6 +70,31 @@ of 10.08 seconds.
 At one million fixed rows, the first visible match took 0.98–1.04 seconds.
 Pressing Enter can take nearly as long as the first search.
 
+## Streaming a wrapped reply
+
+Each cell shows the extra milliseconds per update with find-layer 0.6.0,
+including layout. The [chat benchmark](https://github.com/sadmann7/find-layer/blob/main/packages/find-layer/bench/stream.ts)
+scheduled 80 four-character updates per second near each reply length.
+Find highlighted the start of the reply. Chats had 1,000 messages unless noted.
+
+| Browser and reply                   | 2,000 characters | 20,000 | 100,000 |
+| ----------------------------------- | ---------------: | -----: | ------: |
+| Chromium 160, plain text            |              0.8 |    2.4 |     8.8 |
+| Chromium 160, plain text in pieces  |              0.8 |    0.8 |     0.7 |
+| Chromium 160, Markdown              |              0.7 |    1.4 |     3.8 |
+| Firefox 162, plain text             |              0.7 |    0.9 |     2.0 |
+| Firefox 162, plain text in pieces   |              0.8 |    0.9 |     0.8 |
+| Firefox 162, Markdown               |              1.7 |    2.3 |     5.8 |
+| Firefox 162, Markdown, 10k messages |             12.3 |   12.0 |    17.7 |
+
+These are differences between median update times over three paired Linux
+runs. Chromium took 8.6 ms without the layer and 17.4 ms with it to update
+one 100,000-character text node. That exceeds the 16.7 ms available per
+frame at 60 Hz. [Splitting the text](/docs/chat#split-very-long-plain-text)
+brought it down to 1.5 ms with the layer. The Markdown renderer kept finished
+blocks and parsed only the last block. Apps that parse the whole reply on
+every update do more work.
+
 ## Inserting rows
 
 After closing Find, the benchmark added 1,000 rows to a list of one

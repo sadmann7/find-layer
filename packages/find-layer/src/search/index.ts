@@ -356,7 +356,7 @@ export interface AppSearchState {
   /** The current match, from 0, or -1 before the first step. */
   index: number
   match: SearchMatch | undefined
-  /** The data changed since the count; a recount is on its way. */
+  /** The data changed since the count, which stays in place until the recount ends. */
   stale: boolean
 }
 
@@ -368,7 +368,7 @@ export interface AppSearchOptions {
   layer?: TextLayer
   onChange?: (state: AppSearchState) => void
   matchCase?: boolean
-  /** How long to wait after a data change before recounting. */
+  /** How long to wait after the first uncounted data change before recounting. */
   recountDelay?: number
 }
 
@@ -414,6 +414,8 @@ export function createAppSearch(options: AppSearchOptions): AppSearch {
   let navigation: Promise<void> | undefined
   let restoring: SearchMatch | undefined
   let recountTimer: ReturnType<typeof setTimeout> | undefined
+  let counting = false
+  let edited = false
   const state: AppSearchState = {
     query: "",
     count: 0,
@@ -454,16 +456,41 @@ export function createAppSearch(options: AppSearchOptions): AppSearch {
 
   function cancel() {
     clearTimeout(recountTimer)
+    recountTimer = undefined
     controller.abort()
     navigation = undefined
     restoring = undefined
+    counting = false
+    edited = false
   }
 
-  async function run(query: string, restore?: SearchMatch) {
+  // Edits never postpone or cancel a count, so one finishes however often they come.
+  function scheduleRecount() {
+    if (counting || !edited) return
+    recountTimer ??= setTimeout(
+      () => void recount().catch(() => {}),
+      recountDelay,
+    )
+  }
+
+  async function runCount(signal: AbortSignal, run: () => Promise<unknown>) {
+    counting = true
+    try {
+      await run()
+    } catch (error) {
+      if (!signal.aborted) throw error
+    } finally {
+      if (!signal.aborted) {
+        counting = false
+        scheduleRecount()
+      }
+    }
+  }
+
+  async function find(query: string) {
     cancel()
-    restoring = restore
     controller = new AbortController()
-    const signal = controller.signal
+    const { signal } = controller
     Object.assign(state, {
       query,
       count: 0,
@@ -475,10 +502,8 @@ export function createAppSearch(options: AppSearchOptions): AppSearch {
     })
     emit()
     if (!query || signal.aborted) return
-    const interrupted = () => signal.aborted || navigation || state.stale
-    let failed = false
-    try {
-      await source.count(
+    await runCount(signal, () =>
+      source.count(
         query,
         opts,
         (p) => {
@@ -492,66 +517,65 @@ export function createAppSearch(options: AppSearchOptions): AppSearch {
           emit()
         },
         signal,
-      )
-      if (!restore || interrupted() || !state.count) return
-      const before = await source.indexAtRow(query, opts, restore.row, signal)
-      if (interrupted()) return
-      let index = Math.min(before, state.count - 1)
-      let match = await source.at(query, opts, index, signal)
-      if (interrupted()) return
-      if (
-        match?.row === restore.row &&
-        index + 1 < state.count &&
-        precedes(match, restore)
-      ) {
-        let lo = index + 1
-        let hi = await source.indexAtRow(query, opts, restore.row + 1, signal)
-        if (interrupted()) return
-        // Search only this row, keeping the closest occurrence if the cell changed.
-        while (lo < hi) {
-          const mid = Math.floor((lo + hi) / 2)
-          const candidate = await source.at(query, opts, mid, signal)
-          if (interrupted()) return
-          if (candidate?.row !== restore.row) break
-          const distance =
-            Math.abs(candidate.cell - restore.cell) -
-            Math.abs(match.cell - restore.cell)
-          if (
-            distance < 0 ||
-            (distance === 0 &&
-              Math.abs(candidate.start - restore.start) <
-                Math.abs(match.start - restore.start))
-          ) {
-            match = candidate
-            index = mid
-          }
-          if (
-            candidate.cell === restore.cell &&
-            candidate.start === restore.start
-          )
-            break
-          if (precedes(candidate, restore)) lo = mid + 1
-          else hi = mid
-        }
-      }
-      Object.assign(state, { index, match })
-      emit()
-    } catch (error) {
-      failed = true
-      if (!signal.aborted) throw error
-    } finally {
-      if (!failed && !signal.aborted && !state.stale) restoring = undefined
-    }
+      ),
+    )
   }
 
-  function find(query: string) {
-    return run(query)
+  // Finds the current match again among `count` matches.
+  async function locate(
+    restore: SearchMatch,
+    count: number,
+    signal: AbortSignal,
+    interrupted: () => boolean,
+  ) {
+    const { query } = state
+    const before = await source.indexAtRow(query, opts, restore.row, signal)
+    if (interrupted()) return
+    let index = Math.min(before, count - 1)
+    let match = await source.at(query, opts, index, signal)
+    if (interrupted()) return
+    if (
+      match?.row === restore.row &&
+      index + 1 < count &&
+      precedes(match, restore)
+    ) {
+      let lo = index + 1
+      let hi = await source.indexAtRow(query, opts, restore.row + 1, signal)
+      if (interrupted()) return
+      // Search only this row, keeping the closest occurrence if the cell changed.
+      while (lo < hi) {
+        const mid = Math.floor((lo + hi) / 2)
+        const candidate = await source.at(query, opts, mid, signal)
+        if (interrupted()) return
+        if (candidate?.row !== restore.row) break
+        const distance =
+          Math.abs(candidate.cell - restore.cell) -
+          Math.abs(match.cell - restore.cell)
+        if (
+          distance < 0 ||
+          (distance === 0 &&
+            Math.abs(candidate.start - restore.start) <
+              Math.abs(match.start - restore.start))
+        ) {
+          match = candidate
+          index = mid
+        }
+        if (
+          candidate.cell === restore.cell &&
+          candidate.start === restore.start
+        )
+          break
+        if (precedes(candidate, restore)) lo = mid + 1
+        else hi = mid
+      }
+    }
+    return { index, match }
   }
 
   function navigate(target: number | "next" | "prev") {
     const { query } = state
     const { signal } = controller
-    if (!query || !state.count || signal.aborted)
+    if (!query || !(state.count || state.stale) || signal.aborted)
       return Promise.resolve(undefined)
     const result = (navigation ?? Promise.resolve()).then(async () => {
       if (signal.aborted) return
@@ -575,21 +599,37 @@ export function createAppSearch(options: AppSearchOptions): AppSearch {
           if (signal.aborted) return
           index = forward ? before : before - 1
         }
-        index = ((index % state.count) + state.count) % state.count
-        const match = await source.at(query, opts, index, signal)
+        const isCounted = index >= 0 && index < state.count
+        let match = isCounted
+          ? await source.at(query, opts, index, signal)
+          : undefined
         if (signal.aborted) return
+        if (!match) {
+          const count = state.stale
+            ? await source.count(query, opts, () => {}, signal)
+            : state.count
+          if (signal.aborted) return
+          state.count = count
+          if (!count) return
+          if (typeof target === "number")
+            index = ((index % count) + count) % count
+          else if (index < 0 || index >= count)
+            index = target === "next" ? 0 : count - 1
+          match = await source.at(query, opts, index, signal)
+          if (signal.aborted || !match) return
+        }
         Object.assign(state, { index, match })
-        if (match && doc) {
+        restoring = undefined
+        if (doc) {
           forget()
           order.push(id)
         }
         emit()
-        if (match && !signal.aborted) {
-          await scrollToRow(match.row)
-          if (signal.aborted) return
-          if (order.at(-1) === id)
-            layer?.select(match.row, match.cell, match.start, match.end)
-        }
+        if (signal.aborted) return match
+        await scrollToRow(match.row)
+        if (signal.aborted) return
+        if (order.at(-1) === id)
+          layer?.select(match.row, match.cell, match.start, match.end)
         return match
       } catch (error) {
         if (!signal.aborted) throw error
@@ -602,14 +642,38 @@ export function createAppSearch(options: AppSearchOptions): AppSearch {
     return result
   }
 
-  async function recount() {
+  function recount() {
     const { signal } = controller
-    let pending: Promise<void> | undefined
-    do {
-      pending = navigation
-      await pending
-    } while (!signal.aborted && pending !== navigation)
-    if (!signal.aborted) await run(state.query, state.match ?? restoring)
+    recountTimer = undefined
+    return runCount(signal, async () => {
+      const fresh = { count: 0, done: true, scanned: 0, total: 0 }
+      let place: { index: number; match?: SearchMatch } | undefined
+      let pending: Promise<void> | undefined
+      const interrupted = () => signal.aborted || pending !== navigation
+      // The old count and match stay in place until the new ones are known.
+      do {
+        pending = navigation
+        await pending
+        if (interrupted()) continue
+        edited = false
+        fresh.count = await source.count(
+          state.query,
+          opts,
+          ({ scanned, total }) => Object.assign(fresh, { scanned, total }),
+          signal,
+        )
+        if (interrupted()) continue
+        restoring ??= state.match
+        place =
+          fresh.count && restoring
+            ? await locate(restoring, fresh.count, signal, interrupted)
+            : { index: -1, match: undefined }
+      } while (!signal.aborted && pending !== navigation)
+      if (signal.aborted) return
+      Object.assign(state, fresh, place, { stale: edited })
+      if (!edited) restoring = undefined
+      emit()
+    })
   }
 
   return {
@@ -624,11 +688,8 @@ export function createAppSearch(options: AppSearchOptions): AppSearch {
     invalidate() {
       if (!state.query) return
       state.stale = true
-      clearTimeout(recountTimer)
-      recountTimer = setTimeout(
-        () => void recount().catch(() => {}),
-        recountDelay,
-      )
+      edited = true
+      scheduleRecount()
       emit()
     },
     toParams() {

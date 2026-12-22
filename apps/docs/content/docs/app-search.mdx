@@ -76,8 +76,11 @@ source.update(7)
 search.invalidate()
 ```
 
-The state becomes `stale` until the recount starts. Set `recountDelay`
-in milliseconds to group rapid edits. The source also has `insert(index, n)`,
+The state is `stale` until the recount ends, and the last count and match
+stay in place meanwhile. Set `recountDelay` in milliseconds to group rapid
+edits. It runs from the first edit, so the count keeps up with a live log.
+A step that would wrap while the state is `stale` counts again first, so
+it reaches matches that just arrived. The source also has `insert(index, n)`,
 `remove(index, n)`, and `reset(count)`.
 
 ## Continue in the browser

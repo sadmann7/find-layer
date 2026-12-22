@@ -111,6 +111,42 @@ for (const [name, type] of engines) {
       name !== "webkit" ||
       (await page.evaluate(() => CSS.supports("display", "grid-lanes")))
 
+    await context.test("wide rows go in smaller groups", async () => {
+      await open(page)
+      const groups = await page.evaluate(() => {
+        t.layer.destroy()
+        let cells = 3
+        const options: TextLayerOptions = {
+          ...t.options,
+          count: 1000,
+          groupSize: undefined,
+          columns: undefined,
+          getText: (i) => Array.from({ length: cells }, (_, c) => `r${i}c${c}`),
+        }
+        const count = (options: TextLayerOptions) => {
+          const layer = window.lib.createTextLayer(options)
+          const { groups } = layer.stats()
+          layer.destroy()
+          return groups
+        }
+        const out: number[] = []
+        for (cells of [3, 20, 50, 200, 400]) out.push(count(options))
+        out.push(count({ ...options, groupSize: 100 }))
+        cells = 3
+        const layer = window.lib.createTextLayer(options)
+        cells = 200
+        layer.reset()
+        out.push(layer.stats().groups)
+        const word = layer.select(999, 199, 0, 8)?.toString()
+        layer.destroy()
+        return { out, word }
+      })
+      assert.deepEqual(groups, {
+        out: [10, 10, 25, 100, 100, 10, 100],
+        word: "r999c199",
+      })
+    })
+
     await context.test("one append can add many groups", async () => {
       await open(page)
       // Only Chromium rejects 150,000 arguments to splice.
@@ -2698,6 +2734,66 @@ for (const [name, type] of engines) {
           )
         })
         assert.deepEqual(updated, [150, 310])
+      },
+    )
+
+    await context.test(
+      "columns stay in line when the font changes without a resize",
+      async () => {
+        await page.setViewportSize({ width: 500, height: 600 })
+        await open(page, "", { columns: "120px 120px 1fr" })
+        await page.addStyleTag({
+          content: `
+            #scroller { width: 400px; font: 12px Arial, sans-serif }
+            @media (min-width: 600px) { #scroller { font-size: 16px } }
+            #scroller.large { font-size: 20px }
+            #scroller.bold { font-weight: bold }
+            #scroller span { position: relative; width: 50px; font-size: 9px }
+            #scroller.serif { font-family: serif }
+          `,
+        })
+        const offsets = () =>
+          page.evaluate(async () => {
+            await t.frame()
+            const base = t.layer.element.getBoundingClientRect().left
+            // Rows 2 and 1009 are on screen in turn, so one group is hidden.
+            const read = (words: string[]) =>
+              words.map((w) =>
+                Math.round(t.rangeOn(w).getBoundingClientRect().left - base),
+              )
+            const top = read(["name2", "note\\s2"])
+            t.scroller.scrollTop = 1000 * 20
+            t.layer.sync()
+            const far = read(["note\\s1009"])
+            t.scroller.scrollTop = 0
+            t.layer.sync()
+            return [...top, ...far]
+          })
+        const lined = [120, 240, 240]
+        assert.deepEqual(await offsets(), lined)
+        await page.setViewportSize({ width: 800, height: 600 })
+        assert.deepEqual(await offsets(), lined, "media query")
+        for (const name of ["large", "bold", "serif"]) {
+          await page.evaluate((name) => t.scroller.classList.add(name), name)
+          assert.deepEqual(await offsets(), lined, name)
+        }
+        const measured = await page.evaluate(() => {
+          t.scroller.className = "bold"
+          t.layer.measure()
+          const base = t.layer.element.getBoundingClientRect().left
+          return Math.round(
+            t.rangeOn("note\\s2").getBoundingClientRect().left - base,
+          )
+        })
+        assert.equal(measured, 240, "measure()")
+        await page.evaluate(async () => {
+          t.scroller.style.display = "none"
+          t.scroller.className = "large"
+          await t.frame()
+          t.layer.measure()
+          t.scroller.style.display = ""
+        })
+        assert.deepEqual(await offsets(), lined, "shown again")
       },
     )
 

@@ -102,6 +102,8 @@ export function wrapText(options: TextLayerOptions): TextLayer {
   let pinned: HTMLElement | undefined
   let revealed: Reveal | undefined
   let anchor: Anchor | undefined
+  let topRow: HTMLElement
+  let lastPlace: number[]
   // Without setRowSize, the list moves rows as it draws them, so the block
   // Find on iOS aims at stays put until the scroll ends.
   let aimed: Block | undefined
@@ -110,7 +112,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
   let lastRevealAt = -Infinity
   let settleTimer: ReturnType<typeof setTimeout> | undefined
   let hasWarnedTall = false
-  let hasWarnedHeight = false
+  let warn = warnInDev
   let width = 0
   let isDestroyed = false
 
@@ -133,12 +135,22 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     else el.removeAttribute("hidden")
   }
 
-  // A node may be in use on the page, so the layer always takes a copy.
-  function contentOf(index: number): Node {
+  function contentOf(index: number): string | Node {
     const text = getText(index)
-    if (typeof text === "string") return doc.createTextNode(text)
-    if ("nodeType" in text) return doc.importNode(text, true)
-    return doc.createTextNode(text.join("\t"))
+    return typeof text === "string" || "nodeType" in text
+      ? text
+      : text.join("\t")
+  }
+
+  // A custom element from a template can add its text only once it's copied.
+  function hasRendered(node: Node) {
+    const el = node as Element
+    const waiting = ":not(:defined)"
+    return (
+      node.ownerDocument === doc &&
+      !el.matches?.(waiting) &&
+      !el.querySelector?.(waiting)
+    )
   }
 
   function nameRow(row: HTMLElement, index: number) {
@@ -150,7 +162,11 @@ export function wrapText(options: TextLayerOptions): TextLayer {
   function makeRow(index: number) {
     const row = rowTemplate.cloneNode(false) as HTMLElement
     nameRow(row, index)
-    row.append(contentOf(index))
+    const content = contentOf(index)
+    // A node may be in use on the page, so the layer takes a copy.
+    row.append(
+      typeof content === "string" ? content : doc.importNode(content, true),
+    )
     return row
   }
 
@@ -252,7 +268,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     const base = rowStart(first)
     el.style.top = `${base}px`
     let i = first
-    for (let row = el.firstElementChild; row; row = row.nextElementSibling)
+    for (const row of el.children)
       (row as HTMLElement).style.top = `${rowStart(i++) - base}px`
   }
 
@@ -272,8 +288,10 @@ export function wrapText(options: TextLayerOptions): TextLayer {
   const viewport = () =>
     viewportOf(container, layer, isWindow ? undefined : scroller, win)
 
+  const isNear = (a: number, b: number) => Math.abs(a - b) <= 0.5
+
   function scrollBy(top: number) {
-    if (Math.abs(top) > 0.5) scroller.scrollBy({ top, behavior: "instant" })
+    if (!isNear(top, 0)) scroller.scrollBy({ top, behavior: "instant" })
   }
 
   // The scroller's scale is rounded, so the second pass corrects a long jump.
@@ -332,10 +350,14 @@ export function wrapText(options: TextLayerOptions): TextLayer {
       return undefined
     const row = rowElementOf(range.startContainer)
     if (!row) return undefined
+    return { row, range: copyRange(range) }
+  }
+
+  function copyRange(range: AbstractRange) {
     const live = doc.createRange()
     live.setStart(range.startContainer, range.startOffset)
     live.setEnd(range.endContainer, range.endOffset)
-    return { row, range: live }
+    return live
   }
 
   function sync() {
@@ -538,21 +560,51 @@ export function wrapText(options: TextLayerOptions): TextLayer {
 
   function hold(row: HTMLElement) {
     anchor = { row, y: topOf(row) - viewport().top }
+    notePlace()
     place()
     holdAnchor()
+  }
+
+  // When a list scrolls because rows changed height, one of these stays the
+  // same: an edge of the row at the top of the view, or being at the end. A
+  // list can also do so after the layer has already corrected the scroll.
+  function readPlace() {
+    const { scrollTop, clientHeight, scrollHeight } = scroller
+    const index = rowOf(topRow) || 0
+    const start = rowStart(index) - viewport().top
+    const isAtEnd = scrollTop + clientHeight >= scrollHeight - 1
+    const end = start + rowSize(index)
+    return [scrollTop, scrollTop, start, end, isAtEnd ? 0 : NaN]
+  }
+
+  function notePlace(corrected = 0) {
+    topRow = rowElement(rowAt(viewport().top))
+    lastPlace = readPlace()
+    lastPlace[1] += corrected
   }
 
   function holdAnchor() {
     if (!anchor || performance.now() - lastRevealAt > HOLD_MS) return
     const { row, y } = anchor
     const index = indexOf(row)
-    const start = rowStart(index)
+    if (!readPlace().some((at, i) => isNear(at, lastPlace[i]))) {
+      const isOnTheWay =
+        (y > viewport().height || y < -rowSize(index)) &&
+        Math.abs(topOf(row) - viewport().top) < Math.abs(y)
+      // The app scrolled, unless the browser is still on its way to the match.
+      anchor = undefined
+      if (isOnTheWay) hold(row)
+      return
+    }
+    const { scrollTop } = scroller
     let offset = -y
     // The list draws and measures a row only while the view is inside the
     // height it guessed.
     if (!setRowSize && rowSize(index) < ownHeight(row) - 1)
       offset = Math.min(offset, rowSize(index) / 2)
-    scrollToTop(start + offset)
+    scrollToTop(rowStart(index) + offset)
+    const corrected = scroller.scrollTop - scrollTop
+    if (corrected || !isNear(scrollTop, lastPlace[0])) notePlace(corrected)
   }
 
   const viewEdges = () => viewEdgesOf(isWindow ? undefined : scroller, win)
@@ -732,19 +784,12 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     for (let i = rowAt(view.top); i <= to; i++) {
       const row = rowElement(i)
       measured.add(row)
-    }
-    if (!hasWarnedHeight) hasWarnedHeight = checkHeights(view.top, to)
-  }
-
-  function checkHeights(top: number, to: number) {
-    if (!warnInDev) return true
-    for (let i = rowAt(top); i <= to; i++) {
-      const own = ownHeight(rowElement(i))
+      if (!warn) continue
+      const own = ownHeight(row)
       if (Math.abs(own - rowSize(i)) <= 1) continue
-      warnInDev(i, rowSize(i), own)
-      return true
+      warn(i, rowSize(i), own)
+      warn = undefined
     }
-    return false
   }
 
   // Splitting replaces text nodes, so it waits until Find and the selection
@@ -838,9 +883,15 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     const row = rowElement(index)
     measured.delete(row)
     nameRow(row, index)
-    const next = doc.createElement("div")
-    next.append(contentOf(index))
-    editChildren(row, next)
+    const content = contentOf(index)
+    const isInUse = typeof content !== "string" && hasRendered(content)
+    const node =
+      typeof content === "string"
+        ? doc.createTextNode(content)
+        : isInUse
+          ? content
+          : doc.importNode(content, true)
+    editChildren(row, node.nodeType === 11 ? node.childNodes : [node], isInUse)
   }
 
   function positionAt(row: HTMLElement, offset: number): [Text, number] {
@@ -899,19 +950,17 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     const row = rowElement(index)
     const { el } = blockOf.get(row.parentElement!)!
     const selected = selectedRange()
-    const range = doc.createRange()
-    const isInside = !!selected && el.contains(selected.startContainer)
-    if (isInside) {
-      range.setStart(selected.startContainer, selected.startOffset)
-      range.setEnd(selected.endContainer, selected.endOffset)
-    }
+    const range =
+      selected && el.contains(selected.startContainer)
+        ? copyRange(selected)
+        : undefined
     pinned = row
     openRow(row)
     // Blink searches from the selection, and ignores aria-hidden around focus.
     if (options.ariaHidden && isBlinkFind(win)) return
     if (!el.hasAttribute("tabindex")) el.tabIndex = -1
     el.focus({ preventScroll: true })
-    if (!isInside) return
+    if (!range) return
     if (isWebKit) range.collapse(true)
     selectRange(range)
   }
@@ -927,19 +976,22 @@ export function wrapText(options: TextLayerOptions): TextLayer {
           sync()
         })
   const scrollTarget: EventTarget = isWindow ? win : scrollElement
-  const inputs = ["wheel", "pointerdown", "keydown", "touchstart"]
+
+  function toggleListeners(method: "addEventListener" | "removeEventListener") {
+    scrollTarget[method]("scroll", onNativeScroll, true)
+    scrollTarget[method]("scroll", sync)
+    for (const type of ["wheel", "pointerdown", "keydown", "touchstart"])
+      scrollTarget[method](type, dropAnchor, { passive: true })
+    win[method]("resize", sync)
+    layer[method]("beforematch", onBeforeMatch)
+    doc[method]("keydown", onFindKey as EventListener, true)
+    if (isWebKit) doc[method]("selectstart", showForCopy)
+    doc[method]("copy", showForCopy)
+    doc[method]("selectionchange", onSelectionChange)
+  }
 
   build()
-  scrollTarget.addEventListener("scroll", onNativeScroll, { capture: true })
-  scrollTarget.addEventListener("scroll", sync, { passive: true })
-  for (const type of inputs)
-    scrollTarget.addEventListener(type, dropAnchor, { passive: true })
-  win.addEventListener("resize", sync)
-  layer.addEventListener("beforematch", onBeforeMatch)
-  doc.addEventListener("keydown", onFindKey, true)
-  if (isWebKit) doc.addEventListener("selectstart", showForCopy)
-  doc.addEventListener("copy", showForCopy)
-  doc.addEventListener("selectionchange", onSelectionChange)
+  toggleListeners("addEventListener")
   observer?.observe(layer)
   if (!isWindow) {
     // Virtua can mount the layer while WebKit is delivering this scroller's resize.
@@ -963,8 +1015,8 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     insert,
     remove,
     setCount(next) {
-      if (next > count) insert(count, next - count)
-      else remove(next, count - next)
+      insert(count, next - count)
+      remove(next, count - next)
     },
     reset(next = count) {
       count = next
@@ -990,18 +1042,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
       isDestroyed = true
       clearTimeout(settleTimer)
       clearTimeout(landTimer)
-      scrollTarget.removeEventListener("scroll", onNativeScroll, {
-        capture: true,
-      })
-      scrollTarget.removeEventListener("scroll", sync)
-      for (const type of inputs)
-        scrollTarget.removeEventListener(type, dropAnchor)
-      win.removeEventListener("resize", sync)
-      layer.removeEventListener("beforematch", onBeforeMatch)
-      doc.removeEventListener("keydown", onFindKey, true)
-      if (isWebKit) doc.removeEventListener("selectstart", showForCopy)
-      doc.removeEventListener("copy", showForCopy)
-      doc.removeEventListener("selectionchange", onSelectionChange)
+      toggleListeners("removeEventListener")
       observer?.disconnect()
       layer.remove()
     },

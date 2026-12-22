@@ -41,7 +41,7 @@ export interface TextLayerOptions {
   columns?: string | readonly number[]
   /** Space between a cell's left edge and its text, in pixels: one number, or one per cell. */
   cellPadding?: number | readonly number[]
-  /** Rows per hidden group. */
+  /** Rows per hidden group; 100 by default, and fewer when rows have more than 20 cells. */
   groupSize?: number
   /**
    * Which cells go in the layer, by position; all by default. Cells left out
@@ -203,6 +203,7 @@ export const textLayerCss = `
 .fl-bidi::before{content:"\\200e"}.fl-rtl>.fl-group>.fl-bidi::before{content:"\\200f"}
 .fl-st{display:inline-block;width:0;vertical-align:middle}
 .fl-ruler{display:grid!important;visibility:hidden;height:0;top:0;left:0;right:0}
+flfont{position:absolute!important}flfont::before{content:"Aimw 01"}
 .fl-group:focus{outline:none}
 `
 
@@ -278,7 +279,6 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   const {
     container,
     scrollElement,
-    groupSize: requestedGroupSize = 100,
     overscan = 3,
     cellPadding = 0,
     maxSplitRows = 1500,
@@ -286,7 +286,6 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     onReveal,
   } = options
   const getText = options.getText as (index: number) => RowText
-  const groupSize = Math.max(1, Math.floor(requestedGroupSize) || 1)
   const cutAll = split === "all"
   const merge = cutAll ? "never" : (options.merge ?? "lazy")
   const doc = container.ownerDocument
@@ -306,6 +305,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   let hiddenAttribute = "hidden"
   let hiddenValue = reaches ? "until-found" : ""
   let groupTemplate: HTMLElement
+  let groupSize = 1
   let cellCount = 1
   let allCells = 1
   let kept: number[] | undefined
@@ -326,6 +326,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   // Only Blink needs idle completion to keep its find highlights.
   const completeShown = isBlinkFind(win)
   let isRtl = false
+  let textStyle = ""
   let rtlEdits = 0
   let destroyed = false
 
@@ -346,6 +347,9 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   const ruler = doc.createElement("div")
   ruler.className = "fl-group fl-ruler"
   ruler.setAttribute("aria-hidden", "true")
+  // Page styles for spans and undefined custom elements miss this tag.
+  const fontSample = doc.createElement("flfont")
+  ruler.append(fontSample)
   layer.append(ruler)
   container.append(layer)
 
@@ -491,6 +495,13 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
           )
         : undefined
     cellCount = kept ? kept.length : allCells
+    // Showing a row lays out its whole block, so wide rows go in smaller blocks.
+    groupSize = Math.max(
+      1,
+      Math.floor(
+        options.groupSize ?? Math.max(10, Math.min(100, 2000 / cellCount)),
+      ) || 1,
+    )
     // Without beforematch, cutting cells after Find scrolls loses its highlight.
     if (
       !reaches &&
@@ -554,9 +565,11 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     typeof cellPadding === "number" ? cellPadding : (cellPadding[c] ?? 0)
 
   function readColumns() {
-    const wasRtl = isRtl
-    isRtl = win.getComputedStyle(layer).direction === "rtl"
-    if (isRtl !== wasRtl) for (const g of groups) g.measured = false
+    const { direction, width } = win.getComputedStyle(fontSample)
+    isRtl = direction === "rtl"
+    // The sample's width follows the font, and is "auto" while the list is hidden.
+    if (textStyle !== (textStyle = direction + width))
+      for (const g of groups) g.measured = false
     layer.classList.toggle("fl-rtl", isRtl)
     let edges: number[]
     if (allCells < 2) edges = []
@@ -566,11 +579,11 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     } else {
       ruler.style.gridTemplateColumns =
         columns ?? `repeat(${allCells}, minmax(0, 1fr))`
-      while (ruler.childElementCount < allCells)
+      while (ruler.childElementCount <= allCells)
         ruler.append(doc.createElement("i"))
-      while (ruler.childElementCount > allCells)
+      while (ruler.childElementCount > allCells + 1)
         ruler.lastElementChild!.remove()
-      const kids = Array.from(ruler.children) as HTMLElement[]
+      const kids = Array.from(ruler.children).slice(1) as HTMLElement[]
       const startOf = (k: HTMLElement) =>
         isRtl ? -k.offsetLeft - k.offsetWidth : k.offsetLeft
       const base = startOf(kids[0])
@@ -1733,6 +1746,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   if (completeShown) doc.addEventListener("keydown", onFindKey, true)
   doc.addEventListener("selectionchange", onSelectionChange)
   resizeObserver?.observe(layer)
+  resizeObserver?.observe(fontSample)
   if (!isWindow && resizeObserver) {
     // Virtua can mount the layer while WebKit is delivering this scroller's resize.
     const observe = () => {
