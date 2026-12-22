@@ -2,26 +2,32 @@
 
 import * as React from "react"
 import { useTheme } from "next-themes"
-import type { Example } from "@/components/comparison-data"
 import type { ListView } from "@/components/comparison-list"
 
 export const STRIP_CELLS = 100
 
 interface ReachStripProps {
-  example: Pick<Example, "count" | "matches">
+  count: number
+  matches: number[]
   view: ListView | null
   isFull: boolean
   onPick: (row: number) => void
 }
 
-export function ReachStrip({ example, view, isFull, onPick }: ReachStripProps) {
+export function ReachStrip({
+  count,
+  matches,
+  view,
+  isFull,
+  onPick,
+}: ReachStripProps) {
   const canvas = React.useRef<HTMLCanvasElement>(null)
   const { resolvedTheme } = useTheme()
-  const perCell = example.count / STRIP_CELLS
+  const perCell = count / STRIP_CELLS
 
   const isDark = resolvedTheme === "dark"
   const onResize = React.useEffectEvent(() =>
-    drawStrip(canvas.current, { example, view, isFull, isDark }),
+    drawStrip(canvas.current, { count, matches, view, isFull, isDark }),
   )
 
   React.useEffect(() => {
@@ -33,10 +39,10 @@ export function ReachStrip({ example, view, isFull, onPick }: ReachStripProps) {
   React.useEffect(() => {
     // The theme's class lands after this effect, so the colors are read a frame later.
     const frame = requestAnimationFrame(() =>
-      drawStrip(canvas.current, { example, view, isFull, isDark }),
+      drawStrip(canvas.current, { count, matches, view, isFull, isDark }),
     )
     return () => cancelAnimationFrame(frame)
-  }, [example, view, isFull, isDark])
+  }, [count, matches, view, isFull, isDark])
 
   function onClick(event: React.MouseEvent<HTMLCanvasElement>) {
     const { columns, cellWidth, cellHeight } = getGrid(event.currentTarget)
@@ -45,9 +51,7 @@ export function ReachStrip({ example, view, isFull, onPick }: ReachStripProps) {
     const cell =
       Math.floor((event.clientY - box.top) / cellHeight) * columns + column
     if (column >= columns || cell >= STRIP_CELLS) return
-    const match = example.matches.find(
-      (row) => Math.floor(row / perCell) === cell,
-    )
+    const match = matches.find((row) => Math.floor(row / perCell) === cell)
     onPick(match ?? Math.floor(cell * perCell))
   }
 
@@ -62,7 +66,8 @@ export function ReachStrip({ example, view, isFull, onPick }: ReachStripProps) {
 }
 
 interface StripState {
-  example: Pick<Example, "count" | "matches">
+  count: number
+  matches: number[]
   view: ListView | null
   isFull: boolean
   isDark: boolean
@@ -70,9 +75,9 @@ interface StripState {
 
 function drawStrip(
   element: HTMLCanvasElement | null,
-  { example, view, isFull, isDark }: StripState,
+  { count, matches, view, isFull, isDark }: StripState,
 ) {
-  const perCell = example.count / STRIP_CELLS
+  const perCell = count / STRIP_CELLS
   const context = element?.getContext("2d")
   if (!element || !context) return
   const { columns, cellWidth, cellHeight } = getGrid(element)
@@ -110,7 +115,7 @@ function drawStrip(
   }
 
   context.globalAlpha = 1
-  for (const row of example.matches) {
+  for (const row of matches) {
     const cell = Math.floor(row / perCell)
     const canReach =
       isFull || (view !== null && row >= view.first && row < view.end)

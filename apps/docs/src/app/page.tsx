@@ -40,7 +40,7 @@ export default function Home() {
             <>
               <HomeInstall />
               <Button
-                className={cn("mt-3 h-11 w-full", focusRing)}
+                className={cn("mt-3 h-11 w-full bg-clip-border", focusRing)}
                 nativeButton={false}
                 role="link"
                 render={<Link href="/docs" />}
