@@ -314,6 +314,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   let textStyle = ""
   let rtlEdits = 0
   let destroyed = false
+  let restoreCopy = () => {}
 
   if (options.injectStyles !== false)
     injectStyles(container, STYLE_ID, textLayerCss)
@@ -342,11 +343,12 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   // a control character there. Firefox Nightly draws it as a box.
   let cellEnd = ""
   if ("MozOrient" in layer.style) {
-    const probe = doc.createRange()
-    fontSample.append("\x1f")
-    probe.selectNodeContents(fontSample)
-    if (!probe.getBoundingClientRect().width) cellEnd = "\x1f"
-    fontSample.textContent = ""
+    const probe = doc.createElement("div")
+    probe.style.cssText = "all:initial;position:absolute"
+    probe.append("\x1f")
+    doc.documentElement.append(probe)
+    if (!probe.offsetWidth) cellEnd = "\x1f"
+    probe.remove()
   }
 
   const rowStart = (i: number) =>
@@ -615,6 +617,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     g: Group,
     j: number,
   ): { start: Pos; cells: CellSpan[] } | undefined {
+    restoreCopy()
     const texts = textNodes(g.el)
     if (!texts.length) return undefined
     let ti = 0
@@ -680,6 +683,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   // find bar's match and the selection survive. Cuts go before each tab: a range
   // that starts at a cut stays in the earlier node, which Firefox's index misses.
   function splitRows(g: Group, a: number, b: number, spacers: Spacer[]) {
+    restoreCopy()
     a = Math.max(0, a)
     b = Math.min(g.count - 1, b)
     const wantStruts = !fixed && !g.hasStruts
@@ -869,6 +873,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   function mergeGroup(g: Group) {
     if (!g.splitRows && !g.hasStruts) return
     if (isWebKit && g.el.matches(":target")) return
+    restoreCopy()
     for (let node = g.el.firstChild; node;) {
       const next = node.nextSibling
       if (node.nodeType === 1) node.remove()
@@ -1331,17 +1336,21 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     win.requestAnimationFrame(() => scrollToMatch(g))
   }
 
-  function onCopy(event: ClipboardEvent) {
-    const text = String(doc.getSelection())
-    // Firefox keeps a field's selection apart from the document's.
-    if (
-      event.defaultPrevented ||
-      !text.includes(cellEnd) ||
-      (event.composedPath()[0] as Element).matches?.("input,textarea")
-    )
-      return
-    event.clipboardData!.setData("text/plain", text.replaceAll(cellEnd, ""))
-    event.preventDefault()
+  // Native copy reads the text in the page, so the rows in view drop their
+  // control characters until it's done. These edits keep live ranges.
+  function onCopy() {
+    restoreCopy()
+    const removed: [Text, number][] = []
+    for (const g of shown)
+      for (const node of textNodes(g.el))
+        for (let k; (k = node.data.lastIndexOf(cellEnd)) >= 0;) {
+          node.deleteData(k, 1)
+          removed.unshift([node, k])
+        }
+    restoreCopy = () => {
+      for (const [node, k] of removed.splice(0)) node.insertData(k, cellEnd)
+    }
+    setTimeout(restoreCopy)
   }
 
   function shiftGroups(from: number, delta: number) {
@@ -1791,7 +1800,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     sync,
     onStart: () => (pendingMatch = undefined),
   })
-  if (cellEnd) doc.addEventListener("copy", onCopy)
+  if (cellEnd) doc.addEventListener("copy", onCopy, true)
   sync()
 
   return {
@@ -1825,7 +1834,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     destroy() {
       destroyed = true
       removeSelection?.()
-      doc.removeEventListener("copy", onCopy)
+      doc.removeEventListener("copy", onCopy, true)
       scrollTarget.removeEventListener("scroll", onScroll)
       win.removeEventListener("resize", sync)
       layer.removeEventListener("beforematch", onBeforeMatch)

@@ -2870,6 +2870,7 @@ for (const [name, type] of engines) {
         `a query with a space stays inside one cell (variable=${variable})`,
         async () => {
           await open(page, "", { variable })
+          await page.addStyleTag({ content: "#track{letter-spacing:0.2px}" })
           const out = await page.evaluate(() => {
             const cells = (id: string) => [id, "Ann Smith", "Open"]
             t.rows.forEach((_, i) => (t.rows[i] = cells(`ID${i}`)))
@@ -2909,39 +2910,77 @@ for (const [name, type] of engines) {
         },
       )
 
+    for (const isShadow of [false, true])
+      await context.test(
+        `copying the page keeps tabs and rich text (shadow=${isShadow})`,
+        async () => {
+          await open(page, "", { count: 30 })
+          await page.evaluate((isShadow) => {
+            if (isShadow) {
+              const host = document.createElement("div")
+              t.scroller.before(host)
+              host.attachShadow({ mode: "open" }).append(t.scroller)
+              t.layer.destroy()
+              t.layer = window.lib.createTextLayer(t.options)
+            }
+            document.body.insertAdjacentHTML(
+              "beforeend",
+              "<p><b>after</b></p><textarea>field</textarea>",
+            )
+            addEventListener("paste", (event) => {
+              const data = event.clipboardData!
+              document.body.dataset.text = data.getData("text/plain")
+              document.body.dataset.html = data.getData("text/html")
+            })
+          }, isShadow)
+          const key = process.platform === "darwin" ? "Meta" : "Control"
+          const read = () => page.evaluate(() => t.layer.element.textContent)
+          const before = await read()
+          await page.keyboard.press(`${key}+a`)
+          await page.keyboard.press(`${key}+c`)
+          await page.focus("textarea")
+          await page.keyboard.press(`${key}+v`)
+          const { text, html } = await page.evaluate(() => ({
+            ...document.body.dataset,
+          }))
+          const rows = await page.evaluate(() =>
+            t.rows.slice(0, 30).map((row) => row.join("\t")),
+          )
+          assert.deepEqual(
+            text!.split(/\r?\n/).filter((line) => line.startsWith("ID-")),
+            rows,
+          )
+          assert.match(html!, /<b[^>]*>after<\/b>/)
+          assert.ok(!html!.includes("\x1f"))
+          assert.equal(await read(), before)
+        },
+      )
+
     await context.test(
-      "copying the page keeps tabs between cells",
+      "a row can change while the page is copied",
       async () => {
         await open(page, "", { count: 30 })
-        await page.evaluate(() => {
-          document.body.insertAdjacentHTML(
-            "beforeend",
-            "<p>after</p><textarea>field</textarea>",
-          )
+        const texts = await page.evaluate(async () => {
+          const read = () =>
+            t.layer.element.textContent.replaceAll("\x1f", "").split("\n")[1]
+          const range = t.rangeOn("word1")
+          document.addEventListener("copy", () => {
+            t.rows[1] = ["ID-1", "edited", "note 1 word1"]
+            t.layer.update(1)
+          })
+          document.dispatchEvent(new ClipboardEvent("copy"))
+          document.dispatchEvent(new ClipboardEvent("copy"))
+          await t.frame()
+          const out = [read()]
+          t.rows[1] = ["ID-1", "again", "note 1 word1"]
+          t.layer.update(1)
+          return [...out, read(), range.toString()]
         })
-        const key = process.platform === "darwin" ? "Meta" : "Control"
-        const paste = async () => {
-          await page.focus("textarea")
-          await page.keyboard.press(`${key}+a`)
-          await page.keyboard.press(`${key}+v`)
-          return page.inputValue("textarea")
-        }
-        await page.keyboard.press(`${key}+a`)
-        await page.keyboard.press(`${key}+c`)
-        const text = await paste()
-        const rows = await page.evaluate(() =>
-          t.rows.slice(0, 30).map((row) => row.join("\t")),
-        )
-        assert.deepEqual(text.split(/\r?\n/).slice(0, 30), rows)
-        assert.ok(text.includes("after"))
-        await page.fill("textarea", "field")
-        await page.evaluate(() =>
-          getSelection()!.selectAllChildren(t.layer.element),
-        )
-        await page.focus("textarea")
-        await page.keyboard.press(`${key}+a`)
-        await page.keyboard.press(`${key}+c`)
-        assert.equal(await paste(), "field")
+        assert.deepEqual(texts, [
+          "ID-1\tedited\tnote 1 word1",
+          "ID-1\tagain\tnote 1 word1",
+          "word1",
+        ])
       },
     )
 
@@ -2954,6 +2993,11 @@ for (const [name, type] of engines) {
           })
           try {
             const page = await nightly.newPage()
+            await page.addInitScript(() =>
+              document.addEventListener("DOMContentLoaded", () => {
+                document.getElementById("scroller")!.style.display = "none"
+              }),
+            )
             await open(page, "", { count: 1 })
             assert.equal(
               await page.evaluate(() => t.layer.element.textContent),
