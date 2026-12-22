@@ -164,7 +164,7 @@ export async function exercise(kind: string) {
   const restored =
     returned !== scrolled &&
     returned?.element.isConnected &&
-    returned.element.textContent.replaceAll("\x1f", "") === "match"
+    returned.element.textContent.replaceAll("\f", "") === "match"
   await destroy()
   return {
     stable,

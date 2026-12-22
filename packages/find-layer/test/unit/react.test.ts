@@ -85,7 +85,7 @@ for (const [name, type] of engines) {
             await page
               .locator(".fl-layer")
               .evaluateAll((all) =>
-                all.map((el) => el.textContent!.replaceAll("\x1f", "")),
+                all.map((el) => el.textContent!.replaceAll("\f", "")),
               ),
             ["ready"],
           )
@@ -120,7 +120,7 @@ for (const [name, type] of engines) {
           (expected) =>
             !document.querySelector(".fl-layer") ||
             Array.from(document.querySelectorAll(".fl-layer")).every(
-              (el) => el.textContent.replaceAll("\x1f", "") === expected,
+              (el) => el.textContent.replaceAll("\f", "") === expected,
             ),
           text,
         )
@@ -129,7 +129,7 @@ for (const [name, type] of engines) {
           assert.deepEqual(
             await layer.evaluate((el) => [
               el.isConnected,
-              el.textContent?.replaceAll("\x1f", ""),
+              el.textContent?.replaceAll("\f", ""),
               el instanceof Element && el.clientHeight,
             ]),
             [true, text, height],
@@ -149,7 +149,7 @@ for (const [name, type] of engines) {
       await page.getByRole("button", { name: "Shrink" }).click()
       await page.waitForFunction(() =>
         Array.from(document.querySelectorAll(".fl-layer")).every(
-          (el) => el.textContent.replaceAll("\x1f", "") === "0\n1\n2",
+          (el) => el.textContent.replaceAll("\f", "") === "0\n1\n2",
         ),
       )
       assert.deepEqual(errors, [])
@@ -173,7 +173,7 @@ for (const [name, type] of engines) {
             window.app?.rows === 5000 &&
             window.app.layer?.count === 5000 &&
             window.app.layer.element.textContent
-              .replaceAll("\x1f", "")
+              .replaceAll("\f", "")
               .includes("ID-4999\tname4999"),
           undefined,
           { timeout: 5000 },

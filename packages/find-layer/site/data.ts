@@ -25,6 +25,8 @@ export function plantedTokens(n: number, fragmentOffset = 37) {
     },
     { token: "mango" + "trio", rows: [at(0.305), at(0.61), at(0.915)] },
     { token: "papaya" + "edge", rows: [0, n - 1] },
+    { token: "guava" + "melon", rows: [at(0.2)] },
+    { token: "guava" + "melon inv-", rows: [at(0.45), at(0.75)] },
   ]
 }
 

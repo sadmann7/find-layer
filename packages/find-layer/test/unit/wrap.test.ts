@@ -150,6 +150,34 @@ for (const [name, type] of engines) {
       assert.deepEqual(missing, [])
     })
 
+    await t.test("select all copies every message beside a list", async () => {
+      await open(page)
+      await page.evaluate(() => {
+        const list = document.createElement("div")
+        list.style.cssText = "position:relative;height:200px;overflow:auto"
+        const track = document.createElement("div")
+        track.style.cssText = "position:relative;height:600px"
+        list.append(track)
+        document.body.append(list, document.createElement("textarea"))
+        w.createTextLayer({
+          container: track,
+          scrollElement: list,
+          count: 30,
+          rowHeight: 20,
+          columns: [0, 99],
+          getText: (i) => [`r${i}`, `v${i}`],
+        })
+        w.makeList(Array.from({ length: 200 }, (_, i) => `message ${i}`))
+      })
+      await page.keyboard.press("ControlOrMeta+A")
+      await page.keyboard.press("ControlOrMeta+C")
+      await page.focus("textarea")
+      await page.keyboard.press("ControlOrMeta+V")
+      const text = await page.inputValue("textarea")
+      assert.equal(text.match(/^message \d+$/gm)?.length, 200)
+      assert.equal(text.match(/^r\d+\tv\d+$/gm)?.length, 30)
+    })
+
     await t.test("nodes are copied and strings aren't parsed", async () => {
       await open(page)
       const out = await page.evaluate(() => {

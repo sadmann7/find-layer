@@ -14,6 +14,7 @@ export function scenarios(N: number) {
     deep: "zebra" + "crossing",
     edges: "papaya" + "edge",
     many: "ty" + "rell",
+    space: "guava" + "melon inv-",
   }
   const open = (q: string, wait = 2500): Step => [
     ["key:ctrl+f", "sleep:400", "type:" + q],
@@ -33,6 +34,7 @@ export function scenarios(N: number) {
     cellstart: [open(Q.cellstart, firstWait), next(), next(), prev()],
     many: [open(Q.many, firstWait + 1500), next(), next(), prev(), prev()],
     handoff: [open(Q.order, firstWait), next(), next()],
+    space: [open(Q.space, firstWait), next(), next()],
     deep: [],
   }
   return { Q, scripts }

@@ -167,6 +167,7 @@ const Q = {
   deep: "zebra" + "crossing",
   edges: "papaya" + "edge",
   many: "ty" + "rell",
+  space: "guava" + "melon inv-",
 }
 const cellStartRow = Number(cellStartId + "0") - 1
 const [m1, m2, m3] = tokens[Q.order]
@@ -279,6 +280,15 @@ const SCENARIOS: Record<string, Scenario> = {
     ],
     expected: [7, 15, 23, 15, 7],
     jumps: true,
+  },
+  space: {
+    title: "A query with a space",
+    desc: "One row ends in the first word and the next row starts with the second. Only rows with both words in one cell match.",
+    query: Q.space,
+    count: "2",
+    steps: [["open"], ["next"], ["next", "wraps"]],
+    expected: [tokens[Q.space][0], tokens[Q.space][1], tokens[Q.space][0]],
+    note: "In Firefox, rows laid out with wrapText also match across two rows.",
   },
   handoff: {
     title: "From app search to the find bar",

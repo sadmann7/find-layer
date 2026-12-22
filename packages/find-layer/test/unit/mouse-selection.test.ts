@@ -6,6 +6,7 @@ import path from "node:path"
 import { build } from "esbuild"
 import { engines, knownIssue } from "./engines.ts"
 import type { Page } from "playwright"
+import type { TextLayer } from "find-layer"
 import { serve } from "../../bench/lib.ts"
 
 const root = path.resolve(import.meta.dirname, "../..")
@@ -49,7 +50,7 @@ async function open(page: Page, selectable: boolean) {
 }
 
 const selection = (page: Page) =>
-  page.evaluate(() => String(getSelection()).replaceAll("\x1f", ""))
+  page.evaluate(() => String(getSelection()).replaceAll("\f", ""))
 const log = (page: Page) =>
   page.evaluate(() =>
     (window as unknown as { list: { log: string[] } }).list.log.splice(0),
@@ -138,6 +139,63 @@ test("mouse selection", { concurrency: false }, async (context) => {
         "BODY",
       )
     })
+    await context.test(
+      `${name}: a drag past the edge copies beside another layer`,
+      async () => {
+        await open(page, true)
+        await page.evaluate(() => {
+          const other = document.createElement("div")
+          other.style.cssText = "position:relative;height:100px;overflow:auto"
+          const track = document.createElement("div")
+          track.style.cssText = "position:relative;height:2000px"
+          other.append(track)
+          const { layer, scroller } = (
+            window as unknown as {
+              list: { layer: TextLayer; scroller: HTMLElement }
+            }
+          ).list
+          layer.destroy()
+          document.body.append(other)
+          const list = {
+            scrollElement: scroller,
+            container: document.getElementById("track")!,
+            count: 1000,
+            getText: (i: number) => [`ID-${i}`, `Acme Corp${i}`, "note"],
+            rowHeight: 20,
+            columns: [0, 120, 240],
+            groupSize: 50,
+          }
+          window.lib.createTextLayer({
+            ...list,
+            container: track,
+            scrollElement: other,
+            count: 100,
+          })
+          window.lib.createTextLayer({
+            ...list,
+            selectable: window.mouseSelection,
+          })
+          document.body.append(document.createElement("textarea"))
+        })
+        await page.mouse.move(1, 10)
+        await page.mouse.down()
+        await page.mouse.move(100, 420, { steps: 5 })
+        await page.waitForFunction(
+          () => document.getElementById("scroller")!.scrollTop > 2500,
+        )
+        await page.mouse.up()
+        await page.keyboard.press("ControlOrMeta+C")
+        await page.focus("textarea")
+        await page.keyboard.press("ControlOrMeta+V")
+        const lines = (await page.inputValue("textarea")).split("\n")
+        assert.ok(lines.length > 125, String(lines.length))
+        lines
+          .slice(0, -1)
+          .forEach((line, i) =>
+            assert.equal(line, `ID-${i}\tAcme Corp${i}\tnote`),
+          )
+      },
+    )
     await context.test(`${name}: rows can keep the mouse`, async () => {
       await open(page, true)
       await page.evaluate(() => {

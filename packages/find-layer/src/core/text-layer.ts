@@ -208,8 +208,7 @@ flfont{position:absolute!important}flfont::before{content:"Aimw 01"}
 `
 
 const cleanCell = (text: string) =>
-  // oxlint-disable-next-line no-control-regex -- Cells in Firefox end in \x1f.
-  /[\t\n\r\x1f]/.test(text) ? text.replace(/[\t\n\r\x1f]/g, " ") : text
+  /[\t\n\f\r]/.test(text) ? text.replace(/[\t\n\f\r]/g, " ") : text
 
 const cellsOf = (text: RowText) =>
   typeof text === "string" ? [cleanCell(text)] : text.map(cleanCell)
@@ -342,12 +341,12 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   // A space in a Firefox query matches a tab or a line break, so cells end in
   // a control character there. Firefox Nightly draws it as a box.
   let cellEnd = ""
-  if ("MozOrient" in layer.style) {
+  if (reaches && "MozOrient" in layer.style) {
     const probe = doc.createElement("div")
     probe.style.cssText = "all:initial;position:absolute"
-    probe.append("\x1f")
+    probe.append("\f")
     doc.documentElement.append(probe)
-    if (!probe.offsetWidth) cellEnd = "\x1f"
+    if (!probe.offsetWidth) cellEnd = "\f"
     probe.remove()
   }
 
@@ -359,13 +358,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
 
   const cellBreak = cellEnd + "\t"
 
-  function lineOf(text: RowText) {
-    if (typeof text === "string") return cleanCell(text) + cellEnd
-    let line = ""
-    for (let c = 0; c < text.length; c++)
-      line += (c ? cellBreak : "") + cleanCell(text[c])
-    return line + cellEnd
-  }
+  const lineOf = (text: RowText) => cellsOf(text).join(cellBreak) + cellEnd
 
   function totalSize() {
     height = count ? rowStart(count - 1) + rowSize(count - 1) : 0
@@ -1340,10 +1333,14 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   // control characters until it's done. These edits keep live ranges.
   function onCopy() {
     restoreCopy()
+    const start = now()
     const removed: [Text, number][] = []
     for (const g of shown)
       for (const node of textNodes(g.el))
-        for (let k; (k = node.data.lastIndexOf(cellEnd)) >= 0;) {
+        for (
+          let k;
+          now() - start < 50 && (k = node.data.lastIndexOf(cellEnd)) >= 0;
+        ) {
           node.deleteData(k, 1)
           removed.unshift([node, k])
         }

@@ -520,7 +520,7 @@ for (const [name, type] of engines) {
           t.scroller.scrollTop = row! * 30
           layer.sync()
           const inOrder =
-            layer.element.textContent.replaceAll("\x1f", "") === rows.join("")
+            layer.element.textContent.replaceAll("\f", "") === rows.join("")
           const sameNode = node === match.startContainer
           const top = node.parentElement!.style.top
           const visible = !node.parentElement!.closest("[hidden]")
@@ -533,7 +533,7 @@ for (const [name, type] of engines) {
             top,
             visible,
             reset:
-              layer.element.textContent.replaceAll("\x1f", "") ===
+              layer.element.textContent.replaceAll("\f", "") ===
               rows.slice(0, 3).join(""),
           }
         })
@@ -570,7 +570,7 @@ for (const [name, type] of engines) {
             layer.insert(150)
           }
           const inOrder =
-            layer.element.textContent.replaceAll("\x1f", "") === rows.join("")
+            layer.element.textContent.replaceAll("\f", "") === rows.join("")
           const selected = layer.select(152, 0, 0, 11)!
           const group = selected.startContainer.parentElement!
           const parent = group.parentElement!
@@ -598,8 +598,7 @@ for (const [name, type] of engines) {
               range.startContainer === node && range.toString() === "row-173",
             restored:
               layer.rowOf(node) === 173 &&
-              layer.element.textContent.replaceAll("\x1f", "") ===
-                rows.join(""),
+              layer.element.textContent.replaceAll("\f", "") === rows.join(""),
           }
         })
         assert.deepEqual(out, {
@@ -755,7 +754,7 @@ for (const [name, type] of engines) {
           t.options.getRowSize = () => 32
           t.layer.measure()
           return {
-            text: t.layer.element.textContent.replaceAll("\x1f", ""),
+            text: t.layer.element.textContent.replaceAll("\f", ""),
             heights: Array.from(
               t.layer.element.querySelectorAll<HTMLElement>(".fl-st"),
               (el) => el.style.height,
@@ -783,7 +782,7 @@ for (const [name, type] of engines) {
             t.layer.remove(1)
             t.rows[0] = ["filled"]
             t.layer.update(0)
-            return t.layer.element.textContent.replaceAll("\x1f", "")
+            return t.layer.element.textContent.replaceAll("\f", "")
           })
           assert.equal(text, "filled")
         }
@@ -980,7 +979,7 @@ for (const [name, type] of engines) {
                     if (struts && struts !== row + 1)
                       throw new Error(`${struts} struts for ${row + 1} rows`)
                     for (const line of group.textContent
-                      .replaceAll("\x1f", "")
+                      .replaceAll("\f", "")
                       .split("\n")) {
                       if (line !== rows[index]?.join("\t"))
                         throw new Error(
@@ -1075,7 +1074,7 @@ for (const [name, type] of engines) {
           })
           layer.update(0)
           layer.insert(2)
-          const text = layer.element.textContent.replaceAll("\x1f", "")
+          const text = layer.element.textContent.replaceAll("\f", "")
           const selected = !!layer.select(1, 0, 0, 6)
           layer.destroy()
           return { text, selected }
@@ -1206,7 +1205,7 @@ for (const [name, type] of engines) {
             a: r.toString(),
             b: r2.toString(),
             has: t.layer.element.textContent
-              .replaceAll("\x1f", "")
+              .replaceAll("\f", "")
               .includes("ID-42\trenamed\tnote 42 word42"),
           }
         })
@@ -1472,7 +1471,7 @@ for (const [name, type] of engines) {
           t.rows.push(["NEW-3", "w", "appended"])
           t.layer.setCount(t.rows.length)
           await t.frame()
-          const text = t.layer.element.textContent.replaceAll("\x1f", "")
+          const text = t.layer.element.textContent.replaceAll("\f", "")
           let at = 0
           let order: boolean | number = true
           for (let i = 0; i < t.rows.length; i++) {
@@ -1497,27 +1496,28 @@ for (const [name, type] of engines) {
       },
     )
 
-    await context.test(
-      "a text fragment stays in view after its hidden group is revealed",
-      async () => {
-        await page.goto("about:blank")
-        await page.goto(`${base}test/unit/fragment.html#:~:text=zebracrossing`)
-        await page.waitForFunction(
-          () => document.getElementById("scroller")!.scrollTop > 0,
-        )
-        const visible = await page.evaluate(async () => {
-          await new Promise((resolve) =>
-            requestAnimationFrame(() => requestAnimationFrame(resolve)),
+    for (const text of ["zebracrossing", "137-,zebracrossing,-138"])
+      await context.test(
+        `a text fragment stays in view after its hidden group is revealed (${text})`,
+        async () => {
+          await page.goto("about:blank")
+          await page.goto(`${base}test/unit/fragment.html#:~:text=${text}`)
+          await page.waitForFunction(
+            () => document.getElementById("scroller")!.scrollTop > 0,
           )
-          const scroller = document.getElementById("scroller")!
-          return (
-            137 * 20 >= scroller.scrollTop &&
-            138 * 20 <= scroller.scrollTop + scroller.clientHeight
-          )
-        })
-        assert.equal(visible, true)
-      },
-    )
+          const visible = await page.evaluate(async () => {
+            await new Promise((resolve) =>
+              requestAnimationFrame(() => requestAnimationFrame(resolve)),
+            )
+            const scroller = document.getElementById("scroller")!
+            return (
+              137 * 20 >= scroller.scrollTop &&
+              138 * 20 <= scroller.scrollTop + scroller.clientHeight
+            )
+          })
+          assert.equal(visible, true)
+        },
+      )
 
     await context.test(
       "a selected find match still scrolls into view when the browser only reveals it",
@@ -1973,7 +1973,7 @@ for (const [name, type] of engines) {
               .getBoundingClientRect().left
             const left = (w: string) =>
               Math.round(t.rangeOn(w).getBoundingClientRect().left - base)
-            const text = t.layer.element.textContent.replaceAll("\x1f", "")
+            const text = t.layer.element.textContent.replaceAll("\f", "")
             const sel = t.layer.select(3, 2, 0, 4)?.toString()
             t.rows[3] = ["ID-3", "renamed", "note 3 word3"]
             t.layer.update(3)
@@ -2542,7 +2542,7 @@ for (const [name, type] of engines) {
           t.scroller.scrollTop = 15000 * 20
           await t.frame()
           const afterInsert = Math.max(...sizes())
-          const text = t.layer.element.textContent.replaceAll("\x1f", "")
+          const text = t.layer.element.textContent.replaceAll("\f", "")
           let at = 0
           let order: boolean | number = true
           for (let i = 0; i < t.rows.length; i++) {
@@ -2846,7 +2846,7 @@ for (const [name, type] of engines) {
       async () => {
         await open(page, "", { count: 3 })
         const out = await page.evaluate(() => {
-          t.rows[0] = ["a\tb", "c\nd", "e\x1ff"]
+          t.rows[0] = ["a\tb", "c\nd", "e\ff"]
           t.rows[1] = ["row1", "mid", "tail"]
           t.layer.reset(2)
           const selected = t.layer.select(0, 2, 0, 3)?.toString()
@@ -2854,7 +2854,7 @@ for (const [name, type] of engines) {
           return {
             selected,
             row: t.layer.rowOf(range.startContainer, range.startOffset),
-            text: t.layer.element.textContent.replaceAll("\x1f", ""),
+            text: t.layer.element.textContent.replaceAll("\f", ""),
           }
         })
         assert.deepEqual(out, {
@@ -2951,10 +2951,39 @@ for (const [name, type] of engines) {
             rows,
           )
           assert.match(html!, /<b[^>]*>after<\/b>/)
-          assert.ok(!html!.includes("\x1f"))
+          assert.ok(!html!.includes("\f"))
           assert.equal(await read(), before)
         },
       )
+
+    await context.test(
+      "copying outside the layer keeps control characters and rich text",
+      async () => {
+        await open(page, "", { count: 30 })
+        await page.evaluate(() => {
+          document.body.insertAdjacentHTML(
+            "beforeend",
+            "<div contenteditable>one\x1ftwo <b>three</b></div><textarea></textarea>",
+          )
+          addEventListener("paste", (event) => {
+            const data = event.clipboardData!
+            document.body.dataset.text = data.getData("text/plain")
+            document.body.dataset.html = data.getData("text/html")
+          })
+          getSelection()!.selectAllChildren(
+            document.querySelector("[contenteditable]")!,
+          )
+        })
+        await page.keyboard.press("ControlOrMeta+C")
+        await page.focus("textarea")
+        await page.keyboard.press("ControlOrMeta+V")
+        const { text, html } = await page.evaluate(() => ({
+          ...document.body.dataset,
+        }))
+        assert.equal(text, "one\x1ftwo three")
+        assert.match(html!, /<b[^>]*>three<\/b>/)
+      },
+    )
 
     await context.test(
       "a row can change while the page is copied",
@@ -2962,7 +2991,7 @@ for (const [name, type] of engines) {
         await open(page, "", { count: 30 })
         const texts = await page.evaluate(async () => {
           const read = () =>
-            t.layer.element.textContent.replaceAll("\x1f", "").split("\n")[1]
+            t.layer.element.textContent.replaceAll("\f", "").split("\n")[1]
           const range = t.rangeOn("word1")
           document.addEventListener("copy", () => {
             t.rows[1] = ["ID-1", "edited", "note 1 word1"]
