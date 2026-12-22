@@ -17,7 +17,7 @@ export function mountList(
   { onView, onRevealSample }: MountOptions,
 ) {
   const track = viewport.firstElementChild as HTMLElement
-  // WebKit restyles every message when rows around the layer come and go.
+  // WebKit restyles every row’s text when rows around the layer come and go.
   const rows = track.firstElementChild as HTMLElement
   const drawn = new Map<number, HTMLElement>()
   track.style.height = `${count * rowHeight}px`
