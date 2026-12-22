@@ -14,8 +14,8 @@ const limits: Record<string, number> = {
   "./lit-virtualizer": 10000,
   "./react": 11500,
   "./vue": 11100,
-  "./svelte": 11000,
-  "./solid": 11000,
+  "./svelte": 11100,
+  "./solid": 11100,
   "./angular": 11100,
 }
 

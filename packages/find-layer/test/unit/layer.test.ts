@@ -2992,6 +2992,27 @@ for (const [name, type] of engines) {
       },
     )
 
+    await context.test("a copy only edits the selected cells", async () => {
+      await open(page, "", { count: 30 })
+      const edited = await page.evaluate(() => {
+        const outside = document.createElement("p")
+        outside.textContent = "outside"
+        document.body.append(outside)
+        const read = () => t.layer.element.textContent
+        const before = read()
+        const editedBy = (range: Range) => {
+          getSelection()!.removeAllRanges()
+          getSelection()!.addRange(range)
+          document.dispatchEvent(new ClipboardEvent("copy"))
+          return before.length - read().length
+        }
+        const range = document.createRange()
+        range.selectNodeContents(outside)
+        return [editedBy(range), editedBy(t.rangeOn("word5"))]
+      })
+      assert.deepEqual(edited, [0, name === "firefox" ? 2 : 0])
+    })
+
     await context.test(
       "a row can change while the page is copied",
       async () => {

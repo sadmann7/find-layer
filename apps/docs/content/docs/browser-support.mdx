@@ -71,8 +71,10 @@ before the search. Firefox can also match text in `::before` and `::after`.
 Avoid repeating row text there.
 
 Each cell ends in an invisible form feed (`\f`), so a query with a space can't
-match across two cells. Copied rows don't have it, but `getSelection()`, the
-layer's `textContent`, dragged text and a middle-click paste on Linux do. Rows
+match across two cells. Copied rows don't have it, unless Find is open with
+tens of thousands of matches and the copy is large. `getSelection()`, the
+layer's `textContent`, dragged text and a middle-click paste on Linux have it
+too. Rows
 laid out with `wrapText`, Firefox Nightly and Firefox before 139 don't have it,
 so such a query can match across two rows there.
 

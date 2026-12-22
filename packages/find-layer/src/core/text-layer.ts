@@ -313,7 +313,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   let textStyle = ""
   let rtlEdits = 0
   let destroyed = false
-  let restoreCopy = () => {}
+  const cutByCopy: [Text, number][] = []
 
   if (options.injectStyles !== false)
     injectStyles(container, STYLE_ID, textLayerCss)
@@ -358,7 +358,13 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
 
   const cellBreak = cellEnd + "\t"
 
-  const lineOf = (text: RowText) => cellsOf(text).join(cellBreak) + cellEnd
+  function lineOf(text: RowText) {
+    if (typeof text === "string") return cleanCell(text) + cellEnd
+    let line = ""
+    for (let c = 0; c < text.length; c++)
+      line += (c ? cellBreak : "") + cleanCell(text[c])
+    return line + cellEnd
+  }
 
   function totalSize() {
     height = count ? rowStart(count - 1) + rowSize(count - 1) : 0
@@ -1329,24 +1335,26 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     win.requestAnimationFrame(() => scrollToMatch(g))
   }
 
-  // Native copy reads the text in the page, so the rows in view drop their
+  function restoreCopy() {
+    for (const [node, k] of cutByCopy.splice(0)) node.insertData(k, cellEnd)
+  }
+
+  // Native copy reads the text in the page, so selected rows in view drop their
   // control characters until it's done. These edits keep live ranges.
   function onCopy() {
     restoreCopy()
     const start = now()
-    const removed: [Text, number][] = []
+    const selection = doc.getSelection()
     for (const g of shown)
-      for (const node of textNodes(g.el))
-        for (
-          let k;
-          now() - start < 50 && (k = node.data.lastIndexOf(cellEnd)) >= 0;
-        ) {
+      for (const node of textNodes(g.el)) {
+        if (!selection?.containsNode(node, true)) continue
+        while (now() - start < 50) {
+          const k = node.data.lastIndexOf(cellEnd)
+          if (k < 0) break
           node.deleteData(k, 1)
-          removed.unshift([node, k])
+          cutByCopy.unshift([node, k])
         }
-    restoreCopy = () => {
-      for (const [node, k] of removed.splice(0)) node.insertData(k, cellEnd)
-    }
+      }
     setTimeout(restoreCopy)
   }
 
