@@ -2834,6 +2834,72 @@ for (const [name, type] of engines) {
       },
     )
 
+    for (const isShadow of [false, true])
+      await context.test(
+        `copying the page keeps tabs and rich text (shadow=${isShadow})`,
+        async () => {
+          await open(page, "", { count: 30 })
+          await page.evaluate((isShadow) => {
+            if (isShadow) {
+              const host = document.createElement("div")
+              t.scroller.before(host)
+              host.attachShadow({ mode: "open" }).append(t.scroller)
+              t.layer.destroy()
+              t.layer = window.lib.createTextLayer(t.options)
+            }
+            document.body.insertAdjacentHTML(
+              "beforeend",
+              "<p><b>after</b></p><textarea>field</textarea>",
+            )
+            addEventListener("paste", (event) => {
+              const data = event.clipboardData!
+              document.body.dataset.text = data.getData("text/plain")
+              document.body.dataset.html = data.getData("text/html")
+            })
+          }, isShadow)
+          const key = process.platform === "darwin" ? "Meta" : "Control"
+          const read = () => page.evaluate(() => t.layer.element.textContent)
+          const before = await read()
+          await page.keyboard.press(`${key}+a`)
+          await page.keyboard.press(`${key}+c`)
+          await page.focus("textarea")
+          await page.keyboard.press(`${key}+v`)
+          const { text, html } = await page.evaluate(() => ({
+            ...document.body.dataset,
+          }))
+          const rows = await page.evaluate(() =>
+            t.rows.slice(0, 30).map((row) => row.join("\t")),
+          )
+          assert.deepEqual(
+            text!.split(/\r?\n/).filter((line) => line.startsWith("ID-")),
+            rows,
+          )
+          assert.match(html!, /<b[^>]*>after<\/b>/)
+          assert.ok(!html!.includes("\f"))
+          assert.equal(await read(), before)
+        },
+      )
+
+    for (const isShadow of [false, true])
+      await context.test(
+        `the browser copies plain text (shadow=${isShadow})`,
+        async () => {
+          await page.goto("about:blank")
+          await page.evaluate((isShadow) => {
+            document.body.innerHTML =
+              "<div id=host></div><p>after</p><textarea></textarea>"
+            const host = document.getElementById("host")!
+            const root = isShadow ? host.attachShadow({ mode: "open" }) : host
+            root.innerHTML = "<p>inside</p>"
+          }, isShadow)
+          await page.keyboard.press("ControlOrMeta+A")
+          await page.keyboard.press("ControlOrMeta+C")
+          await page.focus("textarea")
+          await page.keyboard.press("ControlOrMeta+V")
+          assert.match(await page.inputValue("textarea"), /inside/)
+        },
+      )
+
     await context.test(
       "embedded tabs and newlines in cell text are sanitized",
       async () => {
