@@ -4,7 +4,7 @@
 import { test, before, after } from "node:test"
 import assert from "node:assert/strict"
 import path from "node:path"
-import { engines } from "./engines.ts"
+import { engines, knownIssue } from "./engines.ts"
 import type { Page } from "playwright"
 import type { TextLayer, TextLayerOptions } from "find-layer"
 import { serve } from "../../bench/lib.ts"
@@ -2913,6 +2913,13 @@ for (const [name, type] of engines) {
     for (const isShadow of [false, true])
       await context.test(
         `copying the page keeps tabs and rich text (shadow=${isShadow})`,
+        isShadow
+          ? knownIssue(
+              name,
+              "webkit",
+              "WebKit's select all doesn't reach into a shadow root",
+            )
+          : {},
         async () => {
           await open(page, "", { count: 30 })
           await page.evaluate((isShadow) => {

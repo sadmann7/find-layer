@@ -343,7 +343,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   let cellEnd = ""
   if (reaches && "MozOrient" in layer.style) {
     const probe = doc.createElement("div")
-    probe.style.cssText = "all:initial;position:absolute"
+    probe.style.cssText = "all:initial;position:absolute;white-space:pre"
     probe.append("\f")
     doc.documentElement.append(probe)
     if (!probe.offsetWidth) cellEnd = "\f"
