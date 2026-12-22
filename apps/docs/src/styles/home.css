@@ -13,14 +13,25 @@
   border-bottom: 1px solid var(--row-line);
 }
 
-/* Chromium drops the label below from the accessibility tree when it’s a grid item. */
+/* NVDA in Chrome reads a label only as inline text, which a grid would turn into a block. */
 .rows > .line:empty {
   display: block;
+  overflow: hidden;
+  white-space: nowrap;
 }
 
-/* Screen readers that skip a row’s label read this, and Find doesn’t count it. */
-.rows > .line[aria-label]:empty::before {
-  content: "" / attr(aria-label);
+.rows > .line:empty::before {
+  content: attr(aria-label);
+  opacity: 0;
+  pointer-events: none;
+  user-select: none;
+}
+
+/* Firefox’s Find would count the label as a second match. */
+@supports (-moz-appearance: none) {
+  .rows > .line:empty::before {
+    content: "" / attr(aria-label);
+  }
 }
 
 .rows > .line[data-sample] {
