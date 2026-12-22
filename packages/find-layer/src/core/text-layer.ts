@@ -1107,8 +1107,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       for (const g of groups) placeGroup(g)
     }
     if (!warned) {
-      // Browser zoom lowers Chromium's Find limit. High-density displays
-      // also raise devicePixelRatio, so the warning can come early.
+      // Chromium can't scroll Find past 2 ** 24 device pixels, so zoom and
+      // high-density displays both lower the limit in CSS pixels.
       const el = scrollElement as HTMLElement
       const zoom = isWindow ? 1 : el.currentCSSZoom || 1
       const scroll = isWindow ? win.scrollY : el.scrollTop * zoom
