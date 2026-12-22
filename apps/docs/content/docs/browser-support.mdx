@@ -64,7 +64,9 @@ blocks and no layer.
 ## Firefox
 
 The Find bar shows up to 1,000 matches. You can still step through the rest.
-Frequent words can slow down scrolling while Find is open. Firefox can
+Frequent words can slow down scrolling while Find is open. In Firefox 162 on
+Linux, a jump in a 100,000-row list took about 100 ms with 12,500 matches and
+1.4 seconds with 100,000, up from about 30 ms before the search. Firefox can
 also match text in `::before` and `::after`. Avoid repeating row text there.
 
 CI runs native Find in Firefox on library changes.

@@ -12,7 +12,8 @@ node bench/scale-table.ts results/scale.jsonl
 Use a fresh output path. The script appends one JSON line per fresh browser.
 Each round alternates which build runs first. Both builds use the same fixture
 and three searchable cells. Fixed rows are 16 px. Variable rows alternate
-between 14 and 18 px, keeping a million rows below the native Find limit.
+between 14 and 18 px, keeping a million rows below the native Find limit
+on a 1x display.
 
 - `buildMs` excludes data generation. `nodes` counts group elements and
   their child nodes before scrolling. `scroll` samples 2,000 ms from the midpoint at 80 px per frame.

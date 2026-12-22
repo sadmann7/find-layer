@@ -12,21 +12,33 @@ which block to reveal.
 ## Check the scroll height
 
 Multiply the row count by the row height, or add up the measured heights.
-Include any space above the list in the same scroller. At 32 px per row,
-524,288 rows already use 16,777,216 px.
+Include any space above the list in the same scroller.
 
-- **Chromium 160.0.8195.19** stopped centering Find results at 16,777,216 px.
-  The element could reach 33,554,428 px. Find could count a match farther
-  down and leave it outside the viewport.
-- **Firefox 162.0** reached a match at 17,894,000 px. An element 17,895,696 px
-  tall kept its height. At 17,895,698 px it collapsed to zero.
+Chromium’s limit depends on the display. It can’t center a Find result or
+a text-fragment link past 16,777,216 device pixels, so a 2x display such
+as a Retina Mac gets half the height of a 1x display:
 
-These measurements used Linux at 100% zoom. At 200% browser or CSS zoom,
-Chromium’s Find limit fell to 8,388,608 CSS px. Each layer warns once
-when a list may be too tall. It estimates browser zoom from the device
-pixel ratio, so a high-density display can trigger an early warning.
-[Browser support](/docs/browser-support) covers other engines. Safari’s
-height limit hasn’t been measured here.
+| Display density | Tallest list in CSS px | 32 px rows |
+| --------------- | ---------------------: | ---------: |
+| 1x              |             16,777,216 |    524,288 |
+| 1.5x            |             11,184,810 |    349,525 |
+| 2x              |              8,388,608 |    262,144 |
+
+Find still counts matches farther down but leaves them out of view. A plain
+page without find-layer has the same limit. Browser and CSS zoom lower it
+too: at 200% zoom, a 1x display also stops at 8,388,608 CSS px.
+
+Firefox’s limit is the same at 1x and 2x. It reached a match at
+17,894,000 px. An element 17,895,696 px tall kept its height, and at
+17,895,698 px it collapsed to zero.
+
+These measurements used Chromium 160.0.8195.19, Chrome 159.0.8154.112 and
+Firefox 162.0 on Linux. [Browser support](/docs/browser-support) covers
+other engines. Safari’s height limit hasn’t been measured here.
+
+In every browser, each layer warns once when a list passes Chromium’s limit
+at the current density and browser zoom. If your readers use 2x displays,
+plan for 8,388,608 px even when your own display shows no warning.
 
 Leave room for zoom. Split long lists into pages or load a smaller range
 around the result of an [app search](/docs/app-search). Native Find can
