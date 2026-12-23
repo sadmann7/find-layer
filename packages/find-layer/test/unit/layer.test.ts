@@ -1705,7 +1705,7 @@ for (const [name, type] of engines) {
             }
           })
           assert.deepEqual(result, {
-            out: Array(4).fill({ word: true, cells: true }),
+            out: Array.from({ length: 4 }, () => ({ word: true, cells: true })),
             added: true,
             left: 140,
           })
