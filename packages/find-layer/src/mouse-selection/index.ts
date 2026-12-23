@@ -204,7 +204,9 @@ export function mouseSelection(host: SelectionHost): () => void {
     const flush = () => {
       if (!lines.length) return
       const block = doc.createElement("div")
-      block.textContent = lines.join("\n")
+      const text = lines.join("\n")
+      // A block's last line break isn't drawn, so an empty last row needs two.
+      block.textContent = /(^|\n)$/.test(text) ? text + "\n" : text
       box!.append(block)
       lines = []
       size = 0
@@ -225,6 +227,12 @@ export function mouseSelection(host: SelectionHost): () => void {
         box.style.cssText = "position:relative;height:0;white-space:pre"
         hidden.before(box)
         boxes.push(box)
+      }
+      // Blink takes minutes to walk 100,000 hidden groups, but skips them all
+      // when their parent isn't laid out.
+      if (hidden !== group && !drawn.has(hidden)) {
+        hidden.style.setProperty("display", "none", "important")
+        drawn.add(hidden)
       }
       const text = group.textContent!
       lines.push(text)

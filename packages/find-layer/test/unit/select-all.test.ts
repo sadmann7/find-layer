@@ -4,7 +4,7 @@ import { test, before, after } from "node:test"
 import assert from "node:assert/strict"
 import path from "node:path"
 import type { Page } from "playwright"
-import { engines } from "./engines.ts"
+import { engines, knownIssue } from "./engines.ts"
 import { serve } from "../../bench/lib.ts"
 import type { TextLayer } from "../../src/core/text-layer.ts"
 
@@ -22,6 +22,7 @@ interface Setup {
   lists?: number
   scroll?: number
   isShadow?: boolean
+  emptyEvery?: number
 }
 
 const COUNT = 2000
@@ -35,7 +36,15 @@ async function open(page: Page, setup: Setup) {
   await page.waitForFunction(() => window.ready)
   await page.evaluate(
     ({ setup, count }) => {
-      const { kind, isDrawn, hasText, lists = 1, scroll = 0, isShadow } = setup
+      const {
+        kind,
+        isDrawn,
+        hasText,
+        lists = 1,
+        scroll = 0,
+        isShadow,
+        emptyEvery,
+      } = setup
       const first = document.getElementById("scroller")!
       const layers: TextLayer[] = []
       for (let n = 0; n < lists; n++) {
@@ -46,7 +55,9 @@ async function open(page: Page, setup: Setup) {
         const textOf = (i: number) =>
           kind === "cells"
             ? [`ID-${n}-${i}`, `Acme ${i}`, "note"]
-            : `Row ${n}-${i}`
+            : emptyEvery && i % emptyEvery === emptyEvery - 1
+              ? ""
+              : `Row ${n}-${i}`
         if (isShadow) {
           const host = track
           host.style.height = `${count * 20}px`
@@ -169,11 +180,34 @@ test("select all and copy", { concurrency: false }, async (context) => {
       const all = await copyAll(page, { ...around, isDrawn: true })
       const { text } = await copyAll(page, { ...around, scroll: 0.5 })
       assertSame(text, all.text, "text around")
-      // Chromium copies nothing from a drawn page that is all shadow root, so
-      // there is no copy to compare with.
-      const alone = await copyAll(page, { ...setup, scroll: 0.5 })
-      const rows = Array.from({ length: COUNT }, (_, i) => `Row 0-${i}`)
-      assertSame(alone.text.trim(), rows.join("\n"), "only the list")
+    })
+    // There's no drawn page to compare with, because Chromium copies nothing
+    // from one that is all shadow root.
+    await context.test(
+      `${name}: only a shadow root`,
+      knownIssue(
+        name,
+        "webkit",
+        "WebKit can't select a page that is all shadow root",
+      ),
+      async () => {
+        const setup = { kind: "one", isShadow: true, scroll: 0.5 } as const
+        const { text } = await copyAll(page, setup)
+        const rows = Array.from({ length: COUNT }, (_, i) => `Row 0-${i}`)
+        assertSame(text.trim(), rows.join("\n"), "only the list")
+      },
+    )
+    await context.test(`${name}: empty rows out of view`, async () => {
+      for (const kind of ["one", "single"] as const) {
+        await open(page, { kind, hasText: true, emptyEvery: 100 })
+        await page.keyboard.press("ControlOrMeta+A")
+        const { text } = await copy(page)
+        const lines = text.split(/\r?\n/)
+        const from = lines.indexOf("Row 0-150")
+        const to = lines.indexOf("Row 0-1850")
+        assert.equal(to - from, 1700, kind)
+        assert.equal(lines[lines.indexOf("Row 0-198") + 1], "", kind)
+      }
     })
     await context.test(`${name}: the page keeps its format`, async () => {
       const { html } = await copyAll(page, { kind: "one", hasText: true })
