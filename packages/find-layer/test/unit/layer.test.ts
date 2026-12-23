@@ -214,51 +214,105 @@ for (const [name, type] of engines) {
       },
     )
 
-    await context.test(
-      "WebKit takes only discarded groups out of absolute positioning",
-      { skip: name !== "webkit" },
-      async () => {
-        await open(page)
-        const result = await page.evaluate(() => {
-          t.layer.destroy()
-          const layer = window.lib.createTextLayer({
-            ...t.options,
-            count: 6000,
-            groupSize: 2,
-            rowHeight: 20.5,
-            getText: String,
-          })
-          const last = layer.select(3999, 0, 0, 4)!
-          const node = last.startContainer
-          const readStyle = window.getComputedStyle
-          const flushed: string[] = []
-          window.getComputedStyle = (el, pseudo) => {
-            const style = readStyle(el, pseudo)
-            if (!layer.element.contains(el)) return style
-            return new Proxy(style, {
-              get(target, key) {
-                const value = Reflect.get(target, key)
-                if (key === "position" && el.isConnected) flushed.push(value)
-                return value
-              },
+    // WebKit walks these runs for every group it detaches, and most frameworks
+    // remove the list before they destroy the layer.
+    for (const kind of ["varying", "fractional", "zoomed", "zoomed back"])
+      await context.test(
+        `WebKit keeps runs of absolute groups short (${kind})`,
+        { skip: name !== "webkit" },
+        async () => {
+          await open(page)
+          const result = await page.evaluate(async (kind) => {
+            t.layer.destroy()
+            const height = kind === "fractional" ? 20.4 : 20
+            const sizes = Array.from({ length: 6000 }, (_, i) =>
+              kind === "varying" ? 18.37 + ((i * 7) % 13) : height,
+            )
+            let starts: number[] = []
+            const measure = () => {
+              let start = 0
+              starts = sizes.map((size) => (start += size) - size)
+            }
+            measure()
+            const layer = window.lib.createTextLayer({
+              ...t.options,
+              count: sizes.length,
+              groupSize: 2,
+              getText: (i) => [`row ${i}`, "note"],
+              ...(kind === "varying"
+                ? {
+                    rowHeight: undefined,
+                    getRowStart: (i) => starts[i],
+                    getRowSize: (i) => sizes[i],
+                  }
+                : { rowHeight: height }),
             })
+            const root = document.documentElement
+            if (kind.startsWith("zoomed")) root.style.zoom = "1.1"
+            await t.frame()
+            layer.sync()
+            if (kind === "zoomed back") root.style.zoom = ""
+            await t.frame()
+            layer.sync()
+            const zoom = kind === "zoomed" ? 1.1 : 1
+            const read = () => {
+              const { top } = layer.element.getBoundingClientRect()
+              let row = 0
+              let drift = 0
+              let run = 0
+              let longest = 0
+              let breaks = 0
+              for (const el of layer.element.children) {
+                if (el.classList.contains("fl-ruler")) continue
+                if (getComputedStyle(el).position !== "absolute") {
+                  run = 0
+                  breaks++
+                  continue
+                }
+                longest = Math.max(longest, ++run)
+                const box = el.getBoundingClientRect()
+                drift = Math.max(
+                  drift,
+                  Math.abs(box.top - top - starts[row] * zoom),
+                )
+                row += el.textContent.split("\n").length
+              }
+              return { row, drift, longest, breaks }
+            }
+            const last = layer.select(5999, 0, 0, 8)!
+            const mounted = read()
+            // A log that keeps its length keeps its breaks, too.
+            for (let i = 0; i < 1000; i++) {
+              sizes.push(height, height)
+              sizes.splice(0, 2)
+              measure()
+              layer.setCount(6002)
+              layer.remove(0, 2)
+            }
+            const scrolled = read()
+            const text = last.toString()
+            sizes.splice(1, 3998)
+            measure()
+            layer.remove(1, 3998)
+            const removed = read()
+            root.style.zoom = ""
+            t.scroller.remove()
+            layer.destroy()
+            return { mounted, scrolled, removed, text }
+          }, kind)
+          for (const [state, rows] of [
+            [result.mounted, 6000],
+            [result.scrolled, 6000],
+            [result.removed, 2002],
+          ] as const) {
+            assert.equal(state.row, rows)
+            assert.ok(state.drift < 0.1, `${state.drift}px off`)
+            assert.ok(state.longest <= 100, `${state.longest} in a row`)
+            assert.ok(state.breaks <= rows / 200 + 1, `${state.breaks} breaks`)
           }
-          layer.remove(1, 3998)
-          const kept = [layer.element.children[1], node.parentElement!].map(
-            (el) => readStyle(el).position,
-          )
-          const text = last.toString()
-          layer.reset(4000)
-          layer.destroy()
-          return { kept, text, flushed }
-        })
-        assert.deepEqual(result, {
-          kept: ["absolute", "absolute"],
-          text: "3999",
-          flushed: ["static", "static", "static"],
-        })
-      },
-    )
+          assert.equal(result.text, "row 5999")
+        },
+      )
 
     await context.test(
       "a track past the native Find limit warns once per layer",
