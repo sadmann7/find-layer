@@ -1273,6 +1273,8 @@ for (const [name, type] of engines) {
           "zoom: 1.1",
           "zoom: 1.25",
           "transform: scale(0.8)",
+          "transform: scale(0.99)",
+          "transform: scale(1.01)",
         ]) {
           await open(page, "?apple")
           const wrong = await page.evaluate(async (style) => {

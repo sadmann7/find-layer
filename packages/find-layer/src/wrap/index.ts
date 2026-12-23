@@ -246,11 +246,15 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     const { marginTop, marginBottom } = win.getComputedStyle(row)
     // CSS zoom can round offsetHeight a pixel away from the height the list
     // measures. The list would then scroll by that pixel and stop Find on iOS.
-    // A transform changes the rect but not offsetHeight, so it's ignored.
-    const exact =
-      row.getBoundingClientRect().height / (row.currentCSSZoom || 1) + 0.01
-    const height =
-      Math.abs(exact - row.offsetHeight) < 1 ? exact : row.offsetHeight
+    // A transform only changes the rect, and a slight one shows on the layer.
+    const zoom = row.currentCSSZoom || 1
+    const isScaled =
+      Math.abs(
+        layer.getBoundingClientRect().height / zoom - layer.offsetHeight,
+      ) >= 1
+    const height = isScaled
+      ? row.offsetHeight
+      : row.getBoundingClientRect().height / zoom + 0.01
     return Math.round(
       height + (parseFloat(marginTop) || 0) + (parseFloat(marginBottom) || 0),
     )
