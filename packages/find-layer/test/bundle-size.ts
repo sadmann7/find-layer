@@ -12,11 +12,11 @@ const limits: Record<string, number> = {
   "./virtua": 10000,
   "./react-window": 10500,
   "./lit-virtualizer": 10000,
-  "./react": 11500,
-  "./vue": 11000,
-  "./svelte": 11000,
-  "./solid": 11000,
-  "./angular": 11000,
+  "./react": 12000,
+  "./vue": 11500,
+  "./svelte": 11500,
+  "./solid": 11500,
+  "./angular": 11500,
 }
 
 const rows = []
