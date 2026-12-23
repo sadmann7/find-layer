@@ -1,0 +1,165 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      body {
+        margin: 0;
+        font: 15px/20px sans-serif;
+      }
+      #scroller {
+        position: relative;
+        width: 600px;
+        height: 444px;
+        overflow: auto;
+      }
+      #track {
+        position: relative;
+      }
+      .message {
+        position: absolute;
+        inset-inline: 0;
+        height: 74px;
+        box-sizing: border-box;
+        padding-block: 28px 8px;
+      }
+      .message h3 {
+        position: absolute;
+        top: 6px;
+        inset-inline-start: 16px;
+        margin: 0;
+        font-size: 12px;
+      }
+      .bubble {
+        box-sizing: border-box;
+        width: fit-content;
+        max-width: 78%;
+        background: #e9e9ef;
+      }
+      .message-text {
+        padding: 9px 14px;
+        overflow-wrap: break-word;
+      }
+      .message .message-text {
+        visibility: hidden;
+      }
+      .plain .message .message-text {
+        visibility: visible;
+      }
+      .fl-layer .fl-row {
+        margin: 28px 8px 8px;
+        background: none;
+      }
+      .message .bubble {
+        margin-inline: 8px;
+      }
+      .message button {
+        position: absolute;
+        top: 30px;
+        inset-inline-end: 8px;
+        width: 30px;
+        height: 30px;
+      }
+      .scaled {
+        transform: scale(0.8);
+        transform-origin: 0 0;
+      }
+      .narrow #track {
+        width: 400px;
+        margin-inline: auto;
+      }
+    </style>
+  </head>
+  <body>
+    <p id="before">Before the chat</p>
+    <div id="scroller"><div id="track"></div></div>
+    <p id="after">After the chat</p>
+    <textarea id="field">one two three</textarea>
+    <script type="module">
+      import { createTextLayer } from "/site/lib/find-layer.js"
+      import { wrapText } from "/site/lib/find-layer-wrap.js"
+
+      const has = (name) => new URLSearchParams(location.search).has(name)
+      const count = has("long") ? 1000 : 40
+      const height = 74
+      const isRtl = has("rtl")
+      const isVirtual = has("virtual")
+      const track = document.getElementById("track")
+      const scroller = document.getElementById("scroller")
+      for (const name of ["plain", "narrow", "scaled"])
+        if (has(name)) scroller.classList.add(name)
+      if (has("shadow")) {
+        const host = document.createElement("div")
+        scroller.replaceWith(host)
+        host
+          .attachShadow({ mode: "open" })
+          .append(document.querySelector("style").cloneNode(true), scroller)
+      }
+      if (isRtl) document.documentElement.dir = "rtl"
+      track.style.height = `${count * height}px`
+
+      const textOf = (i) =>
+        isRtl
+          ? `رسالة ${i} فيها بعض الكلمات الطويلة هنا`
+          : `Message ${i} has a few words`
+
+      function makeRow(i) {
+        const row = document.createElement("div")
+        row.className = "message"
+        row.style.top = `${i * height}px`
+        if (!has("nameless")) {
+          const name = document.createElement("h3")
+          name.textContent = `Author ${i}`
+          row.append(name)
+        }
+        const bubble = document.createElement("div")
+        bubble.className = "bubble"
+        const text = document.createElement("div")
+        text.className = "message-text"
+        text.textContent = textOf(i)
+        bubble.append(text)
+        const button = document.createElement("button")
+        button.addEventListener("click", () => window.clicks.push(i))
+        row.append(bubble, button)
+        return row
+      }
+
+      const drawn = new Map()
+      function draw() {
+        const from = Math.floor(scroller.scrollTop / height)
+        const to = from + Math.ceil(scroller.clientHeight / height)
+        for (const [i, row] of drawn)
+          if (i < from || i > to) {
+            row.remove()
+            drawn.delete(i)
+          }
+        for (let i = from; i <= Math.min(to, count - 1); i++) {
+          if (drawn.has(i)) continue
+          const row = makeRow(i)
+          drawn.set(i, row)
+          track.append(row)
+        }
+      }
+
+      window.scroller = scroller
+      window.clicks = []
+      if (isVirtual) {
+        scroller.addEventListener("scroll", draw)
+        draw()
+      } else
+        track.append(...Array.from({ length: count }, (_, i) => makeRow(i)))
+      if (!has("plain"))
+        window.layer = createTextLayer({
+          container: track,
+          scrollElement: scroller,
+          count,
+          wrap: wrapText,
+          getText: textOf,
+          getRowStart: (i) => i * height,
+          getRowSize: () => height,
+          getRowClass: () => "bubble message-text",
+        })
+      window.ready = true
+    </script>
+  </body>
+</html>

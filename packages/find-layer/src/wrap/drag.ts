@@ -1,0 +1,237 @@
+type Point = [node: Node, offset: number]
+
+interface DragHost {
+  container: HTMLElement
+  layer: HTMLElement
+  rowAtY: (y: number) => HTMLElement | undefined
+  rowElementOf: (node: Node) => HTMLElement | undefined
+  viewEdges: () => [number, number]
+}
+
+interface Press {
+  event: MouseEvent
+  target: Element
+  /** The layer's text nearest the press, or the word or message for more clicks. */
+  text: Range | undefined
+  /** Where the browser started the selection, in the app's row. */
+  own?: Point
+  isInApp?: boolean
+}
+
+const FIELD = "input,textarea,select,[contenteditable]"
+
+const startOf = (range: Range): Point => [
+  range.startContainer,
+  range.startOffset,
+]
+const endOf = (range: Range): Point => [range.endContainer, range.endOffset]
+
+// Firefox leaves the last message out of a copy that starts on an element.
+function edgeOf(row: Node, isEnd: boolean): Point {
+  const walker = row.ownerDocument!.createTreeWalker(row, 4, (node) =>
+    node.nodeValue!.trim() ? 1 : 3,
+  )
+  const text = isEnd ? walker.lastChild() : walker.firstChild()
+  return [text ?? row, isEnd && text ? text.nodeValue!.length : 0]
+}
+
+const hasOwnText = (el: Element | null) =>
+  Array.from(el?.childNodes ?? []).some(
+    (node) => node.nodeType === 3 && (node as Text).data.trim(),
+  )
+
+// Chromium shows a selection inside a shadow root only to that root.
+export function selectionIn(root: Node) {
+  const { getSelection } = root as Document
+  return getSelection
+    ? getSelection.call(root)
+    : root.ownerDocument!.getSelection()
+}
+
+// Names and empty space belong to the app's rows, which all come before the
+// layer in the page. A selection from one to the other covers every row, so an
+// end in an app row moves to the nearest text of that message.
+export function followDrag(host: DragHost): () => void {
+  const { container, layer, rowAtY, rowElementOf, viewEdges } = host
+  const doc = container.ownerDocument
+  const win = doc.defaultView!
+  const root = layer.getRootNode() as Document
+  let press: Press | undefined
+  let selectStart: Event | undefined
+  let pointer: MouseEvent
+  let frame = 0
+
+  const isInApp = (node: Node | null) =>
+    container.contains(node) && !layer.contains(node)
+
+  // Beside a narrow list the pointer is over the list's parent, and the browser
+  // can pick text from any message.
+  const isAppPoint = (target: Node | null, node: Node | null) =>
+    isInApp(target) ||
+    isInApp(node) ||
+    (!!target?.contains(container) && layer.contains(node))
+
+  function caretAt(x: number, y: number): Point | undefined {
+    const shadowRoots = root === doc ? [] : [root as unknown as ShadowRoot]
+    const caret = doc.caretPositionFromPoint?.(x, y, { shadowRoots })
+    if (caret) return [caret.offsetNode, caret.offset]
+    const range = doc.caretRangeFromPoint?.(x, y)
+    return range ? startOf(range) : undefined
+  }
+
+  function textAt({ clientX, clientY }: MouseEvent): Point | undefined {
+    const [top, bottom] = viewEdges()
+    const y = Math.max(top, Math.min(clientY, bottom - 1))
+    const row = rowAtY(y)
+    if (!row) return undefined
+    const box = row.getBoundingClientRect()
+    const { pointerEvents, direction } = win.getComputedStyle(row)
+    if (!box.height || pointerEvents === "none") return undefined
+    if (y < box.top || y >= box.bottom) return edgeOf(row, y >= box.top)
+    const x = Math.max(box.left + 1, Math.min(clientX, box.right - 1))
+    const caret = caretAt(x, y)
+    if (caret && row.contains(caret[0])) return caret
+    // Something the app draws covers the text there.
+    const isRight = x > (box.left + box.right) / 2
+    return edgeOf(row, isRight === (direction === "ltr"))
+  }
+
+  function rangeAt(point: Point | undefined, clicks: number) {
+    if (!point) return undefined
+    const range = doc.createRange()
+    range.setStart(...point)
+    const row = rowElementOf(point[0])!
+    if (clicks > 2) {
+      range.setStart(...edgeOf(row, false))
+      range.setEnd(...edgeOf(row, true))
+    }
+    if (clicks !== 2) return range
+    const [node, offset] = point
+    const word = new Intl.Segmenter(undefined, { granularity: "word" })
+      .segment(node.nodeValue ?? "")
+      .containing(offset)
+    if (word?.isWordLike) {
+      range.setStart(node, word.index)
+      range.setEnd(node, word.index + word.segment.length)
+    }
+    return range
+  }
+
+  function select(selection: Selection, anchor: Point, focus: Point) {
+    const { anchorNode, anchorOffset, focusNode, focusOffset } = selection
+    const now = [anchorNode, anchorOffset, focusNode, focusOffset]
+    if ([...anchor, ...focus].some((value, i) => value !== now[i]))
+      selection.setBaseAndExtent(...anchor, ...focus)
+  }
+
+  function correct() {
+    const selection = selectionIn(root)
+    if (!press || selection?.rangeCount !== 1) return
+    const { event, target } = press
+    const { anchorNode, anchorOffset, focusNode, focusOffset } = selection
+    if (event.defaultPrevented || selectStart?.defaultPrevented) return
+    // Extending with Shift doesn't always fire selectstart.
+    if (!selectStart && (!event.shiftKey || selection.isCollapsed)) return
+    if (event.shiftKey) press.isInApp = isInApp(anchorNode)
+    else press.isInApp ??= isAppPoint(target, anchorNode)
+    if (press.isInApp && isInApp(anchorNode))
+      press.own ??= [anchorNode!, anchorOffset]
+    // The browser takes an app row for an earlier place than the pressed word,
+    // and would then keep the wrong side of it.
+    if (!press.isInApp && event.detail > 1 && !press.text)
+      press.text = selection.getRangeAt(0).cloneRange()
+
+    const over = root.elementFromPoint(pointer.clientX, pointer.clientY)
+    const isOverApp = isAppPoint(over, focusNode)
+    if (!isOverApp && !press.isInApp) return
+    let focus: Point | undefined =
+      isOverApp || layer.contains(over)
+        ? textAt(pointer)
+        : [focusNode!, focusOffset]
+    if (!focus) return
+    const { text, own } = press
+    if (!text) {
+      if (press.isInApp) return
+      if (focus[0] !== focusNode || focus[1] !== focusOffset)
+        selection.extend(...focus)
+      return
+    }
+
+    const side = text.comparePoint(...focus)
+    const isName = own && (hasOwnText(target) || hasOwnText(over))
+    if (isName && isInApp(focusNode)) {
+      const between = text.cloneRange()
+      if (side < 0) between.setStart(...focus)
+      else between.setEnd(...focus)
+      // Dragging over one name selects no message, so the name stays selected.
+      if (!between.toString().trim())
+        return select(selection, own, [focusNode!, focusOffset])
+    }
+    if (!side) return select(selection, startOf(text), endOf(text))
+    const row = event.detail > 2 && rowElementOf(focus[0])
+    if (row) focus = edgeOf(row, side > 0)
+    select(selection, side < 0 ? endOf(text) : startOf(text), focus)
+  }
+
+  function follow() {
+    correct()
+    frame = win.requestAnimationFrame(follow)
+  }
+
+  function stop() {
+    win.cancelAnimationFrame(frame)
+    toggleDrag("removeEventListener")
+  }
+
+  function onMouseMove(event: MouseEvent) {
+    // The browser moves the selection after this, so it's still at the press.
+    correct()
+    pointer = event
+    if (!(event.buttons & 1)) stop()
+  }
+
+  function onMouseUp(event: MouseEvent) {
+    pointer = event
+    correct()
+    stop()
+  }
+
+  function onSelectStart(event: Event) {
+    selectStart = event
+  }
+
+  function onMouseDown(event: MouseEvent) {
+    stop()
+    if (event.button) return
+    const target = event.target as Element
+    selectStart = undefined
+    pointer = event
+    if (target.closest(FIELD)) {
+      press = undefined
+      return
+    }
+    if (event.shiftKey && press) Object.assign(press, { event, target })
+    else {
+      const isNear =
+        !event.shiftKey && (isInApp(target) || target.contains(container))
+      const clicks = hasOwnText(target) ? 1 : event.detail
+      const text = isNear ? rangeAt(textAt(event), clicks) : undefined
+      press = { event, target, text }
+    }
+    toggleDrag("addEventListener")
+    frame = win.requestAnimationFrame(follow)
+  }
+
+  function toggleDrag(method: "addEventListener" | "removeEventListener") {
+    root[method]("selectstart", onSelectStart, true)
+    win[method]("mousemove", onMouseMove as EventListener, true)
+    win[method]("mouseup", onMouseUp as EventListener, true)
+    win[method]("dragstart", stop, true)
+  }
+
+  root.addEventListener("mousedown", onMouseDown, true)
+  return () => {
+    stop()
+    root.removeEventListener("mousedown", onMouseDown, true)
+  }
+}
