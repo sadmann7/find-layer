@@ -260,7 +260,10 @@ for (const [, engine] of engines)
     async function run(input: Input) {
       const page = await browser.newPage()
       const errors: string[] = []
-      page.on("pageerror", (error) => errors.push(error.message))
+      // WebKit reports it as an error when measuring a row resizes the list.
+      page.on("pageerror", ({ message }) => {
+        if (!message.startsWith("ResizeObserver loop")) errors.push(message)
+      })
       try {
         await page.goto(`${base}bench/tmp/rolling-test/index.html`)
         assert.deepEqual(await page.evaluate(exercise, input), [])
