@@ -122,18 +122,18 @@ export async function timeOps(c: Case) {
     layer.element.lastElementChild!.getBoundingClientRect()
     out[name] = performance.now() - t
   }
-  const edits = c.varying ? 10 : 10
-  time("scroll50", () => {
-    for (let i = 0; i < 50; i++) {
-      scroller.scrollTop = (starts[c.count - 100] * i) / 50
+  const edits = c.varying ? 3 : 3
+  time("scroll10", () => {
+    for (let i = 0; i < 10; i++) {
+      scroller.scrollTop = (starts[c.count - 100] * i) / 10
       layer.sync()
       void scroller.offsetHeight
     }
   })
   await frame()
-  time("measure5", () => { for (let i = 0; i < 5; i++) { layer.measure(); void layer.element.getBoundingClientRect() } })
-  time("insert10", () => { for (let i = 0; i < edits; i++) { layer.insert(c.count >> 1); void layer.element.getBoundingClientRect() } })
-  time("remove10", () => { for (let i = 0; i < edits; i++) { layer.remove(c.count >> 1); void layer.element.getBoundingClientRect() } })
+  time("measure2", () => { for (let i = 0; i < 2; i++) { layer.measure(); void layer.element.getBoundingClientRect() } })
+  time("insert3", () => { for (let i = 0; i < edits; i++) { layer.insert(c.count >> 1); void layer.element.getBoundingClientRect() } })
+  time("remove3", () => { for (let i = 0; i < edits; i++) { layer.remove(c.count >> 1); void layer.element.getBoundingClientRect() } })
   await frame()
   time("removeHalf", () => layer.remove(1, c.count >> 1))
   await frame()

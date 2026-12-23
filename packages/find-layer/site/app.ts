@@ -379,7 +379,7 @@ if (LIST === "own" || LIST === "shadow") {
     count: rows.length,
     getText,
     ...(VARIED
-      ? { getRowStart: rowStart, getRowSize: rowSize, groupSize: 1 }
+      ? { getRowStart: rowStart, getRowSize: rowSize, groupSize: 10 }
       : { rowHeight: ROW, columns }),
     scrollToRow,
     split: SPLIT,

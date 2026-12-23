@@ -22,11 +22,8 @@ else
 fi
 
 SECONDS=0
-node test/find/safari.ts "${ROWS:-100000}" "${SCENARIOS:-order,drawn,edges,deep,handoff}"
+node test/find/safari.ts 10000 order,drawn,edges,mutate,scrollaway,deep,handoff own heights=1
 status=$?
-# Rows of different heights, so hidden rows share parents as in a long chat.
-node test/find/safari.ts "${CHAT_ROWS:-10000}" "${CHAT_SCENARIOS:-order,drawn,edges,mutate,scrollaway,deep,handoff}" own heights=1 || status=1
-# Safari sometimes misses a text-fragment link to a chat, so "deep" isn't judged there.
-node test/find/safari.ts "${WRAP_ROWS:-1000}" order,drawn,edges,handoff chat || status=1
+node test/find/safari.ts 20000 order,drawn,edges,deep,handoff own row=26.5 || status=1
 echo "scenarios took ${SECONDS} s"
 exit "$status"

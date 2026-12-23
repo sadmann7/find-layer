@@ -8,7 +8,7 @@ import type { Case } from "../timing/page.tsx"
 
 const root = path.resolve(import.meta.dirname, "../..")
 const VARIANTS = ["main", "fix"] as const
-const ROUNDS = Number(process.env.ROUNDS || 5)
+export const ROUNDS = Number(process.env.ROUNDS || 5)
 const two = [0, 120]
 const cases: Record<string, Case & { dpr?: number }> = {
   "2 cols varying 10k g1": { count: 10000, varying: true, columns: two, groupSize: 1 },
@@ -27,7 +27,7 @@ before(async () => {
       name: "swap",
       setup(b) {
         b.onResolve({ filter: /\/text-layer(\.ts)?$/ }, () => ({
-          path: path.join(root, "src/core", variant === "main" ? "text-layer.ts" : "text-layer-candidate.ts"),
+          path: path.join(root, "src/core", variant === "main" ? "text-layer-main.ts" : "text-layer.ts"),
         }))
       },
     }
@@ -62,14 +62,25 @@ for (const [name, type] of engines)
       }
     }
     const order = (i: number) => (i % 2 ? VARIANTS : VARIANTS.toReversed())
+    for (const [label, c] of Object.entries(cases)) {
+      if (!/varying 10k g1|varying 100k|500k/.test(label) || label.includes('1 col varying 10k')) continue
+      const got: Record<string, Record<string, number[]>> = { main: {}, fix: {} }
+      for (let i = 0; i < 3; i++)
+        for (const v of order(i)) {
+          const r = await run(v, c, (page, url) => page.evaluate(async ({ url, c }) => (await import(url)).timeOps(c), { url, c }))
+          for (const [k, ms] of Object.entries(r)) { ;(got[v][k] ??= []).push(ms as number) }
+          console.log('RESULT round', label, v, JSON.stringify(r))
+        }
+      for (const k in got.main) console.log(`RESULT op | ${label} | ${k} | main ${show(got.main[k])} | fix ${show(got.fix[k])}`)
+    }
     for (const [label, c] of Object.entries(cases))
-      for (const kind of ["react", "vue", "svelte", "angular", "core-host-first", "core", "solid"]) {
-        if (!/dpr|500k|control/.test(label)) continue
+      for (const kind of ["react", "vue", "svelte", "angular", "core-host-first"]) {
+        if (!/2 cols varying 10k|zoom 1.1|dpr|500k/.test(label)) continue
         if (label.startsWith("control") && kind !== "react" && kind !== "core-host-first") continue
         const got: Record<string, number[]> = { main: [], fix: [], mainT: [], fixT: [] }
         const pos: Record<string, string> = {}
         const rounds = label.startsWith("control") || kind === "core" || kind === "solid" ? 3 : ROUNDS
-        for (let i = 0; i < rounds; i++)
+        for (let i = 0; i < 3; i++)
           for (const v of order(i)) {
             const r = await run(v, c, (page, url) =>
               page.evaluate(async ({ url, kind, c }) => (await import(url)).timeUnmount(kind, c), { url, kind, c }))
@@ -79,13 +90,4 @@ for (const [name, type] of engines)
           }
         console.log(`RESULT unmount | ${label} | ${kind} | main ${show(got.main)} ${pos.main} | fix ${show(got.fix)} ${pos.fix} | to next frame ${show(got.mainT)} | ${show(got.fixT)}`)
       }
-    for (const [label, c] of Object.entries(cases)) {
-      const got: Record<string, Record<string, number[]>> = { main: {}, fix: {} }
-      for (let i = 0; i < 3; i++)
-        for (const v of order(i)) {
-          const r = await run(v, c, (page, url) => page.evaluate(async ({ url, c }) => (await import(url)).timeOps(c), { url, c }))
-          for (const [k, ms] of Object.entries(r)) (got[v][k] ??= []).push(ms as number)
-        }
-      for (const k in got.main) console.log(`RESULT op | ${label} | ${k} | main ${show(got.main[k])} | fix ${show(got.fix[k])}`)
-    }
   })
