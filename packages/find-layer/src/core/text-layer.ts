@@ -1514,7 +1514,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     count += n
     afterResize(k)
     // Later rows added here would grow the block until it's rebuilt.
-    if (oversized.has(g)) sync()
+    if (oversized.has(g) && canRebuild(g)) rebuildGroup(g)
   }
 
   function dropStruts(g: Group) {

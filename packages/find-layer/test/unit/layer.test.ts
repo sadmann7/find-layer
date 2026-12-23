@@ -3442,6 +3442,57 @@ for (const [name, type] of engines) {
       },
     )
 
+    for (const [size, note] of [
+      [1, "single rows"],
+      [12, "more rows than a block holds"],
+    ] as const)
+      await context.test(
+        `scattered inserts place later blocks once (${note})`,
+        async () => {
+          await open(page)
+          const calls = await page.evaluate(async (size) => {
+            t.layer.destroy()
+            const { rows } = t
+            let calls = 0
+            const layer = window.lib.createTextLayer({
+              ...t.options,
+              groupSize: 5,
+              rowHeight: undefined,
+              getRowStart: (i) => (calls++, i * 20),
+              getRowSize: () => 20,
+            })
+            async function insert(edits: number) {
+              calls = 0
+              for (let i = 0; i < edits; i++) {
+                const at = i * 90 + 3
+                rows.splice(
+                  at,
+                  0,
+                  ...Array.from({ length: size }, () => ["new"]),
+                )
+                layer.insert(at, size)
+              }
+              await Promise.resolve()
+              return calls
+            }
+            const one = await insert(1)
+            const together = await insert(20)
+            const largest = Math.max(
+              ...Array.from(
+                layer.element.querySelectorAll(".fl-group"),
+                (g) => g.textContent.split("\n").length,
+              ),
+            )
+            layer.destroy()
+            return { one, together, largest }
+          }, size)
+          assert.ok(calls.one > 400)
+          assert.ok(calls.together < calls.one * 3, JSON.stringify(calls))
+          // The block in view takes two inserts, and is only split out of view.
+          assert.ok(calls.largest <= 29, String(calls.largest))
+        },
+      )
+
     for (const variable of [false, true])
       await context.test(
         `reading right after an edit sees it (variable=${variable})`,
