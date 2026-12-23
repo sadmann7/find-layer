@@ -1088,7 +1088,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   }
 
   function sync() {
-    if (destroyed || !groups.length) return
+    if (destroyed || !count) return
     placeFrom(staleFrom)
     staleFrom = Infinity
     const view = viewport()
@@ -1613,7 +1613,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   function afterResize(from: number) {
     staleFrom = Math.min(staleFrom, from)
     if (inFlow) placeFrom(from)
-    for (const g of shown) if (groups.indexOf(g) >= from) measureGroup(g)
+    for (const g of shown) if (g.first >= groups[from]?.first) measureGroup(g)
     layer.style.height = totalSize() + "px"
     if (isBatching) return
     isBatching = true
