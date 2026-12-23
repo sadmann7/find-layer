@@ -14,7 +14,7 @@ for (const [name, engine] of Object.entries(engines) as any)
     const browser = await (engine.launch ? engine : engine[1]).launch()
     console.log("PROBE", name, browser.version())
     for (const app of ["flow", "flow-layer-last", "spacer"])
-      for (const mode of ["none", "groups", "all", "groups-layer-present", "groups-only", "relative-none", "z-auto", "no-content-visibility"])
+      for (const mode of ["none", "layer"])
         for (const wait of [60]) {
           const page = await browser.newPage()
           await page.goto(`${base}test/unit/fixture.html`)
