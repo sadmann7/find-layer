@@ -456,14 +456,20 @@ for (const [name, type] of engines) {
         await page.mouse.down()
         await page.mouse.move(...to, { steps: 6 })
         await page.waitForTimeout(100)
-        const changes = await page.evaluate(async () => {
-          let count = 0
-          document.addEventListener("selectionchange", () => count++)
-          await new Promise((resolve) => setTimeout(resolve, 200))
-          return count
+        const [changes, shown] = await page.evaluate(async () => {
+          let changes = 0
+          document.addEventListener("selectionchange", () => changes++)
+          const shown = new Set<string>()
+          for (let i = 0; i < 20; i++) {
+            await new Promise(requestAnimationFrame)
+            shown.add(String(getSelection()))
+          }
+          return [changes, [...shown].map((text) => text.slice(0, 200))]
         })
         await page.mouse.up()
-        assert.equal(changes, 0)
+        assert.equal(shown.length, 1, shown.join("\n---\n"))
+        // WebKit moves the end on a timer, and it's back before the next paint.
+        if (name !== "webkit") assert.equal(changes, 0)
         const text = await copied(page)
         assert.ok(text && text.split("\n").length < 4, text.slice(0, 200))
       }
