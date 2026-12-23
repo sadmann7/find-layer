@@ -419,6 +419,57 @@ for (const [name, type] of engines) {
         }
     })
 
+    await t.test("a drag onto a header over the messages", async () => {
+      await open(page, "long&sticky")
+      await page.evaluate((top) => (scroller.scrollTop = top), ROW * 50)
+      await page.waitForTimeout(50)
+      const [x, y] = await page.evaluate(() => {
+        const { x, y } = document
+          .querySelector("#header")!
+          .getBoundingClientRect()
+        return [x + 30, y + 10]
+      })
+      await drag(page, await pointAt(page, "words", 53), [x, y])
+      const text = await copied(page)
+      assert.doesNotMatch(text, /Author|In the chat/)
+      assert.ok(text.split("\n").length < 7, text)
+    })
+
+    await t.test("a drag from beside the chat reaches other text", async () => {
+      await open(page, "long")
+      const end = await page.evaluate(() => {
+        const box = document.querySelector("#side")!.getBoundingClientRect()
+        return box.right - 1
+      })
+      await drag(page, [700, 250], [end, 70])
+      assert.match(await copied(page), /Side text/)
+    })
+
+    await t.test("a drag between two chats stays in the first", async () => {
+      await page.setViewportSize({ width: 1300, height: 700 })
+      for (const isBack of [false, true]) {
+        await open(page, "long&two")
+        const [x, y] = await pointAt(page, "beside", 2)
+        const from: Point = isBack ? [x + 620, y] : [x, y]
+        const to: Point = isBack ? [x, y + ROW * 2] : [x + 620, y + ROW * 2]
+        await page.mouse.move(...from)
+        await page.mouse.down()
+        await page.mouse.move(...to, { steps: 6 })
+        await page.waitForTimeout(100)
+        const changes = await page.evaluate(async () => {
+          let count = 0
+          document.addEventListener("selectionchange", () => count++)
+          await new Promise((resolve) => setTimeout(resolve, 200))
+          return count
+        })
+        await page.mouse.up()
+        assert.equal(changes, 0)
+        const text = await copied(page)
+        assert.ok(text && text.split("\n").length < 4, text.slice(0, 200))
+      }
+      await page.setViewportSize({ width: 800, height: 700 })
+    })
+
     await t.test("a start the browser moves goes back", async () => {
       await open(page, "")
       await page.mouse.move(...(await pointAt(page, "words", 3)))

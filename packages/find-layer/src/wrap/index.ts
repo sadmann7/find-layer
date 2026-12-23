@@ -1009,7 +1009,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
   const stopFollowing = followDrag({
     container,
     layer,
-    scroller,
+    pane: isWindow ? container : scroller,
     viewEdges,
     rowElementOf,
     rowAtY(y) {

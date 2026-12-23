@@ -3,7 +3,7 @@ type Point = [node: Node, offset: number]
 interface DragHost {
   container: HTMLElement
   layer: HTMLElement
-  scroller: Element
+  pane: Element
   rowAtY: (y: number) => HTMLElement | undefined
   rowElementOf: (node: Node) => HTMLElement | undefined
   viewEdges: () => [number, number]
@@ -46,7 +46,7 @@ export function selectionIn(root: Node) {
 // layer in the page. A selection from one to the other covers every row, so an
 // end in an app row moves to the nearest text of that message.
 export function followDrag(host: DragHost): () => void {
-  const { container, layer, scroller, rowAtY, rowElementOf, viewEdges } = host
+  const { container, layer, pane, rowAtY, rowElementOf, viewEdges } = host
   const doc = container.ownerDocument
   const win = doc.defaultView!
   const root = layer.getRootNode() as Document
@@ -149,7 +149,10 @@ export function followDrag(host: DragHost): () => void {
     if (focusNode === press.before?.[0] && focusOffset === press.before[1])
       return
     if (press.isInApp === undefined) {
-      press.isInApp = isAppPoint(target, anchorNode)
+      press.isInApp =
+        isInApp(target) ||
+        isInApp(anchorNode) ||
+        (target.contains(container) && layer.contains(anchorNode))
       if (isInApp(anchorNode)) press.own = [anchorNode!, anchorOffset]
       // The browser can move the start later: to the wrong side of a pressed
       // word, or in Chromium to another message.
@@ -163,10 +166,18 @@ export function followDrag(host: DragHost): () => void {
 
     const over = root.elementFromPoint(pointer.clientX, pointer.clientY)
     const { text, own } = press
-    const isInside = container.contains(over) || scroller.contains(over)
+    const isInside = container.contains(over)
+    const isDrag = !event.shiftKey
+    // Another chat on the page holds the start and corrects the end itself.
+    const chat = anchorNode!.parentElement?.closest(".fl-layer")
+    if (isDrag && chat && chat !== layer) return
     // Past the edge of the chat, the browser selects every message on that side.
-    const isOverApp =
-      isAppPoint(over, focusNode) || (!isInside && !!text && !event.shiftKey)
+    const isPast =
+      !isInside &&
+      isDrag &&
+      !!text &&
+      (container.contains(target) || pane.contains(target))
+    const isOverApp = isPast || isAppPoint(over, focusNode)
     const hasMoved =
       text && rowElementOf(anchorNode!) !== rowElementOf(text.startContainer)
     if (!isOverApp && !press.isInApp && !hasMoved) return
@@ -256,7 +267,7 @@ export function followDrag(host: DragHost): () => void {
           press.text = rangeAt([anchorNode!, anchorOffset], 1)
       }
     } else {
-      const isNear = !layer.contains(target)
+      const isNear = isInApp(target) || target.contains(container)
       const row = rowAtY(event.clientY)
       const clicks =
         hasOwnText(target) || (row && isBlank(row)) ? 1 : event.detail

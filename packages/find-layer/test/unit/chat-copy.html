@@ -60,6 +60,12 @@
         width: 30px;
         height: 30px;
       }
+      #side {
+        position: absolute;
+        top: 60px;
+        left: 640px;
+        margin: 0;
+      }
       .scaled {
         transform: scale(0.8);
         transform-origin: 0 0;
@@ -74,6 +80,7 @@
     <p id="before">Before the chat</p>
     <div id="scroller"><div id="track"></div></div>
     <p id="after">After the chat</p>
+    <p id="side">Side text</p>
     <textarea id="field">one two three</textarea>
     <script type="module">
       import { createTextLayer } from "/site/lib/find-layer.js"
@@ -151,6 +158,29 @@
         draw()
       } else
         track.append(...Array.from({ length: count }, (_, i) => makeRow(i)))
+      if (has("sticky")) {
+        const header = document.createElement("p")
+        header.textContent = "In the chat"
+        header.style.cssText = "position:sticky;top:0;margin:0;z-index:99"
+        header.id = "header"
+        scroller.prepend(header)
+      }
+      if (has("two")) {
+        const other = scroller.cloneNode(true)
+        other.style.cssText = "position:absolute;top:50px;left:620px"
+        other.firstChild.id = ""
+        document.body.append(other)
+        window.other = createTextLayer({
+          container: other.firstChild,
+          scrollElement: other,
+          count,
+          wrap: wrapText,
+          getText: textOf,
+          getRowStart: (i) => i * height,
+          getRowSize: () => height,
+          getRowClass: () => "bubble message-text",
+        })
+      }
       if (!has("plain"))
         window.layer = createTextLayer({
           container: track,
