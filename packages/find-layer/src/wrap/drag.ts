@@ -16,6 +16,8 @@ interface Press {
   /** Where the browser started the selection, in the app's row. */
   own?: Point
   isInApp?: boolean
+  /** Where the selection ended before a click with Shift. */
+  before?: Point
 }
 
 const FIELD = "input,textarea,select,[contenteditable]"
@@ -25,16 +27,6 @@ const startOf = (range: Range): Point => [
   range.startOffset,
 ]
 const endOf = (range: Range): Point => [range.endContainer, range.endOffset]
-
-// Firefox leaves the last message out of a copy that starts on an element.
-function edgeOf(row: Node, isEnd: boolean): Point {
-  const { SHOW_TEXT, FILTER_ACCEPT, FILTER_SKIP } = NodeFilter
-  const walker = row.ownerDocument!.createTreeWalker(row, SHOW_TEXT, (node) =>
-    node.nodeValue!.trim() ? FILTER_ACCEPT : FILTER_SKIP,
-  )
-  const text = isEnd ? walker.lastChild() : walker.firstChild()
-  return [text ?? row, isEnd && text ? text.nodeValue!.length : 0]
-}
 
 const hasOwnText = (el: Element | null) =>
   Array.from(el?.childNodes ?? []).some(
@@ -72,6 +64,25 @@ export function followDrag(host: DragHost): () => void {
     isInApp(node) ||
     (!!target?.contains(container) && layer.contains(node))
 
+  // Firefox leaves the last message out of a copy that starts on an element, so
+  // a row without text uses the end of the text before it.
+  function edgeOf(row: Node, isEnd: boolean, isBlank = false): Point {
+    const { SHOW_TEXT, FILTER_ACCEPT, FILTER_SKIP } = NodeFilter
+    const walker = doc.createTreeWalker(layer, SHOW_TEXT, (node) =>
+      node.nodeValue!.trim() ? FILTER_ACCEPT : FILTER_SKIP,
+    )
+    walker.currentNode = row
+    const own = isEnd ? walker.lastChild() : walker.firstChild()
+    walker.currentNode = row
+    const before = isBlank || !own ? walker.previousNode() : null
+    const text = before ?? own ?? walker.nextNode()
+    if (!text) return [row, 0]
+    return [text, before || (own && isEnd) ? text.nodeValue!.length : 0]
+  }
+
+  const isBlank = (row: HTMLElement) =>
+    !row.offsetHeight || !row.textContent.trim()
+
   function caretAt(x: number, y: number): Point | undefined {
     const shadowRoots = root === doc ? [] : [root as unknown as ShadowRoot]
     const caret = doc.caretPositionFromPoint?.(x, y, { shadowRoots })
@@ -87,7 +98,8 @@ export function followDrag(host: DragHost): () => void {
     if (!row) return undefined
     const box = row.getBoundingClientRect()
     const { pointerEvents, direction } = win.getComputedStyle(row)
-    if (!box.height || pointerEvents === "none") return undefined
+    if (pointerEvents === "none" || row.closest("[hidden]")) return undefined
+    if (isBlank(row)) return edgeOf(row, false, true)
     if (y < box.top || y >= box.bottom) return edgeOf(row, y >= box.top)
     const x = Math.max(box.left + 1, Math.min(clientX, box.right - 1))
     const caret = caretAt(x, y)
@@ -133,6 +145,9 @@ export function followDrag(host: DragHost): () => void {
     if (event.defaultPrevented || selectStart?.defaultPrevented) return
     // Extending with Shift doesn't always fire selectstart.
     if (!selectStart && (!event.shiftKey || selection.isCollapsed)) return
+    // A button can keep the browser from extending the selection.
+    if (focusNode === press.before?.[0] && focusOffset === press.before[1])
+      return
     if (press.isInApp === undefined) {
       press.isInApp = event.shiftKey
         ? isInApp(anchorNode)
@@ -154,7 +169,8 @@ export function followDrag(host: DragHost): () => void {
       isOverApp || layer.contains(over)
         ? textAt(pointer)
         : [focusNode!, focusOffset]
-    if (!focus) return
+    // Firefox reports an end outside the shadow root that holds the chat.
+    if (focus?.[0].getRootNode() !== root) return
     const { text, own } = press
     // A reset removes the text the drag started in.
     if (text?.startContainer === layer) return
@@ -220,12 +236,18 @@ export function followDrag(host: DragHost): () => void {
       press = undefined
       return
     }
-    if (event.shiftKey && press)
-      press = { ...press, event, target, isInApp: undefined }
-    else {
-      const isNear =
-        !event.shiftKey && (isInApp(target) || target.contains(container))
-      const clicks = hasOwnText(target) ? 1 : event.detail
+    if (event.shiftKey) {
+      const { focusNode, focusOffset } = selectionIn(root)!
+      const before: Point | undefined = focusNode
+        ? [focusNode, focusOffset]
+        : undefined
+      press = { target, text: undefined, ...press, event, before }
+      press.isInApp = undefined
+    } else {
+      const isNear = isInApp(target) || target.contains(container)
+      const row = rowAtY(event.clientY)
+      const clicks =
+        hasOwnText(target) || (row && isBlank(row)) ? 1 : event.detail
       const text = isNear ? rangeAt(textAt(event), clicks) : undefined
       press = { event, target, text }
     }

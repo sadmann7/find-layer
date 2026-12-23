@@ -169,6 +169,7 @@ for (const [name, type] of engines) {
         ["beside", "below", 2, 3],
         ["above", "below", 1, 3],
         ["name", "beside", 1, 3],
+        ["name", "name", 1, 2],
         ["above", "above", 1, 2],
       ] as const)
         for (const isPlain of from === "name" ? [false] : [true, false]) {
@@ -193,6 +194,39 @@ for (const [name, type] of engines) {
       await page.mouse.click(...(await pointAt(page, "below", 4)))
       await page.keyboard.up("Shift")
       assert.equal(await copied(page), messages(3, 4).join("\n"))
+    })
+
+    await t.test("Shift+click on a button keeps the selection", async () => {
+      await open(page, "")
+      await drag(
+        page,
+        await pointAt(page, "beside", 1),
+        await pointAt(page, "below", 2),
+      )
+      const [, y] = await pointAt(page, "beside", 4)
+      await page.keyboard.down("Shift")
+      await page.mouse.click(577, y)
+      await page.keyboard.up("Shift")
+      assert.equal(await copied(page), messages(2, 2).join("\n"))
+    })
+
+    await t.test("messages without text", async () => {
+      for (const query of ["blank", "blank&padded"]) {
+        const go = async (a: Spot, i: number, b: Spot, j: number) => {
+          await open(page, query)
+          await drag(page, await pointAt(page, a, i), await pointAt(page, b, j))
+          return (await copied(page)).split("\n").filter(Boolean)
+        }
+        for (const spot of ["beside", "above"] as const) {
+          assert.deepEqual(await go(spot, 2, "below", 4), messages(3, 4), query)
+          assert.deepEqual(await go("below", 4, spot, 2), messages(3, 4), query)
+          const [first, ...rest] = await go("words", 0, spot, 2)
+          assert.ok(messageOf(0).endsWith(first), first)
+          assert.deepEqual(rest, messages(1, 1), query)
+          const last = (await go(spot, 2, "words", 3)).join()
+          assert.ok(last && messageOf(3).startsWith(last), last)
+        }
+      }
     })
 
     await t.test("a triple click on the last name selects it", async () => {
@@ -416,6 +450,8 @@ for (const [name, type] of engines) {
         const lines = (await copied(page)).split("\n")
         assert.deepEqual(lines.slice(0, 2), messages(1, 2), query)
         assert.equal(lines.length, 3, query)
+        await drag(page, at("beside", 3), [20, top + 460], 1)
+        await drag(page, at("beside", 3), [20, top - 12], 1)
       }
     })
 

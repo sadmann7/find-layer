@@ -98,10 +98,13 @@
       if (isRtl) document.documentElement.dir = "rtl"
       track.style.height = `${count * height}px`
 
-      const textOf = (i) =>
-        isRtl
+      const isBlank = (i) => has("blank") && i === 2
+      const textOf = (i) => {
+        if (isBlank(i)) return ""
+        return isRtl
           ? `رسالة ${i} فيها بعض الكلمات الطويلة هنا`
           : `Message ${i} has a few words`
+      }
 
       function makeRow(i) {
         const row = document.createElement("div")
@@ -157,7 +160,8 @@
           getText: textOf,
           getRowStart: (i) => i * height,
           getRowSize: () => height,
-          getRowClass: () => "bubble message-text",
+          getRowClass: (i) =>
+            isBlank(i) && !has("padded") ? "" : "bubble message-text",
         })
       window.ready = true
     </script>

@@ -209,14 +209,16 @@ scrollElement.addEventListener("click", (event) => {
 ```
 
 A drag, or a click followed by Shift+click, can start or end on a name or in
-the empty space around a bubble. The selection then begins or ends at the
-nearest text of that message, as it would without the layer.
+the empty space around a bubble. The selection then starts or ends at the
+nearest text of that message, much as it would without the layer.
 
 A selection across messages includes only their text. Names, times and
-anything else your rows draw are left out of the highlight and the copy,
-because they’re in a separate part of the page. People can still select a name
-by itself. This works with a mouse or trackpad. Selection handles on touch
-screens haven’t been tested.
+anything else your rows draw aren’t highlighted or copied, because they’re in a
+separate part of the page. People can still select a name by itself. If a
+selection starts above the chat, it also includes the names of every drawn row.
+
+This covers a mouse or trackpad. Selection handles on touch screens haven’t
+been tested.
 
 If your `copy` handler runs before the layer’s handler, `getSelection().toString()`
 only includes visible rows.
