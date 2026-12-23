@@ -142,6 +142,9 @@ Call `insert` or `remove` when rows change anywhere but the end. Do it in
 applies their count. `useEffect` is too late, and in an event handler the layer
 can read the old rows. Leave rows added or dropped at the end to the hook.
 
+Use `layer?.setColumns(columns)` for a new column layout. Remount the list
+to change the other options.
+
 ### Drop old rows
 
 A log with a size limit drops its oldest lines as new ones arrive. Remove the
@@ -161,9 +164,6 @@ useLayoutEffect(() => {
 
 This example numbers the lines in order. With TanStack Virtual, also
 [give each row a key](/docs/tanstack-virtual#drop-old-rows).
-
-Use `layer?.setColumns(columns)` for a new column layout. Remount the list
-to change the other options.
 
 ## Read current rows in a reveal handler
 
