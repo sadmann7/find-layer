@@ -334,6 +334,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   let madeGroups = 0
   let staleFrom = Infinity
   let isBatching = false
+  let lastTop = 0
 
   if (options.injectStyles !== false)
     injectStyles(container, STYLE_ID, textLayerCss)
@@ -1161,12 +1162,17 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
 
   function onScroll() {
     lastScrollAt = now()
+    const view = viewport()
     sync()
-    // Firefox can pick its scroll anchor before the app draws its rows, and keep
-    // it. Being the anchor for a moment makes it pick again.
-    layer.style.overflowAnchor = "auto"
-    void layer.offsetHeight
-    layer.style.overflowAnchor = ""
+    // After a jump, Firefox can pick its scroll anchor before the app draws its
+    // rows, and keep it. Being the anchor for a moment makes it pick again.
+    if (Math.abs(view.top - lastTop) > view.height) {
+      layer.style.overflowAnchor = "auto"
+      // Reading the view lays out the page.
+      viewport()
+      layer.style.overflowAnchor = ""
+    }
+    lastTop = view.top
   }
 
   function rowOf(node: Node, offset = 0): number | undefined {
@@ -1293,7 +1299,6 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   }
 
   function onBeforeMatch(event: Event) {
-    settle()
     const g = groupOfElement(event.target as Element)
     if (!g) return
     if (nestGroups) measureGroup(g)
@@ -1533,10 +1538,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     g.hasStruts = false
     // Hidden fragments need struts to stay eligible for lazy merging.
     // Drawn rows need them to keep their places until the next sync.
-    if (
-      !oversized.has(g) &&
-      (shown.has(g) ? !(isWebKit && keepsWhole(g)) : merge === "lazy")
-    )
+    if (!oversized.has(g) && (shown.has(g) ? !keepsWhole(g) : merge === "lazy"))
       splitRows(g, 0, -1, [])
   }
 
@@ -1611,8 +1613,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   function afterResize(from: number) {
     staleFrom = Math.min(staleFrom, from)
     if (inFlow) placeFrom(from)
-    else
-      for (const g of shown) if (g.first >= groups[from]?.first) measureGroup(g)
+    for (const g of shown) measureGroup(g)
     layer.style.height = totalSize() + "px"
     if (isBatching) return
     isBatching = true
@@ -1656,7 +1657,6 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     readColumns()
     if (columnEdges.join() !== before)
       for (const spacer of spacersIn(layer)) placeSpacer(spacer)
-    staleFrom = Infinity
     for (const g of nestGroups ? shown : groups) measureGroup(g)
     layer.style.height = totalSize() + "px"
     sync()
