@@ -1,0 +1,1 @@
+[{"name":"trial-chromium","run":"bash agent-jobs/run.sh chromium trial"},{"name":"trial-firefox","run":"bash agent-jobs/run.sh firefox trial"}]
