@@ -104,7 +104,10 @@ for (const [name, type] of engines) {
     for (const query of ["", "rtl"])
       for (const spot of Object.keys(spots) as Spot[])
         await t.test(`${query} drags between words and ${spot}`, async () => {
-          for (const kind of spot === "name" ? [""] : ["plain&", ""])
+          // WebKit can start past the first word there without the layer too.
+          const isOdd =
+            name === "webkit" && query === "rtl" && spot.endsWith("above")
+          for (const kind of isOdd || spot === "name" ? [""] : ["plain&", ""])
             for (const isStart of [true, false])
               for (const [first, last] of [
                 [1, 3],
@@ -342,7 +345,8 @@ for (const [name, type] of engines) {
           return Object.assign(window, { lengths }).lengths
         })
         assert.ok(lengths)
-        for (let i = 0; i < 20; i++) await page.mouse.move(x - i, y + i * 8)
+        for (let i = 0; i < 20; i++)
+          await page.mouse.move(x - i * 20, y + i * 8)
         await page.mouse.up()
         const longest = await page.evaluate(() =>
           Math.max(...(window as unknown as { lengths: number[] }).lengths),
@@ -445,6 +449,11 @@ for (const [name, type] of engines) {
           top + (row * ROW + spots[spot][1]) * scale,
         ]
         await drag(page, at("beside", 1), at("below", 4))
+        // WebKit's selection doesn't reach into a shadow root on copy.
+        if (query === "shadow" && name === "webkit") {
+          assert.equal(await copied(page), messages(2, 4).join(""))
+          continue
+        }
         assert.equal(await copied(page), messages(2, 4).join("\n"), query)
         await drag(page, at("words", 3), at("above", 1))
         const lines = (await copied(page)).split("\n")

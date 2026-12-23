@@ -149,17 +149,13 @@ export function followDrag(host: DragHost): () => void {
     if (focusNode === press.before?.[0] && focusOffset === press.before[1])
       return
     if (press.isInApp === undefined) {
-      press.isInApp = event.shiftKey
-        ? isInApp(anchorNode)
-        : isAppPoint(target, anchorNode)
+      press.isInApp = isAppPoint(target, anchorNode)
       if (isInApp(anchorNode)) press.own = [anchorNode!, anchorOffset]
       // The browser takes an app row for an earlier place than the pressed
       // word, and would then keep the wrong side of it.
       if (!press.isInApp)
         press.text =
-          event.detail > 1 && !event.shiftKey
-            ? selection.getRangeAt(0).cloneRange()
-            : undefined
+          event.detail > 1 ? selection.getRangeAt(0).cloneRange() : undefined
     }
 
     const over = root.elementFromPoint(pointer.clientX, pointer.clientY)
@@ -237,12 +233,18 @@ export function followDrag(host: DragHost): () => void {
       return
     }
     if (event.shiftKey) {
-      const { focusNode, focusOffset } = selectionIn(root)!
-      const before: Point | undefined = focusNode
-        ? [focusNode, focusOffset]
-        : undefined
-      press = { target, text: undefined, ...press, event, before }
-      press.isInApp = undefined
+      const selection = selectionIn(root)
+      const { anchorNode, anchorOffset, focusNode, focusOffset } = selection!
+      press = { target, text: undefined, ...press, event }
+      press.before = focusNode ? [focusNode, focusOffset] : undefined
+      press.isInApp = isInApp(anchorNode)
+      // WebKit can move the start to the other end of the selection.
+      if (!press.isInApp) {
+        press.own = undefined
+        press.text = layer.contains(anchorNode)
+          ? rangeAt([anchorNode!, anchorOffset], 1)
+          : undefined
+      }
     } else {
       const isNear = isInApp(target) || target.contains(container)
       const row = rowAtY(event.clientY)
