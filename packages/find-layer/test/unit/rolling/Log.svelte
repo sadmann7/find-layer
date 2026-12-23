@@ -11,7 +11,7 @@
   let handle = $state()
   const edits = []
   $effect.pre(() => {
-    lines
+    void lines
     for (const edit of edits.splice(0)) untrack(() => edit($layer))
   })
   const count = $derived(lines.length)
