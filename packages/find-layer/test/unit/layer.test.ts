@@ -218,6 +218,13 @@ for (const [name, type] of engines) {
             })
             const root = document.documentElement
             if (kind.startsWith("zoomed")) root.style.zoom = "1.1"
+            // A page margin would otherwise move each group further than the last.
+            if (kind === "varying") {
+              const style = document.head.appendChild(
+                document.createElement("style"),
+              )
+              style.textContent = ".fl-group { margin-top: 2px }"
+            }
             await t.frame()
             layer.sync()
             if (kind === "zoomed back") root.style.zoom = ""

@@ -371,8 +371,9 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     g.el.style.height = size
     if (inFlow) return
     g.el.style.top = top + "px"
-    // Every group starts at the layer's top, so rounded heights can't add up.
-    if (isWebKit) g.el.style.marginBottom = "-" + size
+    // Every group starts at the layer's top, so rounded heights and page
+    // margins can't add up.
+    if (isWebKit) g.el.style.marginBlock = "0 -" + size
   }
 
   function appendGroup(fragment: DocumentFragment, g: Group, offset: number) {
