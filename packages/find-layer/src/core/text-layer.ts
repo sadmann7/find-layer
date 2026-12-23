@@ -1627,7 +1627,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   }
 
   function settle() {
-    if (staleFrom < Infinity) sync()
+    if (staleFrom <= count) sync()
   }
 
   function placeFrom(k: number) {

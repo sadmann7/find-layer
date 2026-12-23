@@ -4,7 +4,7 @@
 import { test, before, after } from "node:test"
 import assert from "node:assert/strict"
 import path from "node:path"
-import { engines } from "./engines.ts"
+import { engines, knownIssue } from "./engines.ts"
 import type { Page } from "playwright"
 import type { TextLayer, TextLayerOptions } from "find-layer"
 import { serve } from "../../bench/lib.ts"
@@ -3488,14 +3488,13 @@ for (const [name, type] of engines) {
     for (const variable of [false, true])
       await context.test(
         `the reader's row stays put through scattered edits (variable=${variable})`,
-        async (test) => {
+        knownIssue(
+          "webkit",
+          name,
+          "WebKit loses the app's scroll anchor while a layer is drawn",
+        ),
+        async () => {
           await open(page, "", { variable })
-          if (
-            !(await page.evaluate(() =>
-              CSS.supports("overflow-anchor", "none"),
-            ))
-          )
-            return test.skip("no scroll anchoring")
           const moved = await page.evaluate(async () => {
             t.layer.destroy()
             const { rows, options, scroller, frame } = t
@@ -3546,14 +3545,13 @@ for (const [name, type] of engines) {
     for (const variable of [false, true])
       await context.test(
         `the reader's row stays put after a jump in a virtual list (variable=${variable})`,
-        async (test) => {
+        knownIssue(
+          "webkit",
+          name,
+          "WebKit loses the app's scroll anchor while a layer is drawn",
+        ),
+        async () => {
           await open(page, "", { variable })
-          if (
-            !(await page.evaluate(() =>
-              CSS.supports("overflow-anchor", "none"),
-            ))
-          )
-            return test.skip("no scroll anchoring")
           const moved = await page.evaluate(async () => {
             const { rows, options, layer, scroller, frame } = t
             const track = options.container
