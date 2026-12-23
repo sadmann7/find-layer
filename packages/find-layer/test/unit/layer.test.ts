@@ -1768,6 +1768,61 @@ for (const [name, type] of engines) {
     )
 
     await context.test(
+      "WebKit path stops splitting hidden cells once a list grows past the limit",
+      async () => {
+        await open(page, "?apple")
+        const blocks = await page.evaluate(() => {
+          t.layer.destroy()
+          const layer = window.lib.createTextLayer({
+            ...t.options,
+            count: 100,
+            columns: undefined,
+            getText: () => ["a", "b", "c"],
+          })
+          const nodesIn = (block: Element) => block.childNodes.length
+          layer.setCount(33_300)
+          const under = nodesIn(
+            layer.element.querySelector(".fl-group:last-child")!,
+          )
+          layer.setCount(50_000)
+          const over = nodesIn(
+            layer.element.querySelector(".fl-group:last-child")!,
+          )
+          layer.destroy()
+          return { under, over }
+        })
+        assert.deepEqual(blocks, { under: 101, over: 1 })
+      },
+    )
+
+    await context.test(
+      "WebKit path adds no spacers to hidden rows appended with eager merging",
+      async () => {
+        await open(page, "?apple")
+        const out = await page.evaluate(() => {
+          t.layer.destroy()
+          const layer = window.lib.createTextLayer({
+            ...t.options,
+            count: 1000,
+            merge: "eager",
+            columns: undefined,
+            getText: (i) => ["a" + i, "b", "c"],
+          })
+          for (let i = 0; i < 250; i++) layer.insert(layer.count)
+          const last = layer.element.querySelector(".fl-group:last-child")!
+          const out = {
+            spacers: last.querySelectorAll(".fl-sp").length,
+            nodes: last.childNodes.length,
+            text: last.textContent!.split("\n").at(-1),
+          }
+          layer.destroy()
+          return out
+        })
+        assert.deepEqual(out, { spacers: 0, nodes: 101, text: "a1249\tb\tc" })
+      },
+    )
+
+    await context.test(
       "WebKit path keeps one node per block in very large lists",
       async () => {
         await open(page, "?apple")

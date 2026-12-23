@@ -83,7 +83,7 @@ let appRange: Range | undefined
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)
 const MOD = isMac ? "Cmd" : "Ctrl"
 function storeKey(selfScroll: boolean) {
-  return `find-layer-test:${N}:${LIST}:${ROW}:${SPLIT}:${HANDOFF}:${params.get("spacer") || ""}:${params.get("cells") || ""}:${params.get("searchable") || ""}:${params.get("heights") || ""}:${TRACE ? "safari-v2" : "normal"}:${selfScroll}`
+  return `find-layer-test:${N}:${LIST}:${ROW}:${SPLIT}:${HANDOFF}:${params.get("spacer") || ""}:${params.get("cells") || ""}:${params.get("searchable") || ""}:${params.get("heights") || ""}:${params.get("columns") || ""}:${TRACE ? "safari-v2" : "normal"}:${selfScroll}`
 }
 function pageUrl(
   scenario?: string | null,
@@ -573,8 +573,11 @@ function isSelectionOnRow(i: number) {
   )
 }
 // Compares where the text of each cell in view starts with its column's edge.
+// Safari spaces found rows evenly in lists of more than 100,000 cells.
 function misplacedCells() {
   if (ONE_CELL || LIST.startsWith("chat") || params.has("searchable")) return []
+  const isSafari = /^((?!Chrom).)*Safari/.test(navigator.userAgent)
+  if (isSafari && SPLIT === "view" && N * 3 > 100_000) return []
   const grid = document.createElement("div")
   grid.style.cssText = `position:absolute;inset:0 0 auto;display:grid;grid-template-columns:${columns}`
   grid.append(...[0, 1, 2].map(() => document.createElement("i")))

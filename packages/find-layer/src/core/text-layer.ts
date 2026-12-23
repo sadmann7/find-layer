@@ -161,6 +161,7 @@ interface Group {
   splitRows: number
   hasStruts: boolean
   holdsFind: boolean
+  hasCellNodes: boolean
   lastShown: number
   measured: boolean
 }
@@ -307,7 +308,6 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   // iOS find and WebKit's text fragments keep the text node and offset of each
   // match, so a node can't be cut once it's searched. Cells start in their own
   // nodes instead, and showing a row only adds elements between them.
-  let hasCellNodes = false
   let count = options.count
   let columns = options.columns
   let hiddenAttribute = "hidden"
@@ -453,10 +453,14 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     shown.add(g)
   }
 
-  function makeGroup(first: number, lines: string[]): Group {
+  const cellTexts = (text: string) =>
+    text.split(fixed ? /(?=\t)/ : /(?=[\t\n])/)
+
+  function makeGroup(first: number, lines: string[], total: number): Group {
+    const hasCellNodes = isWebKit && total * cellCount <= WEBKIT_CELL_NODES
     const el = groupTemplate.cloneNode(false) as HTMLElement
     const text = lines.join("\n")
-    if (hasCellNodes) el.append(...text.split(fixed ? /(?=\t)/ : /(?=[\t\n])/))
+    if (hasCellNodes) el.append(...cellTexts(text))
     else el.append(text)
     const g: Group = {
       el,
@@ -466,6 +470,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       splitRows: 0,
       hasStruts: false,
       holdsFind: false,
+      hasCellNodes,
       lastShown: 0,
       measured: true,
     }
@@ -518,7 +523,6 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     // their layout together.
     nestGroups =
       groupSize === 1 && allCells === 1 && !fixed && !cutAll && reaches
-    hasCellNodes = isWebKit && count * cellCount <= WEBKIT_CELL_NODES
     groupTemplate = doc.createElement("div")
     groupTemplate.className = "fl-group"
     groupTemplate.setAttribute(hiddenAttribute, hiddenValue)
@@ -528,7 +532,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       // oxlint-disable-next-line unicorn/no-new-array -- Array.from is slower here.
       const lines = new Array<string>(n)
       for (let j = 0; j < n; j++) lines[j] = lineOf(textOf(first + j))
-      const g = makeGroup(first, lines)
+      const g = makeGroup(first, lines, count)
       groups.push(g)
       appendGroup(fragment, g, first)
     }
@@ -873,7 +877,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       node = next
     }
     // Normalizing and then cutting again drops Blink's current highlight.
-    if (!hasCellNodes && (!oversized.has(g) || !findGroups.has(g)))
+    if (!g.hasCellNodes && (!oversized.has(g) || !findGroups.has(g)))
       g.el.normalize()
     splitTotal -= g.splitRows
     g.splitRows = 0
@@ -883,6 +887,15 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
 
   function needsSplit(g: Group): boolean {
     return (cellCount > 1 && g.splitFrom < g.count) || (!fixed && !g.hasStruts)
+  }
+
+  function cutTextNodes(g: Group) {
+    if (!g.hasCellNodes) return
+    for (const node of textNodes(g.el)) {
+      let rest = node
+      for (const text of cellTexts(node.data).slice(0, -1))
+        rest = rest.splitText(text.length)
+    }
   }
 
   // In "all" mode a group is cut while it's detached or before find holds
@@ -907,7 +920,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   }
 
   function keepsWhole(g: Group): boolean {
-    return !hasCellNodes && (g.holdsFind || g.el.matches(":target"))
+    return !g.hasCellNodes && (g.holdsFind || g.el.matches(":target"))
   }
 
   function layoutUncutGroup(g: Group) {
@@ -925,7 +938,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   function deferCut(g: Group, t: number): boolean {
     if (
       !isIOS ||
-      hasCellNodes ||
+      g.hasCellNodes ||
       t - lastRevealAt >= STEP_SETTLE_MS ||
       !needsSplit(g)
     )
@@ -1314,7 +1327,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     if (isWebKit) {
       pendingMatch = g
       g.holdsFind = isIOS
-      if (hasCellNodes) {
+      if (g.hasCellNodes) {
         drawHidden(g, true)
         const spacers: Spacer[] = []
         ensureMeasured(g, spacers)
@@ -1399,7 +1412,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     if (next.length > span.cells.length) {
       const row = index - g.first
       g.splitFrom = Math.min(g.splitFrom, row)
-      if ((cutAll || hasCellNodes || shown.has(g)) && !deferCut(g, now()))
+      cutTextNodes(g)
+      if ((cutAll || shown.has(g)) && !deferCut(g, now()))
         layoutRows(g, row, row, remeasure)
     }
     if (!remeasure.length) return
@@ -1431,7 +1445,11 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     const fragment = doc.createDocumentFragment()
     const added: Group[] = []
     for (let off = 0; off < lines.length; off += groupSize) {
-      const g = makeGroup(first + off, lines.slice(off, off + groupSize))
+      const g = makeGroup(
+        first + off,
+        lines.slice(off, off + groupSize),
+        count + lines.length,
+      )
       added.push(g)
       if (inside) fragment.append(g.el)
       else appendGroup(fragment, g, off)
@@ -1524,8 +1542,9 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     if (grown) {
       g.count += grown
       if (g.hasStruts) dropStruts(g)
-      if (cutAll || hasCellNodes) cutWhole(g)
-      else g.splitFrom = 0
+      g.splitFrom = 0
+      if (cutAll) cutWhole(g)
+      else cutTextNodes(g)
     }
     count += n
     afterResize(k)
