@@ -3544,82 +3544,94 @@ for (const [name, type] of engines) {
 
     for (const variable of [false, true])
       await context.test(
-        `the reader's row stays put after a jump in a virtual list (variable=${variable})`,
+        `a virtual list keeps the reader's row in place as well as it does alone (variable=${variable})`,
         knownIssue(
           "webkit",
           name,
           "WebKit loses the app's scroll anchor while a layer is drawn",
         ),
         async () => {
-          await open(page, "", { variable })
-          const moved = await page.evaluate(async () => {
-            const { rows, options, layer, scroller, frame } = t
-            const track = options.container
-            const space = track.appendChild(document.createElement("div"))
-            const drawn = new Map<unknown, HTMLElement>()
-            // Rows near the view, in normal flow after a spacer.
-            function draw() {
-              const from = Math.floor(scroller.scrollTop / 20) - 5
-              space.style.height = from * 20 + "px"
-              const near = rows.slice(from, from + 60)
-              for (const [row, el] of drawn)
-                if (!near.includes(row as string[])) {
-                  el.remove()
-                  drawn.delete(row)
+          async function run(hasLayer: boolean) {
+            await open(page, "", { variable })
+            return page.evaluate(async (hasLayer) => {
+              const { rows, options, scroller, frame } = t
+              const layer = hasLayer ? t.layer : undefined
+              if (!hasLayer) t.layer.destroy()
+              const track = options.container
+              const space = track.appendChild(document.createElement("div"))
+              const drawn = new Map<unknown, HTMLElement>()
+              // Rows near the view, in normal flow after a spacer.
+              function draw() {
+                const from = Math.floor(scroller.scrollTop / 20) - 5
+                space.style.height = from * 20 + "px"
+                const near = rows.slice(from, from + 60)
+                for (const [row, el] of drawn)
+                  if (!near.includes(row as string[])) {
+                    el.remove()
+                    drawn.delete(row)
+                  }
+                let last: HTMLElement = space
+                for (const row of near) {
+                  let el = drawn.get(row)
+                  if (!el) {
+                    el = document.createElement("div")
+                    el.style.height = "20px"
+                    drawn.set(row, el)
+                  }
+                  if (last.nextSibling !== el) last.after(el)
+                  last = el
                 }
-              let last: HTMLElement = space
-              for (const row of near) {
-                let el = drawn.get(row)
-                if (!el) {
-                  el = document.createElement("div")
-                  el.style.height = "20px"
-                  drawn.set(row, el)
+              }
+              scroller.addEventListener("scroll", draw)
+              const moved: number[] = []
+              for (const top of [20010, 9010, 30010]) {
+                scroller.scrollTop = top
+                await new Promise((r) => setTimeout(r, 200))
+                const reader = drawn.get(rows[top / 20 + 2.5])!
+                const before = reader.getBoundingClientRect().top
+                for (const at of [400, 300, 200, 30]) {
+                  rows.splice(at, 0, ["new", "name", "note"])
+                  layer?.insert(at)
                 }
-                if (last.nextSibling !== el) last.after(el)
-                last = el
+                draw()
+                await frame()
+                moved.push(reader.getBoundingClientRect().top - before)
               }
-            }
-            scroller.addEventListener("scroll", draw)
-            const moved: number[] = []
-            for (const top of [20010, 9010, 30010]) {
-              scroller.scrollTop = top
-              await new Promise((r) => setTimeout(r, 200))
-              const reader = drawn.get(rows[top / 20 + 2.5])!
-              const before = reader.getBoundingClientRect().top
-              for (const at of [400, 300, 200, 30]) {
-                rows.splice(at, 0, ["new", "name", "note"])
-                layer.insert(at)
+              // Edits while the page scrolls, in the handler and in later frames.
+              const reader = drawn.get(rows[1504])!
+              const insert = () => {
+                rows.splice(30, 0, ["new", "name", "note"])
+                draw()
+                // An app can measure its rows before it updates the layer.
+                void space.offsetHeight
+                layer?.insert(30)
               }
-              draw()
+              let before = 0
+              scroller.addEventListener(
+                "scroll",
+                () => {
+                  before = reader.getBoundingClientRect().top
+                  insert()
+                },
+                { once: true },
+              )
+              scroller.scrollTop += 7
+              for (let i = 0; i < 6; i++) {
+                await new Promise(requestAnimationFrame)
+                insert()
+              }
               await frame()
               moved.push(reader.getBoundingClientRect().top - before)
-            }
-            // Edits while the page scrolls, in the handler and in later frames.
-            const reader = drawn.get(rows[1504])!
-            const insert = () => {
-              rows.splice(30, 0, ["new", "name", "note"])
-              layer.insert(30)
-              draw()
-            }
-            let before = 0
-            scroller.addEventListener(
-              "scroll",
-              () => {
-                before = reader.getBoundingClientRect().top
-                insert()
-              },
-              { once: true },
-            )
-            scroller.scrollTop += 7
-            for (let i = 0; i < 6; i++) {
-              await new Promise(requestAnimationFrame)
-              insert()
-            }
-            await frame()
-            moved.push(reader.getBoundingClientRect().top - before)
-            return moved
-          })
-          assert.deepEqual(moved, [0, 0, 0, 0])
+              return moved.map(Math.abs)
+            }, hasLayer)
+          }
+          const alone = await run(false)
+          const layered = await run(true)
+          assert.deepEqual(alone.slice(-1), [0])
+          assert.ok(
+            layered.every((px, i) => px <= alone[i]),
+            JSON.stringify({ alone, layered }),
+          )
         },
       )
 

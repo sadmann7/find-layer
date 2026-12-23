@@ -1163,11 +1163,10 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     lastScrollAt = now()
     sync()
     // Firefox can pick its scroll anchor before the app draws its rows, and keep
-    // it. Being the anchor until the frame ends, or an edit, makes it pick again.
+    // it. Being the anchor for a moment makes it pick again.
     layer.style.overflowAnchor = "auto"
-    win.requestAnimationFrame(() =>
-      setTimeout(() => (layer.style.overflowAnchor = "")),
-    )
+    void layer.offsetHeight
+    layer.style.overflowAnchor = ""
   }
 
   function rowOf(node: Node, offset = 0): number | undefined {
@@ -1614,7 +1613,6 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     if (inFlow) placeFrom(from)
     else
       for (const g of shown) if (g.first >= groups[from]?.first) measureGroup(g)
-    layer.style.overflowAnchor = ""
     layer.style.height = totalSize() + "px"
     if (isBatching) return
     isBatching = true
