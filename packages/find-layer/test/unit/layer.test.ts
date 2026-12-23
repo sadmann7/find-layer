@@ -3190,6 +3190,8 @@ for (const [name, type] of engines) {
               })),
             )
 
+            // Scroll anchoring moves the view after every layout, however many edits it covers.
+            t.scroller.style.overflowAnchor = "none"
             async function run(isBatched: boolean) {
               let ids = Array.from({ length: 1000 }, (_, i) => i)
               let next = ids.length
@@ -3256,13 +3258,30 @@ for (const [name, type] of engines) {
                   }
                   if (!isBatched) layer.sync()
                 }
-                const { shownGroups, groups } = layer.stats()
+                layer.stats()
                 const { top, left } = layer.element.getBoundingClientRect()
                 const blocks = layer.element.querySelectorAll<HTMLElement>(
                   ".fl-group:not(.fl-ruler)",
                 )
                 const view = t.scroller.getBoundingClientRect()
                 const drawn = []
+                let first = 0
+                let misplaced = 0
+                for (const block of blocks) {
+                  const start = starts[first]
+                  first += block.textContent.split("\n").length
+                  const end =
+                    starts[first] ??
+                    parseFloat(t.options.container.style.height)
+                  // A nested block is placed when it shows.
+                  if (kind === "one row a block" && block.hidden) continue
+                  const box = block.getBoundingClientRect()
+                  if (
+                    Math.abs(box.top - top - start) > 0.1 ||
+                    Math.abs(box.bottom - top - end) > 0.1
+                  )
+                    misplaced++
+                }
                 const range = document.createRange()
                 for (const block of blocks) {
                   const walker = document.createTreeWalker(
@@ -3286,15 +3305,10 @@ for (const [name, type] of engines) {
                 }
                 out.push({
                   count: layer.count,
-                  groups,
-                  shownGroups,
                   drawn,
-                  text: Array.from(blocks, (b) => b.textContent),
-                  places: Array.from(blocks, (b) => [
-                    b.style.top,
-                    b.style.height,
-                    b.hidden,
-                  ]),
+                  // Rows sharing a block can differ, since a block is only split
+                  // once it's out of view, but its place can't.
+                  misplaced,
                   height: layer.element.style.height,
                   selected: match.toString() === heldText,
                   row: layer.rowOfSelection() === ids.indexOf(held),
@@ -3318,13 +3332,8 @@ for (const [name, type] of engines) {
             const single = result.single[step]
             assert.ok(batched.drawn.length > 10)
             assert.deepEqual(batched.drawn, single.drawn, `step ${step}`)
-            assert.deepEqual(batched.text, single.text)
-            if (kind === "one row a block") {
-              // A nested block is placed when it shows, so hidden ones can differ.
-              delete (batched as Partial<typeof batched>).places
-              delete (single as Partial<typeof single>).places
-            }
             assert.deepEqual(batched, single)
+            assert.equal(batched.misplaced, 0)
             assert.ok(batched.right && batched.selected && batched.row)
           }
         },

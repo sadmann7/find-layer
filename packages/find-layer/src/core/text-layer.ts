@@ -482,7 +482,6 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     splitTotal = 0
     pinned = undefined
     pendingMatch = undefined
-    staleFrom = Infinity
     oversized.clear()
     incomplete.clear()
     const sample = count ? getText(0) : ""
@@ -1615,16 +1614,13 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   // Edits made together share one layout. The text, the layer's height and the
   // drawn rows move right away, and the rest waits for a read or a microtask.
   function afterResize(from: number) {
-    // In normal flow only the partial blocks at the two edges can change height.
-    if (inFlow) for (const g of groups.slice(from, from + 2)) placeGroup(g)
-    else {
-      staleFrom = Math.min(staleFrom, from)
+    staleFrom = Math.min(staleFrom, from)
+    if (inFlow) placeStale()
+    else
       for (const g of shown) if (g.first >= groups[from]?.first) measureGroup(g)
-    }
     layer.style.height = totalSize() + "px"
-    if (syncQueued) return
+    if (!syncQueued) queueMicrotask(settle)
     syncQueued = true
-    queueMicrotask(settle)
   }
 
   function settle() {
@@ -1632,9 +1628,10 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   }
 
   function placeStale() {
-    // A nested block is placed when it shows.
-    if (!nestGroups)
-      for (let k = staleFrom; k < groups.length; k++) placeGroup(groups[k])
+    // A nested block is placed when it shows. In normal flow only the partial
+    // blocks at the two edges can change height.
+    const end = Math.min(groups.length, inFlow ? staleFrom + 2 : Infinity)
+    if (!nestGroups) for (let k = staleFrom; k < end; k++) placeGroup(groups[k])
     staleFrom = Infinity
   }
 
