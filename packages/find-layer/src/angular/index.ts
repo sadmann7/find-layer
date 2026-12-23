@@ -1,8 +1,10 @@
 import {
   afterEveryRender,
+  afterNextRender,
   afterRenderEffect,
   untracked,
   DestroyRef,
+  Injector,
   inject,
   signal,
   type ElementRef,
@@ -53,7 +55,12 @@ function element<T extends HTMLElement | Window>(query: ElementQuery<T>) {
 
 function injectLayer(source: Source) {
   const layer = signal<TextLayer | null>(null)
-  const binding = bindLayer(source, layer.set)
+  const injector = inject(Injector)
+  // Angular can run an app's effects later than the next frame.
+  const binding = bindLayer(source, layer.set, (callback) => {
+    const ref = untracked(() => afterNextRender(callback, { injector }))
+    return () => ref.destroy()
+  })
   afterRenderEffect(() => {
     const next = binding.read()
     untracked(() => binding.sync(next))

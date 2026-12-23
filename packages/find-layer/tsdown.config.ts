@@ -34,7 +34,8 @@ export default defineConfig({
   outputOptions: {
     // Declarations without a JavaScript entry otherwise land at the root of dist.
     entryFileNames({ name }) {
-      if (name === "binding.d") return "adapters/[name].js"
+      if (name === "binding.d" || name === "edits.d")
+        return "adapters/[name].js"
       if (name === "edit.d") return "wrap/[name].js"
       if (name === "engine.d" || name === "worker-source.d") {
         return "search/[name].js"

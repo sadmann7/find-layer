@@ -106,6 +106,11 @@ The layer reads the latest `getText`. Call `layer()?.update(i)` after editing
 a row. Call `insert` or `remove` for middle edits before the new count
 reaches the layer. See the [core API](/docs/core).
 
+In a log that drops old lines as new ones arrive, call
+`layer()?.remove(0, dropped)` just before you set the rows, or in a
+`createRenderEffect` on them. The layer adds the new lines by the next frame,
+even when the count stays the same.
+
 ## What was tested
 
 Solid 1.9.21 with `@tanstack/solid-virtual` 3.14.3, and Solid 2.0.5 with
