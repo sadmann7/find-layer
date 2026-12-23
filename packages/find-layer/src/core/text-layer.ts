@@ -1163,7 +1163,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     lastScrollAt = now()
     sync()
     // Firefox can pick its scroll anchor before the app draws its rows, and keep
-    // it. Being the anchor until the frame ends makes it pick again.
+    // it. Being the anchor until the frame ends, or an edit, makes it pick again.
     layer.style.overflowAnchor = "auto"
     win.requestAnimationFrame(() =>
       setTimeout(() => (layer.style.overflowAnchor = "")),
@@ -1614,6 +1614,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     if (inFlow) placeFrom(from)
     else
       for (const g of shown) if (g.first >= groups[from]?.first) measureGroup(g)
+    layer.style.overflowAnchor = ""
     layer.style.height = totalSize() + "px"
     if (isBatching) return
     isBatching = true
@@ -1633,8 +1634,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   function placeFrom(k: number) {
     // A nested block is placed when it shows. In normal flow only the partial
     // blocks at the two edges can change height.
-    const end = nestGroups ? 0 : inFlow ? k + 2 : Infinity
-    for (; k < end && groups[k]; k++) placeGroup(groups[k])
+    if (nestGroups) return
+    for (const g of groups.slice(k, inFlow ? k + 2 : count)) placeGroup(g)
   }
 
   function measureGroup(g: Group) {

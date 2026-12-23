@@ -3594,9 +3594,32 @@ for (const [name, type] of engines) {
               await frame()
               moved.push(reader.getBoundingClientRect().top - before)
             }
+            // Edits while the page scrolls, in the handler and in later frames.
+            const reader = drawn.get(rows[1504])!
+            const insert = () => {
+              rows.splice(30, 0, ["new", "name", "note"])
+              layer.insert(30)
+              draw()
+            }
+            let before = 0
+            scroller.addEventListener(
+              "scroll",
+              () => {
+                before = reader.getBoundingClientRect().top
+                insert()
+              },
+              { once: true },
+            )
+            scroller.scrollTop += 7
+            for (let i = 0; i < 6; i++) {
+              await new Promise(requestAnimationFrame)
+              insert()
+            }
+            await frame()
+            moved.push(reader.getBoundingClientRect().top - before)
             return moved
           })
-          assert.deepEqual(moved, [0, 0, 0])
+          assert.deepEqual(moved, [0, 0, 0, 0])
         },
       )
 
