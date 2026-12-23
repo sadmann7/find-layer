@@ -3166,6 +3166,365 @@ for (const [name, type] of engines) {
         },
       )
 
+    for (const kind of ["fixed", "fractional", "varying", "one row a block"])
+      await context.test(
+        `edits made together end up like edits laid out one by one (${kind})`,
+        async () => {
+          await open(page)
+          const result = await page.evaluate(async (kind) => {
+            t.layer.destroy()
+            const isFixed = kind === "fixed" || kind === "fractional"
+            const height = kind === "fractional" ? 20.5 : 20
+            const sizeOf = (id: number) => (isFixed ? height : 16 + (id % 9))
+            let seed = 7
+            const random = (max: number) =>
+              (seed = (seed * 16807) % 2147483647) % max
+            const scripts = Array.from({ length: 12 }, () =>
+              Array.from({ length: 20 }, () => ({
+                kind: random(5),
+                at: random(1e6),
+                n: 1 + random(random(4) ? 3 : 60),
+                near: random(2) === 1,
+              })),
+            )
+
+            async function run(isBatched: boolean) {
+              let ids = Array.from({ length: 1000 }, (_, i) => i)
+              let next = ids.length
+              let starts: number[] = []
+              const place = () => {
+                let start = 0
+                starts = ids.map((id) => (start += sizeOf(id)) - sizeOf(id))
+                t.options.container.style.height = start + "px"
+              }
+              place()
+              const layer = window.lib.createTextLayer({
+                ...t.options,
+                count: ids.length,
+                getText: (i) =>
+                  kind === "one row a block"
+                    ? `row ${ids[i]}`
+                    : [`row ${ids[i]}`, `name ${ids[i] % 7}`, "note"],
+                groupSize: kind === "one row a block" ? 1 : 10,
+                ...(isFixed
+                  ? { rowHeight: height }
+                  : {
+                      rowHeight: undefined,
+                      getRowStart: (i) => starts[i],
+                      getRowSize: (i) => sizeOf(ids[i]),
+                    }),
+              })
+              const out = []
+              for (const [step, script] of scripts.entries()) {
+                t.scroller.scrollTop = step * 1500
+                await t.frame()
+                // The middle of the view, where the user's selection sits.
+                const held = ids[Math.floor(ids.length / 2)]
+                const match = layer.select(ids.indexOf(held), 0, 4, 8)!
+                const heldText = match.toString()
+                for (const { kind, at, n, near } of script) {
+                  const base = near ? step * 70 : 0
+                  const index = Math.min(base + (at % 900), ids.length - 1)
+                  if (kind < 2) {
+                    ids.splice(
+                      index,
+                      0,
+                      ...Array.from({ length: n }, () => next++),
+                    )
+                    place()
+                    layer.insert(index, n)
+                  } else if (kind === 2) {
+                    const row = ids.indexOf(held)
+                    const count = index < row ? Math.min(n, row - index) : n
+                    const from = index === row ? index + 1 : index
+                    if (from >= ids.length) continue
+                    ids.splice(from, count)
+                    place()
+                    layer.remove(from, count)
+                  } else if (kind === 3) {
+                    if (ids[index] === held) continue
+                    ids[index] = next++
+                    place()
+                    layer.update(index)
+                    if (!isFixed) layer.measure()
+                  } else {
+                    ids = ids.concat(Array.from({ length: n }, () => next++))
+                    place()
+                    layer.setCount(ids.length)
+                  }
+                  if (!isBatched) layer.sync()
+                }
+                const { shownGroups, groups } = layer.stats()
+                const { top, left } = layer.element.getBoundingClientRect()
+                const blocks = layer.element.querySelectorAll<HTMLElement>(
+                  ".fl-group:not(.fl-ruler)",
+                )
+                const view = t.scroller.getBoundingClientRect()
+                const drawn = []
+                const range = document.createRange()
+                for (const block of blocks) {
+                  const walker = document.createTreeWalker(
+                    block,
+                    NodeFilter.SHOW_TEXT,
+                  )
+                  const box = block.getBoundingClientRect()
+                  if (box.bottom < view.top || box.top > view.bottom) continue
+                  for (let n = walker.nextNode(); n; n = walker.nextNode())
+                    for (const word of (n as Text).data.matchAll(/[^\t\n]+/g)) {
+                      range.setStart(n, word.index)
+                      range.setEnd(n, word.index + word[0].length)
+                      const box = range.getBoundingClientRect()
+                      if (box.bottom > view.top && box.top < view.bottom)
+                        drawn.push([
+                          word[0],
+                          Math.round((box.left - left) * 10),
+                          Math.round((box.top - top) * 10),
+                        ])
+                    }
+                }
+                out.push({
+                  count: layer.count,
+                  groups,
+                  shownGroups,
+                  drawn,
+                  text: Array.from(blocks, (b) => b.textContent),
+                  places: Array.from(blocks, (b) => [
+                    b.style.top,
+                    b.style.height,
+                    b.hidden,
+                  ]),
+                  height: layer.element.style.height,
+                  selected: match.toString() === heldText,
+                  row: layer.rowOfSelection() === ids.indexOf(held),
+                  right:
+                    Array.from(blocks, (b) => b.textContent).join("\n") ===
+                    ids
+                      .map((id) =>
+                        kind === "one row a block"
+                          ? `row ${id}`
+                          : `row ${id}\tname ${id % 7}\tnote`,
+                      )
+                      .join("\n"),
+                })
+              }
+              layer.destroy()
+              return out
+            }
+            return { batched: await run(true), single: await run(false) }
+          }, kind)
+          for (const [step, batched] of result.batched.entries()) {
+            const single = result.single[step]
+            assert.ok(batched.drawn.length > 10)
+            assert.deepEqual(batched.drawn, single.drawn, `step ${step}`)
+            assert.deepEqual(batched.text, single.text)
+            if (kind === "one row a block") {
+              // A nested block is placed when it shows, so hidden ones can differ.
+              delete (batched as Partial<typeof batched>).places
+              delete (single as Partial<typeof single>).places
+            }
+            assert.deepEqual(batched, single)
+            assert.ok(batched.right && batched.selected && batched.row)
+          }
+        },
+      )
+
+    await context.test(
+      "scattered edits made together read the layout once",
+      async () => {
+        await open(page)
+        const reads = await page.evaluate(async () => {
+          const { layer, scroller, rows } = t
+          let reads = 0
+          scroller.getBoundingClientRect = () => {
+            reads++
+            return HTMLElement.prototype.getBoundingClientRect.call(scroller)
+          }
+          const take = () => {
+            const n = reads
+            reads = 0
+            return n
+          }
+          const insert = (i: number) => {
+            rows.splice(i, 0, ["new"])
+            layer.insert(i)
+          }
+          insert(1000)
+          await null
+          const one = take()
+          for (let i = 0; i < 20; i++) insert(i * 90)
+          const early = take()
+          await null
+          const together = take()
+          for (let i = 0; i < 20; i++) {
+            rows.splice(i * 90, 1)
+            layer.remove(i * 90)
+          }
+          await null
+          const removed = take()
+          insert(3)
+          layer.sync()
+          await null
+          return { one, early, together, removed, synced: take() }
+        })
+        assert.ok(reads.one > 0)
+        assert.deepEqual(reads, {
+          one: reads.one,
+          early: 0,
+          together: reads.one,
+          removed: reads.one,
+          synced: reads.one,
+        })
+      },
+    )
+
+    for (const variable of [false, true])
+      await context.test(
+        `reading right after an edit sees it (variable=${variable})`,
+        async () => {
+          await open(page, "", { variable })
+          const out = await page.evaluate(async () => {
+            const { layer, rows, rangeOn, scroller, frame } = t
+            const el = layer.element
+            scroller.scrollTop = 20000
+            await frame()
+            const topOf = (range: Range) =>
+              Math.round(
+                range.getBoundingClientRect().top -
+                  el.getBoundingClientRect().top,
+              )
+            const insert = (i: number, id: string) => {
+              rows.splice(i, 0, [id, "name", "note"])
+              layer.insert(i)
+            }
+            const match = rangeOn("word1005")
+            const start = topOf(match)
+            // Reads through the page, with no call on the layer in between.
+            insert(3, "early")
+            insert(1002, "near")
+            const moved = topOf(match) - start
+            const height = el.offsetHeight
+            rows.splice(0, 1)
+            layer.remove(0)
+            const back = topOf(match) - start
+            const row = layer.rowOf(match.startContainer, match.startOffset)
+            // Reads through the layer.
+            insert(1500, "far")
+            const far = layer.select(1500, 0, 0, 3)!
+            const farText = far.toString()
+            const farTop = topOf(far)
+            const selected = layer.rowOfSelection()
+            insert(1700, "focus")
+            layer.focusRow(1700)
+            const focused =
+              document.activeElement!.textContent!.includes("focus")
+            insert(1600, "last")
+            const blocks = layer.element.querySelectorAll<HTMLElement>(
+              ".fl-group:not(.fl-ruler)",
+            )
+            const bottom =
+              Array.from(blocks).at(-1)!.getBoundingClientRect().bottom -
+              el.getBoundingClientRect().top
+            insert(5, "stats")
+            const { shownGroups } = layer.stats()
+            layer.sync()
+            return {
+              moved,
+              height,
+              back,
+              row,
+              farText,
+              farTop,
+              selected,
+              focused,
+              bottom,
+              count: layer.count,
+              sameGroups: shownGroups === layer.stats().shownGroups,
+            }
+          })
+          assert.deepEqual(out, {
+            moved: 40,
+            height: 2002 * 20,
+            back: 20,
+            row: 1006,
+            farText: "far",
+            farTop: out.farTop,
+            selected: 1500,
+            focused: true,
+            bottom: 2004 * 20,
+            count: 2005,
+            sameGroups: true,
+          })
+          assert.equal(Math.floor(out.farTop / 20), 1500)
+        },
+      )
+
+    await context.test(
+      "a match revealed right after edits lands on its row",
+      async () => {
+        await open(page, "", { variable: true })
+        const out = await page.evaluate(async () => {
+          t.layer.destroy()
+          const reveals: (number | undefined)[] = []
+          t.options.onReveal = ({ row }) => reveals.push(row)
+          const layer = (t.layer = window.lib.createTextLayer(t.options))
+          const match = t.rangeOn("word1500")
+          const block = match.startContainer.parentElement!
+          for (const i of [10, 700, 1400]) {
+            t.rows.splice(i, 0, ["new"])
+            layer.insert(i)
+          }
+          getSelection()!.removeAllRanges()
+          getSelection()!.addRange(match)
+          block.dispatchEvent(new Event("beforematch", { bubbles: true }))
+          block.removeAttribute("hidden")
+          await t.frame()
+          await t.frame()
+          const box = match.getBoundingClientRect()
+          const view = t.scroller.getBoundingClientRect()
+          return {
+            reveals,
+            word: match.toString(),
+            inView: box.top >= view.top && box.bottom <= view.bottom,
+          }
+        })
+        assert.deepEqual(out, {
+          reveals: [1503],
+          word: "word1500",
+          inView: true,
+        })
+      },
+    )
+
+    await context.test(
+      "many edits at one row keep blocks small, and destroy drops the rest",
+      async () => {
+        await open(page)
+        const out = await page.evaluate(async () => {
+          const { layer, rows, options } = t
+          for (let i = 0; i < 1000; i++) {
+            rows.splice(1525, 0, ["new " + i])
+            layer.insert(1525)
+          }
+          const largest = Math.max(
+            ...Array.from(
+              layer.element.querySelectorAll(".fl-group"),
+              (g) => g.textContent.split("\n").length,
+            ),
+          )
+          rows.splice(0, 1)
+          layer.remove(0)
+          layer.destroy()
+          options.getText = () => {
+            throw new Error("read after destroy")
+          }
+          await null
+          return { largest, attached: layer.element.isConnected }
+        })
+        assert.ok(out.largest <= 101, String(out.largest))
+        assert.equal(out.attached, false)
+      },
+    )
+
     await context.test("no page errors", () => assert.deepEqual(errors, []))
   })
 }

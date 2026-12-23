@@ -329,6 +329,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   let textStyle = ""
   let rtlEdits = 0
   let destroyed = false
+  let staleFrom = Infinity
+  let syncQueued = false
 
   if (options.injectStyles !== false)
     injectStyles(container, STYLE_ID, textLayerCss)
@@ -480,6 +482,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     splitTotal = 0
     pinned = undefined
     pendingMatch = undefined
+    staleFrom = Infinity
     oversized.clear()
     incomplete.clear()
     const sample = count ? getText(0) : ""
@@ -1092,7 +1095,9 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   }
 
   function sync() {
+    syncQueued = false
     if (destroyed || !count || !groups.length) return
+    placeStale()
     const view = viewport()
     // Rounding each block at fractional zoom can add up to a whole row.
     if (
@@ -1291,6 +1296,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   }
 
   function onBeforeMatch(event: Event) {
+    settle()
     const g = groupOfElement(event.target as Element)
     if (!g) return
     if (nestGroups) measureGroup(g)
@@ -1515,6 +1521,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     }
     count += n
     afterResize(k)
+    // Later rows added here would grow the block until it's rebuilt.
+    if (oversized.has(g)) sync()
   }
 
   function dropStruts(g: Group) {
@@ -1527,7 +1535,11 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     splitTotal += g.splitRows
     g.hasStruts = false
     // Hidden fragments need struts to stay eligible for lazy merging.
-    if (merge === "lazy" && !shown.has(g) && !oversized.has(g))
+    // Drawn rows need them to keep their places until the next sync.
+    if (
+      !oversized.has(g) &&
+      (shown.has(g) ? !(isWebKit && keepsWhole(g)) : merge === "lazy")
+    )
       splitRows(g, 0, -1, [])
   }
 
@@ -1600,16 +1612,30 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     afterResize(first)
   }
 
+  // Edits made together share one layout. The text, the layer's height and the
+  // drawn rows move right away, and the rest waits for a read or a microtask.
   function afterResize(from: number) {
-    if (nestGroups) {
-      for (const g of shown) if (g.first >= from) measureGroup(g)
-    } else {
-      // In normal flow only the partial blocks at the two edges can change height.
-      const end = inFlow ? Math.min(groups.length, from + 2) : groups.length
-      for (let k = from; k < end; k++) placeGroup(groups[k])
+    // In normal flow only the partial blocks at the two edges can change height.
+    if (inFlow) for (const g of groups.slice(from, from + 2)) placeGroup(g)
+    else {
+      staleFrom = Math.min(staleFrom, from)
+      for (const g of shown) if (g.first >= groups[from]?.first) measureGroup(g)
     }
     layer.style.height = totalSize() + "px"
-    sync()
+    if (syncQueued) return
+    syncQueued = true
+    queueMicrotask(settle)
+  }
+
+  function settle() {
+    if (syncQueued) sync()
+  }
+
+  function placeStale() {
+    // A nested block is placed when it shows.
+    if (!nestGroups)
+      for (let k = staleFrom; k < groups.length; k++) placeGroup(groups[k])
+    staleFrom = Infinity
   }
 
   function measureGroup(g: Group) {
@@ -1632,6 +1658,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     readColumns()
     if (columnEdges.join() !== before)
       for (const spacer of spacersIn(layer)) placeSpacer(spacer)
+    staleFrom = Infinity
     for (const g of nestGroups ? shown : groups) measureGroup(g)
     layer.style.height = totalSize() + "px"
     sync()
@@ -1644,6 +1671,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     end: number,
   ): Range | undefined {
     if (index < 0 || index >= count) return undefined
+    settle()
     const g = groups[groupIndexOfRow(index)]
     showGroup(g)
     pinned = g
@@ -1678,6 +1706,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   // before the match, which WebKit counts from.
   function focusRow(index: number) {
     if (index < 0 || index >= count) return
+    settle()
     const g = groups[groupIndexOfRow(index)]
     const sel = doc.getSelection()
     const range =
@@ -1709,6 +1738,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   }
 
   function stats(): TextLayerStats {
+    settle()
     let nodes = nestGroups
       ? layer.querySelectorAll("div:not(.fl-group)").length
       : 0
@@ -1772,7 +1802,10 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   sync()
 
   return {
-    element: layer,
+    get element() {
+      settle()
+      return layer
+    },
     get reachesHiddenRows() {
       return reaches || hiddenAttribute === "aria-hidden"
     },
