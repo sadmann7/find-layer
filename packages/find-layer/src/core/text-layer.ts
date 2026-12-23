@@ -1609,7 +1609,12 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     else
       for (const g of shown) if (g.first >= groups[from]?.first) measureGroup(g)
     layer.style.height = totalSize() + "px"
-    if (!syncQueued) queueMicrotask(settle)
+    if (!syncQueued) {
+      // Apps often scroll right after adding to a drawn block, and cutting its
+      // rows after that would cost one more layout.
+      if (shown.has(groups[from])) sync()
+      queueMicrotask(settle)
+    }
     syncQueued = true
   }
 

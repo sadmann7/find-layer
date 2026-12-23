@@ -3416,17 +3416,17 @@ for (const [name, type] of engines) {
           insert(1000)
           await Promise.resolve()
           const one = take()
-          for (let i = 0; i < 20; i++) insert(i * 90)
+          for (let i = 19; i >= 0; i--) insert(i * 90)
           const early = take()
           await Promise.resolve()
           const together = take()
-          for (let i = 0; i < 20; i++) {
+          for (let i = 19; i >= 0; i--) {
             rows.splice(i * 90, 1)
             layer.remove(i * 90)
           }
           await Promise.resolve()
           const removed = take()
-          insert(3)
+          insert(1000)
           layer.sync()
           await Promise.resolve()
           return { one, early, together, removed, synced: take() }
@@ -3441,6 +3441,29 @@ for (const [name, type] of engines) {
         })
       },
     )
+
+    for (const variable of [false, true])
+      await context.test(
+        `a row added in view is cut before the app scrolls (variable=${variable})`,
+        async () => {
+          await open(page, "", { variable })
+          const cells = await page.evaluate(async () => {
+            const { layer, rows, scroller, frame } = t
+            scroller.scrollTop = 1e9
+            await frame()
+            await frame()
+            rows.push(["tail", "name", "note"])
+            layer.setCount(rows.length)
+            const last = Array.from(
+              layer.element.querySelectorAll(".fl-group:not(.fl-ruler)"),
+            ).at(-1)!
+            return Array.from(last.childNodes, (n) => n.textContent)
+              .filter(Boolean)
+              .slice(-3)
+          })
+          assert.deepEqual(cells, ["\ntail", "\tname", "\tnote"])
+        },
+      )
 
     for (const [size, note] of [
       [1, "single rows"],
