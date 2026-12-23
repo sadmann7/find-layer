@@ -333,7 +333,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   let destroyed = false
   let madeGroups = 0
   let staleFrom = Infinity
-  let syncQueued = false
+  let isBatching = false
 
   if (options.injectStyles !== false)
     injectStyles(container, STYLE_ID, textLayerCss)
@@ -1087,9 +1087,9 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   }
 
   function sync() {
-    syncQueued = false
     if (destroyed || !count || !groups.length) return
-    placeStale()
+    placeFrom(staleFrom)
+    staleFrom = Infinity
     const view = viewport()
     // Rounding each block at fractional zoom can add up to a whole row.
     if (
@@ -1162,6 +1162,12 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   function onScroll() {
     lastScrollAt = now()
     sync()
+    // Firefox can pick its scroll anchor before the app draws its rows, and keep
+    // it. Being the anchor until the frame ends makes it pick again.
+    layer.style.overflowAnchor = "auto"
+    win.requestAnimationFrame(() =>
+      setTimeout(() => (layer.style.overflowAnchor = "")),
+    )
   }
 
   function rowOf(node: Node, offset = 0): number | undefined {
@@ -1514,7 +1520,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     count += n
     afterResize(k)
     // Later rows added here would grow the block until it's rebuilt.
-    if (oversized.has(g) && canRebuild(g)) rebuildGroup(g)
+    for (const g of oversized) if (canRebuild(g)) rebuildGroup(g)
   }
 
   function dropStruts(g: Group) {
@@ -1605,29 +1611,30 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   // drawn rows move right away, and the rest waits for a read or a microtask.
   function afterResize(from: number) {
     staleFrom = Math.min(staleFrom, from)
-    if (inFlow) placeStale()
+    if (inFlow) placeFrom(from)
     else
       for (const g of shown) if (g.first >= groups[from]?.first) measureGroup(g)
     layer.style.height = totalSize() + "px"
-    if (!syncQueued) {
-      // Apps often scroll right after adding to a drawn block, and cutting its
-      // rows after that would cost one more layout.
-      if (shown.has(groups[from])) sync()
-      queueMicrotask(settle)
-    }
-    syncQueued = true
+    if (isBatching) return
+    isBatching = true
+    queueMicrotask(() => {
+      isBatching = false
+      settle()
+    })
+    // Apps often scroll right after adding to a drawn block, and cutting its
+    // rows after that would cost one more layout.
+    if (shown.has(groups[from])) sync()
   }
 
   function settle() {
-    if (syncQueued) sync()
+    if (staleFrom < Infinity) sync()
   }
 
-  function placeStale() {
+  function placeFrom(k: number) {
     // A nested block is placed when it shows. In normal flow only the partial
     // blocks at the two edges can change height.
-    const end = Math.min(groups.length, inFlow ? staleFrom + 2 : Infinity)
-    if (!nestGroups) for (let k = staleFrom; k < end; k++) placeGroup(groups[k])
-    staleFrom = Infinity
+    const end = nestGroups ? 0 : inFlow ? k + 2 : Infinity
+    for (; k < end && groups[k]; k++) placeGroup(groups[k])
   }
 
   function measureGroup(g: Group) {
