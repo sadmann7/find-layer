@@ -100,6 +100,14 @@ scrolls to each match itself.
 At phone width, Find scrolls a wide list sideways to reach a match at the
 end of a row.
 
+Columns stay in line in lists with up to 500,000 searchable cells. In larger
+lists, a found row can look misaligned when columns have different widths,
+also after a text-fragment link in Safari on Mac. Use `split: "all"` for exact
+spacing if the list fits in memory.
+
+In a list with 100,000 rows, typing a letter that appears in every row can
+keep Safari busy for minutes.
+
 **Last checked** after 0.3.0 in the iOS 27.2 Simulator (iPhone 18 Pro), with 100,000 rows. Not yet on a real iPhone.
 
 ## Text fragments
@@ -108,10 +116,8 @@ A link such as `#:~:text=invoice` can open the page at a hidden match.
 In Firefox, build the layer before the `load` event. A late React mount
 can miss the link.
 
-In Safari on Mac, the linked row can look misaligned when columns have different
-widths or rows have different heights. Use `split: "all"` for exact spacing
-if the list fits in memory. These links can also
-[freeze a long chat in Safari](/docs/chat#know-the-limits).
+In Safari, these links can
+[freeze a long chat](/docs/chat#know-the-limits).
 
 ## Screen readers and Find
 
