@@ -1271,6 +1271,7 @@ for (const [name, type] of engines) {
         for (const style of [
           "",
           "zoom: 0.5",
+          "zoom: 0.6",
           "zoom: 0.9",
           "zoom: 1.1",
           "zoom: 1.25",

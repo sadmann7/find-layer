@@ -251,8 +251,8 @@ export function wrapText(options: TextLayerOptions): TextLayer {
       el.getBoundingClientRect().height / zoom + 0.01
     let height = exactOf(row)
     // A transform changes rects but not computed heights, which WebKit rounds
-    // when zoomed.
-    if (Math.abs(exactOf(layer) - layer.offsetHeight) >= 1) {
+    // when zoomed. Its offsetHeight can then be almost 2px off by itself.
+    if (Math.abs(exactOf(layer) - layer.offsetHeight) >= 2) {
       height = 0
       parts.push(style.height)
       if (style.boxSizing !== "border-box")
