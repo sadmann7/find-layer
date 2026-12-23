@@ -13,6 +13,7 @@ import {
   type VirtuaHandle,
   type VirtuaTextLayerOptions,
 } from "./virtua"
+import { boundRows, onEdit } from "./edits"
 
 type Getter<T> = () => T | null | undefined
 
@@ -66,6 +67,7 @@ export function textSource(options: LayerOptions): Source {
       if (!container || !scrollElement) return
       const layer = createTextLayer({
         ...options,
+        ...boundRows(options.count, options.getRowStart, options.getRowSize),
         container,
         scrollElement,
         count: options.count(),
@@ -142,13 +144,41 @@ export function virtuaSource(options: VirtuaOptions): Source {
   }
 }
 
+type Schedule = (callback: () => void) => () => void
+
+function onNextFrame(callback: () => void) {
+  const frame = requestAnimationFrame(callback)
+  return () => cancelAnimationFrame(frame)
+}
+
 export function bindLayer(
   source: Source,
   publish: (layer: TextLayer | null) => void,
+  afterUpdate: Schedule = onNextFrame,
 ) {
   let handle: Handle | undefined
   let previous: ReturnType<typeof read> | undefined
   let frame = 0
+  let cancelEdit: (() => void) | undefined
+
+  // Rows dropped and added together keep the count, so nothing calls sync.
+  // This waits until the app and the virtualizer have both taken the new rows.
+  function handleEdit() {
+    cancelEdit ??= afterUpdate(() => {
+      cancelEdit = undefined
+      const next = read()
+      if (next.count === previous?.count) refresh(next.count)
+      else sync(next)
+    })
+  }
+
+  function refresh(count: number) {
+    cancelEdit?.()
+    cancelEdit = undefined
+    if (!handle) return
+    if (handle.refresh) handle.refresh(count)
+    else if (count !== handle.layer.count) handle.layer.setCount(count)
+  }
 
   function read() {
     return {
@@ -178,6 +208,7 @@ export function bindLayer(
         previous = read()
         if (frame) cancelAnimationFrame(frame)
         frame = 0
+        onEdit(handle.layer, handleEdit)
         publish(handle.layer)
       } else if (!frame) {
         // Virtualizers can fill their scroll element a frame after mount.
@@ -189,12 +220,12 @@ export function bindLayer(
       return
     }
     // A middle edit can update the layer count before the virtualizer measures the new rows.
-    if (handle.refresh) handle.refresh(count)
-    else if (count !== handle.layer.count) handle.layer.setCount(count)
+    refresh(count)
   }
 
   function destroy() {
     if (frame) cancelAnimationFrame(frame)
+    cancelEdit?.()
     handle?.destroy()
     publish(null)
   }

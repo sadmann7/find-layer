@@ -67,6 +67,13 @@ export function createTanstackTextLayer(
     isStale = false
     return virtualizer.measurementsCache
   }
+  function rowStart(index: number) {
+    const rows = items()
+    const item = rows[index]
+    if (item) return item.start - margin()
+    const last = rows[rows.length - 1]
+    return last ? last.start + last.size - margin() : 0
+  }
   const fixed = options.rowHeight !== undefined
   // Before 3.7, resizeItem() took the item instead of its index.
   const takesIndex =
@@ -84,7 +91,7 @@ export function createTanstackTextLayer(
       (options.wrap ? virtualizer.options.overscan : undefined),
     scrollElement,
     count: virtualizer.options.count,
-    getRowStart: fixed ? undefined : (i) => (items()[i]?.start ?? 0) - margin(),
+    getRowStart: fixed ? undefined : rowStart,
     getRowSize: fixed ? undefined : (i) => items()[i]?.size ?? 0,
     setRowSize: fixed
       ? undefined

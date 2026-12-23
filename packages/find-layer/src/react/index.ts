@@ -25,6 +25,7 @@ import {
   type ReactWindowListApi,
   type ReactWindowTextLayerOptions,
 } from "../adapters/react-window"
+import { boundRows, onEdit } from "../adapters/edits"
 
 const useIsomorphicLayoutEffect =
   typeof document === "undefined" ? useEffect : useLayoutEffect
@@ -53,6 +54,7 @@ function useLayer<T extends RowOptions>(
   const attached = useRef<{
     handle: Handle
     scrollElement: Element | Window
+    isEdited: boolean
   } | null>(null)
   const recheck = useRef<(() => void) | undefined>(undefined)
   // A layout effect, so the layer reads the new rows when a virtualizer's
@@ -91,7 +93,13 @@ function useLayer<T extends RowOptions>(
           getRowClass && ((i) => rowsRef.current.getRowClass?.(i) ?? ""),
         getRowId: getRowId && ((i) => rowsRef.current.getRowId?.(i) ?? ""),
       })
-      attached.current = { handle, scrollElement: next.scrollElement }
+      const created = {
+        handle,
+        scrollElement: next.scrollElement,
+        isEdited: false,
+      }
+      onEdit(handle.layer, () => (created.isEdited = true))
+      attached.current = created
       setHandle(handle)
     }
     recheck.current = attach
@@ -134,16 +142,16 @@ function useLayer<T extends RowOptions>(
     },
     [],
   )
+  // On every render, since an edit can leave the layer behind an unchanged count.
   useEffect(() => {
-    if (
-      !handle ||
-      handle !== attached.current?.handle ||
-      handle.layer.count === count
-    )
-      return
+    const current = attached.current
+    if (!current) return
+    const { handle, isEdited } = current
+    if (!isEdited && handle.layer.count === count) return
+    current.isEdited = false
     if (handle.refresh) handle.refresh(count)
     else handle.layer.setCount(count)
-  }, [handle, count])
+  })
   return handle?.layer ?? null
 }
 
@@ -173,13 +181,16 @@ export function useTextLayer(options: UseTextLayerOptions): TextLayer | null {
       scrollElement,
       create(rows) {
         const { getRowStart, getRowSize } = options
+        const rowCount = () =>
+          Math.max(latest.current.count, applied.current.count)
         const layer = createTextLayer({
           ...options,
           ...rows,
-          getRowStart:
+          ...boundRows(
+            rowCount,
             getRowStart && ((i) => (sizes(i).getRowStart ?? getRowStart)(i)),
-          getRowSize:
             getRowSize && ((i) => (sizes(i).getRowSize ?? getRowSize)(i)),
+          ),
           container,
           scrollElement,
         })

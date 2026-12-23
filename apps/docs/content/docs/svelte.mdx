@@ -104,6 +104,11 @@ The layer follows the count and reads the latest `getText`. Call
 `$layer?.update(i)` after editing a row. Call `insert` or `remove` for middle
 edits before the count update runs. See the [core API](/docs/core).
 
+In a log that drops old lines as new ones arrive, call
+`$layer?.remove(0, dropped)` in the function that sets the rows, or in an
+`$effect.pre` that reads them. The layer adds the new lines by the next frame,
+even when the count stays the same.
+
 ## What was tested
 
 Svelte 5.61.1 with `@tanstack/svelte-virtual` 3.14.3 and virtua 0.56.0.
