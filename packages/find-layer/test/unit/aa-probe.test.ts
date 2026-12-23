@@ -13,9 +13,9 @@ for (const [name, engine] of Object.entries(engines) as any)
   void test("probe " + name, async () => {
     const browser = await (engine.launch ? engine : engine[1]).launch()
     console.log("PROBE", name, browser.version())
-    for (const app of ["flow", "flow-layer-last", "spacer"])
-      for (const mode of ["none", "layer", "layer-anchorable"])
-        for (const wait of [40, 400]) {
+    for (const app of ["flow"])
+      for (const mode of ["none", "none-read", "dummy", "dummy-grow", "dummy-grow-static", "dummy-grow-top", "dummy-child-grow", "layer", "layer-present", "layer-hidden", "layer-fixed-height", "layer-no-contain", "layer-sticky-wrap"])
+        for (const wait of [60]) {
           const page = await browser.newPage()
           await page.goto(`${base}test/unit/fixture.html`)
           await page.waitForFunction(() => (window as any).ready)
@@ -40,10 +40,43 @@ for (const [name, engine] of Object.entries(engines) as any)
                 drawn.set(id, el)
                 return el
               }
+              const css: Record<string, string> = {
+                "layer-hidden": ".fl-layer{display:none!important}",
+                "layer-fixed-height": ".fl-layer{height:100%!important}",
+                "layer-no-contain": ".fl-layer,.fl-group{contain:none!important}",
+              }
+              if (css[mode]) {
+                const s = document.createElement("style")
+                s.textContent = css[mode]
+                document.head.append(s)
+              }
+              function dummy() {
+                const el = document.createElement("div")
+                el.style.cssText =
+                  "position:absolute;top:0;left:0;right:0;pointer-events:none;overflow-anchor:none;height:40000px"
+                if (mode === "dummy-grow-static") el.style.position = "static"
+                const child = el.appendChild(document.createElement("div"))
+                child.style.cssText = "position:absolute;top:0;height:40000px;width:9px"
+                track.append(el)
+                const grow = (d: number) => {
+                  const t = mode === "dummy-child-grow" ? child : el
+                  if (mode === "dummy-grow-top") child.style.top = d + "px"
+                  if (mode.includes("grow"))
+                    t.style.height = parseFloat(t.style.height) + d + "px"
+                }
+                return { insert: () => grow(20), remove: () => grow(-20) }
+              }
               const create = () =>
                 mode === "none"
                   ? undefined
-                  : w.lib.createTextLayer({
+                  : mode === "none-read"
+                    ? {
+                        insert: () => track.offsetHeight,
+                        remove: () => track.offsetHeight,
+                      }
+                    : mode.startsWith("dummy")
+                      ? dummy()
+                      : w.lib.createTextLayer({
                       container: track,
                       scrollElement: scroller,
                       count: ids.length,
@@ -80,7 +113,8 @@ for (const [name, engine] of Object.entries(engines) as any)
                 draw()
                 scroller.addEventListener("scroll", draw)
               }
-              if (app === "flow-layer-last") layer = create()
+              if (mode === "layer-present") layer = undefined
+              if (mode === "dummy-grow-static") track.firstElementChild!.remove()
               const moved: (number | string)[] = []
               for (const top of [20010, 9010, 30010]) {
                 scroller.scrollTop = top
