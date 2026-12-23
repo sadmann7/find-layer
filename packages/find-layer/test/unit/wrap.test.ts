@@ -1269,12 +1269,14 @@ for (const [name, type] of engines) {
       "rows report the height a list measures in a zoomed or scaled page",
       async () => {
         for (const style of [
+          "zoom: 0.5",
           "zoom: 0.9",
           "zoom: 1.1",
           "zoom: 1.25",
           "transform: scale(0.8)",
           "transform: scale(0.99)",
           "transform: scale(1.01)",
+          "zoom: 1.25; transform: scale(0.8)",
         ]) {
           await open(page, "?apple")
           const wrong = await page.evaluate(async (style) => {
