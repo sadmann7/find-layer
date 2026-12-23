@@ -186,6 +186,8 @@ const RTL_TEXT =
 const STYLE_ID = "find-layer-styles"
 const STEP_SETTLE_MS = 1000
 const ROWS_PER_PARENT = 100
+const GROUPS_PER_BREAK = 100
+const BREAK = "flbreak"
 
 // The layer sits above the rows so their backgrounds never cover the text.
 // Groups skip style containment: with it, Firefox 162 doesn't lay out a group's
@@ -203,6 +205,7 @@ export const textLayerCss = `
 .fl-st{display:inline-block;width:0;vertical-align:middle}
 .fl-ruler{display:grid!important;visibility:hidden;height:0;top:0;left:0;right:0}
 flfont{position:absolute!important}flfont::before{content:"Aimw 01"}
+flbreak{display:block}
 .fl-group:focus{outline:none}
 `
 
@@ -328,6 +331,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   let textStyle = ""
   let rtlEdits = 0
   let destroyed = false
+  let madeGroups = 0
 
   if (options.injectStyles !== false)
     injectStyles(container, STYLE_ID, textLayerCss)
@@ -340,8 +344,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     reaches &&
     Number.isInteger(rowHeight) &&
     (!isWebKit || win.CSS.supports("display", "grid-lanes"))
-  // WebKit takes quadratic time to detach absolutely positioned siblings.
-  if (inFlow || isWebKit) layer.classList.add("fl-flow")
+  if (inFlow) layer.classList.add("fl-flow")
   if (options.ariaHidden) layer.setAttribute("aria-hidden", "true")
   if (fixed) layer.style.lineHeight = rowHeight + "px"
   const ruler = doc.createElement("div")
@@ -367,17 +370,19 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   function placeGroup(g: Group) {
     const top = rowStart(g.first)
     const last = g.first + g.count - 1
-    const size = (g.count ? rowStart(last) + rowSize(last) - top : 0) + "px"
-    g.el.style.height = size
-    if (inFlow) return
-    g.el.style.top = top + "px"
-    // Every group starts at the layer's top, so rounded heights and page
-    // margins can't add up.
-    if (isWebKit) g.el.style.marginBlock = "0 -" + size
+    if (!inFlow) g.el.style.top = top + "px"
+    g.el.style.height =
+      (g.count ? rowStart(last) + rowSize(last) - top : 0) + "px"
   }
 
   function appendGroup(fragment: DocumentFragment, g: Group, offset: number) {
-    if (!nestGroups) return fragment.append(g.el)
+    if (!nestGroups) {
+      // Detaching an absolutely positioned element in WebKit walks its siblings
+      // up to one in normal flow, so a long list needs a few of those.
+      if (isWebKit && ++madeGroups % GROUPS_PER_BREAK === 0)
+        fragment.append(doc.createElement(BREAK))
+      return fragment.append(g.el)
+    }
     if (offset % ROWS_PER_PARENT === 0) {
       const parent = doc.createElement("div")
       parent.setAttribute("hidden", "until-found")
@@ -1089,7 +1094,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
         !Number.isInteger(win.devicePixelRatio))
     ) {
       inFlow = false
-      layer.classList.toggle("fl-flow", isWebKit)
+      layer.classList.remove("fl-flow")
       for (const g of groups) placeGroup(g)
     }
     if (!warned) {
@@ -1534,6 +1539,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       splitTotal -= g.splitRows
       if (a === 0 && b === g.count) {
         const parent = g.el.parentElement!
+        const before = g.el.previousElementSibling
+        if (before?.localName === BREAK) before.remove()
         g.el.remove()
         if (nestGroups) hideParent(parent)
         shown.delete(g)
