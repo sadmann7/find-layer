@@ -115,7 +115,6 @@ export function tanstackSource(
             return
           }
           // Padding can keep the total size unchanged after a middle edit.
-          instance.getTotalSize()
           handle.layer.measure()
         },
       }

@@ -2363,6 +2363,52 @@ for (const [name, type] of engines) {
     )
 
     await context.test(
+      "a row that brings back the list's old height in the same frame is measured",
+      async () => {
+        await open(page)
+        const out = await page.evaluate(async () => {
+          t.layer.destroy()
+          const url = "/dist/adapters/tanstack-virtual.js"
+          const {
+            createTanstackTextLayer,
+          }: typeof import("find-layer/tanstack-virtual") = await import(url)
+          const { container } = t.options
+          let last = 40
+          const virtualizer = {
+            options: { count: 100 },
+            scrollElement: t.scroller,
+            get measurementsCache() {
+              return Array.from({ length: 100 }, (_, i) => ({
+                start: i * 20,
+                size: i === 99 ? last : 20,
+              }))
+            },
+            getTotalSize: () => 99 * 20 + last,
+            scrollToIndex() {},
+          }
+          function resize(size: number) {
+            last = size
+            container.style.height = virtualizer.getTotalSize() + "px"
+          }
+          resize(40)
+          const { layer, destroy } = createTanstackTextLayer(virtualizer, {
+            container,
+            getText: String,
+          })
+          for (let i = 0; i < 3; i++) await t.frame()
+          resize(20)
+          layer.measure()
+          resize(40)
+          for (let i = 0; i < 3; i++) await t.frame()
+          const height = layer.element.offsetHeight
+          destroy()
+          return height
+        })
+        assert.equal(out, 2020)
+      },
+    )
+
+    await context.test(
       "a removal across split groups keeps the other rows counted",
       async () => {
         for (const variable of [false, true]) {
