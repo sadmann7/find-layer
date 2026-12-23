@@ -167,6 +167,9 @@ async function exercise({ bundle, kind, mode }: Input) {
 
   await check("mount")
   for (const order of ["rows", "layer", "effect"] as const) {
+    // React can render the old rows again after an edit made before them, so
+    // the docs ask for edits in a layout effect.
+    if (bundle === "react" && order === "layer") continue
     for (let i = 0; i < 2; i++) {
       roll(1, 1, order)
       await check(`one line, ${order}`)
@@ -180,8 +183,6 @@ async function exercise({ bundle, kind, mode }: Input) {
       roll(drop, add, order)
       await check(`${drop} dropped and ${add} added, ${order}`)
     }
-    // React can render for a scroll between an edit in an event and its rows.
-    if (bundle === "react" && order === "layer") continue
     for (let i = 0; i < 40; i++) {
       roll(1, 1, order)
       if (i % 4 === 0) await new Promise((resolve) => setTimeout(resolve))
