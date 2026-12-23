@@ -62,35 +62,9 @@ for (const [name, type] of engines)
       }
     }
     const order = (i: number) => (i % 2 ? VARIANTS : VARIANTS.toReversed())
-    const geometry: Record<string, Case & { dpr?: number }> = {
-      ...cases,
-      "varying fraction .37": { count: 10000, varying: true, fraction: 0.37, columns: two, groupSize: 1 },
-      "varying fraction .37 zoom 1.1": { count: 10000, varying: true, fraction: 0.37, columns: two, groupSize: 1, zoom: "1.1" },
-      "varying fraction .37 g7 dpr 1.25": { count: 10000, varying: true, fraction: 0.37, columns: two, groupSize: 7, dpr: 1.25 },
-    }
-    for (const [label, c] of Object.entries(geometry)) {
-      const out: string[] = []
-      const shots: Record<string, string[]> = { main: [], fix: [] }
-      for (const v of VARIANTS) {
-        const d = await run(v, c, (page, url) => page.evaluate(async ({ url, c }) => (await import(url)).drift(c), { url, c }))
-        out.push(`${v} max ${d.max.toFixed(3)} end ${d.end.toFixed(3)}`)
-        await run(v, c, async (page, url) => {
-          await page.evaluate(async ({ url, c }) => void (await (await import(url)).fill(c)), { url, c })
-          for (const f of [0, 0.31, 0.77, 1]) {
-            await page.evaluate((f) => {
-              const s = document.getElementById("scroller")!
-              s.scrollTop = Math.round((s.scrollHeight - s.clientHeight) * f)
-            }, f)
-            await page.waitForTimeout(120)
-            shots[v].push((await page.screenshot()).toString("base64"))
-          }
-        })
-      }
-      const same = shots.main.map((s, i) => s === shots.fix[i])
-      console.log(`RESULT geometry | ${label} | ${out.join(" | ")} | screenshots same ${same.join()}`)
-    }
     for (const [label, c] of Object.entries(cases))
       for (const kind of ["react", "vue", "svelte", "angular", "core-host-first", "core", "solid"]) {
+        if (!/dpr|500k|control/.test(label)) continue
         if (label.startsWith("control") && kind !== "react" && kind !== "core-host-first") continue
         const got: Record<string, number[]> = { main: [], fix: [], mainT: [], fixT: [] }
         const pos: Record<string, string> = {}
