@@ -197,7 +197,7 @@ const WEBKIT_CELL_NODES = 100_000
 // text after hidden="until-found" is removed until something inside changes.
 export const textLayerCss = `
 .fl-layer{position:absolute;top:0;left:0;right:0;z-index:1;contain:strict;pointer-events:none;overflow-anchor:none}
-.fl-group{position:absolute;left:var(--fl-left,0);right:calc(-1*var(--fl-left,0px));contain:size layout paint;white-space:pre;tab-size:0;-moz-tab-size:0}
+.fl-group{position:absolute;left:var(--fl-left,0);right:calc(-1*var(--fl-left,0px));contain:size layout paint;white-space:pre;tab-size:0}
 .fl-flow>.fl-group:not(.fl-ruler){position:relative;box-sizing:border-box}
 .fl-flow>.fl-group[hidden]{display:block!important}
 .fl-group[aria-hidden=true]:not(.fl-ruler){color:transparent;content-visibility:auto}
@@ -213,12 +213,6 @@ flbreak{display:block}
 `
 
 function cleanCell(text: string): string {
-  if (
-    text.indexOf("\t") < 0 &&
-    text.indexOf("\n") < 0 &&
-    text.indexOf("\r") < 0
-  )
-    return text
   return text.replace(/[\t\n\r]/g, " ")
 }
 
@@ -238,6 +232,8 @@ const isElement = (node: Node | null, className: string): node is HTMLElement =>
   !!node &&
   node.nodeType === 1 &&
   (node as Element).classList.contains(className)
+
+const breaksIn = (text: string) => text.split("\n").length - 1
 
 const now = () => performance.now()
 
@@ -269,13 +265,9 @@ function selectBreakBefore(el: HTMLElement, range: Range) {
 function commonEnds(a: string, b: string): [number, number] {
   let p = 0
   const max = Math.min(a.length, b.length)
-  while (p < max && a.charCodeAt(p) === b.charCodeAt(p)) p++
+  while (p < max && a[p] === b[p]) p++
   let s = 0
-  while (
-    s < max - p &&
-    a.charCodeAt(a.length - 1 - s) === b.charCodeAt(b.length - 1 - s)
-  )
-    s++
+  while (s < max - p && a[a.length - 1 - s] === b[b.length - 1 - s]) s++
   return [p, s]
 }
 
@@ -380,8 +372,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     const top = rowStart(g.first)
     const last = g.first + g.count - 1
     if (!inFlow) g.el.style.top = top + "px"
-    g.el.style.height =
-      (g.count ? rowStart(last) + rowSize(last) - top : 0) + "px"
+    g.el.style.height = rowStart(last) + rowSize(last) - top + "px"
   }
 
   function appendGroup(fragment: DocumentFragment, g: Group, offset: number) {
@@ -459,8 +450,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   const cellTexts = (text: string) =>
     text.split(fixed ? /(?=\t)/ : /(?=[\t\n])/)
 
-  function makeGroup(first: number, lines: string[], total: number): Group {
-    const hasCellNodes = isWebKit && total * cellCount <= WEBKIT_CELL_NODES
+  function makeGroup(first: number, lines: string[]): Group {
+    const hasCellNodes = isWebKit && count * cellCount <= WEBKIT_CELL_NODES
     const el = groupTemplate.cloneNode(false) as HTMLElement
     const text = lines.join("\n")
     if (hasCellNodes) el.append(...cellTexts(text))
@@ -535,7 +526,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       // oxlint-disable-next-line unicorn/no-new-array -- Array.from is slower here.
       const lines = new Array<string>(n)
       for (let j = 0; j < n; j++) lines[j] = lineOf(textOf(first + j))
-      const g = makeGroup(first, lines, count)
+      const g = makeGroup(first, lines)
       groups.push(g)
       appendGroup(fragment, g, first)
     }
@@ -621,33 +612,18 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     const texts = textNodes(g.el)
     if (!texts.length) return undefined
     let ti = 0
-    let k = 0
-    if (j > 0) {
-      let row = 0
-      let found = false
-      for (; ti < texts.length && !found; ti++) {
-        const data = texts[ti].data
-        for (
-          let nl = data.indexOf("\n");
-          nl >= 0;
-          nl = data.indexOf("\n", nl + 1)
-        ) {
-          if (++row === j) {
-            k = nl
-            found = true
-            break
-          }
-        }
-      }
-      if (!found) return undefined
-      ti--
+    let k = -1
+    for (let left = j; left > 0;) {
+      k = texts[ti].data.indexOf("\n", k + 1)
+      if (k >= 0) left--
+      else if (!texts[++ti]) return undefined
     }
-    const start: Pos = { node: texts[ti], offset: k }
-    const cells: CellSpan[] = []
     let node = texts[ti]
-    let cellStart = j > 0 ? k + 1 : 0
+    let cellStart = k + 1
+    const start: Pos = { node, offset: Math.max(0, k) }
+    const cells: CellSpan[] = []
     for (;;) {
-      const data = node.data
+      const { data } = node
       let p = cellStart
       while (
         p < data.length &&
@@ -655,29 +631,16 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
         data.charCodeAt(p) !== NEWLINE
       )
         p++
-      if (p < data.length) {
+      const next = p === data.length ? texts[++ti] : undefined
+      const end: Pos = next ? { node: next, offset: 0 } : { node, offset: p }
+      const c = end.node.data.charCodeAt(end.offset)
+      // An empty start of a cell at the end of a node belongs to the next node.
+      if (!next || p > cellStart || c === TAB || c === NEWLINE)
         cells.push({ node, start: cellStart, end: p })
-        if (data.charCodeAt(p) === NEWLINE)
-          return { start, end: { node, offset: p }, cells }
-        cellStart = p + 1
-        continue
-      }
-      const next = texts[++ti]
-      if (!next) {
-        cells.push({ node, start: cellStart, end: p })
-        return { start, end: { node, offset: p }, cells }
-      }
-      const first = next.data.charCodeAt(0)
-      if (cellStart === p && first !== TAB && first !== NEWLINE) {
-        node = next
-        cellStart = 0
-        continue
-      }
-      cells.push({ node, start: cellStart, end: p })
-      if (first === NEWLINE)
-        return { start, end: { node: next, offset: 0 }, cells }
-      node = next
-      cellStart = first === TAB ? 1 : 0
+      if (c === NEWLINE || (!next && p === data.length))
+        return { start, end, cells }
+      node = end.node
+      cellStart = end.offset + (c === TAB ? 1 : 0)
     }
   }
 
@@ -694,7 +657,6 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     const cuts: {
       node: Text
       offset: number
-      tab: boolean
       row: number
       cell: number
     }[] = []
@@ -709,7 +671,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
           cell = 0
           if (row > b && !wantStruts) break outer
           if (wantStruts && (k > 0 || !isElement(text.previousSibling, STRUT)))
-            cuts.push({ node: text, offset: k, tab: false, row, cell })
+            cuts.push({ node: text, offset: k, row, cell })
         } else if (c === TAB) {
           cell++
           if (
@@ -717,7 +679,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
             row <= b &&
             (k > 0 || !isElement(text.previousSibling, SPACER))
           )
-            cuts.push({ node: text, offset: k, tab: true, row, cell })
+            cuts.push({ node: text, offset: k, row, cell })
         }
       }
     }
@@ -736,7 +698,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     for (let i = cuts.length - 1; i >= 0; i--) {
       const cut = cuts[i]
       const tail = cut.offset > 0 ? cut.node.splitText(cut.offset) : cut.node
-      if (cut.tab) {
+      if (cut.cell) {
         const spacer = doc.createElement("b") as unknown as Spacer
         spacer.className = SPACER
         if (isWebKit) spacer.style.display = "inline-block"
@@ -768,20 +730,12 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       const anchor = backwards ? endContainer : startContainer
       const focus = backwards ? startContainer : endContainer
       if (sel.anchorNode !== anchor || sel.focusNode !== focus) {
-        if (backwards)
-          sel.setBaseAndExtent(
-            endContainer,
-            endOffset,
-            startContainer,
-            startOffset,
-          )
-        else
-          sel.setBaseAndExtent(
-            startContainer,
-            startOffset,
-            endContainer,
-            endOffset,
-          )
+        sel.setBaseAndExtent(
+          anchor,
+          backwards ? endOffset : startOffset,
+          focus,
+          backwards ? startOffset : endOffset,
+        )
       }
     }
   }
@@ -1214,14 +1168,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
         if (n === node) break
         continue
       }
-      const data = (n as Text).data
-      const upto = n === node ? Math.min(offset, data.length) : data.length
-      for (
-        let k = data.indexOf("\n");
-        k >= 0 && k < upto;
-        k = data.indexOf("\n", k + 1)
-      )
-        row++
+      const { data } = n as Text
+      row += breaksIn(n === node ? data.slice(0, offset) : data)
       if (n === node) break
     }
     return g.first + Math.min(row, g.count - 1)
@@ -1436,12 +1384,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     else g.measured = false
   }
 
-  function addGroups(
-    first: number,
-    lines: string[],
-    at: number,
-    total: number,
-  ) {
+  function addGroups(first: number, lines: string[], at: number) {
     let next: HTMLElement | undefined = groups[at]?.el
     let inside: HTMLElement | undefined
     if (nestGroups) {
@@ -1465,7 +1408,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     const fragment = doc.createDocumentFragment()
     const added: Group[] = []
     for (let off = 0; off < lines.length; off += groupSize) {
-      const g = makeGroup(first + off, lines.slice(off, off + groupSize), total)
+      const g = makeGroup(first + off, lines.slice(off, off + groupSize))
       added.push(g)
       if (inside) fragment.append(g.el)
       else appendGroup(fragment, g, off)
@@ -1474,8 +1417,6 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     else (inside ?? layer).append(fragment)
     if (added.length === 1) {
       groups.splice(at, 0, added[0])
-    } else if (at === groups.length) {
-      for (const group of added) groups.push(group)
     } else {
       groups = groups.slice(0, at).concat(added, groups.slice(at))
     }
@@ -1502,16 +1443,10 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     const lines = new Array<string>(g.count)
     for (let j = 0; j < g.count; j++) lines[j] = lineOf(textOf(g.first + j))
     groups.splice(k, 1)
-    addGroups(g.first, lines, k, count)
+    addGroups(g.first, lines, k)
     g.el.remove()
     splitTotal -= g.splitRows
     incomplete.delete(g)
-  }
-
-  function appendRows(g: Group, lines: string[]) {
-    const texts = textNodes(g.el)
-    const last = texts[texts.length - 1]
-    last.insertData(last.data.length, "\n" + lines.join("\n"))
   }
 
   function insert(index: number, n = 1) {
@@ -1525,19 +1460,23 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     }
     const lines: string[] = []
     for (let i = 0; i < n; i++) lines.push(lineOf(textOf(index + i)))
+    const isEnd = index === count
+    count += n
     // Blocks stay at groupSize: appended rows fill the last block, then get
     // blocks of their own, and only small inserts go inside a block.
-    const k = index === count ? groups.length - 1 : groupIndexOfRow(index)
+    const k = isEnd ? groups.length - 1 : groupIndexOfRow(index)
     const g = groups[k]
     const j = index - g.first
     let grown = 0
-    if (index === count) {
+    if (isEnd) {
       grown = Math.min(n, Math.max(0, groupSize - g.count))
-      if (grown) appendRows(g, lines.slice(0, grown))
-      if (grown < n)
-        addGroups(index + grown, lines.slice(grown), k + 1, count + n)
+      if (grown)
+        textNodes(g.el)
+          .at(-1)!
+          .appendData("\n" + lines.slice(0, grown).join("\n"))
+      if (grown < n) addGroups(index + grown, lines.slice(grown), k + 1)
     } else if (j === 0 && (nestGroups || g.count + n > groupSize * 2)) {
-      addGroups(index, lines, k, count + n)
+      addGroups(index, lines, k)
       shiftGroups(k + Math.ceil(n / groupSize), n)
     } else {
       grown = n
@@ -1563,7 +1502,6 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       if (cutAll) cutWhole(g)
       else cutTextNodes(g)
     }
-    count += n
     afterResize(k)
     // Later rows added here would grow the block until it's rebuilt.
     for (const g of oversized) if (canRebuild(g)) rebuildGroup(g)
@@ -1611,21 +1549,13 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
         groups.splice(k, 1)
       } else {
         const range = doc.createRange()
-        if (a === 0) {
-          const end = rowSpan(g, b)!.start
-          range.setStartBefore(g.el.firstChild!)
-          range.setEnd(end.node, end.offset + 1)
-        } else {
-          const start = rowSpan(g, a)!.start
-          // Starting inside a fully deleted node leaves an empty cell after the surviving row.
-          if (start.offset === 0) range.setStartBefore(start.node)
-          else range.setStart(start.node, start.offset)
-          if (b === g.count) range.setEndAfter(g.el.lastChild!)
-          else {
-            const end = rowSpan(g, b)!.start
-            range.setEnd(end.node, end.offset)
-          }
-        }
+        const { start } = rowSpan(g, a)!
+        // Starting inside a fully deleted node leaves an empty cell after the surviving row.
+        if (start.offset === 0) range.setStartBefore(start.node)
+        else range.setStart(start.node, start.offset)
+        const end = rowSpan(g, b)?.start
+        if (end) range.setEnd(end.node, end.offset + (a === 0 ? 1 : 0))
+        else range.setEndAfter(g.el.lastChild!)
         range.deleteContents()
         if (!g.el.firstChild || isElement(g.el.firstChild, STRUT))
           g.el.prepend("")
@@ -1686,11 +1616,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     for (let node = g.el.firstChild; node; node = node.nextSibling) {
       if (isElement(node, STRUT))
         node.style.height = rowSize(g.first + row) + "px"
-      else if (node.nodeType === 3) {
-        const data = (node as Text).data
-        for (let k = data.indexOf("\n"); k >= 0; k = data.indexOf("\n", k + 1))
-          row++
-      }
+      else if (node.nodeType === 3) row += breaksIn((node as Text).data)
     }
   }
 
