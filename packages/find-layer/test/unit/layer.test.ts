@@ -357,6 +357,7 @@ for (const [name, type] of engines) {
             list.sync()
             const scrolled = warnings
             list.setCount(9)
+            list.sync()
             list.destroy()
             return { header, scrolled, warnings, zoom: scroller.currentCSSZoom }
           } finally {
@@ -1290,6 +1291,7 @@ for (const [name, type] of engines) {
               rows.splice(index, 0, ["new", "person", "note"])
               options.container.style.height = rows.length * 20 + "px"
               layer.insert(index)
+              layer.sync()
             }
             while (layer.stats().splitRows < 50) await t.frame()
             layer.select(3, 2, 0, 4)
@@ -3267,8 +3269,8 @@ for (const [name, type] of engines) {
                     block,
                     NodeFilter.SHOW_TEXT,
                   )
-                  const box = block.getBoundingClientRect()
-                  if (box.bottom < view.top || box.top > view.bottom) continue
+                  if (getComputedStyle(block).contentVisibility === "hidden")
+                    continue
                   for (let n = walker.nextNode(); n; n = walker.nextNode())
                     for (const word of (n as Text).data.matchAll(/[^\t\n]+/g)) {
                       range.setStart(n, word.index)
@@ -3349,21 +3351,21 @@ for (const [name, type] of engines) {
             layer.insert(i)
           }
           insert(1000)
-          await null
+          await Promise.resolve()
           const one = take()
           for (let i = 0; i < 20; i++) insert(i * 90)
           const early = take()
-          await null
+          await Promise.resolve()
           const together = take()
           for (let i = 0; i < 20; i++) {
             rows.splice(i * 90, 1)
             layer.remove(i * 90)
           }
-          await null
+          await Promise.resolve()
           const removed = take()
           insert(3)
           layer.sync()
-          await null
+          await Promise.resolve()
           return { one, early, together, removed, synced: take() }
         })
         assert.ok(reads.one > 0)
@@ -3517,7 +3519,7 @@ for (const [name, type] of engines) {
           options.getText = () => {
             throw new Error("read after destroy")
           }
-          await null
+          await Promise.resolve()
           return { largest, attached: layer.element.isConnected }
         })
         assert.ok(out.largest <= 101, String(out.largest))
