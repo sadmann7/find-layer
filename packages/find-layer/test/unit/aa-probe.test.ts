@@ -13,8 +13,8 @@ for (const [name, engine] of Object.entries(engines) as any)
   void test("probe " + name, async () => {
     const browser = await (engine.launch ? engine : engine[1]).launch()
     console.log("PROBE", name, browser.version())
-    for (const app of ["flow"])
-      for (const mode of ["none", "none-read", "dummy", "dummy-grow", "dummy-grow-static", "dummy-grow-top", "dummy-child-grow", "layer", "layer-present", "layer-hidden", "layer-fixed-height", "layer-no-contain", "layer-sticky-wrap"])
+    for (const app of ["flow", "flow-layer-last", "spacer"])
+      for (const mode of ["none", "groups", "all", "groups-layer-present", "groups-only", "relative-none", "z-auto", "no-content-visibility"])
         for (const wait of [60]) {
           const page = await browser.newPage()
           await page.goto(`${base}test/unit/fixture.html`)
@@ -41,6 +41,15 @@ for (const [name, engine] of Object.entries(engines) as any)
                 return el
               }
               const css: Record<string, string> = {
+                groups: ".fl-group{overflow-anchor:none}",
+                "groups-layer-present": ".fl-group{overflow-anchor:none}",
+                "groups-only":
+                  ".fl-layer{overflow-anchor:auto!important}.fl-group{overflow-anchor:none}",
+                all: ".fl-layer,.fl-layer *{overflow-anchor:none!important}",
+                "relative-none": ".fl-group{position:static!important}",
+                "z-auto": ".fl-layer{z-index:auto!important}",
+                "no-content-visibility":
+                  ".fl-group{content-visibility:visible!important}",
                 "layer-hidden": ".fl-layer{display:none!important}",
                 "layer-fixed-height": ".fl-layer{height:100%!important}",
                 "layer-no-contain": ".fl-layer,.fl-group{contain:none!important}",
@@ -113,7 +122,8 @@ for (const [name, engine] of Object.entries(engines) as any)
                 draw()
                 scroller.addEventListener("scroll", draw)
               }
-              if (mode === "layer-present") layer = undefined
+              if (app === "flow-layer-last") layer = create()
+              if (mode.endsWith("layer-present")) layer = undefined
               if (mode === "dummy-grow-static") track.firstElementChild!.remove()
               const moved: (number | string)[] = []
               for (const top of [20010, 9010, 30010]) {
