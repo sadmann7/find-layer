@@ -3485,6 +3485,64 @@ for (const [name, type] of engines) {
         },
       )
 
+    for (const variable of [false, true])
+      await context.test(
+        `the reader's row stays put through scattered edits (variable=${variable})`,
+        async (test) => {
+          await open(page, "", { variable })
+          if (
+            !(await page.evaluate(() =>
+              CSS.supports("overflow-anchor", "none"),
+            ))
+          )
+            return test.skip("no scroll anchoring")
+          const moved = await page.evaluate(async () => {
+            t.layer.destroy()
+            const { rows, options, scroller, frame } = t
+            const track = options.container
+            // Rows the app draws in normal flow, which the browser can anchor to.
+            const draw = () => {
+              const row = document.createElement("div")
+              row.style.height = "20px"
+              return row
+            }
+            track.style.height = ""
+            const layer = window.lib.createTextLayer(options)
+            const drawn = rows.map(draw)
+            track.append(...drawn)
+            scroller.scrollTop = 20010
+            await frame()
+            const reader = drawn[1000]
+            const top = reader.getBoundingClientRect().top
+            const moved: number[] = []
+            for (const spots of [
+              [990, 700, 400, 30],
+              [1008, 1005, 1003, 1002],
+              [1900, 1500, 1300, 1100],
+              [1500, 1004, 900, 30],
+            ]) {
+              for (const at of spots) {
+                rows.splice(at, 0, ["new", "name", "note"])
+                drawn[at].before(draw())
+                layer.insert(at)
+              }
+              await frame()
+              moved.push(reader.getBoundingClientRect().top - top)
+              for (const at of spots.toReversed()) {
+                rows.splice(at, 1)
+                drawn[at].previousElementSibling!.remove()
+                layer.remove(at)
+              }
+              await frame()
+              moved.push(reader.getBoundingClientRect().top - top)
+            }
+            layer.destroy()
+            return moved
+          })
+          assert.deepEqual(moved, Array(8).fill(0))
+        },
+      )
+
     for (const [size, note] of [
       [1, "single rows"],
       [12, "more rows than a block holds"],
