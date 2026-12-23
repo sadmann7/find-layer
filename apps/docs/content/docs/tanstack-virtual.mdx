@@ -74,3 +74,10 @@ export function Names({ rows }: { rows: string[] }) {
 If you draw backgrounds or controls, keep them inside the track. The layer
 already draws the names. [Label and style the rows or cells](/docs/react#label-rows-and-cells)
 you draw, and pass `ariaHidden: true`.
+
+## Drop old rows
+
+If you remove rows from the start and measure row heights, return a stable ID
+from the virtualizer’s `getItemKey`. The default key is the index, so each
+measured height would stay behind for the next row. In React, then
+[remove the dropped rows](/docs/react#drop-old-rows) from the layer.

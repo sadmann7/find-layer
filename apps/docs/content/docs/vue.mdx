@@ -104,6 +104,11 @@ The layer follows the count and reads the latest `getText`. After editing a
 row, call `layer.value?.update(i)`. For middle edits, call `insert` or
 `remove` before Vue flushes the new count. See the [core API](/docs/core).
 
+In a log that drops old lines as new ones arrive, call
+`layer.value?.remove(0, dropped)` in the function that sets the rows, or in a
+`watch` on them. The layer adds the new lines by the next frame, even when the
+count stays the same.
+
 ## What was tested
 
 Vue 3.5.47 with `@tanstack/vue-virtual` 3.14.3 and virtua 0.56.0.

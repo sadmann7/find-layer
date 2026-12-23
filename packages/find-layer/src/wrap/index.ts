@@ -241,19 +241,31 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     return row && indexOf(row)
   }
 
-  // Heights include margins, which place a bubble inside the app's row.
+  // Heights include margins, which place a bubble inside the app's row. A pixel
+  // off makes the list scroll to correct it, which stops Find on iOS.
   function ownHeight(row: HTMLElement) {
-    const { marginTop, marginBottom } = win.getComputedStyle(row)
-    // CSS zoom can round offsetHeight a pixel away from the height the list
-    // measures. The list would then scroll by that pixel and stop Find on iOS.
-    // A transform changes the rect but not offsetHeight, so it's ignored.
-    const exact =
-      row.getBoundingClientRect().height / (row.currentCSSZoom || 1) + 0.01
-    const height =
-      Math.abs(exact - row.offsetHeight) < 1 ? exact : row.offsetHeight
-    return Math.round(
-      height + (parseFloat(marginTop) || 0) + (parseFloat(marginBottom) || 0),
-    )
+    const style = win.getComputedStyle(row)
+    const parts = [style.marginTop, style.marginBottom]
+    const zoom = row.currentCSSZoom || 1
+    const exactOf = (el: HTMLElement) =>
+      el.getBoundingClientRect().height / zoom + 0.01
+    let height = exactOf(row)
+    // A transform changes rects but not computed heights, which WebKit rounds
+    // when zoomed. Its offsetHeight can then be almost 2px off by itself.
+    if (Math.abs(exactOf(layer) - layer.offsetHeight) >= 2) {
+      height = 0
+      parts.push(style.height)
+      if (style.boxSizing !== "border-box")
+        parts.push(
+          style.paddingTop,
+          style.paddingBottom,
+          style.borderTopWidth,
+          style.borderBottomWidth,
+        )
+    } else if (Math.abs(height - row.offsetHeight) >= 1)
+      height = row.offsetHeight
+    for (const part of parts) height += parseFloat(part) || 0
+    return Math.round(height)
   }
 
   function resize() {

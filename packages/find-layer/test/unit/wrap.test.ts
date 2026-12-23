@@ -1269,10 +1269,16 @@ for (const [name, type] of engines) {
       "rows report the height a list measures in a zoomed or scaled page",
       async () => {
         for (const style of [
+          "",
+          "zoom: 0.5",
+          "zoom: 0.6",
           "zoom: 0.9",
           "zoom: 1.1",
           "zoom: 1.25",
           "transform: scale(0.8)",
+          "transform: scale(0.99)",
+          "transform: scale(1.01)",
+          "zoom: 1.25; transform: scale(0.8)",
         ]) {
           await open(page, "?apple")
           const wrong = await page.evaluate(async (style) => {
@@ -1286,13 +1292,18 @@ for (const [name, type] of engines) {
             )
             const block = layer.element.children[45] as HTMLElement
             block.style.lineHeight = "22.5px"
+            for (const [j, child] of Array.from(block.children).entries()) {
+              const row = child as HTMLElement
+              row.style.marginBlock = "7.5px 0"
+              if (j % 2) row.style.boxSizing = "content-box"
+            }
             w.reveal(block)
             const entries = await new Promise<ResizeObserverEntry[]>((done) => {
               const observer = new ResizeObserver(done)
               for (const row of block.children) observer.observe(row)
             })
             return entries.flatMap(({ borderBoxSize }, j) => {
-              const size = Math.round(borderBoxSize[0].blockSize + 14)
+              const size = Math.round(borderBoxSize[0].blockSize + 7.5)
               const reported = sizes.get(4500 + j) ?? 40
               return reported === size ? [] : [`${reported}, not ${size}`]
             })

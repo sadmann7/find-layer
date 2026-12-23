@@ -135,16 +135,35 @@ or use the [imperative react-window adapter](/docs/react-window#use-variable-hei
 and call `adapter.refresh()`.
 
 A new callback alone won’t rewrite existing text. After React commits an
-edit, call `layer?.update(index)`. Use `insert` or `remove` for changes
-in the middle, before the hook applies a new count. Use `reset` after sorting.
+edit, call `layer?.update(index)`. Use `reset` after sorting.
 
-For variable heights in react-window, use the imperative adapter for
-middle edits. Call `adapter.layer.insert` or
-`adapter.layer.remove`, then `adapter.refresh(rows.length)` to recalculate
-the offsets even when the layer already has the new count.
+Call `insert` or `remove` when rows change anywhere but the end. Do it in
+`useLayoutEffect`, which runs after React commits the rows and before the hook
+applies their count. `useEffect` is too late, and in an event handler the layer
+can read the old rows. Leave rows added or dropped at the end to the hook.
 
 Use `layer?.setColumns(columns)` for a new column layout. Remount the list
 to change the other options.
+
+### Drop old rows
+
+A log with a size limit drops its oldest lines as new ones arrive. Remove the
+dropped lines from the layer. The hook adds the new ones, even when the count
+stays the same, so you don’t need `setCount`.
+
+```tsx
+const firstId = useRef(lines[0]?.id ?? 0)
+
+useLayoutEffect(() => {
+  const id = lines[0]?.id ?? 0
+  const dropped = id - firstId.current
+  firstId.current = id
+  if (dropped > 0) layer?.remove(0, dropped)
+}, [layer, lines])
+```
+
+This example numbers the lines in order. With TanStack Virtual, also
+[give each row a key](/docs/tanstack-virtual#drop-old-rows).
 
 ## Read current rows in a reveal handler
 
