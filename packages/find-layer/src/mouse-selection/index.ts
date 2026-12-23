@@ -179,10 +179,12 @@ export function mouseSelection(host: SelectionHost): () => void {
   const isHidden = (el: HTMLElement) => el.hidden && !el.style.contentVisibility
 
   // Styles alone draw a group, so its text nodes and `hidden` stay as Find left
-  // them. Blink puts no line break between absolutely positioned blocks.
+  // them. Blink puts no line break between absolutely positioned blocks, and
+  // WebKit skips text clipped by a group that has no height yet.
   function draw(group: HTMLElement) {
     drawFrame ||= win.requestAnimationFrame(restore)
     group.style.position = "relative"
+    group.style.contain = "none"
     positioned.add(group)
     for (let el = group; el !== layer; el = el.parentElement!) {
       if (!isHidden(el)) continue
@@ -235,7 +237,7 @@ export function mouseSelection(host: SelectionHost): () => void {
     win.cancelAnimationFrame(drawFrame)
     drawFrame = 0
     for (const box of boxes) box.remove()
-    for (const el of positioned) el.style.position = ""
+    for (const el of positioned) el.style.position = el.style.contain = ""
     for (const el of drawn) el.style.contentVisibility = el.style.display = ""
     boxes = []
     positioned.clear()
