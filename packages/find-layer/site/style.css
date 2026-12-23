@@ -229,8 +229,8 @@ a.button:hover,
     Consolas,
     monospace;
 }
-.fl-group {
-  padding-left: 24px;
+#scroller .fl-layer {
+  left: 24px;
 }
 /* The harness finds Chrome's current match by this color in a screenshot. */
 ::search-text:current {

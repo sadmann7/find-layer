@@ -22,6 +22,7 @@ interface Observation {
   row: number | undefined
   via: string
   inView: boolean
+  misplaced: number
   ms: number
 }
 interface TraceEvent {
@@ -82,7 +83,7 @@ let appRange: Range | undefined
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)
 const MOD = isMac ? "Cmd" : "Ctrl"
 function storeKey(selfScroll: boolean) {
-  return `find-layer-test:${N}:${LIST}:${ROW}:${SPLIT}:${HANDOFF}:${params.get("spacer") || ""}:${params.get("cells") || ""}:${params.get("searchable") || ""}:${params.get("heights") || ""}:${TRACE ? "safari-v2" : "normal"}:${selfScroll}`
+  return `find-layer-test:${N}:${LIST}:${ROW}:${SPLIT}:${HANDOFF}:${params.get("spacer") || ""}:${params.get("cells") || ""}:${params.get("searchable") || ""}:${params.get("heights") || ""}:${params.get("columns") || ""}:${TRACE ? "safari-v2" : "normal"}:${selfScroll}`
 }
 function pageUrl(
   scenario?: string | null,
@@ -101,6 +102,7 @@ function pageUrl(
     "spacer",
     "searchable",
     "heights",
+    "columns",
   ])
     if (params.has(key)) query.set(key, params.get(key)!)
   if (!selfScroll) query.set("selfscroll", "0")
@@ -313,11 +315,8 @@ const ORDER = Object.keys(SCENARIOS)
 // a real virtualizer draws it through one of the adapters instead.
 const LIST = params.get("list") || "own"
 const host = $("scroller")
-// Native tab stops in a WebKit text fragment must match the measured cells.
-const columns =
-  navigator.vendor === "Apple Computer, Inc."
-    ? "113px 113px minmax(0, 1fr)"
-    : "130px 96px minmax(0, 1fr)"
+// Uneven by default: even columns hide a WebKit layout that spaces cells with tab stops.
+const columns = params.get("columns") ?? "130px 96px minmax(0, 1fr)"
 // cells=1 puts each row in one cell, so the layer makes no cuts at all.
 // heights=1 also gives rows their own heights, so hidden rows share parents as in a chat.
 const VARIED = LIST === "own" && params.get("heights") === "1"
@@ -573,6 +572,50 @@ function isSelectionOnRow(i: number) {
     word.bottom <= top + rowSize(i) + 1
   )
 }
+// Compares where the text of each cell in view starts with its column's edge.
+// Safari spaces found rows evenly in lists of more than 100,000 cells.
+function misplacedCells() {
+  if (ONE_CELL || LIST.startsWith("chat") || params.has("searchable")) return []
+  const isSafari = /^((?!Chrom).)*Safari/.test(navigator.userAgent)
+  if (isSafari && SPLIT === "view" && N * 3 > 100_000) return []
+  const grid = document.createElement("div")
+  grid.style.cssText = `position:absolute;inset:0 0 auto;display:grid;grid-template-columns:${columns}`
+  grid.append(...[0, 1, 2].map(() => document.createElement("i")))
+  layer.element.append(grid)
+  const edges = Array.from(grid.children, (c) => c.getBoundingClientRect().left)
+  grid.remove()
+  const [first, last] = visibleRows()
+  const range = document.createRange()
+  const misplaced: { row: number; cell: number; by: number }[] = []
+  for (const group of layer.element.querySelectorAll(
+    ".fl-group:not([hidden],.fl-ruler)",
+  )) {
+    let row = layer.rowOf(group.firstChild!)!
+    let cell = 0
+    let isStart = true
+    const walker = document.createTreeWalker(group, NodeFilter.SHOW_TEXT)
+    while (walker.nextNode() && row <= last) {
+      const text = walker.currentNode as Text
+      for (let k = 0; k < text.length; k++) {
+        const c = text.data[k]
+        if (c === "\n" || c === "\t") {
+          if (c === "\n") row++
+          cell = c === "\n" ? 0 : cell + 1
+          isStart = true
+        } else if (isStart) {
+          isStart = false
+          if (row < first || row > last) continue
+          range.setStart(text, k)
+          range.setEnd(text, k + 1)
+          const by = range.getBoundingClientRect().left - edges[cell]
+          if (Math.abs(by) > 1.5)
+            misplaced.push({ row, cell, by: Math.round(by) })
+        }
+      }
+    }
+  }
+  return misplaced
+}
 function lineOf(i: number) {
   const r = rows[i]
   return (r.id + "\t" + r.customer + "\t" + r.note).toLowerCase()
@@ -637,11 +680,18 @@ const observer = {
     this.last = row
     this.candidate = row
     while (this.obs.length < index)
-      this.obs.push({ row: undefined, via: "missed", inView: false, ms: 0 })
+      this.obs.push({
+        row: undefined,
+        via: "missed",
+        inView: false,
+        misplaced: 0,
+        ms: 0,
+      })
     this.obs[index] = {
       row,
       via,
       inView: row !== undefined && rowInView(row),
+      misplaced: misplacedCells().length,
       ms: Math.round(performance.now() - (findStartedAt || tStart)),
     }
     log("observed", { row, via })
@@ -665,7 +715,7 @@ function stepVerdicts(s: Scenario, obs: Observation[]) {
           ? "eye"
           : "fail"
         : "wait"
-    return o.row === want && o.inView ? "pass" : "fail"
+    return o.row === want && o.inView && !o.misplaced ? "pass" : "fail"
   })
 }
 function hasSelectionFind() {
@@ -804,6 +854,14 @@ function stepItem(kind: string, note: string | undefined, s: Scenario) {
   return li
 }
 
+function reachedRow(o: Observation) {
+  return (
+    fmt(o.row) +
+    (o.inView ? "" : " (off screen)") +
+    (o.misplaced ? ` (${o.misplaced} cells out of place)` : "")
+  )
+}
+
 function renderCurrent() {
   if (!scenario) return
   $("current").hidden = false
@@ -829,7 +887,7 @@ function renderCurrent() {
   scenario.expected.forEach((want, i) => {
     const o = observer.obs[i]
     const tr = document.createElement("tr")
-    const reached = o ? fmt(o.row) + (o.inView ? "" : " (off screen)") : "—"
+    const reached = o ? reachedRow(o) : "—"
     tr.innerHTML = `<td class="num">${i + 1}</td><td class="num">${fmt(want)}</td><td class="num">${reached}</td><td><span class="badge ${verdicts[i]}">${LABEL[verdicts[i]]}</span></td>`
     body.append(tr)
   })
@@ -1030,12 +1088,7 @@ function report() {
     const s = SCENARIOS[id]
     const reached = r
       ? r.obs
-          .map(
-            (o) =>
-              fmt(o.row) +
-              (o.inView ? "" : " (off screen)") +
-              (o.via === "view" ? "*" : ""),
-          )
+          .map((o) => reachedRow(o) + (o.via === "view" ? "*" : ""))
           .join(" → ")
       : ""
     lines.push(
@@ -1303,6 +1356,7 @@ const testPage = {
   observe: (row: number | undefined, via: string, index: number) =>
     observer.record(row, via, index),
   appSearch,
+  misplacedCells,
   appSearchStats: () => ({ sourceMs }),
   finish,
   jumpTest: async () => {
