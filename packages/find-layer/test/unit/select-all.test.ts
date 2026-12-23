@@ -163,16 +163,18 @@ test("select all and copy", { concurrency: false }, async (context) => {
         assertSame(text, all.text, hasText ? "text around" : "only lists")
       }
     })
-    for (const hasText of [true, false])
-      await context.test(
-        `${name}: a shadow root${hasText ? " with text around" : ""}`,
-        async () => {
-          const setup = { kind: "one", isShadow: true, hasText } as const
-          const all = await copyAll(page, { ...setup, isDrawn: true })
-          const { text } = await copyAll(page, { ...setup, scroll: 0.5 })
-          assertSame(text, all.text, "shadow")
-        },
-      )
+    await context.test(`${name}: a shadow root`, async () => {
+      const setup = { kind: "one", isShadow: true } as const
+      const around = { ...setup, hasText: true }
+      const all = await copyAll(page, { ...around, isDrawn: true })
+      const { text } = await copyAll(page, { ...around, scroll: 0.5 })
+      assertSame(text, all.text, "text around")
+      // Chromium copies nothing from a drawn page that is all shadow root, so
+      // there is no copy to compare with.
+      const alone = await copyAll(page, { ...setup, scroll: 0.5 })
+      const rows = Array.from({ length: COUNT }, (_, i) => `Row 0-${i}`)
+      assertSame(alone.text.trim(), rows.join("\n"), "only the list")
+    })
     await context.test(`${name}: the page keeps its format`, async () => {
       const { html } = await copyAll(page, { kind: "one", hasText: true })
       assert.match(html, /<i[^>]*>x<\/i>/)
