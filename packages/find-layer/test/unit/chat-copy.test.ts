@@ -4,12 +4,14 @@ import assert from "node:assert/strict"
 import path from "node:path"
 import { after, before, test } from "node:test"
 import type { Page } from "playwright"
+import type { TextLayer } from "find-layer"
 import { engines } from "./engines.ts"
 import { serve } from "../../bench/lib.ts"
 
 declare global {
   var clicks: number[]
   var scroller: HTMLElement
+  var layer: TextLayer
 }
 
 type Spot = keyof typeof spots
@@ -181,6 +183,26 @@ for (const [name, type] of engines) {
             `${from} to ${to}`,
           )
         }
+    })
+
+    await t.test("Shift+click extends a selection the app made", async () => {
+      await open(page, "")
+      await page.mouse.click(...(await pointAt(page, "beside", 1)))
+      await page.evaluate(() => void layer.select(3, 0, 0, 7))
+      await page.keyboard.down("Shift")
+      await page.mouse.click(...(await pointAt(page, "below", 4)))
+      await page.keyboard.up("Shift")
+      assert.equal(await copied(page), messages(3, 4).join("\n"))
+    })
+
+    await t.test("a triple click on the last name selects it", async () => {
+      await open(page, "")
+      await page.evaluate(() => (scroller.scrollTop = 1e6))
+      await page.waitForTimeout(100)
+      await page.mouse.click(...(await pointAt(page, "name", 39)), {
+        clickCount: 3,
+      })
+      assert.equal(await copied(page), "Author 39")
     })
 
     await t.test("double and triple click stay in one message", async () => {

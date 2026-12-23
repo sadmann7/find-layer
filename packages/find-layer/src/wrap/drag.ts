@@ -28,8 +28,9 @@ const endOf = (range: Range): Point => [range.endContainer, range.endOffset]
 
 // Firefox leaves the last message out of a copy that starts on an element.
 function edgeOf(row: Node, isEnd: boolean): Point {
-  const walker = row.ownerDocument!.createTreeWalker(row, 4, (node) =>
-    node.nodeValue!.trim() ? 1 : 3,
+  const { SHOW_TEXT, FILTER_ACCEPT, FILTER_SKIP } = NodeFilter
+  const walker = row.ownerDocument!.createTreeWalker(row, SHOW_TEXT, (node) =>
+    node.nodeValue!.trim() ? FILTER_ACCEPT : FILTER_SKIP,
   )
   const text = isEnd ? walker.lastChild() : walker.firstChild()
   return [text ?? row, isEnd && text ? text.nodeValue!.length : 0]
@@ -132,14 +133,19 @@ export function followDrag(host: DragHost): () => void {
     if (event.defaultPrevented || selectStart?.defaultPrevented) return
     // Extending with Shift doesn't always fire selectstart.
     if (!selectStart && (!event.shiftKey || selection.isCollapsed)) return
-    if (event.shiftKey) press.isInApp = isInApp(anchorNode)
-    else press.isInApp ??= isAppPoint(target, anchorNode)
-    if (press.isInApp && isInApp(anchorNode))
-      press.own ??= [anchorNode!, anchorOffset]
-    // The browser takes an app row for an earlier place than the pressed word,
-    // and would then keep the wrong side of it.
-    if (!press.isInApp && event.detail > 1 && !press.text)
-      press.text = selection.getRangeAt(0).cloneRange()
+    if (press.isInApp === undefined) {
+      press.isInApp = event.shiftKey
+        ? isInApp(anchorNode)
+        : isAppPoint(target, anchorNode)
+      if (isInApp(anchorNode)) press.own = [anchorNode!, anchorOffset]
+      // The browser takes an app row for an earlier place than the pressed
+      // word, and would then keep the wrong side of it.
+      if (!press.isInApp)
+        press.text =
+          event.detail > 1 && !event.shiftKey
+            ? selection.getRangeAt(0).cloneRange()
+            : undefined
+    }
 
     const over = root.elementFromPoint(pointer.clientX, pointer.clientY)
     const isOverApp = isAppPoint(over, focusNode)
@@ -150,6 +156,8 @@ export function followDrag(host: DragHost): () => void {
         : [focusNode!, focusOffset]
     if (!focus) return
     const { text, own } = press
+    // A reset removes the text the drag started in.
+    if (text?.startContainer === layer) return
     if (!text) {
       if (press.isInApp) return
       if (focus[0] !== focusNode || focus[1] !== focusOffset)
@@ -158,14 +166,16 @@ export function followDrag(host: DragHost): () => void {
     }
 
     const side = text.comparePoint(...focus)
-    const isName = own && (hasOwnText(target) || hasOwnText(over))
-    if (isName && isInApp(focusNode)) {
-      const between = text.cloneRange()
-      if (side < 0) between.setStart(...focus)
-      else between.setEnd(...focus)
-      // Dragging over one name selects no message, so the name stays selected.
-      if (!between.toString().trim())
-        return select(selection, own, [focusNode!, focusOffset])
+    // Dragging over one name selects no message, so the name stays selected.
+    if (
+      (!side || target === over) &&
+      (hasOwnText(target) || hasOwnText(over)) &&
+      own &&
+      (anchorNode === own[0] || isInApp(focusNode))
+    ) {
+      if (anchorNode !== own[0])
+        select(selection, own, [focusNode!, focusOffset])
+      return
     }
     if (!side) return select(selection, startOf(text), endOf(text))
     const row = event.detail > 2 && rowElementOf(focus[0])
@@ -210,7 +220,8 @@ export function followDrag(host: DragHost): () => void {
       press = undefined
       return
     }
-    if (event.shiftKey && press) Object.assign(press, { event, target })
+    if (event.shiftKey && press)
+      press = { ...press, event, target, isInApp: undefined }
     else {
       const isNear =
         !event.shiftKey && (isInApp(target) || target.contains(container))
