@@ -3429,7 +3429,10 @@ for (const [name, type] of engines) {
           insert(1000)
           layer.sync()
           await Promise.resolve()
-          return { one, early, together, removed, synced: take() }
+          const synced = take()
+          for (let i = 0; i < 20; i++) insert(3)
+          await Promise.resolve()
+          return { one, early, together, removed, synced, inView: take() }
         })
         assert.ok(reads.one > 0)
         assert.deepEqual(reads, {
@@ -3438,6 +3441,8 @@ for (const [name, type] of engines) {
           together: reads.one,
           removed: reads.one,
           synced: reads.one,
+          // Once right away, and once for the edits after it.
+          inView: reads.one * 2,
         })
       },
     )
