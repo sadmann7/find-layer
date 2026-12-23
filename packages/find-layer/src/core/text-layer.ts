@@ -187,6 +187,8 @@ const STYLE_ID = "find-layer-styles"
 const STEP_SETTLE_MS = 1000
 const ROWS_PER_PARENT = 100
 const WEBKIT_BULK_REMOVAL = 1000
+// A text node per cell takes about 0.4 kB in WebKit.
+const WEBKIT_CELL_NODES = 500_000
 
 // The layer sits above the rows so their backgrounds never cover the text.
 // Groups skip style containment: with it, Firefox 162 doesn't lay out a group's
@@ -300,6 +302,10 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   // iPadOS reports a Mac user agent, so touch points tell iOS Safari apart.
   const isIOS = isWebKit && win.navigator.maxTouchPoints > 0
   let nestGroups = false
+  // iOS find and WebKit's text fragments keep the text node and offset of each
+  // match, so a node can't be cut once it's searched. Cells start in their own
+  // nodes instead, and showing a row only adds elements between them.
+  let hasCellNodes = false
   let count = options.count
   let columns = options.columns
   let hiddenAttribute = "hidden"
@@ -440,7 +446,9 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
 
   function makeGroup(first: number, lines: string[]): Group {
     const el = groupTemplate.cloneNode(false) as HTMLElement
-    el.append(lines.join("\n"))
+    const text = lines.join("\n")
+    if (hasCellNodes) el.append(...text.split(fixed ? /(?=\t)/ : /(?=[\t\n])/))
+    else el.append(text)
     const g: Group = {
       el,
       first,
@@ -517,6 +525,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     // their layout together.
     nestGroups =
       groupSize === 1 && allCells === 1 && !fixed && !cutAll && reaches
+    hasCellNodes = isWebKit && count * cellCount <= WEBKIT_CELL_NODES
     groupTemplate = doc.createElement("div")
     groupTemplate.className = "fl-group"
     groupTemplate.setAttribute(hiddenAttribute, hiddenValue)
@@ -871,7 +880,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       node = next
     }
     // Normalizing and then cutting again drops Blink's current highlight.
-    if (!oversized.has(g) || !findGroups.has(g)) g.el.normalize()
+    if (!hasCellNodes && (!oversized.has(g) || !findGroups.has(g)))
+      g.el.normalize()
     splitTotal -= g.splitRows
     g.splitRows = 0
     g.splitFrom = 0
@@ -904,7 +914,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   }
 
   function keepsWhole(g: Group): boolean {
-    return g.holdsFind || g.el.matches(":target")
+    return !hasCellNodes && (g.holdsFind || g.el.matches(":target"))
   }
 
   function layoutUncutGroup(g: Group) {
@@ -920,7 +930,12 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   // makes a later step skip revealing a match found while its row was drawn,
   // so blocks shown during a step are cut once it settles.
   function deferCut(g: Group, t: number): boolean {
-    if (!isIOS || t - lastRevealAt >= STEP_SETTLE_MS || !needsSplit(g))
+    if (
+      !isIOS ||
+      hasCellNodes ||
+      t - lastRevealAt >= STEP_SETTLE_MS ||
+      !needsSplit(g)
+    )
       return false
     layoutUncutGroup(g)
     if (!settleQueued) {
@@ -1301,12 +1316,18 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     shown.add(g)
     g.lastShown = lastRevealAt
     const row = selectedMatch(g)
-    // WebKit scrolls before revealing (304174). Leave its match intact
-    // through dispatch and measure cells on scroll, once hidden is gone.
+    // WebKit scrolls before revealing (304174), so cells are placed while the
+    // block is still hidden. An uncut block stays intact through dispatch.
     if (isWebKit) {
       pendingMatch = g
       g.holdsFind = isIOS
-      layoutUncutGroup(g)
+      if (hasCellNodes) {
+        drawHidden(g, true)
+        const spacers: Spacer[] = []
+        ensureMeasured(g, spacers)
+        splitAll(g, spacers)
+        measureSpacers(spacers)
+      } else layoutUncutGroup(g)
       onReveal?.({ row, groupStart: g.first, groupCount: g.count })
       win.requestAnimationFrame(() => scrollToMatch(g))
       return
@@ -1385,7 +1406,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     if (next.length > span.cells.length) {
       const row = index - g.first
       g.splitFrom = Math.min(g.splitFrom, row)
-      if ((cutAll || shown.has(g)) && !deferCut(g, now()))
+      if ((cutAll || hasCellNodes || shown.has(g)) && !deferCut(g, now()))
         layoutRows(g, row, row, remeasure)
     }
     if (!remeasure.length) return
@@ -1510,7 +1531,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     if (grown) {
       g.count += grown
       if (g.hasStruts) dropStruts(g)
-      if (cutAll) cutWhole(g)
+      if (cutAll || hasCellNodes) cutWhole(g)
       else g.splitFrom = 0
     }
     count += n

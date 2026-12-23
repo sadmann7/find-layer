@@ -715,7 +715,7 @@ for (const [name, type] of engines) {
         })
         assert.equal(fast.hidden, 0, JSON.stringify(fast))
         assert.equal(fast.splitRows, 100)
-        assert.equal(fast.nodes, 399)
+        assert.equal(fast.nodes, name === "webkit" ? 10200 : 399)
         assert.equal(fast.text, "word42")
         assert.equal(slow.splitRows, 10000)
       },
@@ -809,7 +809,7 @@ for (const [name, type] of engines) {
           const first = list.element.querySelector(".fl-group:not(.fl-ruler)")!
           return [first.childNodes.length, list.stats().splitRows]
         })
-        assert.deepEqual(fast, [1, 50])
+        assert.deepEqual(fast, [name === "webkit" ? 51 : 1, 50])
         assert.deepEqual(slow, [102, 101])
       },
     )
@@ -1158,7 +1158,7 @@ for (const [name, type] of engines) {
         assert.equal(out.text, "word105")
         assert.equal(out.row, 105)
         assert.ok(out.nodesBefore > 1)
-        assert.equal(out.nodesAfter, 1)
+        assert.equal(out.nodesAfter, name === "webkit" ? 101 : 1)
       },
     )
 
@@ -1592,8 +1592,8 @@ for (const [name, type] of engines) {
     )
 
     await context.test(
-      "WebKit path keeps the original match through dispatch and measures after reveal",
-      async (check) => {
+      "WebKit path keeps the original match and places its cell before the browser scrolls",
+      async () => {
         await open(page, "?apple", { merge: "eager" })
         const result = await page.evaluate(async () => {
           const range = t.rangeOn("word1234")
@@ -1601,25 +1601,29 @@ for (const [name, type] of engines) {
           const group = node.parentElement!
           const sel = getSelection()!
           sel.setBaseAndExtent(node, range.endOffset, node, range.startOffset)
+          const { data } = node as Text
+          const view = t.scroller.getBoundingClientRect()
+          const leftOf = () =>
+            Math.round(
+              t.rangeOn("note\\s1234").getBoundingClientRect().left - view.left,
+            )
           group.dispatchEvent(new Event("beforematch", { bubbles: true }))
           const intact =
             node === range.startContainer &&
-            group.childNodes.length === 1 &&
+            (node as Text).data === data &&
             group.hasAttribute("hidden")
+          const lefts = [leftOf()]
           group.removeAttribute("hidden")
           await t.frame()
           await t.frame()
           const rect = range.getBoundingClientRect()
-          const view = t.scroller.getBoundingClientRect()
-          const left = Math.round(
-            t.rangeOn("note\\s1234").getBoundingClientRect().left - view.left,
-          )
+          lefts.push(leftOf())
           const selected = sel.anchorNode
           t.scroller.scrollTop = 0
           await t.frame()
           return {
             intact,
-            left,
+            lefts,
             visible: rect.top >= view.top && rect.bottom <= view.bottom,
             kept:
               sel.anchorNode === selected &&
@@ -1629,17 +1633,103 @@ for (const [name, type] of engines) {
             backwards: sel.anchorOffset > sel.focusOffset,
           }
         })
-        const { left, ...rest } = result
-        assert.deepEqual(rest, {
+        assert.deepEqual(result, {
           intact: true,
+          lefts: [240, 240],
           visible: true,
           kept: true,
           text: "word1234",
           backwards: true,
         })
-        await check.test("measures the note's column", () =>
-          assert.equal(left, 240),
-        )
+      },
+    )
+
+    await context.test(
+      "WebKit path keeps uneven columns and every match's offsets in found rows",
+      async () => {
+        for (const variable of [false, true]) {
+          await open(page, "?apple", { columns: [0, 140, 380], variable })
+          const result = await page.evaluate(async () => {
+            const { layer, rows, scroller } = t
+            // Like Find on iOS, this keeps a node and offsets the DOM never updates.
+            const find = (i: number) => {
+              const { startContainer, startOffset, endOffset } = t.rangeOn(
+                "word" + i,
+              )
+              return { node: startContainer as Text, startOffset, endOffset }
+            }
+            const steps = [1210, 1237, 600, 1210].map(
+              (i) => [i, find(i)] as const,
+            )
+            const base = layer.element.getBoundingClientRect().left
+            const out = []
+            for (const [i, { node, startOffset, endOffset }] of steps) {
+              const group = node.parentElement!
+              if (group.hasAttribute("hidden")) {
+                group.dispatchEvent(new Event("beforematch", { bubbles: true }))
+                group.removeAttribute("hidden")
+              }
+              scroller.scrollTop = (i - 5) * 20
+              await t.frame()
+              const cells = [i - 1, i, i + 1].map((row) => {
+                const name = document.createRange()
+                const text = t.rangeOn("note\\s" + row).startContainer
+                name.selectNode(text.previousSibling!.previousSibling!)
+                const { left } = t
+                  .rangeOn("note\\s" + row)
+                  .getBoundingClientRect()
+                return [name.toString().trim() === rows[row][1], left - base]
+              })
+              out.push({
+                word: node.data.slice(startOffset, endOffset) === "word" + i,
+                cells: cells.every(
+                  ([isName, left]) => isName && Math.abs(+left - 380) <= 1,
+                ),
+              })
+            }
+            const last = find(1999)
+            for (let k = 0; k < 3; k++)
+              rows.push([`ID-new${k}`, "added", `note new${k} fresh${k}`])
+            layer.setCount(rows.length)
+            const added = find(1999)
+            return {
+              out,
+              added: last.node === added.node,
+              left: Math.round(
+                (() => {
+                  layer.select(2001, 1, 0, 5)
+                  return getSelection()!.getRangeAt(0).getBoundingClientRect()
+                    .left
+                })() - base,
+              ),
+            }
+          })
+          assert.deepEqual(result, {
+            out: Array(4).fill({ word: true, cells: true }),
+            added: true,
+            left: 140,
+          })
+        }
+      },
+    )
+
+    await context.test(
+      "WebKit path keeps one node per block in very large lists",
+      async () => {
+        await open(page, "?apple")
+        const nodes = await page.evaluate(() => {
+          t.layer.destroy()
+          const row = Array.from({ length: 251 }, () => "x")
+          const layer = window.lib.createTextLayer({
+            ...t.options,
+            columns: undefined,
+            getText: () => row,
+          })
+          const last = layer.element.lastElementChild!.childNodes.length
+          layer.destroy()
+          return last
+        })
+        assert.equal(nodes, 1)
       },
     )
 
@@ -2952,7 +3042,9 @@ for (const [name, type] of engines) {
             const group = t.layer.element.querySelectorAll(
               ".fl-group:not(.fl-ruler)",
             )[30]
-            const node = group.firstChild as Text
+            const node = Array.from(group.childNodes).find((n) =>
+              n.textContent!.includes("mangotrio"),
+            ) as Text
             const start = node.data.indexOf("mangotrio")
             getSelection()!.setBaseAndExtent(node, start, node, start + 9)
             group.dispatchEvent(new Event("beforematch", { bubbles: true }))
