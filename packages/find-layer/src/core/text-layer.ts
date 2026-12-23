@@ -1088,7 +1088,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   }
 
   function sync() {
-    if (destroyed || !count || !groups.length) return
+    if (destroyed || !groups.length) return
     placeFrom(staleFrom)
     staleFrom = Infinity
     const view = viewport()
@@ -1538,8 +1538,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     g.hasStruts = false
     // Hidden fragments need struts to stay eligible for lazy merging.
     // Drawn rows need them to keep their places until the next sync.
-    if (!oversized.has(g) && (shown.has(g) ? !keepsWhole(g) : merge === "lazy"))
-      splitRows(g, 0, -1, [])
+    if (shown.has(g) ? keepsWhole(g) : merge !== "lazy") return
+    if (!oversized.has(g)) splitRows(g, 0, -1, [])
   }
 
   function remove(index: number, n = 1) {
@@ -1613,7 +1613,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   function afterResize(from: number) {
     staleFrom = Math.min(staleFrom, from)
     if (inFlow) placeFrom(from)
-    for (const g of shown) measureGroup(g)
+    for (const g of shown) if (groups.indexOf(g) >= from) measureGroup(g)
     layer.style.height = totalSize() + "px"
     if (isBatching) return
     isBatching = true
