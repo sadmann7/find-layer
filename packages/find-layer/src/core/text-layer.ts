@@ -186,7 +186,8 @@ const RTL_TEXT =
 const STYLE_ID = "find-layer-styles"
 const STEP_SETTLE_MS = 1000
 const ROWS_PER_PARENT = 100
-const WEBKIT_BULK_REMOVAL = 1000
+const GROUPS_PER_BREAK = 100
+const BREAK = "flbreak"
 
 // The layer sits above the rows so their backgrounds never cover the text.
 // Groups skip style containment: with it, Firefox 162 doesn't lay out a group's
@@ -204,6 +205,7 @@ export const textLayerCss = `
 .fl-st{display:inline-block;width:0;vertical-align:middle}
 .fl-ruler{display:grid!important;visibility:hidden;height:0;top:0;left:0;right:0}
 flfont{position:absolute!important}flfont::before{content:"Aimw 01"}
+flbreak{display:block}
 .fl-group:focus{outline:none}
 `
 
@@ -329,6 +331,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   let textStyle = ""
   let rtlEdits = 0
   let destroyed = false
+  let madeGroups = 0
 
   if (options.injectStyles !== false)
     injectStyles(container, STYLE_ID, textLayerCss)
@@ -373,7 +376,13 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   }
 
   function appendGroup(fragment: DocumentFragment, g: Group, offset: number) {
-    if (!nestGroups) return fragment.append(g.el)
+    if (!nestGroups) {
+      // Detaching an absolutely positioned element in WebKit walks its siblings
+      // up to one in normal flow, so a long list needs a few of those.
+      if (isWebKit && ++madeGroups % GROUPS_PER_BREAK === 0)
+        fragment.append(doc.createElement(BREAK))
+      return fragment.append(g.el)
+    }
     if (offset % ROWS_PER_PARENT === 0) {
       const parent = doc.createElement("div")
       parent.setAttribute("hidden", "until-found")
@@ -457,23 +466,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     return g
   }
 
-  function prepareRemoval(first = 0, end = groups.length) {
-    if (
-      !isWebKit ||
-      inFlow ||
-      nestGroups ||
-      end - first < WEBKIT_BULK_REMOVAL ||
-      !layer.isConnected
-    )
-      return
-    // WebKit takes quadratic time to detach absolutely positioned siblings.
-    // Flush the style change before removal so it applies to the render tree.
-    for (let k = first; k < end; k++) groups[k].el.style.position = "static"
-    void win.getComputedStyle(groups[first].el).position
-  }
-
   function build() {
-    prepareRemoval()
     while (ruler.nextSibling) ruler.nextSibling.remove()
     groups = []
     shown.clear()
@@ -1539,11 +1532,6 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     const first = groupIndexOfRow(index)
     let k = first
     let a = index - groups[k].first
-    if (isWebKit && n >= WEBKIT_BULK_REMOVAL) {
-      const end =
-        index + n === count ? groups.length : groupIndexOfRow(index + n)
-      prepareRemoval(a === 0 ? first : first + 1, end)
-    }
     while (left > 0 && k < groups.length) {
       const g = groups[k]
       const b = Math.min(g.count, a + left)
@@ -1551,6 +1539,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       splitTotal -= g.splitRows
       if (a === 0 && b === g.count) {
         const parent = g.el.parentElement!
+        const before = g.el.previousElementSibling
+        if (before?.localName === BREAK) before.remove()
         g.el.remove()
         if (nestGroups) hideParent(parent)
         shown.delete(g)
@@ -1809,7 +1799,6 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       doc.removeEventListener("selectionchange", onSelectionChange)
       resizeObserver?.disconnect()
       doc.fonts?.removeEventListener?.("loadingdone", onFonts)
-      prepareRemoval()
       layer.remove()
     },
   }
