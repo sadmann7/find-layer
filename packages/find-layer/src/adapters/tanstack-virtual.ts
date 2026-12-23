@@ -67,6 +67,13 @@ export function createTanstackTextLayer(
     isStale = false
     return virtualizer.measurementsCache
   }
+  function rowStart(index: number) {
+    const rows = items()
+    const item = rows[index]
+    if (item) return item.start - margin()
+    const last = rows[rows.length - 1]
+    return last ? last.start + last.size - margin() : 0
+  }
   const fixed = options.rowHeight !== undefined
   // Before 3.7, resizeItem() took the item instead of its index.
   const takesIndex =
@@ -84,7 +91,7 @@ export function createTanstackTextLayer(
       (options.wrap ? virtualizer.options.overscan : undefined),
     scrollElement,
     count: virtualizer.options.count,
-    getRowStart: fixed ? undefined : (i) => (items()[i]?.start ?? 0) - margin(),
+    getRowStart: fixed ? undefined : rowStart,
     getRowSize: fixed ? undefined : (i) => items()[i]?.size ?? 0,
     setRowSize: fixed
       ? undefined
@@ -95,13 +102,26 @@ export function createTanstackTextLayer(
   })
 
   let size = -1
+  let frame = 0
+  const { measure } = layer
+  layer.measure = () => {
+    size = virtualizer.getTotalSize()
+    measure()
+    if (fixed) return
+    // A row drawn later in the frame can bring back the container's last
+    // height, which a ResizeObserver doesn't report.
+    cancelAnimationFrame(frame)
+    frame = requestAnimationFrame(() => {
+      if (layer.count === virtualizer.options.count) refresh()
+    })
+  }
+
   function refresh() {
     const total = virtualizer.getTotalSize()
     const count = virtualizer.options.count
     const countChanged = count !== layer.count
     if (countChanged) layer.setCount(count)
     if (!fixed && (countChanged || total !== size)) layer.measure()
-    size = total
   }
 
   const observer =
@@ -115,6 +135,7 @@ export function createTanstackTextLayer(
     layer,
     refresh,
     destroy() {
+      cancelAnimationFrame(frame)
       observer?.disconnect()
       layer.destroy()
     },
