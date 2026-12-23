@@ -1,0 +1,279 @@
+// Ctrl/Cmd+A and copy on a page with a list, against the same page with every
+// row drawn.
+import { test, before, after } from "node:test"
+import assert from "node:assert/strict"
+import path from "node:path"
+import type { Page } from "playwright"
+import { engines } from "./engines.ts"
+import { serve } from "../../bench/lib.ts"
+import type { TextLayer } from "../../src/core/text-layer.ts"
+
+declare global {
+  interface Window {
+    layers: TextLayer[]
+    isWaiting?: boolean
+  }
+}
+
+interface Setup {
+  kind: "one" | "cells" | "varying" | "single"
+  isDrawn?: boolean
+  hasText?: boolean
+  lists?: number
+  scroll?: number
+  isShadow?: boolean
+}
+
+const COUNT = 2000
+const root = path.resolve(import.meta.dirname, "../..")
+let server: import("node:http").Server, base: string
+before(async () => ({ server, base } = await serve(root)))
+after(() => server.close())
+
+async function open(page: Page, setup: Setup) {
+  await page.goto(`${base}test/unit/fixture.html`)
+  await page.waitForFunction(() => window.ready)
+  await page.evaluate(
+    ({ setup, count }) => {
+      const { kind, isDrawn, hasText, lists = 1, scroll = 0, isShadow } = setup
+      const first = document.getElementById("scroller")!
+      const layers: TextLayer[] = []
+      for (let n = 0; n < lists; n++) {
+        const scroller = n ? (first.cloneNode(true) as HTMLElement) : first
+        if (n) document.body.append(scroller)
+        let track = scroller.firstElementChild as HTMLElement
+        if (n) track.replaceChildren()
+        const textOf = (i: number) =>
+          kind === "cells"
+            ? [`ID-${n}-${i}`, `Acme ${i}`, "note"]
+            : `Row ${n}-${i}`
+        if (isShadow) {
+          const host = track
+          host.style.height = `${count * 20}px`
+          track = document.createElement("div")
+          track.style.cssText = "position:relative;height:100%"
+          host.attachShadow({ mode: "open" }).append(track)
+        }
+        if (isDrawn) {
+          track.style.whiteSpace = "pre"
+          for (let i = 0; i < count; i++) {
+            const row = document.createElement("div")
+            row.append([textOf(i)].flat().join("\t"))
+            track.append(row)
+          }
+          continue
+        }
+        if (!isShadow) track.style.height = `${count * 20}px`
+        const isVarying = kind === "varying" || kind === "single"
+        layers.push(
+          window.lib.createTextLayer({
+            container: track,
+            scrollElement: scroller,
+            count,
+            getText: textOf,
+            columns: kind === "cells" ? [0, 120, 240] : undefined,
+            ...(isVarying
+              ? { getRowStart: (i) => i * 20, getRowSize: () => 20 }
+              : { rowHeight: 20 }),
+            groupSize: kind === "single" ? 1 : undefined,
+            selectable: window.mouseSelection,
+          }),
+        )
+        scroller.scrollTop = scroll * count * 20
+      }
+      if (hasText) {
+        first.insertAdjacentHTML(
+          "beforebegin",
+          "<h1>Head <i>x</i></h1><p>a</p>",
+        )
+        document.body.insertAdjacentHTML("beforeend", "<p>foot</p>")
+      }
+      window.layers = layers
+    },
+    { setup, count: COUNT },
+  )
+  await page.waitForTimeout(100)
+}
+
+async function copy(page: Page) {
+  await page.keyboard.press("ControlOrMeta+C")
+  const data = page.evaluate(
+    () =>
+      new Promise<{ text: string; html: string }>((resolve) => {
+        const field = document.createElement("textarea")
+        field.style.cssText = "position:fixed;top:0"
+        document.body.append(field)
+        field.focus({ preventScroll: true })
+        field.addEventListener("paste", (event) => {
+          resolve({
+            text: event.clipboardData!.getData("text/plain"),
+            html: event.clipboardData!.getData("text/html"),
+          })
+          field.remove()
+          delete window.isWaiting
+        })
+        window.isWaiting = true
+      }),
+  )
+  await page.waitForFunction(() => window.isWaiting)
+  await page.keyboard.press("ControlOrMeta+V")
+  return data
+}
+
+async function copyAll(page: Page, setup: Setup) {
+  await open(page, setup)
+  await page.keyboard.press("ControlOrMeta+A")
+  return copy(page)
+}
+
+// A long diff of two copies takes minutes to print.
+function assertSame(actual: string, expected: string, message: string) {
+  if (actual === expected) return
+  const a = actual.split("\n")
+  const b = expected.split("\n")
+  const at = b.findIndex((line, i) => line !== a[i])
+  assert.fail(
+    `${message}: ${a.length} lines, not ${b.length}; line ${at} is ${JSON.stringify(a[at])}, not ${JSON.stringify(b[at])}`,
+  )
+}
+
+test("select all and copy", { concurrency: false }, async (context) => {
+  for (const [name, engine] of engines) {
+    const browser = await engine.launch()
+    const page = await browser.newPage()
+    for (const kind of ["one", "cells", "varying", "single"] as const)
+      for (const hasText of [true, false])
+        await context.test(
+          `${name}: ${kind}${hasText ? " with text around" : ""}`,
+          async () => {
+            const setup = { kind, hasText }
+            const all = await copyAll(page, { ...setup, isDrawn: true })
+            assert.ok(all.text.split("\n").length >= COUNT)
+            for (const scroll of [0, 0.5, 1]) {
+              const { text } = await copyAll(page, { ...setup, scroll })
+              assertSame(text, all.text, `scrolled ${scroll}`)
+            }
+          },
+        )
+    await context.test(`${name}: several lists`, async () => {
+      for (const hasText of [true, false]) {
+        const setup = { kind: "one", lists: 2, hasText } as const
+        const all = await copyAll(page, { ...setup, isDrawn: true })
+        const { text } = await copyAll(page, { ...setup, scroll: 0.5 })
+        assertSame(text, all.text, hasText ? "text around" : "only lists")
+      }
+    })
+    for (const hasText of [true, false])
+      await context.test(
+        `${name}: a shadow root${hasText ? " with text around" : ""}`,
+        async () => {
+          const setup = { kind: "one", isShadow: true, hasText } as const
+          const all = await copyAll(page, { ...setup, isDrawn: true })
+          const { text } = await copyAll(page, { ...setup, scroll: 0.5 })
+          assertSame(text, all.text, "shadow")
+        },
+      )
+    await context.test(`${name}: the page keeps its format`, async () => {
+      const { html } = await copyAll(page, { kind: "one", hasText: true })
+      assert.match(html, /<i[^>]*>x<\/i>/)
+      assert.match(html, /Row 0-1000/)
+    })
+    await context.test(`${name}: one end in the list`, async () => {
+      const select = (isDrawn: boolean, edge: "h1" | "p:last-of-type") =>
+        page.evaluate(
+          ({ isDrawn, edge }) => {
+            const outside = document.querySelector(edge)!.firstChild!
+            const row = isDrawn
+              ? document.querySelectorAll("#track > div")[700].firstChild!
+              : (window.layers[0].select(700, 0, 0, 3),
+                getSelection()!.anchorNode!)
+            const at = isDrawn ? 4 : getSelection()!.anchorOffset + 4
+            getSelection()!.setBaseAndExtent(row, at, outside, 2)
+          },
+          { isDrawn, edge },
+        )
+      for (const edge of ["h1", "p:last-of-type"] as const) {
+        const texts = []
+        for (const isDrawn of [true, false]) {
+          await open(page, { kind: "one", hasText: true, isDrawn })
+          await select(isDrawn, edge)
+          texts.push((await copy(page)).text)
+        }
+        assertSame(texts[1], texts[0], edge)
+      }
+    })
+    await context.test(`${name}: after edits and scrolling`, async () => {
+      const setup = { kind: "one", hasText: true } as const
+      const all = await copyAll(page, { ...setup, isDrawn: true })
+      await open(page, setup)
+      await page.evaluate(async () => {
+        const [layer] = window.layers
+        const scroller = document.getElementById("scroller")!
+        scroller.scrollTop = 9000
+        await new Promise((resolve) => setTimeout(resolve, 100))
+        layer.remove(440, 150)
+        layer.insert(440, 150)
+        layer.update(445)
+        layer.select(1500, 0, 0, 3)
+        scroller.scrollTop = 0
+        await new Promise((resolve) => setTimeout(resolve, 100))
+      })
+      await page.keyboard.press("ControlOrMeta+A")
+      assertSame((await copy(page)).text, all.text, "edited")
+    })
+    await context.test(
+      `${name}: a copy leaves the list as it was`,
+      async () => {
+        await open(page, { kind: "cells", hasText: true, scroll: 0.5 })
+        const state = () =>
+          page.evaluate(async () => {
+            await new Promise((resolve) =>
+              requestAnimationFrame(() => setTimeout(resolve)),
+            )
+            const { element } = window.layers[0]
+            return [
+              document.getElementById("scroller")!.scrollTop,
+              element.outerHTML,
+            ]
+          })
+        await page.waitForTimeout(500)
+        await page.keyboard.press("ControlOrMeta+A")
+        const before = await state()
+        await page.evaluate(() => {
+          const texts = document.createTreeWalker(
+            window.layers[0].element,
+            NodeFilter.SHOW_TEXT,
+          )
+          const nodes: Node[] = []
+          while (texts.nextNode()) nodes.push(texts.currentNode)
+          Object.assign(window, { nodes })
+        })
+        await page.keyboard.press("ControlOrMeta+C")
+        assert.deepEqual(await state(), before)
+        assert.ok(
+          await page.evaluate(() =>
+            (window as unknown as { nodes: Node[] }).nodes.every(
+              (node) => node.isConnected,
+            ),
+          ),
+        )
+      },
+    )
+    await context.test(`${name}: the app's copy handler wins`, async () => {
+      for (const target of ["body", "window"]) {
+        await open(page, { kind: "one", hasText: true })
+        await page.evaluate((target) => {
+          const at = target === "body" ? document.body : window
+          at.addEventListener("copy", (event) => {
+            const { clipboardData } = event as ClipboardEvent
+            clipboardData!.setData("text/plain", "from the app")
+            event.preventDefault()
+          })
+        }, target)
+        await page.keyboard.press("ControlOrMeta+A")
+        assert.equal((await copy(page)).text, "from the app")
+      }
+    })
+    await browser.close()
+  }
+})

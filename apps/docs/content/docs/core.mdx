@@ -187,6 +187,13 @@ const layer = createTextLayer({
 })
 ```
 
+Pressing Ctrl+A or Cmd+A and copying then gives every row, along with the page’s
+text around the list. Without `mouseSelection`, that copy only has the rows near
+the view, and nothing tells people the rest is missing.
+
+Your own `copy` handler still wins if it sets the clipboard and calls
+`preventDefault()`.
+
 Clicks, links and buttons in your rows keep working. Rows that people drag to
 reorder should call `preventDefault()` on `mousedown`. Touch selection isn't
 supported, and neither is a list in a shadow root in Safari.
