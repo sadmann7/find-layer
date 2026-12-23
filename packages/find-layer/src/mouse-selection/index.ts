@@ -197,6 +197,7 @@ export function mouseSelection(host: SelectionHost): () => void {
   // Drawing every group is slow in long lists, so plain blocks hold the text of
   // the hidden ones for a frame.
   function standIn(groups: HTMLElement[]) {
+    drawFrame ||= win.requestAnimationFrame(restore)
     let box: HTMLElement | undefined
     let lines: string[] = []
     let size = 0
