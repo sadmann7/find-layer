@@ -191,7 +191,7 @@
             ? (i) => {
                 const text = document.createElement("div")
                 text.className = "fl-layer"
-                text.style.cssText = "position:static;height:auto"
+                text.style.cssText = "position:static;contain:none"
                 text.textContent = textOf(i)
                 return text
               }
