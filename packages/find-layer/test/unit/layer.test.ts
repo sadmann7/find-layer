@@ -1796,6 +1796,35 @@ for (const [name, type] of engines) {
     )
 
     await context.test(
+      "WebKit path keeps cells split when a block is rebuilt just under the limit",
+      async () => {
+        await open(page, "?apple")
+        const whole = await page.evaluate(async () => {
+          t.layer.destroy()
+          const layer = window.lib.createTextLayer({
+            ...t.options,
+            count: 33_000,
+            columns: undefined,
+            groupSize: 100,
+            getText: () => ["a", "b", "c"],
+          })
+          for (let i = 0; i < 3; i++) layer.insert(5000 + i * 50, 60)
+          layer.measure()
+          await t.frame()
+          const blocks = layer.element.querySelectorAll(
+            ".fl-group:not(.fl-ruler)",
+          )
+          const whole = Array.from(blocks).filter(
+            (block) => block.childNodes.length === 1,
+          ).length
+          layer.destroy()
+          return whole
+        })
+        assert.equal(whole, 0)
+      },
+    )
+
+    await context.test(
       "WebKit path adds no spacers to hidden rows appended with eager merging",
       async () => {
         await open(page, "?apple")

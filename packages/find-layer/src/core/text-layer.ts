@@ -1421,7 +1421,12 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     else g.measured = false
   }
 
-  function addGroups(first: number, lines: string[], at: number) {
+  function addGroups(
+    first: number,
+    lines: string[],
+    at: number,
+    total: number,
+  ) {
     let next: HTMLElement | undefined = groups[at]?.el
     let inside: HTMLElement | undefined
     if (nestGroups) {
@@ -1445,11 +1450,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     const fragment = doc.createDocumentFragment()
     const added: Group[] = []
     for (let off = 0; off < lines.length; off += groupSize) {
-      const g = makeGroup(
-        first + off,
-        lines.slice(off, off + groupSize),
-        count + lines.length,
-      )
+      const g = makeGroup(first + off, lines.slice(off, off + groupSize), total)
       added.push(g)
       if (inside) fragment.append(g.el)
       else appendGroup(fragment, g, off)
@@ -1486,7 +1487,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     const lines = new Array<string>(g.count)
     for (let j = 0; j < g.count; j++) lines[j] = lineOf(textOf(g.first + j))
     groups.splice(k, 1)
-    addGroups(g.first, lines, k)
+    addGroups(g.first, lines, k, count)
     g.el.remove()
     splitTotal -= g.splitRows
     incomplete.delete(g)
@@ -1518,9 +1519,10 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     if (index === count) {
       grown = Math.min(n, Math.max(0, groupSize - g.count))
       if (grown) appendRows(g, lines.slice(0, grown))
-      if (grown < n) addGroups(index + grown, lines.slice(grown), k + 1)
+      if (grown < n)
+        addGroups(index + grown, lines.slice(grown), k + 1, count + n)
     } else if (j === 0 && (nestGroups || g.count + n > groupSize * 2)) {
-      addGroups(index, lines, k)
+      addGroups(index, lines, k, count + n)
       shiftGroups(k + Math.ceil(n / groupSize), n)
     } else {
       grown = n
