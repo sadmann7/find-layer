@@ -3449,19 +3449,34 @@ for (const [name, type] of engines) {
           await open(page, "", { variable })
           const cells = await page.evaluate(async () => {
             const { layer, rows, scroller, frame } = t
+            // Reading it after an edit would lay out the edit.
+            const el = layer.element
             scroller.scrollTop = 1e9
             await frame()
             await frame()
-            rows.push(["tail", "name", "note"])
-            layer.setCount(rows.length)
-            const last = Array.from(
-              layer.element.querySelectorAll(".fl-group:not(.fl-ruler)"),
-            ).at(-1)!
-            return Array.from(last.childNodes, (n) => n.textContent)
-              .filter(Boolean)
-              .slice(-3)
+            const added: string[][] = []
+            // The first row starts a block, and the second joins it.
+            for (const id of ["one", "two"]) {
+              rows.push([id, "name", "note"])
+              layer.setCount(rows.length)
+              const last = Array.from(
+                el.querySelectorAll(".fl-group:not(.fl-ruler)"),
+              ).at(-1)!
+              added.push([
+                last.textContent,
+                ...Array.from(last.childNodes, (n) => n.textContent)
+                  .filter(Boolean)
+                  .slice(-2),
+              ])
+              await frame()
+            }
+            return added
           })
-          assert.deepEqual(cells, ["\ntail", "\tname", "\tnote"])
+          const one = "one\tname\tnote"
+          assert.deepEqual(cells, [
+            [one, "\tname", "\tnote"],
+            [`${one}\ntwo\tname\tnote`, "\tname", "\tnote"],
+          ])
         },
       )
 
