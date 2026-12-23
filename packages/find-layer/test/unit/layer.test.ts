@@ -3468,8 +3468,8 @@ for (const [name, type] of engines) {
                 el.querySelectorAll(".fl-group:not(.fl-ruler)"),
               ).at(-1)!
               added.push([
-                last.textContent,
-                ...Array.from(last.childNodes, (n) => n.textContent)
+                last.textContent ?? "",
+                ...Array.from(last.childNodes, (n) => n.textContent ?? "")
                   .filter(Boolean)
                   .slice(-2),
               ])
