@@ -2724,6 +2724,27 @@ for (const [name, type] of engines) {
     )
 
     await context.test(
+      "removing a row with an empty first cell leaves the next row in its column",
+      async () => {
+        await open(page)
+        const [left, nextLeft] = await page.evaluate(async () => {
+          t.rows[0][0] = ""
+          t.layer.reset()
+          await t.frame()
+          t.rows.shift()
+          t.layer.remove(0)
+          await t.frame()
+          const range = t.rangeOn("ID-1")
+          return [
+            range.getBoundingClientRect().left,
+            t.rangeOn("ID-2").getBoundingClientRect().left,
+          ]
+        })
+        assert.equal(left, nextLeft)
+      },
+    )
+
+    await context.test(
       "resizing the tail leaves earlier groups in place",
       async () => {
         await open(page, "", { variable: true })

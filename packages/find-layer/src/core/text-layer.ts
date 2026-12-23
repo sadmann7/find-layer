@@ -450,8 +450,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   const cellTexts = (text: string) =>
     text.split(fixed ? /(?=\t)/ : /(?=[\t\n])/)
 
-  function makeGroup(first: number, lines: string[]): Group {
-    const hasCellNodes = isWebKit && count * cellCount <= WEBKIT_CELL_NODES
+  function makeGroup(first: number, lines: string[], total: number): Group {
+    const hasCellNodes = isWebKit && total * cellCount <= WEBKIT_CELL_NODES
     const el = groupTemplate.cloneNode(false) as HTMLElement
     const text = lines.join("\n")
     if (hasCellNodes) el.append(...cellTexts(text))
@@ -526,7 +526,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       // oxlint-disable-next-line unicorn/no-new-array -- Array.from is slower here.
       const lines = new Array<string>(n)
       for (let j = 0; j < n; j++) lines[j] = lineOf(textOf(first + j))
-      const g = makeGroup(first, lines)
+      const g = makeGroup(first, lines, count)
       groups.push(g)
       appendGroup(fragment, g, first)
     }
@@ -1070,7 +1070,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   }
 
   function sync() {
-    if (destroyed || !count) return
+    if (destroyed || !groups.length) return
     placeFrom(staleFrom)
     staleFrom = Infinity
     const view = viewport()
@@ -1384,7 +1384,12 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     else g.measured = false
   }
 
-  function addGroups(first: number, lines: string[], at: number) {
+  function addGroups(
+    first: number,
+    lines: string[],
+    at: number,
+    total: number,
+  ) {
     let next: HTMLElement | undefined = groups[at]?.el
     let inside: HTMLElement | undefined
     if (nestGroups) {
@@ -1408,7 +1413,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     const fragment = doc.createDocumentFragment()
     const added: Group[] = []
     for (let off = 0; off < lines.length; off += groupSize) {
-      const g = makeGroup(first + off, lines.slice(off, off + groupSize))
+      const g = makeGroup(first + off, lines.slice(off, off + groupSize), total)
       added.push(g)
       if (inside) fragment.append(g.el)
       else appendGroup(fragment, g, off)
@@ -1443,7 +1448,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     const lines = new Array<string>(g.count)
     for (let j = 0; j < g.count; j++) lines[j] = lineOf(textOf(g.first + j))
     groups.splice(k, 1)
-    addGroups(g.first, lines, k)
+    addGroups(g.first, lines, k, count)
     g.el.remove()
     splitTotal -= g.splitRows
     incomplete.delete(g)
@@ -1460,23 +1465,22 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     }
     const lines: string[] = []
     for (let i = 0; i < n; i++) lines.push(lineOf(textOf(index + i)))
-    const isEnd = index === count
-    count += n
     // Blocks stay at groupSize: appended rows fill the last block, then get
     // blocks of their own, and only small inserts go inside a block.
-    const k = isEnd ? groups.length - 1 : groupIndexOfRow(index)
+    const k = index === count ? groups.length - 1 : groupIndexOfRow(index)
     const g = groups[k]
     const j = index - g.first
     let grown = 0
-    if (isEnd) {
+    if (index === count) {
       grown = Math.min(n, Math.max(0, groupSize - g.count))
       if (grown)
         textNodes(g.el)
           .at(-1)!
           .appendData("\n" + lines.slice(0, grown).join("\n"))
-      if (grown < n) addGroups(index + grown, lines.slice(grown), k + 1)
+      if (grown < n)
+        addGroups(index + grown, lines.slice(grown), k + 1, count + n)
     } else if (j === 0 && (nestGroups || g.count + n > groupSize * 2)) {
-      addGroups(index, lines, k)
+      addGroups(index, lines, k, count + n)
       shiftGroups(k + Math.ceil(n / groupSize), n)
     } else {
       grown = n
@@ -1502,6 +1506,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       if (cutAll) cutWhole(g)
       else cutTextNodes(g)
     }
+    count += n
     afterResize(k)
     // Later rows added here would grow the block until it's rebuilt.
     for (const g of oversized) if (canRebuild(g)) rebuildGroup(g)
@@ -1551,7 +1556,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
         const range = doc.createRange()
         const { start } = rowSpan(g, a)!
         // Starting inside a fully deleted node leaves an empty cell after the surviving row.
-        if (start.offset === 0) range.setStartBefore(start.node)
+        if (a === 0) range.setStartBefore(g.el.firstChild!)
+        else if (start.offset === 0) range.setStartBefore(start.node)
         else range.setStart(start.node, start.offset)
         const end = rowSpan(g, b)?.start
         if (end) range.setEnd(end.node, end.offset + (a === 0 ? 1 : 0))
