@@ -199,6 +199,31 @@ for (const [name, type] of engines) {
       assert.equal(await copied(page), messages(3, 4).join("\n"))
     })
 
+    await t.test("Shift+click after a double or triple click", async () => {
+      for (const [clickCount, spot, up, down] of [
+        [2, "words", "Message 3 has", "has a few words"],
+        [3, "words", messageOf(3), messageOf(3)],
+        [3, "beside", messageOf(3), messageOf(3)],
+      ] as const)
+        for (const [to, row, expected] of [
+          ["above", 1, [...messages(1, 2), up]],
+          ["below", 5, [down, ...messages(4, 5)]],
+        ] as const) {
+          await open(page, "")
+          await page.mouse.click(...(await pointAt(page, spot, 3)), {
+            clickCount,
+          })
+          await page.keyboard.down("Shift")
+          await page.mouse.click(...(await pointAt(page, to, row)))
+          await page.keyboard.up("Shift")
+          assert.equal(
+            await copied(page),
+            expected.join("\n"),
+            `${clickCount} on ${spot}, ${to}`,
+          )
+        }
+    })
+
     await t.test("Shift+click on a button keeps the selection", async () => {
       await open(page, "")
       await drag(

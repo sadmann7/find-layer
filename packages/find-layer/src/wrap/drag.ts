@@ -241,9 +241,10 @@ export function followDrag(host: DragHost): () => void {
       // WebKit can move the start to the other end of the selection.
       if (!press.isInApp) {
         press.own = undefined
-        press.text = layer.contains(anchorNode)
-          ? rangeAt([anchorNode!, anchorOffset], 1)
-          : undefined
+        if (!layer.contains(anchorNode)) press.text = undefined
+        // A word or message from earlier clicks stays whole.
+        else if (press.text?.comparePoint(anchorNode!, anchorOffset) !== 0)
+          press.text = rangeAt([anchorNode!, anchorOffset], 1)
       }
     } else {
       const isNear = isInApp(target) || target.contains(container)

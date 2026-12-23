@@ -4,7 +4,7 @@ import pkg from "../package.json" with { type: "json" }
 
 const limits: Record<string, number> = {
   ".": 10000,
-  "./wrap": 8380,
+  "./wrap": 8400,
   "./search": 6000,
   "./search/worker": 2000,
   "./mouse-selection": 3000,
