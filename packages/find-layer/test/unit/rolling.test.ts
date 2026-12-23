@@ -107,13 +107,8 @@ async function exercise({ bundle, kind, mode }: Input) {
     }
   }
 
-  async function check(name: string) {
-    // A virtualizer can grow the list as it measures the rows near the end.
-    for (let i = 0; i < 3; i++) {
-      await settle()
-      scroller.scrollTop = scroller.scrollHeight
-    }
-    await settle()
+  function inspect(name: string) {
+    const problems: string[] = []
     const layer = log.layer()!
     if (layer.count !== lines.length)
       problems.push(`${name}: ${layer.count} rows instead of ${lines.length}`)
@@ -142,8 +137,26 @@ async function exercise({ bundle, kind, mode }: Input) {
       problems.push(
         `${name}: ${layer.element.offsetHeight}px tall instead of ${scrollHeight}px`,
       )
-    const last = topOf(layer.element, lines.at(-1)!)
-    if (!last?.height || last.bottom > view.bottom + 1)
+    return problems
+  }
+
+  async function check(name: string) {
+    // A virtualizer can grow the list as it measures the rows near the end.
+    for (let i = 0; i < 3; i++) {
+      await settle()
+      scroller.scrollTop = scroller.scrollHeight
+    }
+    await settle()
+    // WebKit can report a measured row's new height to the layer a frame later.
+    for (let i = 0; i < 20 && inspect(name).length; i++) await frame()
+    problems.push(...inspect(name))
+    scroller.scrollTop = scroller.scrollHeight
+    await settle()
+    const last = topOf(log.layer()!.element, lines.at(-1)!)
+    if (
+      !last?.height ||
+      last.bottom > scroller.getBoundingClientRect().bottom + 1
+    )
       problems.push(`${name}: the newest line isn't in view`)
   }
 
