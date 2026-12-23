@@ -36,7 +36,7 @@ export default defineConfig({
     entryFileNames({ name }) {
       if (name === "binding.d" || name === "edits.d")
         return "adapters/[name].js"
-      if (name === "edit.d") return "wrap/[name].js"
+      if (name === "edit.d" || name === "drag.d") return "wrap/[name].js"
       if (name === "engine.d" || name === "worker-source.d") {
         return "search/[name].js"
       }

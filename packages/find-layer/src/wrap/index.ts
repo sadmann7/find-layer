@@ -2,10 +2,11 @@
 // box with the app's own class, so the browser breaks its lines as it does in
 // the app. Rows sit in hidden blocks, and text nodes are never cut or joined.
 import { clearGhostSelection } from "../core/ghost-selection"
-import { scrollerScale, viewEdgesOf, viewportOf } from "../core/scale"
+import { scaleOf, scrollerScale, viewEdgesOf, viewportOf } from "../core/scale"
 import { injectStyles } from "../core/styles"
 import { isBlinkFind, supportsUntilFound } from "../core/support"
 import type { TextLayer, TextLayerOptions } from "../core/text-layer"
+import { followDrag, selectionIn } from "./drag"
 import { editChildren } from "./edit"
 
 declare const process: { env: { NODE_ENV?: string } }
@@ -673,7 +674,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
   let restoreCopy: (() => void) | undefined
 
   function showForCopy(event: Event) {
-    const selection = doc.getSelection()
+    const selection = selectionIn(layer.getRootNode())
     if (event.defaultPrevented || !selection) return
     // WebKit needs both ends visible when it selects the page.
     const all = event.type === "selectstart"
@@ -692,7 +693,8 @@ export function wrapText(options: TextLayerOptions): TextLayer {
         ? range.intersectsNode(el) || (clipped && range.intersectsNode(layer))
         : el.matches(":first-child,:last-child"),
     )
-    if (!hidden.length) return
+    // Chromium joins the text of positioned rows without a line break.
+    if (!hidden.length && !range?.intersectsNode(layer)) return
     for (const el of hidden) setHidden(el, false)
     layer.classList.add("fl-copy")
     // WebKit caches the visible endpoints even after their rows are revealed.
@@ -1004,6 +1006,17 @@ export function wrapText(options: TextLayerOptions): TextLayer {
 
   build()
   toggleListeners("addEventListener")
+  const stopFollowing = followDrag({
+    container,
+    layer,
+    pane: isWindow ? container : scroller,
+    viewEdges,
+    rowElementOf,
+    rowAtY(y) {
+      const top = (y - layer.getBoundingClientRect().top) / scaleOf(layer)
+      return count ? rowElement(rowAt(top)) : undefined
+    },
+  })
   observer?.observe(layer)
   if (!isWindow) {
     // Virtua can mount the layer while WebKit is delivering this scroller's resize.
@@ -1055,6 +1068,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
       clearTimeout(settleTimer)
       clearTimeout(landTimer)
       toggleListeners("removeEventListener")
+      stopFollowing()
       observer?.disconnect()
       layer.remove()
     },
