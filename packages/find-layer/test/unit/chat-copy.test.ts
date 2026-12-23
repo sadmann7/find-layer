@@ -478,6 +478,11 @@ for (const [name, type] of engines) {
 
     await t.test(
       "a drag between chats when one has a shadow root",
+      {
+        todo:
+          name === "webkit" &&
+          "WebKit's document selection doesn't reach into a shadow root",
+      },
       async () => {
         await page.setViewportSize({ width: 1300, height: 700 })
         await open(page, "long&two&shadow")
