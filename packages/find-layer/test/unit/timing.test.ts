@@ -1,93 +1,127 @@
-import { after, before, test } from "node:test"
-import path from "node:path"
-import { build, type Plugin } from "esbuild"
-import { svelte } from "../../scripts/lists.ts"
-import { serve } from "../../bench/lib.ts"
+import { test } from "node:test"
 import { engines } from "./engines.ts"
-import type { Case } from "../timing/page.tsx"
 
-const root = path.resolve(import.meta.dirname, "../..")
-const VARIANTS = ["main", "fix"] as const
-export const ROUNDS = Number(process.env.ROUNDS || 5)
-const two = [0, 120]
-const cases: Record<string, Case & { dpr?: number }> = {
-  "2 cols varying 10k g1": { count: 10000, varying: true, columns: two, groupSize: 1 },
-  "fixed 10k g1 zoom 1.1": { count: 10000, columns: two, groupSize: 1, zoom: "1.1" },
-  "fixed 10k g1 zoomed back": { count: 10000, columns: two, groupSize: 1, zoom: "1.1", zoomBack: true },
-  "fixed 10k g1 dpr 1.25": { count: 10000, columns: two, groupSize: 1, dpr: 1.25 },
-  "1 col varying 500k": { count: 500000, varying: true },
-  "control fixed 10k g1": { count: 10000, columns: two, groupSize: 1 },
-  "control varying 100k": { count: 100000, varying: true, columns: two },
-  "control 1 col varying 10k g1": { count: 10000, varying: true, groupSize: 1 },
-}
-let server: import("node:http").Server, base: string
-before(async () => {
-  for (const variant of VARIANTS) {
-    const swap: Plugin = {
-      name: "swap",
-      setup(b) {
-        b.onResolve({ filter: /\/text-layer(\.ts)?$/ }, () => ({
-          path: path.join(root, "src/core", variant === "main" ? "text-layer-main.ts" : "text-layer.ts"),
-        }))
-      },
-    }
-    const common = {
-      absWorkingDir: root, bundle: true, format: "esm" as const, target: "es2022", minify: true,
-      outdir: "site/lib/timing-" + variant, jsx: "automatic" as const,
-      define: { "process.env.NODE_ENV": '"production"', ngDevMode: "false" },
-    }
-    await build({ ...common, entryPoints: ["test/timing/page.tsx"], plugins: [swap, svelte] })
-    await build({ ...common, entryPoints: ["test/timing/solid.ts"], plugins: [swap], alias: { "solid-js": "solid-js-1" } })
-  }
-  ;({ server, base } = await serve(root))
-})
-after(() => server?.close())
-const median = (xs: number[]) => xs.toSorted((a, b) => a - b)[xs.length >> 1]
-const show = (xs: number[]) => `${median(xs).toFixed(1)} [${Math.min(...xs).toFixed(1)}-${Math.max(...xs).toFixed(1)}]`
+const css = `
+#s{position:relative;width:600px;height:300px;overflow:auto;font:13px/1 monospace}
+#t{position:relative}
+.l{position:absolute;top:0;left:0;right:0;z-index:1;contain:strict;pointer-events:none}
+.g{position:absolute;left:0;right:0;contain:size layout paint;white-space:pre}
+.g[hidden]{display:block;content-visibility:hidden}
+.x{display:block}
+.rel .g{position:relative}
+.grid{display:grid;grid-template:100%/100%}
+.grid .g{position:relative;grid-area:1/1;align-self:start}
+.w{position:absolute;top:0;left:0;right:0}
+.wh{position:absolute;inset:0}
+.ws{position:static}
+.wr{position:relative;height:0}
+.sticky .g{position:sticky;top:auto}
+`
+const variants = ["absolute", "negative margin", "in flow", "sentinel first", "sentinel last", "sentinel every 100", "text first", "wrap abs 100", "wrap abs fill 100", "wrap static 100", "wrap relative 100", "wrap abs 30", "grid"]
 
 for (const [name, type] of engines)
-  test(name + " timing", async (t) => {
+  test(name + " layouts", async (t) => {
     const browser = await type.launch()
     t.after(() => browser.close())
     console.log("RESULT browser", browser.version())
-    async function run<T>(variant: string, c: Case & { dpr?: number }, fn: (page: import("playwright").Page, url: string) => Promise<T>) {
-      const page = await browser.newPage({ viewport: { width: 800, height: 600 }, deviceScaleFactor: c.dpr })
-      try {
-        page.on("pageerror", (e) => console.log("RESULT pageerror", e.message))
-        await page.goto(base + "test/timing/fixture.html")
-        await page.evaluate((v) => import(`/site/lib/timing-${v}/solid.js`), variant)
-        return await fn(page, `/site/lib/timing-${variant}/page.js`)
-      } finally {
-        await page.close()
-      }
-    }
-    const order = (i: number) => (i % 2 ? VARIANTS : VARIANTS.toReversed())
-    for (const [label, c] of Object.entries(cases)) {
-      if (!/varying 10k g1|varying 100k|500k/.test(label) || label.includes('1 col varying 10k')) continue
-      const got: Record<string, Record<string, number[]>> = { main: {}, fix: {} }
-      for (let i = 0; i < 3; i++)
-        for (const v of order(i)) {
-          const r = await run(v, c, (page, url) => page.evaluate(async ({ url, c }) => (await import(url)).timeOps(c), { url, c }))
-          for (const [k, ms] of Object.entries(r)) { ;(got[v][k] ??= []).push(ms as number) }
-          console.log('RESULT round', label, v, JSON.stringify(r))
+    for (const n of [5000, 10000])
+      for (const variant of variants) {
+        const rounds: Record<string, number>[] = []
+        for (let i = 0; i < 3; i++) {
+          const page = await browser.newPage({ viewport: { width: 800, height: 600 } })
+          await page.setContent(`<style>${css}</style><div id=root></div>`)
+          rounds.push(await page.evaluate(async ({ n, variant }) => {
+            const frame = () => new Promise<void>((r) => requestAnimationFrame(() => setTimeout(r)))
+            const S = document.createElement("div"), T = document.createElement("div"), L = document.createElement("div")
+            S.id = "s"; T.id = "t"; L.className = "l"
+            const H = (k: number) => 20 + ((k * 7) % 13)
+            let y = 0
+            const out: Record<string, number> = {}
+            const now = () => performance.now()
+            let t = now()
+            const group = (k: number, top: number) => {
+              const g = document.createElement("div")
+              g.className = "g"
+              g.setAttribute("hidden", "until-found")
+              g.append("ID-" + k + "\tword" + k)
+              g.style.height = H(k) + "px"
+              if (variant !== "in flow") g.style.top = top + "px"
+              if (variant === "negative margin") g.style.marginBottom = -H(k) + "px"
+              return g
+            }
+            if (variant === "negative margin" || variant === "in flow") L.classList.add("rel")
+            if (variant === "grid") L.classList.add("grid")
+            const sentinel = () => { const x = document.createElement("div"); x.className = "x"; return x }
+            const ruler = L.appendChild(document.createElement("div"))
+            ruler.style.position = "absolute"
+            if (variant === "sentinel first") L.append(sentinel())
+            if (variant === "text first") L.append("x")
+            const m = /^wrap (.*) (\d+)$/.exec(variant)
+            let box: HTMLElement = L
+            const gs: HTMLElement[] = []
+            for (let k = 0; k < n; k++) {
+              if (m && k % +m[2] === 0) {
+                box = L.appendChild(document.createElement("div"))
+                box.className = { abs: "w", "abs fill": "wh", static: "ws", relative: "wr" }[m[1]]!
+              }
+              if (variant === "sentinel every 100" && k % 100 === 0) L.append(sentinel())
+              const g = group(k, y)
+              gs.push(g)
+              box.append(g)
+              y += H(k)
+            }
+            if (variant === "sentinel last") L.append(sentinel())
+            L.style.height = T.style.height = y + "px"
+            T.append(L); S.append(T); document.getElementById("root")!.append(S)
+            const flush = () => { void S.offsetHeight; gs[n - 1].getBoundingClientRect() }
+            flush()
+            out.mount = now() - t
+            await frame(); await frame()
+            const off = gs[n - 1].getBoundingClientRect().bottom - L.getBoundingClientRect().top - y
+            out.off = off
+            t = now()
+            for (let i = 0; i < 10; i++) {
+              S.scrollTop = (y * i) / 11
+              const at = Math.floor((n * i) / 11)
+              for (let j = 0; j < 12; j++) {
+                const g = gs[at + j]
+                g.removeAttribute("hidden")
+                const tail = (g.lastChild as Text).splitText(3)
+                const b = document.createElement("b")
+                b.style.display = "inline-block"
+                g.insertBefore(b, tail)
+              }
+              flush()
+              for (let j = 0; j < 12; j++) (gs[at + j].querySelector("b") as HTMLElement).style.marginInlineStart = "50px"
+              flush()
+              for (let j = 0; j < 12; j++) gs[at + j].setAttribute("hidden", "until-found")
+            }
+            out.scroll10 = now() - t
+            await frame()
+            t = now()
+            for (let i = 0; i < 3; i++) {
+              const g = group(n + i, 100)
+              gs[n >> 1].before(g)
+              for (let k = n >> 1; k < n; k++) if (variant !== "in flow") gs[k].style.top = parseFloat(gs[k].style.top) + 21 + "px"
+              L.style.height = y + 21 * (i + 1) + "px"
+              flush()
+            }
+            out.insert3 = now() - t
+            await frame()
+            t = now()
+            for (let k = 1; k < 200; k++) gs[k].remove()
+            flush()
+            out.remove200 = now() - t
+            await frame(); await frame()
+            t = now()
+            S.remove()
+            void document.body.offsetHeight
+            out.close = now() - t
+            return out
+          }, { n, variant }))
+          await page.close()
         }
-      for (const k in got.main) console.log(`RESULT op | ${label} | ${k} | main ${show(got.main[k])} | fix ${show(got.fix[k])}`)
-    }
-    for (const [label, c] of Object.entries(cases))
-      for (const kind of ["react", "vue", "svelte", "angular", "core-host-first"]) {
-        if (!/2 cols varying 10k|zoom 1.1|dpr|500k/.test(label)) continue
-        if (label.startsWith("control") && kind !== "react" && kind !== "core-host-first") continue
-        const got: Record<string, number[]> = { main: [], fix: [], mainT: [], fixT: [] }
-        const pos: Record<string, string> = {}
-        const rounds = label.startsWith("control") || kind === "core" || kind === "solid" ? 3 : ROUNDS
-        for (let i = 0; i < 3; i++)
-          for (const v of order(i)) {
-            const r = await run(v, c, (page, url) =>
-              page.evaluate(async ({ url, kind, c }) => (await import(url)).timeUnmount(kind, c), { url, kind, c }))
-            got[v].push(r.ms)
-            got[v + "T"].push(r.total)
-            pos[v] = r.position
-          }
-        console.log(`RESULT unmount | ${label} | ${kind} | main ${show(got.main)} ${pos.main} | fix ${show(got.fix)} ${pos.fix} | to next frame ${show(got.mainT)} | ${show(got.fixT)}`)
+        const med = (k: string) => rounds.map((r) => r[k]).toSorted((a, b) => a - b)[1].toFixed(0)
+        console.log(`RESULT ${n} | ${variant} | ` + Object.keys(rounds[0]).map((k) => `${k} ${med(k)}`).join(" | "))
       }
   })
