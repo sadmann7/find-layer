@@ -14,6 +14,7 @@ export interface ListOptions extends Pick<
   rows?: readonly { id: string; customer: string; note: string }[]
   measured?: boolean
   paddingEnd?: (count: number) => number
+  extra?: Partial<TextLayerOptions>
 }
 export interface MountedList {
   scroller: HTMLElement
@@ -63,6 +64,7 @@ export function layerOptions<T>(options: ListOptions, container: T) {
     scrollToRow: options.scrollToRow,
     split: options.split,
     rowHeight: options.measured ? undefined : options.ROW,
+    ...options.extra,
   }
 }
 

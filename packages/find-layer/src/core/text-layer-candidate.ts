@@ -1,0 +1,1797 @@
+import { scaleOf, scrollerScale, viewEdgesOf, viewportOf } from "./scale"
+import { injectStyles } from "./styles"
+import { clearGhostSelection } from "./ghost-selection"
+import { isBlinkFind, supportsUntilFound } from "./support"
+
+export type RowText = string | readonly string[]
+
+export interface TextLayerOptions {
+  /**
+   * The element whose top edge is row 0's top edge, such as a virtualizer's
+   * inner element sized to the whole list. The layer is appended to it.
+   */
+  container: HTMLElement
+  /** The element that scrolls the list, or `window`. */
+  scrollElement: HTMLElement | Window
+  /** How many rows the list has. */
+  count: number
+  /**
+   * The text of a row: one string, or one string per cell. With `wrap`, it can
+   * also be a node with the markup the app draws, which the layer copies.
+   */
+  getText: (index: number) => RowText | Node
+  /**
+   * Pass `wrapText` from `find-layer/wrap` for rows whose text wraps, such as
+   * chat messages. The options for cells and groups don't apply then.
+   */
+  wrap?: (options: TextLayerOptions) => TextLayer
+  /** With `wrap`, derive the class for font, padding and width from the item, independent of its position. */
+  getRowClass?: (index: number) => string
+  /** With `wrap`, return a stable `id` based on the item for the app's `aria-owns` reference. */
+  getRowId?: (index: number) => string
+  /** With `wrap`, tells the list the height of a row it hasn't drawn yet, before Find scrolls there. */
+  setRowSize?: (index: number, size: number) => void
+  /** Every row's height in pixels, when rows share one height. */
+  rowHeight?: number
+  /** Where a row starts, in pixels from the container's top, for rows of different heights. */
+  getRowStart?: (index: number) => number
+  /** A row's height in pixels, for rows of different heights. */
+  getRowSize?: (index: number) => number
+  /** Where cells sit: a CSS `grid-template-columns` value, or each cell's distance in pixels from the list's left side (right side in right-to-left lists). */
+  columns?: string | readonly number[]
+  /** Space between a cell's left edge and its text, in pixels: one number, or one per cell. */
+  cellPadding?: number | readonly number[]
+  /** Rows per hidden group; 100 by default, and fewer when rows have more than 20 cells. */
+  groupSize?: number
+  /**
+   * Which cells go in the layer, by position; all by default. Cells left out
+   * aren't drawn or found by the layer, so the rows draw them, and the layer
+   * gets lighter.
+   */
+  searchable?: readonly boolean[]
+  /** Rows beyond the visible ones to lay out in cells. */
+  overscan?: number
+  /** How many rows may keep column spacers or height struts before idle time merges the oldest back. */
+  maxSplitRows?: number
+  /** When to merge a hidden group's cells back into one text node. */
+  merge?: "lazy" | "eager" | "never"
+  /**
+   * Cut rows as they enter the view (`"view"`) or spend more memory to cut
+   * every row at build time and avoid text changes while scrolling (`"all"`).
+   */
+  split?: "view" | "all"
+  /** Lets people select and copy the layer's text. Pass `mouseSelection` from `find-layer/mouse-selection`. */
+  selectable?: (host: SelectionHost) => () => void
+  /** Scrolls a row into view; defaults to centering it in the scroll element. */
+  scrollToRow?: (index: number) => void
+  /** Find in page or a text fragment revealed a row, or a group when the row isn't known yet. */
+  onReveal?: (detail: RevealDetail) => void
+  /** Adds the layer's base styles to its document or shadow root. */
+  injectStyles?: boolean
+  /**
+   * Hides the layer from screen readers, for lists whose rows and cells carry
+   * the text as `aria-label`s. Find in page still searches it.
+   */
+  ariaHidden?: boolean
+}
+
+export interface RevealDetail {
+  /** The revealed row, when the browser put the selection on the match. */
+  row: number | undefined
+  /** The first row of the revealed group. */
+  groupStart: number
+  /** The number of rows in the revealed group. */
+  groupCount: number
+}
+
+export interface CellSpan {
+  node: Text
+  start: number
+  end: number
+}
+
+/** What a layer hands `mouseSelection`. It's internal and can change in any release. */
+export interface SelectionHost {
+  container: HTMLElement
+  scrollElement: HTMLElement | Window
+  layer: HTMLElement
+  rowAt(y: number): number
+  cellsOf(row: number): CellSpan[] | undefined
+  rowOf(node: Node, offset: number): number | undefined
+  sync(): void
+  onStart(): void
+}
+
+export interface TextLayerStats {
+  groups: number
+  shownGroups: number
+  splitRows: number
+  nodes: number
+}
+
+export interface TextLayer {
+  /** The layer element, for styling. */
+  readonly element: HTMLElement
+  /** Whether find in page can reach rows that aren't drawn in this browser. */
+  readonly reachesHiddenRows: boolean
+  /** The row count the layer holds. */
+  readonly count: number
+  /** Re-reads the scroll position and lays out the rows in view. */
+  sync(): void
+  /** Re-reads row positions and column edges, after a resize or a row height change. */
+  measure(): void
+  /** A row's text changed. Only the changed cells are edited, in place. */
+  update(index: number): void
+  /** `count` rows were inserted before `index`. */
+  insert(index: number, count?: number): void
+  /** `count` rows starting at `index` were removed. */
+  remove(index: number, count?: number): void
+  /** Rows were appended or dropped at the end, as in a growing log. */
+  setCount(count: number): void
+  /** Rebuilds every row, after a sort or filter. Loses the find bar's place, as on any page. */
+  reset(count?: number): void
+  /** The row a node inside the layer belongs to. */
+  rowOf(node: Node, offset?: number): number | undefined
+  /** The row the selection starts in, if it's inside the layer. */
+  rowOfSelection(): number | undefined
+  /** Selects text in a cell, for handing an app search result to the browser's find. */
+  select(
+    index: number,
+    cell: number,
+    start: number,
+    end: number,
+  ): Range | undefined
+  /**
+   * Moves focus to the block holding a row, keeping the selection, so a newly
+   * typed find query starts there. In Safari the selection moves to the
+   * empty tab or line break before it, so the find bar counts from it.
+   */
+  focusRow(index: number): void
+  /** Changes where cells sit. */
+  setColumns(columns: string | readonly number[] | undefined): void
+  stats(): TextLayerStats
+  destroy(): void
+}
+
+interface Group {
+  el: HTMLElement
+  first: number
+  count: number
+  splitFrom: number
+  splitRows: number
+  hasStruts: boolean
+  holdsFind: boolean
+  lastShown: number
+  measured: boolean
+}
+
+interface Spacer extends HTMLElement {
+  _cell: number
+  _width: number
+  _drawsTab: boolean
+}
+
+interface Pos {
+  node: Text
+  offset: number
+}
+
+const TAB = 9
+const NEWLINE = 10
+const SPACER = "fl-sp"
+const STRUT = "fl-st"
+const BIDI = "fl-bidi"
+const RTL_TEXT =
+  /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufeff\ud802\ud803\ud83a\ud83b]/
+const STYLE_ID = "find-layer-styles"
+const STEP_SETTLE_MS = 1000
+const ROWS_PER_PARENT = 100
+
+// The layer sits above the rows so their backgrounds never cover the text.
+// Groups skip style containment: with it, Firefox 162 doesn't lay out a group's
+// text after hidden="until-found" is removed until something inside changes.
+export const textLayerCss = `
+.fl-layer{position:absolute;top:0;left:0;right:0;z-index:1;contain:strict;pointer-events:none}
+.fl-group{position:absolute;left:var(--fl-left,0);right:calc(-1*var(--fl-left,0px));contain:size layout paint;white-space:pre;tab-size:0;-moz-tab-size:0}
+.fl-flow>.fl-group:not(.fl-ruler){position:relative;box-sizing:border-box}
+.fl-flow>.fl-group[hidden]{display:block!important}
+.fl-group[aria-hidden=true]:not(.fl-ruler){color:transparent;content-visibility:auto}
+.fl-layer [hidden]>.fl-group{position:static;text-wrap:nowrap}
+.fl-group[hidden]{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+.fl-sp{display:inline}
+.fl-bidi::before{content:"\\200e"}.fl-rtl>.fl-group>.fl-bidi::before{content:"\\200f"}
+.fl-st{display:inline-block;width:0;vertical-align:middle}
+.fl-ruler{display:grid!important;visibility:hidden;height:0;top:0;left:0;right:0}
+flfont{position:absolute!important}flfont::before{content:"Aimw 01"}
+.fl-group:focus{outline:none}
+`
+
+function cleanCell(text: string): string {
+  if (
+    text.indexOf("\t") < 0 &&
+    text.indexOf("\n") < 0 &&
+    text.indexOf("\r") < 0
+  )
+    return text
+  return text.replace(/[\t\n\r]/g, " ")
+}
+
+function lineOf(text: RowText): string {
+  if (typeof text === "string") return cleanCell(text)
+  let line = ""
+  for (let c = 0; c < text.length; c++)
+    line += (c ? "\t" : "") + cleanCell(text[c])
+  return line
+}
+
+function cellsOf(text: RowText): string[] {
+  return typeof text === "string" ? [cleanCell(text)] : text.map(cleanCell)
+}
+
+const isElement = (node: Node | null, className: string): node is HTMLElement =>
+  !!node &&
+  node.nodeType === 1 &&
+  (node as Element).classList.contains(className)
+
+const now = () => performance.now()
+
+function textNodes(el: HTMLElement): Text[] {
+  const out: Text[] = []
+  for (let n = el.firstChild; n; n = n.nextSibling)
+    if (n.nodeType === 3) out.push(n as Text)
+  return out
+}
+
+function selectBreakBefore(el: HTMLElement, range: Range) {
+  const texts = textNodes(el)
+  let ti = texts.indexOf(range.startContainer as Text)
+  let offset = range.startOffset
+  for (; ti >= 0; ti--, offset = Infinity) {
+    const data = texts[ti].data
+    for (let i = Math.min(offset, data.length) - 1; i >= 0; i--) {
+      const c = data.charCodeAt(i)
+      if (c === TAB || c === NEWLINE) {
+        range.setStart(texts[ti], i)
+        range.setEnd(texts[ti], i + 1)
+        return
+      }
+    }
+  }
+  range.collapse(true)
+}
+
+function commonEnds(a: string, b: string): [number, number] {
+  let p = 0
+  const max = Math.min(a.length, b.length)
+  while (p < max && a.charCodeAt(p) === b.charCodeAt(p)) p++
+  let s = 0
+  while (
+    s < max - p &&
+    a.charCodeAt(a.length - 1 - s) === b.charCodeAt(b.length - 1 - s)
+  )
+    s++
+  return [p, s]
+}
+
+export function createTextLayer(options: TextLayerOptions): TextLayer {
+  if (options.wrap) return options.wrap(options)
+  const {
+    container,
+    scrollElement,
+    overscan = 3,
+    cellPadding = 0,
+    maxSplitRows = 1500,
+    split = "view",
+    onReveal,
+  } = options
+  const getText = options.getText as (index: number) => RowText
+  const cutAll = split === "all"
+  const merge = cutAll ? "never" : (options.merge ?? "lazy")
+  const doc = container.ownerDocument
+  const win = (doc.defaultView ?? window) as Window & typeof globalThis
+  const isWindow =
+    scrollElement === win || scrollElement === doc.scrollingElement
+  const fixed = options.getRowStart === undefined
+  const rowHeight = options.rowHeight ?? 24
+  const reaches = supportsUntilFound()
+  const isApple = win.navigator.vendor === "Apple Computer, Inc."
+  const isWebKit = reaches && isApple
+  // iPadOS reports a Mac user agent, so touch points tell iOS Safari apart.
+  const isIOS = isWebKit && win.navigator.maxTouchPoints > 0
+  let nestGroups = false
+  let count = options.count
+  let columns = options.columns
+  let hiddenAttribute = "hidden"
+  let hiddenValue = reaches ? "until-found" : ""
+  let groupTemplate: HTMLElement
+  let groupSize = 1
+  let cellCount = 1
+  let allCells = 1
+  let kept: number[] | undefined
+  let columnEdges: number[] = []
+  let groups: Group[] = []
+  const shown = new Set<Group>()
+  let splitTotal = 0
+  let pinned: Group | undefined
+  let pendingMatch: Group | undefined
+  let findGroups = new WeakSet<Group>()
+  let lastRevealAt = -Infinity
+  let lastScrollAt = -Infinity
+  let mergeQueued = false
+  let settleQueued = false
+  let completeQueued = false
+  const incomplete = new Set<Group>()
+  const oversized = new Set<Group>()
+  // Only Blink needs idle completion to keep its find highlights.
+  const completeShown = isBlinkFind(win)
+  let isRtl = false
+  let textStyle = ""
+  let rtlEdits = 0
+  let destroyed = false
+
+  if (options.injectStyles !== false)
+    injectStyles(container, STYLE_ID, textLayerCss)
+
+  const layer = doc.createElement("div")
+  layer.className = "fl-layer"
+  // Safari 26.4 shipped grid lanes and started reporting page zoom in devicePixelRatio.
+  let inFlow =
+    fixed &&
+    reaches &&
+    Number.isInteger(rowHeight) &&
+    (!isWebKit || win.CSS.supports("display", "grid-lanes"))
+  // WebKit takes quadratic time to detach absolutely positioned siblings.
+  if (inFlow || isWebKit) layer.classList.add("fl-flow")
+  if (options.ariaHidden) layer.setAttribute("aria-hidden", "true")
+  if (fixed) layer.style.lineHeight = rowHeight + "px"
+  const ruler = doc.createElement("div")
+  ruler.className = "fl-group fl-ruler"
+  ruler.setAttribute("aria-hidden", "true")
+  // Page styles for spans and undefined custom elements miss this tag.
+  const fontSample = doc.createElement("flfont")
+  ruler.append(fontSample)
+  layer.append(ruler)
+  container.append(layer)
+
+  const rowStart = (i: number) =>
+    fixed ? i * rowHeight : options.getRowStart!(i)
+  const rowSize = (i: number) => (fixed ? rowHeight : options.getRowSize!(i))
+  let height = 0
+  let warned = false
+
+  function totalSize() {
+    height = count ? rowStart(count - 1) + rowSize(count - 1) : 0
+    return height
+  }
+
+  function placeGroup(g: Group) {
+    const top = rowStart(g.first)
+    const last = g.first + g.count - 1
+    const size = (g.count ? rowStart(last) + rowSize(last) - top : 0) + "px"
+    g.el.style.height = size
+    if (inFlow) return
+    g.el.style.top = top + "px"
+    // Every group starts at the layer's top, so rounded heights can't add up.
+    if (isWebKit) g.el.style.marginBottom = "-" + size
+  }
+
+  function appendGroup(fragment: DocumentFragment, g: Group, offset: number) {
+    if (!nestGroups) return fragment.append(g.el)
+    if (offset % ROWS_PER_PARENT === 0) {
+      const parent = doc.createElement("div")
+      parent.setAttribute("hidden", "until-found")
+      fragment.append(parent)
+    }
+    fragment.lastElementChild!.append(g.el)
+  }
+
+  function hideParent(parent: HTMLElement) {
+    while (parent !== layer) {
+      const outer = parent.parentElement!
+      if (!parent.firstChild) parent.remove()
+      else if (parent.hidden || parent.querySelector(":scope > :not([hidden])"))
+        return
+      else parent.setAttribute("hidden", "until-found")
+      parent = outer
+    }
+  }
+
+  function hideGroup(g: Group) {
+    g.el.setAttribute(hiddenAttribute, hiddenValue)
+    drawHidden(g, false)
+    if (nestGroups) hideParent(g.el.parentElement!)
+    g.holdsFind = false
+    shown.delete(g)
+    if (pendingMatch === g) pendingMatch = undefined
+  }
+
+  // CSS resets often give every [hidden] element display: none.
+  function drawHidden(g: Group, isDrawn: boolean) {
+    g.el.style.contentVisibility = isDrawn ? "visible" : ""
+    g.el.style.setProperty(
+      "display",
+      isDrawn ? "block" : "",
+      isDrawn ? "important" : "",
+    )
+  }
+
+  // Blink skips beforematch in a block without the attribute, and cutting a
+  // row after find lands in it drops the highlight. A block that still has
+  // uncut rows is drawn with the attribute on, so find reveals it first.
+  function showGroup(g: Group) {
+    if (nestGroups && !shown.has(g)) {
+      measureGroup(g)
+      for (
+        let parent = g.el.parentElement!;
+        parent !== layer;
+        parent = parent.parentElement!
+      )
+        parent.removeAttribute("hidden")
+    }
+    // A nested group is one row and its text is never cut.
+    if (completeShown && !nestGroups && needsSplit(g)) {
+      drawHidden(g, true)
+      if (!g.el.hasAttribute("hidden"))
+        g.el.setAttribute("hidden", "until-found")
+    } else {
+      drawHidden(g, false)
+      if (g.el.hasAttribute(hiddenAttribute))
+        g.el.removeAttribute(hiddenAttribute)
+    }
+    shown.add(g)
+  }
+
+  function makeGroup(first: number, lines: string[]): Group {
+    const el = groupTemplate.cloneNode(false) as HTMLElement
+    el.append(lines.join("\n"))
+    const g: Group = {
+      el,
+      first,
+      count: lines.length,
+      splitFrom: 0,
+      splitRows: 0,
+      hasStruts: false,
+      holdsFind: false,
+      lastShown: 0,
+      measured: true,
+    }
+    if (!nestGroups) placeGroup(g)
+    if (cutAll) cutWhole(g)
+    return g
+  }
+
+  function build() {
+    while (ruler.nextSibling) ruler.nextSibling.remove()
+    groups = []
+    shown.clear()
+    splitTotal = 0
+    pinned = undefined
+    pendingMatch = undefined
+    oversized.clear()
+    incomplete.clear()
+    const sample = count ? getText(0) : ""
+    if (typeof sample === "object" && "nodeType" in sample)
+      throw new Error(
+        "find-layer: getText can only return a node with the wrap option",
+      )
+    allCells = typeof sample === "string" ? 1 : sample.length
+    kept =
+      options.searchable && (allCells > 1 || options.searchable[0] === false)
+        ? Array.from({ length: allCells }, (_, c) => c).filter(
+            (c) => options.searchable![c] !== false,
+          )
+        : undefined
+    cellCount = kept ? kept.length : allCells
+    // Showing a row lays out its whole block, so wide rows go in smaller blocks.
+    groupSize = Math.max(
+      1,
+      Math.floor(
+        options.groupSize ?? Math.max(10, Math.min(100, 2000 / cellCount)),
+      ) || 1,
+    )
+    // Without beforematch, cutting cells after Find scrolls loses its highlight.
+    if (
+      !reaches &&
+      !isApple &&
+      fixed &&
+      win.CSS?.supports?.("content-visibility", "auto")
+    ) {
+      const render = count > 0 && cellCount === 1
+      hiddenAttribute = render ? "aria-hidden" : "hidden"
+      hiddenValue = render ? "true" : ""
+    }
+    // Wrapping rows need separate boxes. A hidden parent lets the browser skip
+    // their layout together.
+    nestGroups =
+      groupSize === 1 && allCells === 1 && !fixed && !cutAll && reaches
+    groupTemplate = doc.createElement("div")
+    groupTemplate.className = "fl-group"
+    groupTemplate.setAttribute(hiddenAttribute, hiddenValue)
+    const fragment = doc.createDocumentFragment()
+    for (let first = 0; first < count; first += groupSize) {
+      const n = Math.min(groupSize, count - first)
+      // oxlint-disable-next-line unicorn/no-new-array -- Array.from is slower here.
+      const lines = new Array<string>(n)
+      for (let j = 0; j < n; j++) lines[j] = lineOf(textOf(first + j))
+      const g = makeGroup(first, lines)
+      groups.push(g)
+      appendGroup(fragment, g, first)
+    }
+    layer.append(fragment)
+    layer.style.height = totalSize() + "px"
+    readColumns()
+  }
+
+  function groupIndexOfRow(i: number): number {
+    let lo = 0
+    let hi = groups.length - 1
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1
+      if (groups[mid].first <= i) lo = mid
+      else hi = mid - 1
+    }
+    return lo
+  }
+
+  function groupOfElement(el: Element | null): Group | undefined {
+    const groupEl = el?.closest(".fl-group")
+    if (!groupEl || !layer.contains(groupEl)) return undefined
+    for (const g of shown) if (g.el === groupEl) return g
+    for (const g of groups) if (g.el === groupEl) return g
+    return undefined
+  }
+
+  function textOf(i: number): RowText {
+    const text = getText(i)
+    if (!kept) return text
+    if (typeof text === "string") return kept[0] === 0 ? text : ""
+    return kept.map((c) => text[c] ?? "")
+  }
+
+  const paddingOf = (c: number) =>
+    typeof cellPadding === "number" ? cellPadding : (cellPadding[c] ?? 0)
+
+  function readColumns() {
+    const { direction, width } = win.getComputedStyle(fontSample)
+    isRtl = direction === "rtl"
+    // The sample's width follows the font, and is "auto" while the list is hidden.
+    if (textStyle !== (textStyle = direction + width))
+      for (const g of groups) g.measured = false
+    layer.classList.toggle("fl-rtl", isRtl)
+    let edges: number[]
+    if (allCells < 2) edges = []
+    else if (columns !== undefined && typeof columns !== "string") {
+      const base = columns[0] ?? 0
+      edges = columns.map((x) => x - base)
+    } else {
+      ruler.style.gridTemplateColumns =
+        columns ?? `repeat(${allCells}, minmax(0, 1fr))`
+      while (ruler.childElementCount <= allCells)
+        ruler.append(doc.createElement("i"))
+      while (ruler.childElementCount > allCells + 1)
+        ruler.lastElementChild!.remove()
+      const kids = Array.from(ruler.children).slice(1) as HTMLElement[]
+      const startOf = (k: HTMLElement) =>
+        isRtl ? -k.offsetLeft - k.offsetWidth : k.offsetLeft
+      const base = startOf(kids[0])
+      edges = kids.map((k) => startOf(k) - base)
+    }
+    // The groups start at the first kept cell's text. The layer and the ruler
+    // keep the list's width, so a resize never resizes them again from here.
+    const cells = kept ?? Array.from({ length: allCells }, (_, c) => c)
+    const starts = cells.map(
+      (c) => (edges[Math.min(c, edges.length - 1)] ?? 0) + paddingOf(c),
+    )
+    const offset = starts[0] ?? 0
+    layer.style.setProperty(
+      "--fl-left",
+      offset ? (isRtl ? -offset : offset) + "px" : "",
+    )
+    columnEdges = cellCount < 2 ? [] : starts.map((x) => x - offset)
+  }
+
+  // The cells of row j, as spans of text nodes, plus where the row starts
+  // (its newline, or the group's start) and ends.
+  function rowSpan(
+    g: Group,
+    j: number,
+  ): { start: Pos; end: Pos; cells: CellSpan[] } | undefined {
+    const texts = textNodes(g.el)
+    if (!texts.length) return undefined
+    let ti = 0
+    let k = 0
+    if (j > 0) {
+      let row = 0
+      let found = false
+      for (; ti < texts.length && !found; ti++) {
+        const data = texts[ti].data
+        for (
+          let nl = data.indexOf("\n");
+          nl >= 0;
+          nl = data.indexOf("\n", nl + 1)
+        ) {
+          if (++row === j) {
+            k = nl
+            found = true
+            break
+          }
+        }
+      }
+      if (!found) return undefined
+      ti--
+    }
+    const start: Pos = { node: texts[ti], offset: k }
+    const cells: CellSpan[] = []
+    let node = texts[ti]
+    let cellStart = j > 0 ? k + 1 : 0
+    for (;;) {
+      const data = node.data
+      let p = cellStart
+      while (
+        p < data.length &&
+        data.charCodeAt(p) !== TAB &&
+        data.charCodeAt(p) !== NEWLINE
+      )
+        p++
+      if (p < data.length) {
+        cells.push({ node, start: cellStart, end: p })
+        if (data.charCodeAt(p) === NEWLINE)
+          return { start, end: { node, offset: p }, cells }
+        cellStart = p + 1
+        continue
+      }
+      const next = texts[++ti]
+      if (!next) {
+        cells.push({ node, start: cellStart, end: p })
+        return { start, end: { node, offset: p }, cells }
+      }
+      const first = next.data.charCodeAt(0)
+      if (cellStart === p && first !== TAB && first !== NEWLINE) {
+        node = next
+        cellStart = 0
+        continue
+      }
+      cells.push({ node, start: cellStart, end: p })
+      if (first === NEWLINE)
+        return { start, end: { node: next, offset: 0 }, cells }
+      node = next
+      cellStart = first === TAB ? 1 : 0
+    }
+  }
+
+  // Uses only splitText() and element inserts, which keep live ranges, so the
+  // find bar's match and the selection survive. Cuts go before each tab: a range
+  // that starts at a cut stays in the earlier node, which Firefox's index misses.
+  function splitRows(g: Group, a: number, b: number, spacers: Spacer[]) {
+    a = Math.max(0, a)
+    b = Math.min(g.count - 1, b)
+    const wantStruts = !fixed && !g.hasStruts
+    if (cellCount < 2 && !wantStruts) return
+    let row = 0
+    let cell = 0
+    const cuts: {
+      node: Text
+      offset: number
+      tab: boolean
+      row: number
+      cell: number
+    }[] = []
+    outer: for (let node = g.el.firstChild; node; node = node.nextSibling) {
+      if (node.nodeType !== 3) continue
+      const text = node as Text
+      const data = text.data
+      for (let k = 0; k < data.length; k++) {
+        const c = data.charCodeAt(k)
+        if (c === NEWLINE) {
+          row++
+          cell = 0
+          if (row > b && !wantStruts) break outer
+          if (wantStruts && (k > 0 || !isElement(text.previousSibling, STRUT)))
+            cuts.push({ node: text, offset: k, tab: false, row, cell })
+        } else if (c === TAB) {
+          cell++
+          if (
+            row >= a &&
+            row <= b &&
+            (k > 0 || !isElement(text.previousSibling, SPACER))
+          )
+            cuts.push({ node: text, offset: k, tab: true, row, cell })
+        }
+      }
+    }
+    const sel = isWebKit && cuts.length ? doc.getSelection() : null
+    const range =
+      sel &&
+      !sel.isCollapsed &&
+      g.el.contains(sel.anchorNode) &&
+      g.el.contains(sel.focusNode)
+        ? sel.getRangeAt(0)
+        : undefined
+    const backwards =
+      range &&
+      sel?.anchorNode === range.endContainer &&
+      sel.anchorOffset === range.endOffset
+    for (let i = cuts.length - 1; i >= 0; i--) {
+      const cut = cuts[i]
+      const tail = cut.offset > 0 ? cut.node.splitText(cut.offset) : cut.node
+      if (cut.tab) {
+        const spacer = doc.createElement("b") as unknown as Spacer
+        spacer.className = SPACER
+        if (isWebKit) spacer.style.display = "inline-block"
+        spacer._cell = cut.cell
+        spacer._width = 0
+        spacer._drawsTab = false
+        g.el.insertBefore(spacer, tail)
+        spacers.push(spacer)
+        if (fixed && cut.cell === 1) {
+          g.splitRows++
+          splitTotal++
+        }
+      } else {
+        g.el.insertBefore(makeStrut(g.first + cut.row - 1), tail)
+      }
+    }
+    if (wantStruts) {
+      if (!isElement(g.el.lastChild, STRUT))
+        g.el.append(makeStrut(g.first + g.count - 1))
+      // Struts cut every row in the group, including rows with column spacers.
+      splitTotal += g.count - g.splitRows
+      g.splitRows = g.count
+      g.hasStruts = true
+    }
+    // WebKit updates the DOM Range on splitText but can leave the visible
+    // selection in the shortened node. Keep the user's selection direction.
+    if (range && sel && !range.collapsed) {
+      const { startContainer, startOffset, endContainer, endOffset } = range
+      const anchor = backwards ? endContainer : startContainer
+      const focus = backwards ? startContainer : endContainer
+      if (sel.anchorNode !== anchor || sel.focusNode !== focus) {
+        if (backwards)
+          sel.setBaseAndExtent(
+            endContainer,
+            endOffset,
+            startContainer,
+            startOffset,
+          )
+        else
+          sel.setBaseAndExtent(
+            startContainer,
+            startOffset,
+            endContainer,
+            endOffset,
+          )
+      }
+    }
+  }
+
+  function makeStrut(i: number): HTMLElement {
+    const strut = doc.createElement("b")
+    strut.className = STRUT
+    strut.style.height = rowSize(i) + "px"
+    return strut
+  }
+
+  // Browsers order right-to-left cells together across a tab, so the spacers
+  // beside them hold a direction mark. WebKit then draws the tab one space
+  // wide, unless left-to-right text follows it.
+  function markDirection(spacer: Spacer) {
+    const before = (spacer.previousSibling as Text | null)?.data ?? ""
+    const after = (spacer.nextSibling as Text | null)?.data ?? ""
+    const next = after.split("\n", 1)[0]
+    const hasMark =
+      isRtl ||
+      RTL_TEXT.test(next) ||
+      RTL_TEXT.test(before.slice(before.lastIndexOf("\n") + 1))
+    spacer._drawsTab = hasMark && (isRtl || RTL_TEXT.test(next.charAt(1)))
+    if (spacer.classList.contains(BIDI) === hasMark) return
+    spacer.classList.toggle(BIDI, hasMark)
+    if (isWebKit) spacer.style.display = hasMark ? "" : "inline-block"
+  }
+
+  // A spacer's margin moves the next cell to its column. All widths are
+  // read first, then all margins written, so layout runs once.
+  function measureSpacers(spacers: Spacer[]) {
+    if (!spacers.length) return
+    const range = doc.createRange()
+    for (const spacer of spacers) markDirection(spacer)
+    const scale = scaleOf(container, "width")
+    let tabWidth = 0
+    // A tab that starts its block measures zero.
+    const drawsTab =
+      isWebKit &&
+      spacers.find((spacer) => spacer._drawsTab && spacer.previousSibling)
+    if (drawsTab) {
+      range.setStart(drawsTab.nextSibling!, 0)
+      range.setEnd(drawsTab.nextSibling!, 1)
+      tabWidth = range.getBoundingClientRect().width / scale
+    }
+    for (const spacer of spacers) {
+      if (isWebKit) {
+        // A range starting after a tab can miss part of WebKit's inline advance.
+        const start = (
+          spacer._cell === 1
+            ? spacer.parentElement!
+            : spacer.previousElementSibling!
+        ) as Spacer
+        const from = start.getBoundingClientRect()
+        const to = spacer.getBoundingClientRect()
+        spacer._width =
+          (isRtl ? from.right - to.right : to.left - from.left) / scale -
+          (parseFloat(spacer.style.marginInlineStart) || 0) +
+          (spacer._drawsTab ? tabWidth : 0) -
+          (start._drawsTab ? tabWidth : 0)
+        continue
+      }
+      const text = spacer.previousSibling as Text | null
+      if (text?.nodeType !== 3) continue
+      const data = text.data
+      const nl = data.lastIndexOf("\n")
+      range.setStart(
+        text,
+        nl >= 0 ? nl + 1 : data.charCodeAt(0) === TAB ? 1 : 0,
+      )
+      range.setEnd(text, data.length)
+      spacer._width = range.getBoundingClientRect().width / scale
+    }
+    if (columnEdges.length) for (const spacer of spacers) placeSpacer(spacer)
+  }
+
+  function placeSpacer(spacer: Spacer) {
+    const c = spacer._cell
+    const left = columnEdges[Math.min(c, columnEdges.length - 1)] ?? 0
+    const prevLeft = columnEdges[Math.min(c - 1, columnEdges.length - 1)] ?? 0
+    spacer.style.marginInlineStart = left - prevLeft - spacer._width + "px"
+  }
+
+  function spacersIn(root: ParentNode): Spacer[] {
+    return Array.from(
+      root.querySelectorAll("." + SPACER),
+    ) as unknown as Spacer[]
+  }
+
+  function mergeGroup(g: Group) {
+    if (!g.splitRows && !g.hasStruts) return
+    if (isWebKit && g.el.matches(":target")) return
+    for (let node = g.el.firstChild; node;) {
+      const next = node.nextSibling
+      if (node.nodeType === 1) node.remove()
+      node = next
+    }
+    // Normalizing and then cutting again drops Blink's current highlight.
+    if (!oversized.has(g) || !findGroups.has(g)) g.el.normalize()
+    splitTotal -= g.splitRows
+    g.splitRows = 0
+    g.splitFrom = 0
+    g.hasStruts = false
+  }
+
+  function needsSplit(g: Group): boolean {
+    return (cellCount > 1 && g.splitFrom < g.count) || (!fixed && !g.hasStruts)
+  }
+
+  // In "all" mode a group is cut while it's detached or before find holds
+  // ranges in it; its spacers are measured when it first shows.
+  function cutWhole(g: Group) {
+    g.splitFrom = 0
+    splitAll(g, [])
+    g.measured = false
+  }
+
+  function ensureMeasured(g: Group, spacers: Spacer[]) {
+    if (g.measured) return
+    g.measured = true
+    for (const spacer of spacersIn(g.el)) spacers.push(spacer)
+  }
+
+  function splitAll(g: Group, spacers: Spacer[]) {
+    if (!needsSplit(g)) return
+    splitRows(g, 0, g.count - 1, spacers)
+    g.splitFrom = g.count
+    incomplete.delete(g)
+  }
+
+  function keepsWhole(g: Group): boolean {
+    return g.holdsFind || g.el.matches(":target")
+  }
+
+  function layoutUncutGroup(g: Group) {
+    if (!g.splitRows && columnEdges.length > 1) {
+      g.el.style.tabSize =
+        columnEdges[columnEdges.length - 1] / (columnEdges.length - 1) + "px"
+    }
+    if (!fixed && !g.hasStruts)
+      g.el.style.lineHeight = parseFloat(g.el.style.height) / g.count + "px"
+  }
+
+  // A find step in iOS Safari scrolls smoothly. Cutting the blocks it passes
+  // makes a later step skip revealing a match found while its row was drawn,
+  // so blocks shown during a step are cut once it settles.
+  function deferCut(g: Group, t: number): boolean {
+    if (!isIOS || t - lastRevealAt >= STEP_SETTLE_MS || !needsSplit(g))
+      return false
+    layoutUncutGroup(g)
+    if (!settleQueued) {
+      settleQueued = true
+      setTimeout(() => {
+        settleQueued = false
+        sync()
+      }, STEP_SETTLE_MS)
+    }
+    return true
+  }
+
+  function layoutRows(g: Group, a: number, b: number, spacers: Spacer[]) {
+    if (!isWebKit) return splitRows(g, a, b, spacers)
+    // WebKit's fragment is a StaticRange, and iOS find marks its match on the
+    // text node it found. Keep both original nodes intact, and finish other
+    // groups before they can become partially cut targets.
+    if (keepsWhole(g)) return layoutUncutGroup(g)
+    if (g.el.style.tabSize) g.el.style.removeProperty("tab-size")
+    if (g.el.style.lineHeight) g.el.style.removeProperty("line-height")
+    splitAll(g, spacers)
+  }
+
+  // Chrome attaches its find highlights to text nodes and drops the ones in
+  // the part splitText() moves to a new node; it re-adds only the current
+  // match's, and only right after beforematch. Cutting shown groups whole in
+  // idle time leaves less to cut when find lands in them.
+  function scheduleComplete() {
+    if (completeQueued || !incomplete.size || destroyed) return
+    completeQueued = true
+    const run = (deadline?: IdleDeadline) => {
+      completeQueued = false
+      if (destroyed) return
+      const spacers: Spacer[] = []
+      for (const g of incomplete) {
+        if (!shown.has(g) || !needsSplit(g)) {
+          incomplete.delete(g)
+          continue
+        }
+        // A few rows per step: with a dense query open each cut walks every
+        // match range, so larger steps overrun the idle deadline.
+        while (g.splitFrom < g.count) {
+          splitRows(g, g.splitFrom, g.splitFrom + 4, spacers)
+          g.splitFrom += 5
+          if (deadline && deadline.timeRemaining() < 3) break
+        }
+        if (g.splitFrom >= g.count) {
+          incomplete.delete(g)
+          showGroup(g)
+        }
+        if (deadline && deadline.timeRemaining() < 3) break
+      }
+      measureSpacers(spacers)
+      scheduleComplete()
+    }
+    if (typeof win.requestIdleCallback === "function")
+      win.requestIdleCallback(run, { timeout: 500 })
+    else setTimeout(run, 50)
+  }
+
+  function selectionGroupEl(): Element | null {
+    const sel = doc.getSelection()
+    if (!sel || !sel.rangeCount || !sel.anchorNode) return null
+    const node = shadowSelection(sel)?.startContainer ?? sel.anchorNode
+    const el = node.nodeType === 1 ? (node as Element) : node.parentElement
+    return el?.closest(".fl-group") ?? null
+  }
+
+  // Timed in the layer: Firefox only visits ranges for nodes in the page.
+  function removalMs(): number {
+    const node = ruler.appendChild(doc.createTextNode(""))
+    const t = now()
+    node.remove()
+    return now() - t
+  }
+
+  function retryMerge(ms: number) {
+    mergeQueued = true
+    setTimeout(() => {
+      mergeQueued = false
+      scheduleMerge()
+    }, ms)
+  }
+
+  function holdsSelection(g: Group): boolean {
+    const sel = doc.getSelection()
+    if (!sel) return false
+    const range = shadowSelection(sel)
+    return (
+      g.el.contains(range ? range.startContainer : sel.anchorNode) ||
+      g.el.contains(range ? range.endContainer : sel.focusNode)
+    )
+  }
+
+  function scheduleMerge() {
+    if (
+      destroyed ||
+      merge !== "lazy" ||
+      mergeQueued ||
+      splitTotal <= maxSplitRows
+    )
+      return
+    mergeQueued = true
+    const run = (deadline?: IdleDeadline) => {
+      mergeQueued = false
+      if (destroyed) return
+      const t = now()
+      // Every merge walks each live range in the document, and the find bar
+      // keeps one per match, so merging waits until find looks idle.
+      if (t - lastRevealAt < 3000 || t - lastScrollAt < 1000) {
+        retryMerge(1000)
+        return
+      }
+      // A merge removes hundreds of nodes, which freezes the page for seconds
+      // while a query with many matches is open.
+      if (removalMs() > 0.5) {
+        retryMerge(5000)
+        return
+      }
+      const candidates = groups
+        .filter(
+          (g) =>
+            !shown.has(g) &&
+            g.splitRows > 0 &&
+            g !== pinned &&
+            !holdsSelection(g),
+        )
+        .sort((x, y) => x.lastShown - y.lastShown)
+      for (const g of candidates) {
+        if (splitTotal <= maxSplitRows * 0.75) break
+        mergeGroup(g)
+        if (deadline && deadline.timeRemaining() < 4) break
+      }
+      if (splitTotal > maxSplitRows) retryMerge(1000)
+    }
+    if (typeof win.requestIdleCallback === "function")
+      win.requestIdleCallback(run, { timeout: 5000 })
+    else setTimeout(run, 300)
+  }
+
+  const viewport = () =>
+    viewportOf(
+      container,
+      layer,
+      isWindow ? undefined : (scrollElement as HTMLElement),
+      win,
+    )
+
+  function rowAt(y: number): number {
+    if (fixed) return Math.min(count - 1, Math.floor(y / rowHeight))
+    let lo = 0
+    let hi = count - 1
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1
+      if (rowStart(mid) <= y) lo = mid
+      else hi = mid - 1
+    }
+    return lo
+  }
+
+  // Blink keeps its match private and skips beforematch for visible text.
+  function onFindKey(e: KeyboardEvent) {
+    if (
+      e.key === "F3" ||
+      ((e.ctrlKey || e.metaKey) && !e.altKey && /^[fg]$/i.test(e.key))
+    ) {
+      for (const g of shown) findGroups.add(g)
+    }
+  }
+
+  function sync() {
+    if (destroyed || !count || !groups.length) return
+    const view = viewport()
+    // Rounding each block at fractional zoom can add up to a whole row.
+    if (
+      inFlow &&
+      ((layer.currentCSSZoom || 1) !== 1 ||
+        !Number.isInteger(win.devicePixelRatio))
+    ) {
+      inFlow = false
+      layer.classList.toggle("fl-flow", isWebKit)
+      for (const g of groups) placeGroup(g)
+    }
+    if (!warned) {
+      // Chromium can't scroll Find past 2 ** 24 device pixels, so zoom and
+      // high-density displays both lower the limit in CSS pixels.
+      const el = scrollElement as HTMLElement
+      const zoom = isWindow ? 1 : el.currentCSSZoom || 1
+      const scroll = isWindow ? win.scrollY : el.scrollTop * zoom
+      const start = scroll - view.top * view.scale * zoom
+      const end = start + height * (layer.currentCSSZoom || 1)
+      if (end * Math.max(1, win.devicePixelRatio) > 2 ** 24) {
+        warned = true
+        console.warn(
+          `find-layer: at ${height}px, native Find may scroll to the wrong row or miss matches. Paginate or reduce row heights.`,
+        )
+      }
+    }
+    const a = Math.max(0, rowAt(Math.max(0, view.top)) - overscan)
+    const b = Math.min(
+      count - 1,
+      rowAt(Math.max(0, view.top + view.height)) + overscan,
+    )
+    const ga = groupIndexOfRow(a)
+    const gb = groupIndexOfRow(b)
+    if (pinned && pinned.first + pinned.count > a && pinned.first <= b)
+      pinned = undefined
+    const t = now()
+    const spacers: Spacer[] = []
+    const inWindow = new Set<Group>()
+    // Setting the attribute on a focused block would blur it.
+    const focused = (layer.getRootNode() as Document | ShadowRoot).activeElement
+    if (completeShown)
+      for (const g of shown) if (g.el === focused) splitAll(g, spacers)
+    for (let k = ga; k <= gb; k++) {
+      const g = groups[k]
+      inWindow.add(g)
+      showGroup(g)
+      g.lastShown = t
+      ensureMeasured(g, spacers)
+      if (!deferCut(g, t)) layoutRows(g, a - g.first, b - g.first, spacers)
+    }
+    const selected = selectionGroupEl()
+    // oxlint-disable-next-line unicorn/no-useless-spread -- hideGroup() removes the group.
+    for (const g of [...shown]) {
+      if (inWindow.has(g) || g === pinned || g.el === selected) continue
+      hideGroup(g)
+      if (merge === "eager" && !holdsSelection(g)) mergeGroup(g)
+    }
+    if (completeShown) {
+      for (const g of shown) {
+        if (needsSplit(g)) incomplete.add(g)
+        showGroup(g)
+      }
+    }
+    measureSpacers(spacers)
+    for (const g of oversized) if (canRebuild(g)) rebuildGroup(g)
+    scheduleComplete()
+    scheduleMerge()
+  }
+
+  function onScroll() {
+    lastScrollAt = now()
+    sync()
+  }
+
+  function rowOf(node: Node, offset = 0): number | undefined {
+    const g = groupOfElement(
+      node.nodeType === 1 ? (node as Element) : node.parentElement,
+    )
+    if (!g) return undefined
+    let row = 0
+    for (let n = g.el.firstChild; n; n = n.nextSibling) {
+      if (n.nodeType !== 3) {
+        if (n === node) break
+        continue
+      }
+      const data = (n as Text).data
+      const upto = n === node ? Math.min(offset, data.length) : data.length
+      for (
+        let k = data.indexOf("\n");
+        k >= 0 && k < upto;
+        k = data.indexOf("\n", k + 1)
+      )
+        row++
+      if (n === node) break
+    }
+    return g.first + Math.min(row, g.count - 1)
+  }
+
+  function webKitShadowRoot() {
+    if (!isWebKit) return
+    const root = layer.getRootNode()
+    return root instanceof win.ShadowRoot ? root : undefined
+  }
+
+  function shadowSelection(sel: Selection) {
+    // WebKit retargets both selection endpoints to the host's parent.
+    const shadow = webKitShadowRoot()
+    return shadow && sel.getComposedRanges({ shadowRoots: [shadow] })[0]
+  }
+
+  function rowOfSelection(): number | undefined {
+    const sel = doc.getSelection()
+    if (!sel || !sel.rangeCount) return undefined
+    const composed = shadowSelection(sel)
+    if (!layer.contains(composed?.startContainer ?? sel.anchorNode))
+      return undefined
+    const range = composed ?? sel.getRangeAt(0)
+    return rowOf(range.startContainer, range.startOffset)
+  }
+
+  function rowInView(i: number): boolean {
+    const view = viewport()
+    const top = rowStart(i)
+    return top >= view.top && top + rowSize(i) <= view.top + view.height
+  }
+
+  function scrollBy(delta: number) {
+    if (isWindow) win.scrollBy(0, delta)
+    else (scrollElement as HTMLElement).scrollTop += delta
+  }
+
+  function scrollToRow(i: number) {
+    if (options.scrollToRow) return options.scrollToRow(i)
+    // The scroller's scale is rounded, so the second pass corrects a long jump.
+    for (let pass = 0; pass < 2; pass++) {
+      const view = viewport()
+      scrollBy(
+        (rowStart(i) - (view.height - rowSize(i)) / 2 - view.top) * view.scale,
+      )
+      if (view.scale === 1) break
+    }
+  }
+
+  // Centering a row taller than the view can push its match out of view.
+  function showMatchInTallRow() {
+    const box = doc.getSelection()!.getRangeAt(0).getBoundingClientRect()
+    const scroller = isWindow ? undefined : (scrollElement as HTMLElement)
+    const [top, bottom] = viewEdgesOf(scroller, win)
+    if (box.top < top || box.bottom > bottom)
+      scrollBy(
+        (box.top + box.bottom - top - bottom) /
+          2 /
+          scrollerScale(layer, scroller),
+      )
+  }
+
+  function selectedMatch(g: Group): number | undefined {
+    const sel = doc.getSelection()
+    if (
+      !sel ||
+      sel.isCollapsed ||
+      !g.el.contains(sel.anchorNode) ||
+      !g.el.contains(sel.focusNode)
+    )
+      return
+    return rowOfSelection()
+  }
+
+  function scrollToMatch(g: Group) {
+    if (destroyed || !layer.contains(g.el)) return
+    if (isWebKit && pendingMatch !== g) return
+    const row = selectedMatch(g)
+    if (row === undefined) return
+    pendingMatch = undefined
+    // WebKit can get here before its rows are cut, so the word's place isn't final.
+    if (!isWebKit && rowSize(row) > viewport().height) showMatchInTallRow()
+    else if (!rowInView(row)) scrollToRow(row)
+  }
+
+  function onSelectionChange() {
+    if (!isWebKit) {
+      if (nestGroups) clearGhostSelection(doc)
+      return
+    }
+    const g = groupOfElement(selectionGroupEl())
+    if (!g || (g !== pendingMatch && shown.has(g))) return
+    const row = selectedMatch(g)
+    if (row === undefined) return
+    if (!shown.has(g)) {
+      showGroup(g)
+      pendingMatch = pinned = g
+      g.lastShown = lastRevealAt = now()
+      onReveal?.({ row, groupStart: g.first, groupCount: g.count })
+    }
+    scrollToMatch(g)
+  }
+
+  function onBeforeMatch(event: Event) {
+    const g = groupOfElement(event.target as Element)
+    if (!g) return
+    if (nestGroups) measureGroup(g)
+    if (completeShown) findGroups = new WeakSet([g])
+    lastRevealAt = now()
+    pinned = g
+    const wasShown = shown.has(g)
+    shown.add(g)
+    g.lastShown = lastRevealAt
+    const row = selectedMatch(g)
+    // WebKit scrolls before revealing (304174). Leave its match intact
+    // through dispatch and measure cells on scroll, once hidden is gone.
+    if (isWebKit) {
+      pendingMatch = g
+      g.holdsFind = isIOS
+      layoutUncutGroup(g)
+      onReveal?.({ row, groupStart: g.first, groupCount: g.count })
+      win.requestAnimationFrame(() => scrollToMatch(g))
+      return
+    }
+    const spacers: Spacer[] = []
+    ensureMeasured(g, spacers)
+    if (row !== undefined) {
+      splitRows(g, row - g.first - overscan, row - g.first + overscan, spacers)
+      if (completeShown && needsSplit(g)) incomplete.add(g)
+      scheduleComplete()
+    } else {
+      // Chrome doesn't say which row matched, and re-adds the match's
+      // highlight right after this event, so the whole group is cut now.
+      splitAll(g, spacers)
+    }
+    measureSpacers(spacers)
+    if (!wasShown) onReveal?.({ row, groupStart: g.first, groupCount: g.count })
+    win.requestAnimationFrame(() => scrollToMatch(g))
+  }
+
+  function shiftGroups(from: number, delta: number) {
+    for (let k = from; k < groups.length; k++) groups[k].first += delta
+  }
+
+  function update(index: number) {
+    if (index < 0 || index >= count) return
+    const g = groups[groupIndexOfRow(index)]
+    const span = rowSpan(g, index - g.first)
+    if (!span) return
+    const next = cellsOf(textOf(index))
+    const remeasure: Spacer[] = []
+    let hasRtl = false
+    for (let c = span.cells.length - 1; c >= 0; c--) {
+      const cell = span.cells[c]
+      if (c > 0 && c >= next.length) {
+        const before = cell.node.previousSibling
+        if (cell.start === 1 && isElement(before, SPACER)) {
+          before.remove()
+          if (!g.hasStruts && c === 1) {
+            g.splitRows--
+            splitTotal--
+          }
+        }
+        cell.node.deleteData(cell.start - 1, cell.end - cell.start + 1)
+        if (!cell.node.length && cell.node !== span.cells[c - 1].node)
+          cell.node.remove()
+        continue
+      }
+      const old = cell.node.data.slice(cell.start, cell.end)
+      const value =
+        c === span.cells.length - 1 ? next.slice(c).join("\t") : (next[c] ?? "")
+      if (old === value) continue
+      // Only the changed middle is replaced, so a match elsewhere in the cell
+      // keeps its range.
+      const [p, s] = commonEnds(old, value)
+      cell.node.replaceData(
+        cell.start + p,
+        old.length - p - s,
+        value.slice(p, value.length - s),
+      )
+      const after = cell.node.nextSibling
+      if (
+        cell.start + value.length === cell.node.data.length &&
+        isElement(after, SPACER)
+      )
+        remeasure.push(after as Spacer)
+      if (RTL_TEXT.test(value)) hasRtl = true
+      else if (!RTL_TEXT.test(old)) continue
+      const before = cell.node.previousSibling
+      if (cell.start === 1 && isElement(before, SPACER))
+        remeasure.push(before as Spacer)
+    }
+    // Firefox draws right-to-left text backwards when it's edited into a line
+    // of a contained block. A style that differs from the last one reorders it.
+    if (hasRtl && !isWebKit) g.el.style.tabSize = `${++rtlEdits * 1e-9}px`
+    if (next.length > span.cells.length) {
+      const row = index - g.first
+      g.splitFrom = Math.min(g.splitFrom, row)
+      if ((cutAll || shown.has(g)) && !deferCut(g, now()))
+        layoutRows(g, row, row, remeasure)
+    }
+    if (!remeasure.length) return
+    if (shown.has(g)) measureSpacers(remeasure)
+    else g.measured = false
+  }
+
+  function addGroups(first: number, lines: string[], at: number) {
+    let next: HTMLElement | undefined = groups[at]?.el
+    let inside: HTMLElement | undefined
+    if (nestGroups) {
+      const prev = groups[at - 1]?.el
+      if (
+        prev &&
+        !prev.nextSibling &&
+        prev.parentElement!.childElementCount + lines.length <= ROWS_PER_PARENT
+      ) {
+        inside = prev.parentElement!
+        next = undefined
+      } else if (next) {
+        const parent = next.parentElement!
+        // Splitting a full parent would move live matches. Only the new
+        // rows get a wrapper, nested for a middle insert.
+        if (parent.childElementCount + lines.length <= ROWS_PER_PARENT)
+          inside = parent
+        else if (!next.previousSibling) next = parent
+      }
+    }
+    const fragment = doc.createDocumentFragment()
+    const added: Group[] = []
+    for (let off = 0; off < lines.length; off += groupSize) {
+      const g = makeGroup(first + off, lines.slice(off, off + groupSize))
+      added.push(g)
+      if (inside) fragment.append(g.el)
+      else appendGroup(fragment, g, off)
+    }
+    if (next) next.before(fragment)
+    else (inside ?? layer).append(fragment)
+    if (added.length === 1) {
+      groups.splice(at, 0, added[0])
+    } else if (at === groups.length) {
+      for (const group of added) groups.push(group)
+    } else {
+      groups = groups.slice(0, at).concat(added, groups.slice(at))
+    }
+  }
+
+  // Rebuilding drops the find bar's ranges in the group, so it waits until
+  // the group is hidden and holds neither the current match nor the selection.
+  function canRebuild(g: Group): boolean {
+    return (
+      !findGroups.has(g) &&
+      !shown.has(g) &&
+      g !== pinned &&
+      g !== pendingMatch &&
+      !holdsSelection(g) &&
+      !(isWebKit && g.el.matches(":target"))
+    )
+  }
+
+  function rebuildGroup(g: Group) {
+    oversized.delete(g)
+    const k = groups.indexOf(g)
+    if (k < 0) return
+    // oxlint-disable-next-line unicorn/no-new-array -- Array.from is slower here.
+    const lines = new Array<string>(g.count)
+    for (let j = 0; j < g.count; j++) lines[j] = lineOf(textOf(g.first + j))
+    groups.splice(k, 1)
+    addGroups(g.first, lines, k)
+    g.el.remove()
+    splitTotal -= g.splitRows
+    incomplete.delete(g)
+  }
+
+  function appendRows(g: Group, lines: string[]) {
+    const texts = textNodes(g.el)
+    const last = texts[texts.length - 1]
+    last.insertData(last.data.length, "\n" + lines.join("\n"))
+  }
+
+  function insert(index: number, n = 1) {
+    if (n <= 0) return
+    index = Math.max(0, Math.min(index, count))
+    if (!groups.length) {
+      count += n
+      build()
+      sync()
+      return
+    }
+    const lines: string[] = []
+    for (let i = 0; i < n; i++) lines.push(lineOf(textOf(index + i)))
+    // Blocks stay at groupSize: appended rows fill the last block, then get
+    // blocks of their own, and only small inserts go inside a block.
+    const k = index === count ? groups.length - 1 : groupIndexOfRow(index)
+    const g = groups[k]
+    const j = index - g.first
+    let grown = 0
+    if (index === count) {
+      grown = Math.min(n, Math.max(0, groupSize - g.count))
+      if (grown) appendRows(g, lines.slice(0, grown))
+      if (grown < n) addGroups(index + grown, lines.slice(grown), k + 1)
+    } else if (j === 0 && (nestGroups || g.count + n > groupSize * 2)) {
+      addGroups(index, lines, k)
+      shiftGroups(k + Math.ceil(n / groupSize), n)
+    } else {
+      grown = n
+      if (j === 0) {
+        // A range that starts at offset 0 would grow over data inserted
+        // there, so rows added at a group's start get their own text node.
+        g.el.insertBefore(
+          doc.createTextNode(lines.join("\n") + "\n"),
+          g.el.firstChild,
+        )
+      } else {
+        const span = rowSpan(g, j)!
+        span.start.node.insertData(span.start.offset, "\n" + lines.join("\n"))
+      }
+      shiftGroups(k + 1, n)
+      if (g.count + n > groupSize * 2 && hiddenAttribute === "hidden")
+        oversized.add(g)
+    }
+    if (grown) {
+      g.count += grown
+      if (g.hasStruts) dropStruts(g)
+      if (cutAll) cutWhole(g)
+      else g.splitFrom = 0
+    }
+    count += n
+    afterResize(k)
+  }
+
+  function dropStruts(g: Group) {
+    splitTotal -= g.splitRows
+    g.splitRows = 0
+    for (const child of Array.from(g.el.children)) {
+      if (child.classList.contains(STRUT)) child.remove()
+      else if ((child as Spacer)._cell === 1) g.splitRows++
+    }
+    splitTotal += g.splitRows
+    g.hasStruts = false
+    // Hidden fragments need struts to stay eligible for lazy merging.
+    if (merge === "lazy" && !shown.has(g) && !oversized.has(g))
+      splitRows(g, 0, -1, [])
+  }
+
+  function remove(index: number, n = 1) {
+    index = Math.max(0, index)
+    n = Math.min(n, count - index)
+    if (n <= 0) return
+    let left = n
+    const first = groupIndexOfRow(index)
+    let k = first
+    let a = index - groups[k].first
+    while (left > 0 && k < groups.length) {
+      const g = groups[k]
+      const b = Math.min(g.count, a + left)
+      const removed = b - a
+      splitTotal -= g.splitRows
+      if (a === 0 && b === g.count) {
+        const parent = g.el.parentElement!
+        g.el.remove()
+        if (nestGroups) hideParent(parent)
+        shown.delete(g)
+        if (pinned === g) pinned = undefined
+        if (pendingMatch === g) pendingMatch = undefined
+        oversized.delete(g)
+        incomplete.delete(g)
+        groups.splice(k, 1)
+      } else {
+        const range = doc.createRange()
+        if (a === 0) {
+          const end = rowSpan(g, b)!.start
+          range.setStartBefore(g.el.firstChild!)
+          range.setEnd(end.node, end.offset + 1)
+        } else {
+          const start = rowSpan(g, a)!.start
+          // Starting inside a fully deleted node leaves an empty cell after the surviving row.
+          if (start.offset === 0) range.setStartBefore(start.node)
+          else range.setStart(start.node, start.offset)
+          if (b === g.count) range.setEndAfter(g.el.lastChild!)
+          else {
+            const end = rowSpan(g, b)!.start
+            range.setEnd(end.node, end.offset)
+          }
+        }
+        range.deleteContents()
+        if (!g.el.firstChild || isElement(g.el.firstChild, STRUT))
+          g.el.prepend("")
+        if (a === 0) g.first = index
+        g.count -= removed
+        if (g.splitFrom > a) g.splitFrom = Math.max(a, g.splitFrom - removed)
+        if (g.hasStruts) {
+          g.splitRows = g.count
+        } else if (g.splitRows) {
+          g.splitRows = 0
+          for (const spacer of spacersIn(g.el))
+            if (spacer._cell === 1) g.splitRows++
+        }
+        splitTotal += g.splitRows
+        k++
+      }
+      left -= removed
+      a = 0
+    }
+    shiftGroups(k, -n)
+    count -= n
+    afterResize(first)
+  }
+
+  function afterResize(from: number) {
+    if (nestGroups) {
+      for (const g of shown) if (g.first >= from) measureGroup(g)
+    } else {
+      // In normal flow only the partial blocks at the two edges can change height.
+      const end = inFlow ? Math.min(groups.length, from + 2) : groups.length
+      for (let k = from; k < end; k++) placeGroup(groups[k])
+    }
+    layer.style.height = totalSize() + "px"
+    sync()
+  }
+
+  function measureGroup(g: Group) {
+    placeGroup(g)
+    if (!g.hasStruts) return
+    let row = 0
+    for (let node = g.el.firstChild; node; node = node.nextSibling) {
+      if (isElement(node, STRUT))
+        node.style.height = rowSize(g.first + row) + "px"
+      else if (node.nodeType === 3) {
+        const data = (node as Text).data
+        for (let k = data.indexOf("\n"); k >= 0; k = data.indexOf("\n", k + 1))
+          row++
+      }
+    }
+  }
+
+  function measure() {
+    const before = columnEdges.join()
+    readColumns()
+    if (columnEdges.join() !== before)
+      for (const spacer of spacersIn(layer)) placeSpacer(spacer)
+    for (const g of nestGroups ? shown : groups) measureGroup(g)
+    layer.style.height = totalSize() + "px"
+    sync()
+  }
+
+  function select(
+    index: number,
+    cell: number,
+    start: number,
+    end: number,
+  ): Range | undefined {
+    if (index < 0 || index >= count) return undefined
+    const g = groups[groupIndexOfRow(index)]
+    showGroup(g)
+    pinned = g
+    pendingMatch = undefined
+    const spacers: Spacer[] = []
+    ensureMeasured(g, spacers)
+    layoutRows(g, index - g.first, index - g.first, spacers)
+    measureSpacers(spacers)
+    const target = rowSpan(g, index - g.first)?.cells[
+      kept ? kept.indexOf(cell) : cell
+    ]
+    if (!target) return undefined
+    const range = doc.createRange()
+    range.setStart(target.node, Math.min(target.end, target.start + start))
+    range.setEnd(target.node, Math.min(target.end, target.start + end))
+    const sel = doc.getSelection()
+    sel?.removeAllRanges()
+    if (webKitShadowRoot())
+      sel?.setBaseAndExtent(
+        target.node,
+        range.startOffset,
+        target.node,
+        range.endOffset,
+      )
+    else sel?.addRange(range)
+    return range
+  }
+
+  // Firefox starts a new query at the focused element, so the row's block gets
+  // focus and the selection is put back. WebKit skips a match equal to the
+  // selection, so there the selection becomes the zero-width tab or line break
+  // before the match, which WebKit counts from.
+  function focusRow(index: number) {
+    if (index < 0 || index >= count) return
+    const g = groups[groupIndexOfRow(index)]
+    const sel = doc.getSelection()
+    const range =
+      sel && sel.rangeCount && g.el.contains(sel.anchorNode)
+        ? sel.getRangeAt(0).cloneRange()
+        : undefined
+    showGroup(g)
+    pinned = g
+    const spacers: Spacer[] = []
+    ensureMeasured(g, spacers)
+    measureSpacers(spacers)
+    // Blink searches from the selection, and ignores aria-hidden around focus.
+    if (completeShown && options.ariaHidden) return
+    if (!g.el.hasAttribute("tabindex")) g.el.tabIndex = -1
+    g.el.focus({ preventScroll: true })
+    if (range) {
+      if (isWebKit) selectBreakBefore(g.el, range)
+      sel!.removeAllRanges()
+      sel!.addRange(range)
+    }
+  }
+
+  function setColumns(next: string | readonly number[] | undefined) {
+    columns = next
+    readColumns()
+    for (const spacer of spacersIn(layer)) placeSpacer(spacer)
+    if (isWebKit) for (const g of shown) if (keepsWhole(g)) layoutUncutGroup(g)
+    sync()
+  }
+
+  function stats(): TextLayerStats {
+    let nodes = nestGroups
+      ? layer.querySelectorAll("div:not(.fl-group)").length
+      : 0
+    for (const g of groups) nodes += 1 + g.el.childNodes.length
+    return {
+      groups: groups.length,
+      shownGroups: shown.size,
+      splitRows: splitTotal,
+      nodes,
+    }
+  }
+
+  const resizeObserver =
+    typeof ResizeObserver === "undefined"
+      ? undefined
+      : new ResizeObserver(() => {
+          const before = columnEdges.join()
+          readColumns()
+          if (columnEdges.join() !== before)
+            for (const spacer of spacersIn(layer)) placeSpacer(spacer)
+          sync()
+        })
+  const onFonts = () => {
+    for (const g of groups) g.measured = false
+    const spacers: Spacer[] = []
+    for (const g of shown) ensureMeasured(g, spacers)
+    measureSpacers(spacers)
+  }
+
+  build()
+  const scrollTarget: EventTarget = isWindow ? win : scrollElement
+  scrollTarget.addEventListener("scroll", onScroll, { passive: true })
+  win.addEventListener("resize", sync)
+  layer.addEventListener("beforematch", onBeforeMatch)
+  if (completeShown) doc.addEventListener("keydown", onFindKey, true)
+  doc.addEventListener("selectionchange", onSelectionChange)
+  resizeObserver?.observe(layer)
+  resizeObserver?.observe(fontSample)
+  if (!isWindow && resizeObserver) {
+    // Virtua can mount the layer while WebKit is delivering this scroller's resize.
+    const observe = () => {
+      if (!destroyed) resizeObserver.observe(scrollElement as HTMLElement)
+    }
+    if (isWebKit) win.requestAnimationFrame(observe)
+    else observe()
+  }
+  doc.fonts?.addEventListener?.("loadingdone", onFonts)
+  const removeSelection = options.selectable?.({
+    container,
+    scrollElement,
+    layer,
+    rowAt: (y) => (count ? rowAt(Math.max(0, y)) : 0),
+    cellsOf(i) {
+      const g = groups[groupIndexOfRow(i)]
+      return g && shown.has(g) ? rowSpan(g, i - g.first)?.cells : undefined
+    },
+    rowOf,
+    sync,
+    onStart: () => (pendingMatch = undefined),
+  })
+  sync()
+
+  return {
+    element: layer,
+    get reachesHiddenRows() {
+      return reaches || hiddenAttribute === "aria-hidden"
+    },
+    get count() {
+      return count
+    },
+    sync,
+    measure,
+    update,
+    insert,
+    remove,
+    setCount(next) {
+      if (next > count) insert(count, next - count)
+      else if (next < count) remove(next, count - next)
+    },
+    reset(next = count) {
+      count = next
+      build()
+      sync()
+    },
+    rowOf,
+    rowOfSelection,
+    select,
+    focusRow,
+    setColumns,
+    stats,
+    destroy() {
+      destroyed = true
+      removeSelection?.()
+      scrollTarget.removeEventListener("scroll", onScroll)
+      win.removeEventListener("resize", sync)
+      layer.removeEventListener("beforematch", onBeforeMatch)
+      if (completeShown) doc.removeEventListener("keydown", onFindKey, true)
+      doc.removeEventListener("selectionchange", onSelectionChange)
+      resizeObserver?.disconnect()
+      doc.fonts?.removeEventListener?.("loadingdone", onFonts)
+      layer.remove()
+    },
+  }
+}
