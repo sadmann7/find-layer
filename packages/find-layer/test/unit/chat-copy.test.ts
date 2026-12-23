@@ -476,6 +476,49 @@ for (const [name, type] of engines) {
       await page.setViewportSize({ width: 800, height: 700 })
     })
 
+    await t.test(
+      "a drag between chats when one has a shadow root",
+      async () => {
+        await page.setViewportSize({ width: 1300, height: 700 })
+        await open(page, "long&two&shadow")
+        const [x, y] = await pointAt(page, "words", 3)
+        for (const [from, to] of [
+          [x, x + 620],
+          [x + 620, x],
+        ]) {
+          await drag(page, [from, y], [to, y - ROW * 2])
+          const text = await copied(page)
+          assert.ok(text.length < 200, `${text.length} characters`)
+        }
+        await page.setViewportSize({ width: 800, height: 700 })
+      },
+    )
+
+    await t.test("messages that hold a layer of their own", async () => {
+      await open(page, "nested")
+      await drag(
+        page,
+        await pointAt(page, "words", 3),
+        await pointAt(page, "beside", 1),
+      )
+      const [first, last, ...rest] = (await copied(page))
+        .split("\n")
+        .filter(Boolean)
+      assert.equal(first, messageOf(2))
+      assert.ok(last && messageOf(3).startsWith(last), last)
+      assert.deepEqual(rest, [])
+    })
+
+    await t.test("a name dragged out of the chat", async () => {
+      await open(page, "long&virtual")
+      await page.evaluate((top) => (scroller.scrollTop = top), ROW * 50)
+      await page.waitForTimeout(100)
+      const [x, y] = await pointAt(page, "name", 53)
+      await drag(page, [x, y], [700, y])
+      const { length } = await selected(page)
+      assert.ok(length < 60, `${length} characters`)
+    })
+
     await t.test("a start the browser moves goes back", async () => {
       await open(page, "")
       await page.mouse.move(...(await pointAt(page, "words", 3)))

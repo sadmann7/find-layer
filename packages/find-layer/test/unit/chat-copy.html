@@ -187,7 +187,15 @@
           scrollElement: scroller,
           count,
           wrap: wrapText,
-          getText: textOf,
+          getText: has("nested")
+            ? (i) => {
+                const text = document.createElement("div")
+                text.className = "fl-layer"
+                text.style.cssText = "position:static;height:auto"
+                text.textContent = textOf(i)
+                return text
+              }
+            : textOf,
           getRowStart: (i) => i * height,
           getRowSize: () => height,
           getRowClass: (i) =>

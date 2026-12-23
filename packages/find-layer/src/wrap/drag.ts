@@ -169,8 +169,9 @@ export function followDrag(host: DragHost): () => void {
     const isInside = container.contains(over)
     const isDrag = !event.shiftKey
     // Another chat on the page holds the start and corrects the end itself.
-    const chat = anchorNode!.parentElement?.closest(".fl-layer")
-    if (isDrag && chat && chat !== layer) return
+    const isOwn = !!text || layer.contains(anchorNode)
+    if (isDrag && !isOwn && anchorNode!.parentElement?.closest(".fl-layer"))
+      return
     // Past the edge of the chat, the browser selects every message on that side.
     const isPast =
       !isInside &&
@@ -202,6 +203,8 @@ export function followDrag(host: DragHost): () => void {
       (!side || target === over) &&
       (hasOwnText(target) || hasOwnText(over)) &&
       own &&
+      // Firefox can end on the container, before every message.
+      focusNode !== container &&
       (isInside || isInApp(focusNode)) &&
       (anchorNode === own[0] || isInApp(focusNode))
     ) {
