@@ -188,8 +188,8 @@ const STEP_SETTLE_MS = 1000
 const ROWS_PER_PARENT = 100
 const GROUPS_PER_BREAK = 100
 const BREAK = "flbreak"
-// A text node per cell takes about 0.4 kB in WebKit.
-const WEBKIT_CELL_NODES = 500_000
+// Safari walks every text node after load, which stalls the page in long lists.
+const WEBKIT_CELL_NODES = 100_000
 
 // The layer sits above the rows so their backgrounds never cover the text.
 // Groups skip style containment: with it, Firefox 162 doesn't lay out a group's

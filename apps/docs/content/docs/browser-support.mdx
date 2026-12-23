@@ -106,10 +106,11 @@ scrolls to each match itself.
 At phone width, Find scrolls a wide list sideways to reach a match at the
 end of a row.
 
-Columns stay in line in lists with up to 500,000 searchable cells. In larger
-lists, a found row can look misaligned when columns have different widths,
-also after a text-fragment link in Safari on Mac. Use `split: "all"` for exact
-spacing if the list fits in memory.
+Columns stay in line in lists with up to 100,000 searchable cells, such as
+33,000 rows with three columns. In larger lists, a found row can look
+misaligned when columns have different widths, also after a text-fragment link
+in Safari on Mac. Use `split: "all"` for exact spacing if the list fits in
+memory.
 
 In a list with 100,000 rows, typing a letter that appears in every row can
 keep Safari busy for minutes.

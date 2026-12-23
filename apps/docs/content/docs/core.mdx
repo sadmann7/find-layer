@@ -26,8 +26,8 @@ The `scrollElement` can be that same element, a parent, or `window`.
 breaks inside a cell become spaces. The layer joins cells with tabs and rows
 with line breaks. Each block of rows starts as a single text node inside
 `hidden="until-found"`. The layer splits that text into cells as rows come into view.
-In Safari, each cell starts as its own text node, at about 0.4 kB each, unless the
-list has more than 500,000 searchable cells.
+In Safari, each cell starts as its own text node in lists with up to 100,000
+searchable cells.
 
 ## Size rows and columns
 
