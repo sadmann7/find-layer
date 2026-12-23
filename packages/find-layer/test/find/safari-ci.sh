@@ -24,6 +24,8 @@ fi
 SECONDS=0
 node test/find/safari.ts "${ROWS:-100000}" "${SCENARIOS:-order,drawn,edges,deep,handoff}"
 status=$?
+# Up to 100,000 cells, found rows also keep uneven columns in line.
+node test/find/safari.ts "${COLUMN_ROWS:-33000}" order,edges,deep || status=1
 # Rows of different heights, so hidden rows share parents as in a long chat.
 node test/find/safari.ts "${CHAT_ROWS:-10000}" "${CHAT_SCENARIOS:-order,drawn,edges,mutate,scrollaway,deep,handoff}" own heights=1 || status=1
 # Safari sometimes misses a text-fragment link to a chat, so "deep" isn't judged there.
