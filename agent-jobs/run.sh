@@ -30,5 +30,6 @@ G1) find order,amount,clipped,right,sort,edit,scroll "tan@ghost" "tan&pin@ghost"
 E1) find order,scroll virtuoso "virtuoso&group" "virtuoso&win" tanchat virtua "vvs&chat" "tanchat@ghost" "virtuoso@ghost" "tanchat@layer@2" "tanchat@layer@-3" "virtuoso@layer@2" ;;
 L1) looks tan "tan&pin" rw2 rw1 rvz ag "ag&pin" mui "mui&pin" antd "antd&pin" rdg "rdg&pin" virtuoso tanchat virtua vvs "vvs&chat" cdk ;;
 L2) looks "tan&dark" "tan&rtl" "tan&var" "tan&group" "ag&dark" "ag&rtl" "mui&dark" "mui&rtl" "rdg&rtl" "antd&dark" "antd&rtl" ;;
+T1) find order,right,sort,amount tan ag tanchat virtuoso ;;
 esac
 node harness/sum.mjs "$out/find.jsonl" 2>/dev/null || true
