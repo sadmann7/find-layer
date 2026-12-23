@@ -3,6 +3,7 @@ type Point = [node: Node, offset: number]
 interface DragHost {
   container: HTMLElement
   layer: HTMLElement
+  scroller: Element
   rowAtY: (y: number) => HTMLElement | undefined
   rowElementOf: (node: Node) => HTMLElement | undefined
   viewEdges: () => [number, number]
@@ -45,7 +46,7 @@ export function selectionIn(root: Node) {
 // layer in the page. A selection from one to the other covers every row, so an
 // end in an app row moves to the nearest text of that message.
 export function followDrag(host: DragHost): () => void {
-  const { container, layer, rowAtY, rowElementOf, viewEdges } = host
+  const { container, layer, scroller, rowAtY, rowElementOf, viewEdges } = host
   const doc = container.ownerDocument
   const win = doc.defaultView!
   const root = layer.getRootNode() as Document
@@ -57,12 +58,11 @@ export function followDrag(host: DragHost): () => void {
   const isInApp = (node: Node | null) =>
     container.contains(node) && !layer.contains(node)
 
-  // Beside a narrow list the pointer is over the list's parent, and the browser
-  // can pick text from any message.
+  // Off the list, the browser can pick text from any message.
   const isAppPoint = (target: Node | null, node: Node | null) =>
     isInApp(target) ||
     isInApp(node) ||
-    (!!target?.contains(container) && layer.contains(node))
+    (!layer.contains(target) && layer.contains(node))
 
   // Firefox leaves the last message out of a copy that starts on an element, so
   // a row without text uses the end of the text before it.
@@ -151,23 +151,31 @@ export function followDrag(host: DragHost): () => void {
     if (press.isInApp === undefined) {
       press.isInApp = isAppPoint(target, anchorNode)
       if (isInApp(anchorNode)) press.own = [anchorNode!, anchorOffset]
-      // The browser takes an app row for an earlier place than the pressed
-      // word, and would then keep the wrong side of it.
+      // The browser can move the start later: to the wrong side of a pressed
+      // word, or in Chromium to another message.
       if (!press.isInApp)
-        press.text =
-          event.detail > 1 ? selection.getRangeAt(0).cloneRange() : undefined
+        press.text = !layer.contains(anchorNode)
+          ? undefined
+          : event.detail > 1
+            ? selection.getRangeAt(0).cloneRange()
+            : rangeAt([anchorNode!, anchorOffset], 1)
     }
 
     const over = root.elementFromPoint(pointer.clientX, pointer.clientY)
-    const isOverApp = isAppPoint(over, focusNode)
-    if (!isOverApp && !press.isInApp) return
+    const { text, own } = press
+    const isInside = container.contains(over) || scroller.contains(over)
+    // Past the edge of the chat, the browser selects every message on that side.
+    const isOverApp =
+      isAppPoint(over, focusNode) || (!isInside && !!text && !event.shiftKey)
+    const hasMoved =
+      text && rowElementOf(anchorNode!) !== rowElementOf(text.startContainer)
+    if (!isOverApp && !press.isInApp && !hasMoved) return
     let focus: Point | undefined =
       isOverApp || layer.contains(over)
         ? textAt(pointer)
         : [focusNode!, focusOffset]
     // Firefox reports an end outside the shadow root that holds the chat.
     if (focus?.[0].getRootNode() !== root) return
-    const { text, own } = press
     // A reset removes the text the drag started in.
     if (text?.startContainer === layer) return
     if (!text) {
@@ -183,6 +191,7 @@ export function followDrag(host: DragHost): () => void {
       (!side || target === over) &&
       (hasOwnText(target) || hasOwnText(over)) &&
       own &&
+      (isInside || isInApp(focusNode)) &&
       (anchorNode === own[0] || isInApp(focusNode))
     ) {
       if (anchorNode !== own[0])
@@ -247,7 +256,7 @@ export function followDrag(host: DragHost): () => void {
           press.text = rangeAt([anchorNode!, anchorOffset], 1)
       }
     } else {
-      const isNear = isInApp(target) || target.contains(container)
+      const isNear = !layer.contains(target)
       const row = rowAtY(event.clientY)
       const clicks =
         hasOwnText(target) || (row && isBlank(row)) ? 1 : event.detail

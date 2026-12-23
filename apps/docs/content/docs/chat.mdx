@@ -214,8 +214,11 @@ nearest text of that message, much as it would without the layer.
 
 A selection across messages includes only their text. Names, times and
 anything else your rows draw aren’t highlighted or copied, because they’re in a
-separate part of the page. People can still select a name by itself. If a
-selection starts above the chat, it also includes the names of every drawn row.
+separate part of the page. People can still select a name by itself.
+
+A drag that starts in the chat stays in it: past the edge of the list, it
+selects up to the last message in view. A selection that starts above the chat
+also includes every earlier message and the names of every drawn row.
 
 This covers a mouse or trackpad. Selection handles on touch screens haven’t
 been tested.

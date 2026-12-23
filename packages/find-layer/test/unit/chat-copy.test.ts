@@ -380,6 +380,63 @@ for (const [name, type] of engines) {
       },
     )
 
+    await t.test("a drag released outside the chat ends in view", async () => {
+      const outside = {
+        above: [110, 5],
+        below: [110, 480],
+        right: [700, 250],
+        "above the window": [110, -20],
+        "below the window": [110, 730],
+      } satisfies Record<string, Point>
+      for (const spot of ["words", "beside", "name"] as const)
+        for (const [side, to] of Object.entries(outside)) {
+          // Playwright loses a release outside Firefox's window.
+          if (name === "firefox" && side.endsWith("window")) continue
+          await open(page, "long")
+          await page.evaluate((top) => (scroller.scrollTop = top), ROW * 50)
+          await page.waitForTimeout(50)
+          await drag(page, await pointAt(page, spot, 53), to)
+          const [first, last] = await page.evaluate((ROW) => {
+            const { scrollTop, clientHeight } = scroller
+            const end = scrollTop + clientHeight - 1
+            return [Math.floor(scrollTop / ROW), Math.floor(end / ROW)]
+          }, ROW)
+          const label = `${spot} to ${side}`
+          const text = await copied(page)
+          assert.doesNotMatch(text, /the chat/, label)
+          const lines = withoutNames(text).split("\n")
+          const rows = lines.map((line) => Number(line.match(/\d+/)?.[0] ?? 53))
+          assert.ok(rows.length > 1 || side === "right", `${label}: ${text}`)
+          assert.ok(
+            rows.some((row) => Math.abs(row - 53) < 2),
+            `${label}: ${text}`,
+          )
+          for (const row of rows)
+            assert.ok(
+              row >= Math.min(first - 1, 53) && row <= Math.max(last + 1, 53),
+              `${label}: ${row} is outside ${first} to ${last}`,
+            )
+        }
+    })
+
+    await t.test("a start the browser moves goes back", async () => {
+      await open(page, "")
+      await page.mouse.move(...(await pointAt(page, "words", 3)))
+      await page.mouse.down()
+      await page.mouse.move(...(await pointAt(page, "words", 4)), { steps: 3 })
+      // Chromium does this by itself on some drags in a real page.
+      await page.evaluate(() => {
+        const { focusNode, focusOffset } = getSelection()!
+        const row = document.querySelector(".fl-row")!
+        getSelection()!.setBaseAndExtent(row, 0, focusNode!, focusOffset)
+      })
+      await page.mouse.move(...(await pointAt(page, "beside", 4)), { steps: 3 })
+      await page.mouse.up()
+      const [first, ...rest] = (await copied(page)).split("\n")
+      assert.ok(first && messageOf(3).endsWith(first), first)
+      assert.deepEqual(rest, messages(4, 4))
+    })
+
     await t.test("messages that scroll away during the drag", async () => {
       for (const query of ["", "long&virtual"]) {
         await open(page, query)
