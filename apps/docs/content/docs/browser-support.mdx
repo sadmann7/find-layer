@@ -70,6 +70,12 @@ Linux, scrolling straight to a distant row in a 100,000-row list took about
 before the search. Firefox can also match text in `::before` and `::after`.
 Avoid repeating row text there.
 
+A search with a space can also match the end of one cell and the start of the
+next, or the end of one row and the start of the next, so the count can be too
+high. `Smith Open` matches a row with "Smith" at the end of its name and "Open"
+in the next cell. Firefox still finds the real matches, and Chromium 160 didn't
+match across cells or rows in our tests.
+
 CI runs native Find in Firefox on library changes.
 
 **Checked** on December 20, 2026, in Firefox 141 and 162 on Linux with
