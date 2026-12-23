@@ -382,8 +382,8 @@ for (const [name, type] of engines) {
 
     await t.test("a drag released outside the chat ends in view", async () => {
       const outside = {
-        above: [110, 5],
-        below: [110, 480],
+        above: [110, 25],
+        below: [110, 518],
         right: [700, 250],
         "above the window": [110, -20],
         "below the window": [110, 730],
@@ -507,6 +507,27 @@ for (const [name, type] of engines) {
       assert.equal(first, messageOf(2))
       assert.ok(last && messageOf(3).startsWith(last), last)
       assert.deepEqual(rest, [])
+    })
+
+    await t.test("a drag held outside until its row is gone", async () => {
+      for (const spot of ["beside", "name", "words"] as const)
+        for (const y of [25, 518]) {
+          await open(page, "long&virtual")
+          await page.evaluate((top) => (scroller.scrollTop = top), ROW * 50)
+          await page.waitForTimeout(100)
+          await page.mouse.move(...(await pointAt(page, spot, 53)))
+          await page.mouse.down()
+          await page.mouse.move(110, y, { steps: 8 })
+          await page.waitForTimeout(600)
+          await page.mouse.up()
+          const scrolled = await page.evaluate(
+            (top) => Math.abs(scroller.scrollTop - top),
+            ROW * 50,
+          )
+          const { length } = await copied(page)
+          const most = (scrolled / ROW + 8) * messageOf(100).length
+          assert.ok(length && length < most, `${spot} to ${y}: ${length}`)
+        }
     })
 
     await t.test("a name dragged out of the chat", async () => {

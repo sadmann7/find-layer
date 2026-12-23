@@ -17,6 +17,7 @@ interface Press {
   /** Where the browser started the selection, in the app's row. */
   own?: Point
   isInApp?: boolean
+  isInChat?: boolean
   /** Where the selection ended before a click with Shift. */
   before?: Point
 }
@@ -173,11 +174,7 @@ export function followDrag(host: DragHost): () => void {
     if (isDrag && !isOwn && anchorNode!.parentElement?.closest(".fl-layer"))
       return
     // Past the edge of the chat, the browser selects every message on that side.
-    const isPast =
-      !isInside &&
-      isDrag &&
-      !!text &&
-      (container.contains(target) || pane.contains(target))
+    const isPast = press.isInChat && !isInside && isDrag && !!text
     const isOverApp = isPast || isAppPoint(over, focusNode)
     const hasMoved =
       text && rowElementOf(anchorNode!) !== rowElementOf(text.startContainer)
@@ -275,7 +272,9 @@ export function followDrag(host: DragHost): () => void {
       const clicks =
         hasOwnText(target) || (row && isBlank(row)) ? 1 : event.detail
       const text = isNear ? rangeAt(textAt(event), clicks) : undefined
-      press = { event, target, text }
+      // Checked now, since the app can remove the row once it scrolls away.
+      const isInChat = container.contains(target) || pane.contains(target)
+      press = { event, target, text, isInChat }
     }
     toggleDrag("addEventListener")
     frame = win.requestAnimationFrame(follow)
