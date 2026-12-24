@@ -238,7 +238,7 @@ const MAX_GLYPH = 32000
 // Chromium reads a whole text node for each line it draws.
 const GRID_CELLS = 300
 // oxlint-disable-next-line no-control-regex
-const NOT_PLAIN = /[\t\n\r\x1f\x80-\x9f]/
+const NOT_PLAIN = /[\t-\r\x1f\x80-\x9f\u202a-\u202e\u2066-\u2069]/
 const gridTab = (code: string) => "\x85" + code + "\x1f"
 const MISSING_CELL = "\x9f"
 const SPACER = "fl-sp"
@@ -286,7 +286,7 @@ function cleanCell(text: string): string {
 }
 
 const fitsGrid = (cell: string) =>
-  cell.length <= MAX_GRID_CELL_LENGTH && !NOT_PLAIN.test(cleanCell(cell))
+  cell.length <= MAX_GRID_CELL_LENGTH && !NOT_PLAIN.test(cell)
 
 const isElement = (node: Node | null, className: string): node is HTMLElement =>
   !!node &&
@@ -604,9 +604,9 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     let line = isGrid ? GRID_ROW : ""
     for (let c = 0; c < parts.length; c++) {
       let cell = parts[c]
-      if (cell.length > MAX_GRID_CELL_LENGTH || NOT_PLAIN.test(cell)) {
-        if (!fitsGrid(cell)) hasOddCell = true
+      if (!fitsGrid(cell)) {
         cell = cleanCell(cell)
+        if (!fitsGrid(cell)) hasOddCell = true
       }
       if (c) line += isGrid ? gridTabs[c] : "\t"
       line += cell
@@ -923,6 +923,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     }
     g.isGrid = false
     g.el.classList.remove("fl-grid")
+    return true
   }
 
   function addMissingCells(g: Group) {
@@ -950,10 +951,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   // Several selected cells would show the wide glyphs and copy the separators.
   function leaveIfSelected(g: Group) {
     if (!g.isGrid) return
-    if (!isGrid) {
-      leaveGrid(g)
-      return true
-    }
+    if (!isGrid) return leaveGrid(g)
     let isInCell = false
     for (let node: Node | undefined = g.el; node;) {
       const root = node.getRootNode() as Document & { host?: Element }
@@ -966,10 +964,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
           !NOT_PLAIN.test(
             (anchorNode as Text).data.substring(anchorOffset, focusOffset),
           )
-        if (!isInCell) {
-          leaveGrid(g)
-          return true
-        }
+        if (!isInCell) return leaveGrid(g)
       }
       node = root.host
     }
@@ -1759,8 +1754,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     const g = groups[groupIndexOfRow(index)]
     const wasGrid = [isGrid, g.isGrid]
     const text = [textOf(index)].flat()
-    fitGrid(g, [text])
     const next = text.map(cleanCell)
+    fitGrid(g, [next])
     while (g.isGrid && next.length < g.cells) next.push("")
     const span = rowSpan(g, index - g.first)
     if (!span) return
@@ -1913,7 +1908,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     if (isEnd) grown = Math.min(n, Math.max(0, groupSize - g.count))
     else if (j === 0 && (nestGroups || g.count + n > groupSize * 2)) grown = 0
     const texts = Array.from({ length: grown }, (_, i) =>
-      [textOf(index + i)].flat(),
+      [textOf(index + i)].flat().map(cleanCell),
     )
     if (!isEnd && shown.has(g) && g.count + n > groupSize * 2) leaveGrid(g)
     if (!isEnd || canFitGrid(g, texts)) fitGrid(g, texts)

@@ -278,6 +278,7 @@ for (const [name, type] of engines) {
 
     for (const [kind, text] of [
       ["one of the separators", "a\x85\x80\x1fb"],
+      ["an open text direction", "\u2067ab"],
       ["too much text", "long ".repeat(300)],
     ])
       await context.test(
