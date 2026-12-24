@@ -97,6 +97,27 @@ after a reveal or when you continue from [app search](/docs/app-search#continue-
 The [macOS CI run](https://github.com/sadmann7/find-layer/actions/runs/50564865085/job/156023593553)
 also verified native Find on Safari 27.2 with 100,000 rows.
 
+### Hide empty boxes around the list
+
+Safari outlines every match, and can also draw empty boxes above and below the
+list, where matches in scrolled-out rows would be. This happens in any
+scrolling element, with or without find-layer. To hide them, wrap the
+scrolling element in a parent of the same size that clips:
+
+```html
+<div style="overflow: clip">
+  <div id="viewport" style="height: 360px; overflow: auto">…</div>
+</div>
+```
+
+The parent also cuts off an outline or shadow drawn outside the scrolling
+element, so put those on the parent. Clipping on the scrolling element itself
+doesn’t help, and neither does `clip-path`. A box can still show over a sticky
+header.
+
+**Checked** on December 24, 2026, in Safari 27.2 on macOS 26.7. The match count,
+order and scrolling stayed the same there, in Chromium 160 and in Firefox 162.
+
 ## Safari on iOS
 
 Find counts every match, steps through them in order, wraps from the last
