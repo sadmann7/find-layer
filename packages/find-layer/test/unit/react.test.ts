@@ -174,6 +174,24 @@ for (const [name, type] of engines) {
       }
     })
 
+    await t.test("columns line up under a group header", async () => {
+      await page.goto(`${base}bench/tmp/react-test/index.html?grouped`)
+      await page.waitForFunction(
+        () =>
+          window.app?.layer?.element.textContent.includes("ID-4999\tname4999"),
+        undefined,
+        { timeout: 5000 },
+      )
+      const left = await page.evaluate(() => {
+        const { layer } = window.app
+        const cell = layer!.select(3, 1, 0, 5)!.getBoundingClientRect()
+        return cell.left - layer!.element.getBoundingClientRect().left
+      })
+      assert.equal(Math.round(left), 120)
+      await page.goto(`${base}bench/tmp/react-test/index.html`)
+      await page.waitForFunction(() => window.app?.layer?.count === 5000)
+    })
+
     await t.test("text paints over a striped row background", async () => {
       const png = PNG.sync.read(
         await page.screenshot({
