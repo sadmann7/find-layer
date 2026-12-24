@@ -82,29 +82,15 @@ function font(advances: number[], map: number[], lookups: number[][]) {
   return Buffer.from([...directory, ...body]).toString("base64")
 }
 
-// Turns a run of empty glyphs into one.
+// Turns a run of 16 empty glyphs into one, twice over. Longer runs take longer to
+// rule out at the end of each line.
 const ligature = [4, 1, RUN, ...fill(RUN - 1, 1)]
 const join = u16(4, 0, 1, 8, 1, 8, 1, 14, 1, 1, 1, 1, ...ligature)
 // Turns glyph 1 into 16 of glyph 2.
 const spread = u16(2, 0, 1, 8, 1, 8, 1, 14, 1, 1, 1, PARTS, ...fill(PARTS, 2))
 
 // Chromium lists every character on first use, which takes 40 ms for all of Unicode.
-// The first of every ten steps has a width, so a hidden block's text goes on
-// several lines. Chromium goes over a whole line to measure one match.
-const blank = font(
-  [0, 0, EM],
-  [
-    [0, 0x7f, 1],
-    [0x80, 0x80, 2],
-    [0x81, 0x8a, 1],
-    [0x8b, 0x8b, 2],
-    [0x8c, 0x94, 1],
-    [0x95, 0x95, 2],
-    [0x96, 0xd7ff, 1],
-    [0xe000, 0x1ffff, 1],
-  ].flat(),
-  [join],
-)
+const blank = font([0, 0], [0, 0xd7ff, 1, 0xe000, 0x1ffff, 1], [join, join])
 // Glyph 2 is 50 ems, and glyph 3, a step, is 4. Font sizes are rounded to a 64th
 // of a pixel, which a wider step would magnify.
 const wide = font(

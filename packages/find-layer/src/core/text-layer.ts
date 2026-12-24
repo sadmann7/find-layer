@@ -226,6 +226,10 @@ const NEWLINE = 10
 // an object for a tab or a line break, but not for these.
 const GRID_BREAK = 0x85
 const GRID_ROW = "\x85\x80\x1f"
+const GRID_ROW_END = "\x80\x1f"
+// Chromium goes over a whole line to measure one match, so after about this many
+// cells a row starts with a line break in place of U+0085.
+const GRID_LINE_CELLS = 30
 const MAX_GRID_CELLS = 30
 const MAX_GRID_CELL_LENGTH = 600
 // Chromium drops wider glyphs, in device pixels.
@@ -270,7 +274,6 @@ flbreak{display:block}
 .fl-group:focus{outline:none}
 flgrid,flrows{display:block}
 .fl-grid[hidden]{font-family:fl-blank!important}
-.fl-grid[hidden] flrows{width:2.5em;white-space:pre-wrap;text-wrap:wrap}
 .fl-grid:not([hidden])>flgrid{width:calc(var(--fl-n)*1px);columns:var(--fl-n);gap:0;column-fill:auto;column-height:var(--fl-row);column-wrap:wrap}
 .fl-grid:not([hidden]) flrows{width:calc(1.9*var(--fl-back));margin-inline-start:calc(-1*var(--fl-back));text-indent:0;font-family:var(--fl-font)!important;text-align:start;white-space:pre-wrap;text-wrap-style:auto;line-break:auto;overflow-wrap:normal;word-break:normal;orphans:1;widows:1}
 flfont>flfont{white-space:pre;text-indent:0;font-family:fl-wide}flfont>flfont::before{content:"\\1f"}
@@ -291,14 +294,14 @@ const isElement = (node: Node | null, className: string): node is HTMLElement =>
 // Rows of one cell are lines of plain text.
 const columnsOf = (cells: number) => (cells > 1 ? String(cells) : "auto")
 
-const rowBreakOf = (g: Group) => (g.isGrid ? GRID_ROW : "\n")
+const rowBreakOf = (g: Group) => (g.isGrid ? GRID_ROW_END : "\n")
 
 const breaksIn = (text: string, rowBreak = "\n") =>
   text.split(rowBreak).length - 1
 
 function breakAt(g: Group, text: string, at: number) {
   const c = text.charCodeAt(at)
-  if (g.isGrid && c === GRID_BREAK)
+  if (g.isGrid && (c === GRID_BREAK || c === NEWLINE))
     return text[at + 1] === GRID_ROW[1] ? NEWLINE : TAB
   return c === TAB || c === NEWLINE ? c : 0
 }
@@ -665,6 +668,9 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     const body = inGrid ? (el.firstChild!.firstChild as HTMLElement) : el
     if (inGrid) {
       const n = Math.ceil(GRID_CELLS / cells)
+      const rowsPerLine = Math.ceil(GRID_LINE_CELLS / cells)
+      for (let k = rowsPerLine; k < lines.length; k += rowsPerLine)
+        lines[k] = "\n" + lines[k].slice(1)
       for (let k = 0; k < lines.length; k += n)
         body.append(lines.slice(k, k + n).join(""))
     } else {
@@ -997,6 +1003,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     const texts = textNodes(g.body)
     if (!texts.length) return undefined
     const rowBreak = rowBreakOf(g)
+    const lead = g.isGrid ? 1 : 0
     let ti = 0
     let k = -1
     for (let left = g.isGrid ? j + 1 : j; left > 0;) {
@@ -1006,7 +1013,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     }
     let node = texts[ti]
     let cellStart = k < 0 ? 0 : k + rowBreak.length
-    const start: Pos = { node, offset: Math.max(0, k) }
+    const start: Pos = { node, offset: Math.max(0, k - lead) }
     const cells: CellSpan[] = []
     for (;;) {
       const { data } = node
@@ -1021,7 +1028,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       if (c === NEWLINE || (!next && p === data.length))
         return { start, end, cells }
       node = end.node
-      cellStart = end.offset + (c === TAB ? rowBreak.length : 0)
+      cellStart = end.offset + (c === TAB ? lead + rowBreak.length : 0)
     }
   }
 

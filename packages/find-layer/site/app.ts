@@ -634,7 +634,7 @@ function misplacedCells() {
       const text = walker.currentNode as Text
       for (let k = 0; k < text.length; k++) {
         let c = text.data[k]
-        if (c === "\x85") {
+        if (c === "\x85" || (isGrid && c === "\n")) {
           c = text.data[k + 1] === "\x80" ? "\n" : "\t"
           k += 2
         }

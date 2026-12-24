@@ -597,7 +597,7 @@ for (const [name, type] of engines) {
         const tops = Array.from(range.getClientRects(), (rect) => rect.top)
         return new Set(tops).size
       })
-      assert.ok(out >= 50, `${out} lines`)
+      assert.ok(out >= 10, `${out} lines`)
     })
 
     await context.test("no page errors", () => assert.deepEqual(errors, []))
