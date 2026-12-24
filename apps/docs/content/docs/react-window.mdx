@@ -1,33 +1,11 @@
 ---
 title: react-window
-description: Use a react-window 2 List as both the scroller and the text container.
+description: Make a react-window 2 list searchable.
 ---
 
-## Connect a list
+## Draw a list
 
-Install `find-layer` alongside `react-window`. Pass the mounted list API to
-the adapter. It reads `list.element` and uses `list.scrollToRow` to center
-matches. You don’t need a separate track.
-
-```ts
-import { createReactWindowTextLayer } from "find-layer/react-window"
-
-const adapter = createReactWindowTextLayer(list, {
-  count: rows.length,
-  rowHeight: 32,
-  getText: (i) => rows[i].name,
-})
-```
-
-Call `adapter.refresh(newCount)` after appending or dropping rows and
-`adapter.destroy()` on unmount.
-
-## Use the React hook
-
-Give `List` and the hook the same ref, count, and height. Keep each row’s
-positioning styles and let the layer draw the text. The rows carry the text as
-labels for screen readers. Use the [CSS for labels](/docs/react#label-rows-and-cells)
-so NVDA can read each name in Chrome and Firefox.
+Give `List` and the hook the same ref, count and height.
 
 ```tsx
 import { useRef } from "react"
@@ -70,9 +48,28 @@ export function Names({ rows }: { rows: string[] }) {
 }
 ```
 
+The rows carry the names as labels for screen readers, so
+[add this CSS](/docs/screen-readers#label-rows-and-cells) too. The layer draws the names.
+
 ## Use variable heights
 
-The adapter accepts a number or a function of the row index. For known
-variable heights, pass `rowHeight: (i) => heights[i]` and call
-`adapter.refresh()` when the heights change. This rebuilds the offsets.
-Use the imperative adapter for changing heights at a fixed count.
+Pass a function: `rowHeight: (i) => heights[i]`. The hook reads it again when the count
+changes. If heights change while the count stays the same, use the adapter below and call
+`adapter.refresh()`.
+
+## Use the adapter
+
+Pass the mounted list.
+
+```ts
+import { createReactWindowTextLayer } from "find-layer/react-window"
+
+const adapter = createReactWindowTextLayer(list, {
+  count: rows.length,
+  rowHeight: 32,
+  getText: (i) => rows[i].name,
+})
+```
+
+Call `adapter.refresh(count)` when rows are added or dropped at the end, and
+`adapter.destroy()` when the list unmounts.

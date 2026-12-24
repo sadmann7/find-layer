@@ -1,44 +1,14 @@
 ---
 title: virtua
-description: Read item offsets and heights from a virtua handle.
+description: Make a virtua list searchable.
 ---
 
-For a component that owns the layer, see [React](/docs/react),
-[Vue](/docs/vue), [Svelte](/docs/svelte), [Solid](/docs/solid),
-or [Angular](/docs/angular).
+This example uses React. There are also pages for [Vue](/docs/vue),
+[Svelte](/docs/svelte), [Solid](/docs/solid) and [Angular](/docs/angular).
 
-## Connect a handle
+## Draw a list
 
-Install `find-layer` alongside `virtua`. The adapter accepts a
-`VirtualizerHandle` or `VListHandle`. Pass a container whose top lines up
-with the first item and the element that scrolls it.
-
-```ts
-import { createVirtuaTextLayer } from "find-layer/virtua"
-
-const adapter = createVirtuaTextLayer(handle, {
-  container: track,
-  scrollElement: viewport,
-  count: rows.length,
-  getText: (i) => rows[i].name,
-})
-```
-
-The adapter reads `getItemOffset` and `getItemSize`. If content sits above
-the list in the same scroller, pass the same `startMargin` you gave virtua.
-For equal heights, pass `rowHeight` in pixels.
-
-## Follow resizes
-
-Call `adapter.refresh()` from virtua’s `onResize`. Pass the new count to
-`adapter.refresh(count)` when rows are appended or dropped. Call
-`adapter.destroy()` when the list unmounts.
-
-## Use the React hook
-
-Wrap `Virtualizer` in a positioned element. Give the hook the same scroll
-ref as the virtualizer. The hook returns the layer, so call
-`layer?.measure()` on resize.
+Wrap `Virtualizer` in a positioned element, and pass the same scroll ref to both.
 
 ```tsx
 import { useRef } from "react"
@@ -75,4 +45,26 @@ export function Names({ rows }: { rows: string[] }) {
 }
 ```
 
-The empty rows give virtua something to measure. The layer draws the names.
+The rows are empty because the layer draws the names. `VListHandle` works too.
+
+- If content sits above the list in the same scroller, pass the `startMargin` you gave
+  virtua.
+- If every row has the same height, you can pass `rowHeight` in pixels.
+
+## Without a framework
+
+Create the adapter once the list has mounted.
+
+```ts
+import { createVirtuaTextLayer } from "find-layer/virtua"
+
+const adapter = createVirtuaTextLayer(handle, {
+  container: track,
+  scrollElement: viewport,
+  count: rows.length,
+  getText: (i) => rows[i].name,
+})
+```
+
+Call `adapter.refresh()` from virtua’s `onResize`, `adapter.refresh(count)` when rows are
+added or dropped at the end, and `adapter.destroy()` when the list unmounts.
