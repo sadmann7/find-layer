@@ -59,7 +59,7 @@ changes. If heights change while the count stays the same, use the adapter below
 
 ## Use the adapter
 
-Pass the mounted list.
+Outside React, or when heights change at a fixed count, use this instead of the hook. Create it after the list mounts. In React, `list` is `listRef.current`.
 
 ```ts
 import { createReactWindowTextLayer } from "find-layer/react-window"
@@ -73,3 +73,13 @@ const adapter = createReactWindowTextLayer(list, {
 
 Call `adapter.refresh(count)` when rows are added or dropped at the end, and
 `adapter.destroy()` when the list unmounts.
+
+## Scroll sideways
+
+The layer is as wide as the list, so it cuts off columns further to the right. If your
+rows are wider than the list, make the layer as wide as a row:
+
+```ts
+layer.element.style.width = `${rowWidth}px`
+layer.element.style.right = "auto"
+```

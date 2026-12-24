@@ -26,6 +26,9 @@ Offer [app search](/docs/app-search) instead. Check after your rows load:
 if (!layer.reachesHiddenRows) showAppSearch()
 ```
 
+To check before you create a layer, call `supportsUntilFound()` from `find-layer`. It returns
+`false` in the older versions above, even where a simple list works.
+
 ## Known limits
 
 ### All browsers
@@ -73,7 +76,7 @@ if (!layer.reachesHiddenRows) showAppSearch()
 
 Links such as `#:~:text=invoice` can open a row that isn’t on screen.
 
-- In Firefox, create the layer before the page’s `load` event.
+- In Firefox, create the layer before the page’s `load` event. A React app that mounts late can miss the link.
 - In Safari, these links can [freeze a long chat](/docs/chat#know-the-limits).
 
 ### Hide empty boxes around the list

@@ -183,8 +183,7 @@ without line breaks stays in one piece. This hasn’t been tested in Safari.
 ## Keep rows clickable
 
 People can select the layer’s text and follow its links. Your row gets no hover,
-click or right-click while the pointer is over that text. Listen on the list
-instead.
+click or right-click while the pointer is over that text. To handle those too, also listen on the list.
 
 ```ts
 scrollElement.addEventListener("click", (event) => {
@@ -203,7 +202,7 @@ When people select across messages:
 
 - Only message text is copied. Names, times and anything else in your rows are left
   out. People can still select a name by itself.
-- A drag that starts in the chat ends at the last message in view.
+- A drag that ends outside the chat selects up to the last message in view.
 - A selection that starts above the chat includes every earlier message, and the
   names in every drawn row.
 - If your `copy` handler runs before the layer’s, `getSelection().toString()` only

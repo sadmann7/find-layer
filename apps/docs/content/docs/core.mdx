@@ -43,7 +43,7 @@ Call `layer.measure()` when heights change.
 
 Set `columns` to the same widths as your grid. Use a CSS grid template, or the left
 edge of each cell in pixels, such as `[0, 140, 320]`. In a right-to-left list, measure
-from the right. When a column is resized, call `layer.setColumns(columns)`.
+from the right. When a column is resized, call `layer.setColumns(columns)` and change the track’s width to match.
 
 If your cells have left padding, pass it as `cellPadding`: one number, or one per cell,
 such as `[12, 8, 8]`.
@@ -81,12 +81,12 @@ and as wide as all the columns. Start it below any header, at the first column.
   reach the canvas, and `pointer-events: auto` on any editors inside it.
 - **A cell editor:** open it above the layer. Return an empty string for that cell while
   it’s open, and call `layer.update(i)` when it opens and when it closes, also on
-  cancel. If a double-click opens the editor, leave `selectable` off.
+  cancel. If a double-click opens the editor, leave `selectable` off and keep the grid’s own selection and copy.
 - **`user-select: none` in the grid:** set
   `layer.element.style.webkitUserSelect = "text"` so a match can show as selected.
 - **A hidden table for screen readers:** if Find counts values twice, the table is the
   likely cause. Keep it, and use [app search](/docs/app-search) instead of the layer.
-- **A code editor:** use its own search, or show the layer in a separate read-only view.
+- **A code editor:** use its own search, or show the layer in a separate read-only view. If both show at once, Find can count a line twice.
 - **No scrolling element, or an editor that cancels Cmd+F:** use app search.
 
 To check it, search for a value on screen and one far away. Each should match once.
@@ -108,16 +108,17 @@ Rows are one line by default. For messages and logs, pass `wrapText` from
 
 Change your rows and the track’s height, then call the method that matches the edit.
 
-| Method         | When to call it                                                                 |
-| -------------- | ------------------------------------------------------------------------------- |
-| `update(i)`    | The text of row `i` changed.                                                    |
-| `insert(i, n)` | You added `n` rows before row `i`.                                              |
-| `remove(i, n)` | You removed `n` rows, starting at row `i`.                                      |
-| `setCount(n)`  | You added or dropped rows at the end.                                           |
-| `reset(n?)`    | You sorted or filtered. Pass the new count if it changed. Find loses its match. |
-| `measure()`    | Row heights or column widths changed.                                           |
-| `sync()`       | You need the rows in view laid out now. Scrolling does this for you.            |
-| `destroy()`    | The list unmounted.                                                             |
+| Method                | When to call it                                                                      |
+| --------------------- | ------------------------------------------------------------------------------------ |
+| `update(i)`           | The text of row `i` changed.                                                         |
+| `insert(i, n)`        | You added `n` rows before row `i`.                                                   |
+| `remove(i, n)`        | You removed `n` rows, starting at row `i`.                                           |
+| `setCount(n)`         | You added or dropped rows at the end.                                                |
+| `reset(n?)`           | You sorted or filtered. Pass the new count if it changed. Find loses its match.      |
+| `measure()`           | Row heights changed. With [`appText()`](/docs/app-text), also after a column resize. |
+| `setColumns(columns)` | Column widths changed, and you pass `columns`.                                       |
+| `sync()`              | You need the rows in view laid out now. Scrolling does this for you.                 |
+| `destroy()`           | The list unmounted.                                                                  |
 
 For several edits, change the rows and call the method for one edit before the next.
 Edits made together share one layout update, so this stays fast.
@@ -131,8 +132,7 @@ after a sort.
 
 ## Handle a match
 
-`onReveal({ row, groupStart, groupCount })` runs when Find or a link to text opens rows
-that weren’t on screen. Chrome doesn’t always say which row matched. `row` is then
+`onReveal({ row, groupStart, groupCount })` runs when Find or a link to text opens a hidden group of rows. It can skip a match whose group is already open. Chrome doesn’t always say which row matched. `row` is then
 `undefined`, and the match is somewhere in the group. The page never sees the query.
 
 The layer scrolls to the match if the browser doesn’t, and centers the row. To use your
@@ -193,16 +193,16 @@ This doesn’t apply to lists with `selectable`, `groupSize: 1` or wrapped text.
 
 The defaults suit most lists.
 
-| Option         | Default  | What it controls                                                                                                              |
-| -------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `groupSize`    | `100`    | Rows per hidden block. Rows with more than 20 cells default to smaller blocks, down to 10 rows, to scroll faster.             |
-| `overscan`     | `3`      | Extra rows to lay out above and below the view. With `wrap`, the TanStack Virtual adapter uses the virtualizer’s value.       |
-| `split`        | `"view"` | `"all"` prepares every row up front. It uses more memory.                                                                     |
-| `merge`        | `"lazy"` | When to clean up rows that left the view: when idle, `"eager"` for right away, or `"never"`.                                  |
-| `maxSplitRows` | `1500`   | How many rows to keep prepared before the idle cleanup starts.                                                                |
-| `injectStyles` | `true`   | With `false`, include `textLayerCss` from `find-layer` yourself, or `wrapCss` from `find-layer/wrap` with `wrap`.             |
-| `ariaHidden`   | `false`  | Hide the layer from assistive technology when your [rows or cells](/docs/react#label-rows-and-cells) already expose the text. |
-| `visibleText`  | none     | Pass `appText()` to [keep the text your cells draw](/docs/app-text).                                                          |
+| Option         | Default  | What it controls                                                                                                                                            |
+| -------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `groupSize`    | `100`    | Rows per hidden block. Rows with more than 20 cells default to smaller blocks, down to 10 rows, to scroll faster.                                           |
+| `overscan`     | `3`      | Extra rows to lay out above and below the view. With `wrap`, the TanStack Virtual adapter uses the virtualizer’s value.                                     |
+| `split`        | `"view"` | `"all"` splits every row into cells up front. Scrolling does less work, but it uses more memory.                                                            |
+| `merge`        | `"lazy"` | When to clean up rows that left the view: when idle, `"eager"` for right away, or `"never"`.                                                                |
+| `maxSplitRows` | `1500`   | How many rows can stay split into cells before the idle cleanup starts.                                                                                     |
+| `injectStyles` | `true`   | With `false`, include `textLayerCss` from `find-layer` yourself, in the same shadow root if there is one. Use `wrapCss` from `find-layer/wrap` with `wrap`. |
+| `ariaHidden`   | `false`  | Hide the layer from assistive technology when your [rows or cells](/docs/react#label-rows-and-cells) already expose the text.                               |
+| `visibleText`  | none     | Pass `appText()` to [keep the text your cells draw](/docs/app-text).                                                                                        |
 
 `layer.element` is the layer’s root, and `layer.count` is its row count. After rows load,
 `layer.reachesHiddenRows` says whether [this browser](/docs/browser-support) can find rows

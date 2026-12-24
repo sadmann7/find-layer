@@ -3,7 +3,7 @@ title: TanStack Virtual
 description: Make a TanStack Virtual list or grid searchable.
 ---
 
-These examples use React. There are also pages for [Vue](/docs/vue),
+find-layer works with TanStack Virtual 3. These examples use React. There are also pages for [Vue](/docs/vue),
 [Svelte](/docs/svelte), [Solid](/docs/solid) and [Angular](/docs/angular).
 
 ## Draw a list
@@ -42,7 +42,7 @@ export function Names({ rows }: { rows: string[] }) {
 ```
 
 The layer draws the names, so the track is empty. If you draw row backgrounds or buttons,
-put them in the track without the names.
+put them in the track without the names, and [label each row](/docs/screen-readers#label-rows-and-cells).
 
 If heights vary, leave out `rowHeight`. The layer uses the virtualizer’s measurements.
 

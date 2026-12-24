@@ -58,7 +58,7 @@ The hook follows the row count and always reads the latest `getText`, `getRowSta
   `layer?.remove(i, n)` in `useLayoutEffect`. In `useEffect` it’s too late, and in an
   event handler the layer can still read the old rows.
 - **You sorted or filtered:** call `layer?.reset(rows.length)` in an effect.
-- **Heights changed:** call `layer?.measure()`. For react-window, see
+- **Heights changed:** call `layer?.measure()`. TanStack Virtual does this for you. For react-window, see
   [variable heights](/docs/react-window#use-variable-heights).
 - **Columns changed:** call `layer?.setColumns(columns)`.
 
@@ -85,7 +85,7 @@ With TanStack Virtual, also [give each row a key](/docs/tanstack-virtual#drop-ol
 ## Read current rows in a reveal handler
 
 The hook keeps the first `onReveal` you pass. To read current rows in it, keep them in a
-ref that you update in `useLayoutEffect`. `row` can be
+ref that you update in `useLayoutEffect`, or in `useEffect` on the server. `row` can be
 [`undefined`](/docs/core#handle-a-match), so check it first.
 
 ## Label rows and cells

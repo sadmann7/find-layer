@@ -34,7 +34,7 @@ searches run on the main thread. To always run there, pass `mainThread: true`.
 ## Search data on a server
 
 The built-in source only searches rows you pass to it. For rows that haven’t loaded, write
-your own `SearchSource` and pass it to `createAppSearch`. The browser’s Find bar still
+your own `SearchSource`, a type from `find-layer/search`, and pass it to `createAppSearch`. The browser’s Find bar still
 can’t reach those rows.
 
 | Method                                      | Result                                                                                             |

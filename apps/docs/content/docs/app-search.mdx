@@ -31,8 +31,7 @@ const search = createAppSearch({
 `layer` is optional. With it, the search selects each match. Without it, such as on a
 canvas, draw the match yourself.
 
-The search runs in a [worker](/docs/worker). For case-sensitive matches, pass
-`matchCase: true`.
+The search runs in a [worker](/docs/worker). For case-sensitive matches, pass `matchCase: true` to `createAppSearch`.
 
 ## Step through matches
 
@@ -48,8 +47,7 @@ is none. After the last match, `next` goes back to the first. A new query cancel
 one.
 
 `search.state` has the query, count, progress and current match. Its `index` starts at
-zero, or is `-1` before the first step. Call `search.clear()` to cancel a query and
-`search.destroy()` when you’re done.
+zero, or is `-1` before the first step. Call `search.clear()` to cancel a query and `search.destroy()` when you’re done. That also destroys the source.
 
 ## Restore a link
 
@@ -88,7 +86,7 @@ With a layer, **Cmd+F** or **Ctrl+F** selects the current match, so people can s
 the same text in the browser and continue from there. The browser’s count can differ, as
 [in Safari](/docs/browser-support#safari-on-mac).
 
-- **Several lists on a page:** the last search someone stepped through is used.
+- **Several lists on a page:** the last search someone stepped through is used. If you clear it, step through another one first.
 - **An editor that needs the shortcut:** call `event.preventDefault()` in its `keydown`
   handler.
 - **To know when someone may be using Find:** call `onFindHint(document, callback)` from

@@ -101,8 +101,8 @@ class OrderList extends LitElement {
 customElements.define("order-list", OrderList)
 ```
 
-- When the count or the heights change, call `adapter.refresh()`.
-- After an edit, call a method on `adapter.layer`, such as `update(i)`. Call `insert` or
+- When the count or the heights change, wait for `await this.updateComplete`, then call `adapter.refresh()`.
+- After an edit, call a method on `adapter.layer`, such as `update(i)`, or `reset()` after a sort. Call `insert` or
   `remove` before `refresh`.
 - For rows of different heights, pass
   [`getRowStart` and `getRowSize`](/docs/core#size-rows-and-columns).
@@ -116,5 +116,4 @@ customElements.define("order-list", OrderList)
 - In Safari, people can’t [select text](/docs/core#let-people-select-text) with the mouse
   in a shadow root.
 
-For [app search](/docs/app-search), pass `adapter.layer` as the layer. Pass the shadow root
-to `onFindHint`.
+For [app search](/docs/app-search), pass `adapter.layer` as the layer. Call `onFindHint` with the shadow root to hear about matches in the list, and with `document` to hear the shortcut anywhere on the page.
