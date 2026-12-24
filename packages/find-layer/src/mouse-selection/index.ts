@@ -7,6 +7,7 @@ interface TextPoint {
 }
 
 const DRAG_THRESHOLD = 3
+const STAND_IN_SIZE = 2000
 const INTERACTIVE =
   "a[href],button,input,textarea,select,summary,label,[contenteditable]:not([contenteditable=false]),[draggable=true],[role=button],[role=link],[role=checkbox],[role=switch],[role=slider]"
 
@@ -31,6 +32,7 @@ export function mouseSelection(host: SelectionHost): () => void {
   const win = doc.defaultView!
   const isWindow =
     scrollElement === win || scrollElement === doc.scrollingElement
+  const isWebKit = win.navigator.vendor === "Apple Computer, Inc."
   // A closed shadow root hides its nodes from listeners outside it.
   const root =
     container.getRootNode() instanceof win.ShadowRoot
@@ -43,6 +45,10 @@ export function mouseSelection(host: SelectionHost): () => void {
   let last = { x: 0, y: 0 }
   let isDragging = false
   let frame = 0
+  let drawFrame = 0
+  let boxes: HTMLElement[] = []
+  const positioned = new Set<HTMLElement>()
+  const drawn = new Set<HTMLElement>()
 
   const viewEdges = () =>
     viewEdgesOf(isWindow ? undefined : (scrollElement as HTMLElement), win)
@@ -156,7 +162,7 @@ export function mouseSelection(host: SelectionHost): () => void {
 
   // Hidden groups don't render, so the browser would leave them out of a copy.
   function textOf(range: Range): string {
-    return Array.from(layer.querySelectorAll(".fl-group:not(.fl-ruler)"))
+    return groupsOf()
       .filter((group) => range.intersectsNode(group))
       .map((group) => {
         const part = doc.createRange()
@@ -169,6 +175,92 @@ export function mouseSelection(host: SelectionHost): () => void {
       })
       .join("\n")
   }
+
+  const isHidden = (el: HTMLElement) => el.hidden && !el.style.contentVisibility
+
+  // Styles alone draw a group, so its text nodes and `hidden` stay as Find left
+  // them. Blink puts no line break between absolutely positioned blocks, and
+  // WebKit skips text clipped by a group that has no height yet.
+  function draw(group: HTMLElement) {
+    drawFrame ||= win.requestAnimationFrame(restore)
+    group.style.position = "relative"
+    group.style.contain = "none"
+    positioned.add(group)
+    for (let el = group; el !== layer; el = el.parentElement!) {
+      if (!isHidden(el)) continue
+      el.style.contentVisibility = "visible"
+      el.style.setProperty("display", "block", "important")
+      drawn.add(el)
+    }
+  }
+
+  // A block's last line break isn't drawn, so an empty last row needs another.
+  const endsEmpty = (text: string) => !text || text.endsWith("\n")
+
+  // Drawing every group is slow in long lists, so plain blocks hold the text of
+  // the hidden ones for a frame.
+  function standIn(groups: HTMLElement[]) {
+    drawFrame ||= win.requestAnimationFrame(restore)
+    const makeBox = () => {
+      const made = doc.createElement("div")
+      made.style.cssText = "position:relative;height:0;white-space:pre"
+      boxes.push(made)
+      return made
+    }
+    let box: HTMLElement | undefined
+    let lines: string[] = []
+    let size = 0
+    const flush = () => {
+      if (!lines.length) return
+      const block = doc.createElement("div")
+      const text = lines.join("\n")
+      block.textContent = endsEmpty(text) ? text + "\n" : text
+      box!.append(block)
+      lines = []
+      size = 0
+    }
+    for (const group of groups) {
+      let hidden: HTMLElement | undefined
+      for (let el = group; el !== layer; el = el.parentElement!)
+        if (isHidden(el)) hidden = el
+      if (!hidden) {
+        flush()
+        box = undefined
+        draw(group)
+        if (endsEmpty(group.textContent!)) {
+          const line = makeBox()
+          line.textContent = "\n"
+          group.after(line)
+        }
+        continue
+      }
+      if (box?.parentElement !== hidden.parentElement) {
+        flush()
+        box = makeBox()
+        hidden.before(box)
+      }
+      const text = group.textContent!
+      lines.push(text)
+      size += text.length
+      if (size >= STAND_IN_SIZE) flush()
+    }
+    flush()
+  }
+
+  function restore() {
+    win.cancelAnimationFrame(drawFrame)
+    drawFrame = 0
+    for (const box of boxes) box.remove()
+    for (const el of positioned) el.style.position = el.style.contain = ""
+    for (const el of drawn) el.style.contentVisibility = el.style.display = ""
+    boxes = []
+    positioned.clear()
+    drawn.clear()
+    sync()
+  }
+
+  const groupsOf = () =>
+    Array.from(layer.querySelectorAll<HTMLElement>(".fl-group:not(.fl-ruler)"))
 
   const selected = () => {
     const selection = doc.getSelection()
@@ -309,28 +401,99 @@ export function mouseSelection(host: SelectionHost): () => void {
     else (doc.activeElement as HTMLElement | null)?.blur()
   }
 
+  function outermost() {
+    let node: Node = layer
+    for (;;) {
+      const root = node.getRootNode()
+      if (!(root instanceof win.ShadowRoot)) return node
+      node = root.host
+    }
+  }
+
+  // The part of the selection in the list's own document or shadow root.
+  function selectedRange(selection: Selection): Range | undefined {
+    const own = selection.rangeCount
+      ? selection.getRangeAt(0).cloneRange()
+      : undefined
+    if (root === doc || (own && root.contains(own.commonAncestorContainer)))
+      return own
+    if (selection.type === "Caret") return undefined
+    // Blink reports a selection that ends in a shadow root as collapsed, and
+    // one with both ends in shadow roots as none.
+    if (own && !own.collapsed && !own.intersectsNode(outermost()))
+      return undefined
+    const range = doc.createRange()
+    range.selectNodeContents(root)
+    const ends = selection.getComposedRanges?.({
+      shadowRoots: [root as ShadowRoot],
+    })[0]
+    if (ends && root.contains(ends.startContainer))
+      range.setStart(ends.startContainer, ends.startOffset)
+    if (ends && root.contains(ends.endContainer))
+      range.setEnd(ends.endContainer, ends.endOffset)
+    return range
+  }
+
+  // WebKit keeps the ends it found when it selected the page.
+  function onSelectStart(event: Event) {
+    const groups = groupsOf()
+    if (event.target !== doc.body || !groups.length) return
+    draw(groups[0])
+    draw(groups[groups.length - 1])
+  }
+
   function onCopy(event: ClipboardEvent) {
     // Firefox keeps a field's selection apart from the document's.
     if ((event.composedPath()[0] as Element).matches?.("input,textarea")) return
-    const selection = selected()
-    if (
-      event.defaultPrevented ||
-      !selection ||
-      selection.isCollapsed ||
-      !event.clipboardData
+    const selection = doc.getSelection()
+    if (event.defaultPrevented || !event.clipboardData || !selection) return
+    if (drawFrame) restore()
+    const groups = groupsOf()
+    if (!groups.length) return
+    const range = selectedRange(selection)
+    if (!range || range.collapsed || !range.intersectsNode(layer)) return
+    if (root === doc) {
+      const first = groups[0]
+      const last = groups[groups.length - 1]
+      draw(first)
+      draw(last)
+      // Blink clips a page-wide selection to the drawn text and caches that
+      // range, but `containsNode()` looks again.
+      const isClipped = (text: Node | null) =>
+        !!text &&
+        selection.containsNode(text, true) &&
+        !range.intersectsNode(text)
+      if (isClipped(first.firstChild)) range.setStart(first, 0)
+      if (isClipped(last.lastChild)) range.setEnd(last, last.childNodes.length)
+    }
+    const ends = [range.startContainer, range.endContainer].filter((node) =>
+      layer.contains(node),
     )
+    if (ends.length === 2) {
+      event.clipboardData.setData("text/plain", textOf(range))
+      event.preventDefault()
       return
-    if (!layer.contains(selection.focusNode)) return
-    event.clipboardData.setData("text/plain", textOf(selection.getRangeAt(0)))
-    event.preventDefault()
+    }
+    // The browser copies the rest, so the page around the list keeps its format.
+    const covered = groups.filter((group) => range.intersectsNode(group))
+    for (const group of covered)
+      if (ends.some((node) => group.contains(node))) draw(group)
+    standIn(covered)
+    // Blink copies nothing from a page that is all shadow root if the selection
+    // is read here.
+    if (!isWebKit || root !== doc || !ends.length) return
+    const { focusNode, focusOffset } = selection
+    if (focusNode) selection.extend(focusNode, focusOffset)
   }
 
   // On the root, so handlers in the rows run first and can prevent this.
   root.addEventListener("mousedown", onMouseDown as EventListener)
   doc.addEventListener("copy", onCopy)
+  if (isWebKit) doc.addEventListener("selectstart", onSelectStart)
   return () => {
     stop()
     root.removeEventListener("mousedown", onMouseDown as EventListener)
     doc.removeEventListener("copy", onCopy)
+    doc.removeEventListener("selectstart", onSelectStart)
   }
 }
