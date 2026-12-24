@@ -318,6 +318,10 @@ const LIST = params.get("list") || "own"
 const IS_APP_TEXT = LIST.startsWith("app-")
 const host = $("scroller")
 // Uneven by default: even columns hide a WebKit layout that spaces cells with tab stops.
+// Chromium leaves the rows of a layer hidden from screen readers uncut.
+const ARIA_HIDDEN =
+  (params.get("ariahidden") ?? (/^(own|chat|app)/.test(LIST) ? "0" : "1")) ===
+  "1"
 const columns = params.get("columns") ?? "130px 96px minmax(0, 1fr)"
 // cells=1 puts each row in one cell, so the layer makes no cuts at all.
 // heights=1 also gives rows their own heights, so hidden rows share parents as in a chat.
@@ -385,7 +389,7 @@ if (LIST === "own" || LIST === "shadow") {
     scrollToRow,
     split: SPLIT,
     onReveal,
-    ariaHidden: params.get("ariahidden") === "1",
+    ariaHidden: ARIA_HIDDEN,
     searchable: params
       .get("searchable")
       ?.split(",")
