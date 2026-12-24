@@ -148,7 +148,11 @@ async function open(page: Page, options: GridOptions = {}) {
         scroller,
         track,
         draw: redraw,
-        settle: () => new Promise((resolve) => setTimeout(resolve, 250)),
+        // A busy WebKit can take longer than the timeout to send a scroll event.
+        settle: () =>
+          new Promise((resolve) =>
+            requestAnimationFrame(() => setTimeout(resolve, 250)),
+          ),
         gaps() {
           const view = scroller.getBoundingClientRect()
           const found = []
