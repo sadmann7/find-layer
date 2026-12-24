@@ -1,108 +1,84 @@
 ---
 title: Browser support
-description: Check whether the browser can find text outside the viewport.
+description: See which browsers can find text in rows that aren’t on screen.
 ---
 
-## Detect support
-
-After rows load, read `layer.reachesHiddenRows` to decide whether to offer
-[app search](/docs/app-search) for rows outside the viewport.
-
-```ts
-if (!layer.reachesHiddenRows) {
-  showAppSearch()
-}
-```
-
-Before creating a layer, `supportsUntilFound()` from `find-layer` checks for
-the `beforematch` event. Browsers with this event can reveal groups marked
-`hidden="until-found"` when Find reaches a match.
-
-| Browser         | `beforematch`  | Scrolling                                        |
-| --------------- | -------------- | ------------------------------------------------ |
-| Chrome and Edge | 102 and later  | The browser scrolls to the match.                |
-| Firefox         | 139 and later  | The layer helps before Firefox 148.              |
-| Safari          | 26.2 and later | The layer reads the selection and scrolls to it. |
+| Browser            | From version | Works?  | Main limit                                                                         |
+| ------------------ | ------------ | ------- | ---------------------------------------------------------------------------------- |
+| Chrome, Edge       | 102          | Yes     | The first search in a very long list is slow.                                      |
+| Firefox            | 139          | Yes     | A search with a space can count extra matches.                                     |
+| Safari on Mac      | 26.2         | Yes     | The current match number can be off.                                               |
+| Safari on iPhone   | 26.2         | Yes     | Searching 100,000 rows for a common letter can take minutes.                       |
+| Chrome on Android  | 102          | Pending | In long [chats](/docs/chat), Find can stop before the match. A fix is in progress. |
+| Firefox on Android | 139          | Yes     | Tested on an emulator only.                                                        |
 
 ## Older browsers
 
-With `content-visibility: auto`, older Chromium and Firefox can search
-every row in a fixed-height list with **one searchable column**.
-In that case, `layer.reachesHiddenRows` is `true`. The layer keeps
-offscreen text in place and hides it from screen readers. The browser
-scrolls to the match without firing `onReveal`.
+Older Chrome, Edge and Firefox versions with `content-visibility: auto` can still
+search every row if the list has one searchable column and equal row heights. This doesn’t cover
+[wrapped text](/docs/chat) or [`appText()`](/docs/app-text). `onReveal` doesn’t
+run there.
 
-When `layer.reachesHiddenRows` is `false`, offer [app search](/docs/app-search).
-This includes older Safari and lists with multiple searchable columns or
-variable row heights in browsers without `beforematch`. Find can lose the
-highlight when the layer splits a row into cells after scrolling to it.
+In other cases, and in older Safari, Find only reaches the rows near the view.
+Offer [app search](/docs/app-search) instead. Check after your rows load:
 
-**Checked** with native Find in Chromium 100 and Firefox 135 on Linux at
-10,000 and 100,000 rows. Both stepped through three matches and wrapped to
-the first. Older Safari and Android WebView haven’t been checked.
+```ts
+if (!layer.reachesHiddenRows) showAppSearch()
+```
 
-## Chromium and Edge
+## Known limits
 
-After an edit, the Find bar can still show the old count. The first search
-lays out hidden text, which can take time on very large lists. A query with
-many matches can slow scrolling even after you close Find. [Leave out
-columns](/docs/core#choose-searchable-columns) that readers don’t need to search.
+### All browsers
 
-CI runs native Find in Chromium on library changes.
+- Each row is one line. For messages and logs, [let the text wrap](/docs/chat).
+- Sorting or filtering loses the current match.
+- VoiceOver on Mac can read grid values twice and repeat list positions, even with
+  [labeled rows and cells](/docs/react#label-rows-and-cells).
+- Browsers limit [how tall a list can be](/docs/performance#check-the-scroll-height).
 
-**Checked** on December 20, 2026, in Chromium 134, Chromium 160 and Edge 159
-on Linux with 10,000 rows. Chromium 160 and Edge 159 also scrolled sideways
-to show the match at a viewport width of 390 CSS pixels.
+### Chrome and Edge [#chromium-and-edge]
 
-## Electron
+- A search with many matches can slow scrolling, even after Find closes.
+  [Leave out columns](/docs/core#choose-searchable-columns) people don’t search.
+  This also shortens the first search.
+- After an edit, Find can show the old count. For an exact count, use app search.
+- In Electron, `findInPage()` can report the first match while the last is still
+  on screen. This also happens without find-layer.
 
-In Electron 45.8.2 on Linux, `webContents.findInPage()` found three matches
-in 10,000 rows. On wrap, it reported the first match while the last one
-was still on screen. This also happened on a page with three plain text
-blocks and no layer.
+### Firefox
 
-## Firefox
+- Find shows a count of up to 1,000, but steps through every match.
+- `Smith Open` can match “Smith” at the end of one cell or row and “Open” at the
+  start of the next. Real matches are still found.
+- Find also matches CSS `::before` and `::after` text. Don’t repeat row text there.
+- A frequent word can slow scrolling in lists with
+  [mouse selection](/docs/core#let-people-select-text) or one row per group.
+- In very long lists, the count can take a few seconds to catch up.
 
-The Find bar shows up to 1,000 matches. You can still step through the rest.
-In Firefox 162 on Linux, scrolling straight to a distant row in a 100,000-row
-list took about 37 ms with 100,000 matches open. Frequent words can still slow
-down scrolling in lists with [mouse
-selection](/docs/core#let-people-select-text) or one row per group. Firefox can
-also match text in `::before` and `::after`. Avoid repeating row text there.
+### Safari on Mac
 
-A search with a space can also match the end of one cell and the start of the
-next, or the end of one row and the start of the next, so the count can be too
-high. `Smith Open` matches a row with "Smith" at the end of its name and "Open"
-in the next cell. Firefox still finds the real matches, and Chromium 160 didn't
-match across cells or rows in our tests.
+- Find shows a count of up to 1,000. The current match number can be off after a
+  jump or when continuing from app search.
+- Find can draw [empty boxes](#hide-empty-boxes-around-the-list) above and below the list.
 
-CI runs native Find in Firefox on library changes.
+### Safari on iPhone [#safari-on-ios]
 
-**Checked** on December 20, 2026, in Firefox 141 and 162 on Linux with
-10,000 rows. Firefox 162 also scrolled sideways to show the match at a
-viewport width of 390 CSS pixels.
+- Above 100,000 searchable cells, a found row can look misaligned if columns or
+  rows differ in size. Use `split: "all"` if the list fits in memory. This can
+  also happen after a [link to text](#text-fragments) in Safari on Mac.
+- In a chat, a step can [stop before the match](/docs/chat#know-the-limits).
 
-On a Mac, we spot-checked native Find in Firefox 162.0.2 with 100,000
-rows at 28 px, one million rows at 16 px and a wrapped chat with 10,000
-messages. In the million-row list, we checked matches near the start,
-middle and end, up to about 14.64 million px. The match count sometimes
-lagged several seconds behind scrolling.
+### Links to text [#text-fragments]
 
-## Safari on Mac
+Links such as `#:~:text=invoice` can open a row that isn’t on screen.
 
-Safari shows up to 1,000 matches. The current match number can be off
-after a reveal or when you continue from [app search](/docs/app-search#continue-in-the-browser).
-
-**Last checked** for match counts on Safari 27.0.1 for Mac with find-layer 0.1.0.
-The [macOS CI run](https://github.com/sadmann7/find-layer/actions/runs/50564865085/job/156023593553)
-also verified native Find on Safari 27.2 with 100,000 rows.
+- In Firefox, create the layer before the page’s `load` event.
+- In Safari, these links can [freeze a long chat](/docs/chat#know-the-limits).
 
 ### Hide empty boxes around the list
 
-Safari outlines every match, and can also draw empty boxes above and below the
-list, where matches in scrolled-out rows would be. This happens in any
-scrolling element, with or without find-layer. To hide them, wrap the
-scrolling element in a parent of the same size that clips:
+Safari draws these boxes in any scrolling element. Wrap yours in a parent of the
+same size that clips:
 
 ```html
 <div style="overflow: clip">
@@ -110,84 +86,29 @@ scrolling element in a parent of the same size that clips:
 </div>
 ```
 
-The parent also cuts off an outline or shadow drawn outside the scrolling
-element, so put those on the parent. Clipping on the scrolling element itself
-doesn’t help, and neither does `clip-path`. A box can still show over a sticky
-header.
+Put outlines and shadows on the parent, or it cuts them off. A box can still
+show over a sticky header.
 
-**Checked** on December 24, 2026, in Safari 27.2 on macOS 26.7. The match count,
-order and scrolling stayed the same there, in Chromium 160 and in Firefox 162.
+## Screen readers [#screen-readers-and-find]
 
-## Safari on iOS
+Find scrolls to the match, but the screen reader doesn’t move with it. After Find
+closes, it often continues a few rows before the match, or outside the list.
+Offer [app search](/docs/app-search) and move focus to the result once it’s drawn.
 
-Find counts every match, steps through them in order, wraps from the last
-match to the first, and opens text-fragment links at a hidden row. iOS
-scrolls to each match itself.
+## What was tested
 
-At phone width, Find scrolls a wide list sideways to reach a match at the
-end of a row.
+| Browser            | Version       | Device                                   |
+| ------------------ | ------------- | ---------------------------------------- |
+| Chromium           | 100, 134, 160 | Linux                                    |
+| Edge               | 159           | Linux                                    |
+| Electron           | 45.8          | Linux                                    |
+| Firefox            | 135, 141, 162 | Linux, and 162 on Mac                    |
+| Safari             | 27.0, 27.2    | Mac                                      |
+| Safari             | 27.2          | iPhone Simulator                         |
+| Safari             | Not recorded  | Real iPhone, highlights only             |
+| Chrome and WebView | 133, 149      | Android emulator                         |
+| Firefox            | 162           | Android emulator                         |
+| NVDA               | 2026.3        | Windows, with Chrome 159 and Firefox 162 |
+| VoiceOver          | Not recorded  | Mac, with Safari and Chrome              |
 
-Columns stay in line in lists with up to 100,000 searchable cells, such as
-33,000 rows with three columns. In larger lists, a found row can look
-misaligned when columns have different widths or rows have different heights,
-also after a text-fragment link in Safari on Mac. Use `split: "all"` for exact
-spacing if the list fits in memory.
-
-In a list with 100,000 rows, typing a letter that appears in every row can
-keep Safari busy for minutes.
-
-**Last checked** after 0.3.0 in the iOS 27.2 Simulator (iPhone 18 Pro), with 100,000 rows. Not yet on a real iPhone.
-
-## Text fragments
-
-A link such as `#:~:text=invoice` can open the page at a hidden match.
-In Firefox, build the layer before the `load` event. A late React mount
-can miss the link.
-
-In Safari, these links can
-[freeze a long chat](/docs/chat#know-the-limits).
-
-## Screen readers and Find
-
-Browser Find can scroll to a match without moving a screen reader’s
-reading position to it. For precise navigation, use [app search](/docs/app-search)
-and focus the result after rendering it.
-
-In the [react-window example](/docs/react-window), NVDA 2026.3 on Windows
-resumed before a match at index 1500. After Escape it read Name 1497 and
-then restarted at Name 1491 in Chrome 159. In Firefox 162 it read Name 1499.
-
-The Mac spot checks used VoiceOver. The macOS, Safari and Chrome
-versions weren’t recorded.
-
-In Safari, VoiceOver reported 2,000 items and named rows 0–11. It called
-items “empty group” and repeated positions. Chrome did the same for the
-two items sampled there. Tab reached “Edit Name 3” in both browsers.
-Safari repeated the row name while browsing. Chrome announced the group
-name and position after the button.
-
-Both browsers found the unique name at index 1500 once and scrolled to
-it. After Escape, VoiceOver’s next step reached Name 1491. With a button
-in the list, it reached web content in Safari and Name 1491 in Chrome.
-
-Leaving the text layer exposed instead broke the link between names and
-items in a comparable Safari test. VoiceOver reported one item, reached
-Edit without its row name and resumed at Name 1400 after Find.
-
-In Safari and Chrome, VoiceOver reported three columns and 2,000 rows
-but read each sampled cell value twice. Find counted one match and
-scrolled to row 1501, column 3. After Escape, VoiceOver’s next step
-reached the button after the grid.
-
-## Shared limits
-
-By default, each row uses one line of plain text. Give cells enough room to keep
-long values from overlapping, and draw links and buttons in the virtualizer. For
-messages and logs, [let the text wrap](/docs/chat).
-
-Sorting or filtering resets the layer and loses the current match.
-For an exact count after edits, use [app search](/docs/app-search).
-
-A list can exceed the browser’s scroll range even if it only draws a few
-rows. Check [performance and limits](/docs/performance) before choosing a
-row count and height.
+Not tested: a real Android phone, VoiceOver on iPhone, TalkBack and older Safari.
