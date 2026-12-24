@@ -1,6 +1,11 @@
 import { scaleOf } from "../core/scale"
 import { injectStyles } from "../core/styles"
-import type { Spacer, VisibleText, VisibleTextHost } from "../core/text-layer"
+import type {
+  Spacer,
+  VisibleText,
+  VisibleTextHost,
+  VisibleTextOption,
+} from "../core/text-layer"
 
 export interface AppTextOptions {
   /**
@@ -50,12 +55,15 @@ const SKIPPED =
   "input,textarea,select,script,style,svg,iframe,[contenteditable]:not([contenteditable=false]),.fl-layer," +
   TAG
 
+const SELECTION_CSS =
+  "::selection{color:transparent;background:color-mix(in srgb,Highlight 30%,transparent)}"
+
 // Chromium and WebKit leave generated content out of Find. Firefox only skips
 // it when it's inert, which also hides it from screen readers, so there an inert
 // element draws the text and the one around it has only its alternative text.
 export const appTextCss = `
 .fl-app{color:transparent;line-height:0;text-shadow:none;forced-color-adjust:none}
-.fl-app ::selection{color:transparent;background:color-mix(in srgb,Highlight 30%,transparent)}
+.fl-app ${SELECTION_CSS}
 fl-text::before{content:attr(${ATTRIBUTE})}
 @supports (-moz-appearance:none) and (content:${ALTERNATIVE}){${COPY}::before{content:${ALTERNATIVE}}}
 `
@@ -64,6 +72,10 @@ const plain = (text: string) => text.replace(/\s+/g, " ").trim()
 
 // Shared, so a new layer knows the rows an app kept from an earlier one.
 const copies = new WeakMap<Text, HTMLElement>()
+// Texts just emptied here, which another layer's observer still hears about.
+const emptied = new Set<Node>()
+
+const forget = () => emptied.clear()
 
 const isNear = (a: number, b: number) => Math.abs(a - b) < 0.75
 
@@ -71,10 +83,10 @@ const isNear = (a: number, b: number) => Math.abs(a - b) < 0.75
  * Keeps the text an app draws in its rows, with its own colors, fonts and
  * alignment, as the `visibleText` option of a text layer.
  */
-export function appText({ cells }: AppTextOptions = {}): (
-  host: VisibleTextHost,
-) => VisibleText {
-  return (host) => keepAppText(host, cells)
+export function appText({ cells }: AppTextOptions = {}): VisibleTextOption {
+  return Object.assign((host: VisibleTextHost) => keepAppText(host, cells), {
+    rootCss: SELECTION_CSS,
+  })
 }
 
 function keepAppText(
@@ -98,8 +110,6 @@ function keepAppText(
     drawn.setAttribute("aria-hidden", "true")
     template.append(drawn)
   }
-  // Converting empties a node, so a second record for it isn't the app's.
-  const converted = new Set<Node>()
   const margins = new WeakMap<Spacer, number>()
   const widths = new WeakMap<Spacer, number>()
   const range = doc.createRange()
@@ -117,7 +127,6 @@ function keepAppText(
   // The app's framework still owns the text node, so it stays in place, empty.
   // When the app writes to it again, the observer moves the new text over.
   function convert(node: Text, isAdded: boolean) {
-    converted.add(node)
     const text = node.data
     let copy = copies.get(node)
     if (!text && copy && isAdded) {
@@ -136,6 +145,7 @@ function keepAppText(
     copy.setAttribute(ATTRIBUTE, text)
     copy.firstElementChild?.setAttribute(ATTRIBUTE, text)
     if (node.nextSibling !== copy) node.after(copy)
+    emptied.add(node)
     node.data = ""
   }
 
@@ -170,7 +180,7 @@ function keepAppText(
     for (const copy of el.querySelectorAll(COPY)) {
       const node = copy.previousSibling as Text | null
       if (!node || copies.get(node) !== copy) continue
-      node.data = copy.getAttribute(ATTRIBUTE)!
+      if (!node.data) node.data = copy.getAttribute(ATTRIBUTE)!
       copies.delete(node)
       copy.remove()
     }
@@ -195,13 +205,14 @@ function keepAppText(
     for (const { type, target, addedNodes, removedNodes } of records) {
       if (type === "attributes") {
         // An editor reads and writes the text itself.
-        if (isSkipped(target as Element)) restoreIn(target as Element)
+        if ((target as Element).closest(SKIPPED)) restoreIn(target as Element)
         else convertIn(target as Element)
         hasChanged = true
         continue
       }
       if (type === "characterData") {
-        if (converted.has(target) || isSkipped(target.parentElement)) continue
+        const isOwn = emptied.has(target) && !(target as Text).data
+        if (isOwn || isSkipped(target.parentElement)) continue
         convert(target as Text, false)
         hasChanged = true
         continue
@@ -227,7 +238,7 @@ function keepAppText(
     }
     // The records left are this function's own changes.
     observer.takeRecords()
-    converted.clear()
+    queueMicrotask(forget)
     if (hasChanged) requestAlign()
   }
 
@@ -433,8 +444,9 @@ function keepAppText(
       if (at > 0) {
         // The app draws this cell in parts, and this one starts further in.
         range.setStart(node, from)
+        let before = cell.text.slice(0, at).replaceAll(" ", "").length
         let end = 0
-        while (!plain(data.slice(end)).startsWith(drawn.text)) end++
+        while (before || !data[end].trim()) if (data[end++].trim()) before--
         range.setEnd(node, from + end)
         start = drawn.start - range.getBoundingClientRect().width / scale
       } else if (shifts.length < 20) {
@@ -481,7 +493,7 @@ function keepAppText(
 
   const observer = new win.MutationObserver(onMutations)
   convertIn(root)
-  converted.clear()
+  queueMicrotask(forget)
   if (isWebKit && selector) {
     // WebKit forgets a subgrid's columns when text in it changes, until the grid
     // around it changes too. react-data-grid's rows are subgrids of its scroller.

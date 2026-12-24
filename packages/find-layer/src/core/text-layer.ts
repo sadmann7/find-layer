@@ -66,7 +66,7 @@ export interface TextLayerOptions {
    * Keeps the text the app draws in its rows. The layer is then transparent
    * and only carries the highlights. Pass `appText()` from `find-layer/app-text`.
    */
-  visibleText?: (host: VisibleTextHost) => VisibleText
+  visibleText?: VisibleTextOption
   /** Scrolls a row into view; defaults to centering it in the scroll element. */
   scrollToRow?: (index: number) => void
   /** Find in page or a text fragment revealed a row, or a group when the row isn't known yet. */
@@ -115,6 +115,13 @@ export interface VisibleTextHost extends SelectionHost {
   edges(): number[]
   /** The spacers of blocks in view. The others are placed again when they show. */
   shownSpacers(): Spacer[]
+}
+
+/** What `appText` returns. It's internal and can change in any release. */
+export interface VisibleTextOption {
+  (host: VisibleTextHost): VisibleText
+  /** Styles for blocks in shadow roots, which the page's styles don't reach. */
+  rootCss: string
 }
 
 /** What `appText` hands a layer. It's internal and can change in any release. */
@@ -429,7 +436,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   function styleRoots() {
     rootSheet ??= new win.CSSStyleSheet()
     rootSheet.replaceSync(
-      `${textLayerCss}.fl-group{padding:inherit;${inFlow ? "position:relative;box-sizing:border-box" : "box-sizing:inherit"}}`,
+      `${textLayerCss}${options.visibleText?.rootCss ?? ""}.fl-group{padding:inherit;${inFlow ? "position:relative;box-sizing:border-box" : "box-sizing:inherit"}}`,
     )
   }
 
@@ -820,8 +827,11 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
         g.el.insertBefore(spacer, tail)
         // An empty first cell has no text node of its own to fill later.
         const next = spacer.previousSibling
-        if (!cut.cell && isElement(next, SPACER))
-          next.before(spacer, doc.createTextNode(""))
+        if (!cut.cell && isElement(next, SPACER)) {
+          const empty = next.previousSibling as Text | null
+          if (empty?.nodeType === 3 && !empty.length) empty.before(spacer)
+          else next.before(spacer, doc.createTextNode(""))
+        }
         spacers.push(spacer)
         if (fixed && cut.cell === firstCell) {
           g.splitRows++
