@@ -10,6 +10,7 @@ image=${1:-"system-images;android-36;google_apis_playstore;x86_64"}
 if [ "$image" = latest ]; then image=$(sdkmanager --list 2>/dev/null | grep -oE 'system-images;android-[0-9.]+;google_apis_playstore[a-z0-9_]*;x86_64' | sort -t- -k3 -V | tail -1); fi; echo "$image"
 yes | sdkmanager emulator "$image" > "$out/sdk.log" 2>&1; tail -2 "$out/sdk.log"
 echo no | avdmanager create avd -f -n phone -k "$image" -d pixel_7 | tail -1
+adb start-server; sleep 2; ls "$HOME/.android" | head
 emulator -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 > "$out/emulator.log" 2>&1 &
 timeout 600 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'; echo booted; sleep 15
 bt=$(ls -d "$sdk"/build-tools/* | tail -1); plat=$(ls -d "$sdk"/platforms/android-* | sort -V | tail -1)/android.jar; w=$(mktemp -d)
