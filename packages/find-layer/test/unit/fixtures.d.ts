@@ -12,6 +12,7 @@ declare global {
       layer: TextLayer
     }
     rootSizes: (root: ParentNode) => number[]
+    hydration?: { errors: string[]; loadRows: () => void }
     app: { layer: TextLayer | null; rows: number }
   }
   var t: {
