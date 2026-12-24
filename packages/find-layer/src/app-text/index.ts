@@ -412,17 +412,6 @@ function keepAppText(
     return hasMoved
   }
 
-  // Chromium keeps the attribute on a drawn block until all its rows are cut.
-  function shownRows(): Set<Spacer> {
-    host.invalidate()
-    return rowsOf(
-      Array.from(layer.querySelectorAll<Spacer>(".fl-sp")).filter((spacer) => {
-        const { hidden, style } = spacer.parentElement!
-        return !hidden || style.contentVisibility
-      }),
-    )
-  }
-
   function align() {
     win.clearTimeout(timer)
     timer = 0
@@ -459,7 +448,8 @@ function keepAppText(
     }
     const rows = rowsOf(starts.keys())
     if (hasMoved)
-      for (const row of shownRows()) if (!rows.has(row)) placeRow(row)
+      for (const row of rowsOf(host.shownSpacers()))
+        if (!rows.has(row)) placeRow(row)
     for (const row of rows) placeRow(row, starts)
     shifts.sort((a, b) => a - b)
     const change = shifts[shifts.length >> 1] ?? 0
@@ -476,7 +466,8 @@ function keepAppText(
     const matches = Array.from(drawnRows(3), ([row, texts]) =>
       matchRow(row, texts),
     ).flat()
-    if (learnColumns(matches)) for (const row of shownRows()) placeRow(row)
+    if (learnColumns(matches))
+      for (const row of rowsOf(host.shownSpacers())) placeRow(row)
   }
 
   function onScroll() {

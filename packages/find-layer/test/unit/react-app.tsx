@@ -40,7 +40,12 @@ function App() {
   })
   const layer = useTanstackTextLayer(virtualizer, {
     containerRef: innerRef,
-    getText: (i) => (rows[i] ? [rows[i].id, rows[i].name] : ""),
+    getText: (i) =>
+      location.search === "?grouped" && !i
+        ? "Group header"
+        : rows[i]
+          ? [rows[i].id, rows[i].name]
+          : "",
     rowHeight: ROW,
     columns: [0, 120],
   })
@@ -255,7 +260,7 @@ const Page =
     ? VariableLists
     : location.search === "?own-text"
       ? OwnText
-      : location.search
+      : location.search && location.search !== "?grouped"
         ? DelayedList
         : App
 createRoot(root).render(<Page />)

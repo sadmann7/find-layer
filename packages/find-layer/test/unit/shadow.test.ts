@@ -2,6 +2,7 @@ import { after, before, test } from "node:test"
 import assert from "node:assert/strict"
 import path from "node:path"
 import { engines } from "./engines.ts"
+import { addLayerReaders } from "./layer-dom.ts"
 import { serve } from "../../bench/lib.ts"
 
 let server: import("node:http").Server, base: string
@@ -15,6 +16,7 @@ for (const [, engine] of engines) {
     const browser = await engine.launch()
     t.after(() => browser.close())
     const page = await browser.newPage()
+    await addLayerReaders(page)
     t.beforeEach(async () => {
       await page.goto(base + "test/unit/fixture.html")
       await page.waitForFunction(() => window.ready)
@@ -266,7 +268,7 @@ for (const [, engine] of engines) {
               "visible"
           await search.search("value")
           const match = await search.next()
-          const group = layer.element.lastElementChild!
+          const group = blocksOf(layer.element).at(-1)!
           group.dispatchEvent(new Event("beforematch", { bubbles: true }))
           layer.element.dispatchEvent(
             new KeyboardEvent("keydown", {

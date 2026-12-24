@@ -8,6 +8,7 @@ import { build, type BuildOptions } from "esbuild"
 import { svelte } from "../../scripts/lists.ts"
 import { serve } from "../../bench/lib.ts"
 import { engines } from "./engines.ts"
+import { addLayerReaders } from "./layer-dom.ts"
 import type {
   Edit,
   Line,
@@ -67,15 +68,17 @@ interface Input {
   bundle: string
   kind: string
   mode: ListProps["mode"]
+  /** Rows as tall as the virtualizer's estimate, so only a resize moves them. */
+  isEstimated?: boolean
 }
 
-async function exercise({ bundle, kind, mode }: Input) {
+async function exercise({ bundle, kind, mode, isEstimated }: Input) {
   const { mountLog }: { mountLog: MountLog } = await import(`./${bundle}.js`)
   const host = document.getElementById("host")!
   let id = 0
   function makeLine(): Line {
-    const isLong = id % 3 === 1
-    const [short, long] = mode === "wrap" ? [16, 48] : [24, 40]
+    const isLong = !isEstimated && id % 3 === 1
+    const [short, long] = mode === "wrap" && !isEstimated ? [16, 48] : [24, 40]
     const size = isLong && mode !== "fixed" ? long : short
     const text = `line ${id} ${isLong && mode === "wrap" ? "word ".repeat(12) + "end" : "end"}`
     return { id: id++, text, size }
@@ -94,10 +97,9 @@ async function exercise({ bundle, kind, mode }: Input) {
   const scroller = host.querySelector<HTMLElement>("[role=list]") ?? host
 
   function topOf(layer: HTMLElement, line: Line) {
-    const walker = document.createTreeWalker(layer, NodeFilter.SHOW_TEXT)
     const start = `line ${line.id} `
-    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-      const { data } = node as Text
+    for (const node of textNodesOf(layer)) {
+      const { data } = node
       const at = data.startsWith(start) ? 0 : data.indexOf("\n" + start) + 1
       if (at === 0 && !data.startsWith(start)) continue
       const range = document.createRange()
@@ -112,9 +114,10 @@ async function exercise({ bundle, kind, mode }: Input) {
     const layer = log.layer()!
     if (layer.count !== lines.length)
       problems.push(`${name}: ${layer.count} rows instead of ${lines.length}`)
-    const blocks = layer.element.querySelectorAll(
-      mode === "wrap" ? ".fl-row" : ".fl-group:not(.fl-ruler)",
-    )
+    const blocks =
+      mode === "wrap"
+        ? layer.element.querySelectorAll(".fl-row")
+        : blocksOf(layer.element)
     const own = Array.from(blocks).flatMap((el) => el.textContent!.split("\n"))
     const at = lines.findIndex((line, i) => line.text !== own[i])
     if (at >= 0 || own.length !== lines.length)
@@ -165,7 +168,21 @@ async function exercise({ bundle, kind, mode }: Input) {
     log.change(lines, (layer) => layer.remove(0, drop), order)
   }
 
+  function resize(sizes: Record<number, number>) {
+    lines = lines.map((line) => ({
+      ...line,
+      size: line.size + (sizes[line.id] ?? 0),
+    }))
+    log.change(lines, () => {}, "rows")
+  }
+
   await check("mount")
+  if (isEstimated) {
+    resize({ [lines.at(-6)!.id]: 8, [lines.at(-3)!.id]: -8 })
+    await check("two rows resized to the same total")
+    await log.destroy()
+    return problems
+  }
   for (const order of ["rows", "layer", "effect"] as const) {
     // React can render the old rows again after an edit made before them, so
     // the docs ask for edits in a layout effect.
@@ -188,6 +205,14 @@ async function exercise({ bundle, kind, mode }: Input) {
       if (i % 4 === 0) await new Promise((resolve) => setTimeout(resolve))
     }
     await check(`fast streaming, ${order}`)
+  }
+
+  if (kind === "tanstack" && mode !== "fixed") {
+    const [upper, lower] = [lines.at(-6)!.id, lines.at(-3)!.id]
+    resize({ [upper]: 8 })
+    await check("a taller row")
+    resize({ [upper]: -8, [lower]: 8 })
+    await check("two rows resized to the same total")
   }
 
   const edits: [string, Edit][] = [
@@ -273,6 +298,7 @@ for (const [, engine] of engines)
     t.after(() => browser.close())
     async function run(input: Input) {
       const page = await browser.newPage()
+      await addLayerReaders(page)
       const errors: string[] = []
       // WebKit reports it as an error when measuring a row resizes the list.
       page.on("pageerror", ({ message }) => {
@@ -286,17 +312,21 @@ for (const [, engine] of engines)
         await page.close()
       }
     }
-    const inputs = cases.flatMap(([bundle, kinds]) =>
+    const inputs: Input[] = cases.flatMap(([bundle, kinds]) =>
       kinds.flatMap((kind) =>
         (["fixed", "varying", "wrap"] as const)
           .filter((mode) => kind !== "react-window" || mode !== "wrap")
           .map((mode) => ({ bundle, kind, mode })),
       ),
     )
+    const estimated = inputs
+      .filter(({ kind, mode }) => kind === "tanstack" && mode !== "fixed")
+      .map((input) => ({ ...input, isEstimated: true }))
     await Promise.all(
-      inputs.map((input) =>
-        t.test(`${input.bundle} ${input.kind}, ${input.mode} heights`, () =>
-          run(input),
+      [...inputs, ...estimated].map((input) =>
+        t.test(
+          `${input.bundle} ${input.kind}, ${input.isEstimated ? "estimated " : ""}${input.mode} heights`,
+          () => run(input),
         ),
       ),
     )
