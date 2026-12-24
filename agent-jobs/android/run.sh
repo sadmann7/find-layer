@@ -18,5 +18,5 @@ javac -source 17 -target 17 -cp "$plat" -d "$w" "$here/Main.java" 2>&1 | grep -v
 keytool -genkeypair -keystore "$w/k" -storepass testing -keypass testing -alias a -keyalg RSA -dname CN=test -validity 30 2>/dev/null; "$bt/apksigner" sign --ks "$w/k" --ks-pass pass:testing "$w/b.apk"; adb install "$w/b.apk"
 v=$(curl -fsS https://archive.mozilla.org/pub/fenix/releases/ | grep -oE '[0-9]+\.[0-9.]+/' | tr -d / | sort -V | tail -1); echo "fenix $v"
 curl -fsSL -o "$w/f.apk" "https://archive.mozilla.org/pub/fenix/releases/$v/android/fenix-$v-android-x86_64/fenix-$v.multi.android-x86_64.apk" && adb install "$w/f.apk"
-timeout 1900 node "$here/find.mjs" "$out"
+timeout 1900 node "$here/find.mjs" "$out" ${2:-}
 adb emu kill

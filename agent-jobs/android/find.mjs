@@ -11,14 +11,13 @@ async function tap(re, tries = 8) { for (let i = 0; i < tries; i++) { const n = 
 const sv = await serve(); const port = new URL(sv.base).port; adb("reverse", `tcp:${port}`, `tcp:${port}`)
 const version = (p) => sh(`dumpsys package ${p} | grep versionName | head -1`).trim()
 console.log("android", sh("getprop ro.build.version.release").trim(), "chrome", version("com.android.chrome"), "webview", version("com.google.android.webview"))
-async function state(socket) {
+async function state(socket, own) {
   try { adb("forward", "tcp:9333", `localabstract:${socket}`); const list = await (await fetch("http://127.0.0.1:9333/json")).json(); const page = list.find((p) => p.url.includes(`:${port}/`)); const ws = new WebSocket(page.webSocketDebuggerUrl); await new Promise((r, j) => { ws.onopen = r; ws.onerror = j })
     const js = `(() => { const T = __t; const box = (document.querySelector("[data-root]")).getBoundingClientRect(); const w = document.createTreeWalker(document.querySelector(".fl-layer"), 4), hits = []; const r = document.createRange(); while (w.nextNode()) { const at = w.currentNode.data.toLowerCase().indexOf(new URLSearchParams(location.search).get("q")); if (at < 0) continue; r.setStart(w.currentNode, at); r.setEnd(w.currentNode, at + 4); const c = r.getBoundingClientRect(); if (c.width && c.top < box.bottom && c.bottom > box.top) hits.push([T.layers[0].rowOf(w.currentNode, at), Math.round(c.left), Math.round(c.top)]) } return JSON.stringify({ vw: innerWidth, dpr: devicePixelRatio, reaches: T.layers[0].reachesHiddenRows, hits }) })()`
-    ws.send(JSON.stringify({ id: 1, method: "Runtime.evaluate", params: { expression: js } })); const m = await new Promise((r) => (ws.onmessage = (e) => r(JSON.parse(e.data)))); ws.close(); return m.result.result.value ?? JSON.stringify(m.result).slice(0, 200) } catch (e) { return "no state: " + e.message }
+    ws.send(JSON.stringify({ id: 1, method: "Runtime.evaluate", params: { expression: own ?? js, awaitPromise: true } })); const m = await new Promise((r) => (ws.onmessage = (e) => r(JSON.parse(e.data)))); ws.close(); return m.result.result.value ?? JSON.stringify(m.result).slice(0, 200) } catch (e) { return "no state: " + e.message }
 }
 try { sh(`echo "chrome --disable-fre --no-default-browser-check --no-first-run" > /data/local/tmp/chrome-command-line`); sh("am set-debug-app --persistent com.android.chrome") } catch {}
-const only = process.argv[3] ?? "all"
-const pages = [["tan", "zebrafish"], ["tan", "quokka"], ["tanchat", "zebrafish"], ["rw2", "zebrafish"]]
+const pages = process.argv[3] ? process.argv[3].split(",").map((a) => [a, "zebrafish"]) : [["tan", "zebrafish"], ["tan", "quokka"], ["tanchat", "zebrafish"], ["rw2", "zebrafish"]]
 for (const [app, q] of pages) for (let run = 1; run <= 3; run++) {
   const tag = `chrome-${app}-${q}-${run}`
   try { sh("am force-stop com.android.chrome"); sh(`am start -a android.intent.action.VIEW -d 'http://127.0.0.1:${port}/?app=${app}&mode=layer&phone&q=${q}' com.android.chrome`); await sleep(run === 1 && app === "tan" ? 15000 : 7000)
@@ -26,6 +25,10 @@ for (const [app, q] of pages) for (let run = 1; run <= 3; run++) {
     if (!node(ui(), /find_query|find_status|find_in_page/)) throw new Error("no find bar"); sh(`input text ${q}`); await sleep(2500)
     for (let i = 0; i < 5; i++) { if (i) { await tap(/content-desc="Find (next|Next)[^"]*"|resource-id="[^"]*find_next[^"]*"/, 2); await sleep(1500) } const status = node(ui(), /find_status/)?.match(/text="([^"]*)"/)?.[1]; shot(`${tag}-${i}`); console.log(JSON.stringify({ tag, i, status, state: await state("chrome_devtools_remote") })) }
   } catch (e) { shot(tag + "-error"); console.log(tag, "ERR", e.message.slice(0, 300)) }
+}
+for (const app of ["tanchat"]) for (let run = 1; run <= 3; run++) {
+  sh("am force-stop test.webview"); sh(`am start -n test.webview/.Main --es q x --es url 'http://127.0.0.1:${port}/?app=${app}&mode=bare&phone'`); await sleep(7000); const pid = sh("pidof test.webview").trim()
+  console.log(JSON.stringify({ control: "own scrollToIndex, no find-layer", run, state: await state("webview_devtools_remote_" + pid, `(async () => { const out = []; for (const i of [1300, 2450]) { __t.scrollTo(i); await new Promise((r) => setTimeout(r, 2500)); const b = document.querySelector("[data-root]").getBoundingClientRect(); out.push([i, [...document.querySelectorAll("[data-id]")].filter((e) => { const r = e.getBoundingClientRect(); return r.top < b.bottom && r.bottom > b.top }).map((e) => e.dataset.id)]) } return JSON.stringify(out) })()`) }))
 }
 for (const [app, q] of pages) for (let run = 1; run <= 3; run++) {
   const tag = `webview-${app}-${q}-${run}`

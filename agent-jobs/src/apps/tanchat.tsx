@@ -3,10 +3,10 @@ import { useVirtualizer } from "@tanstack/react-virtual"
 import { useTanstackTextLayer } from "find-layer/react"
 import { wrapText } from "find-layer/wrap"
 import { render, t } from "../react"
-import { messages, mode, on } from "../ctx"
+import { messages, mode, on, q } from "../ctx"
 function App() {
   const scrollRef = useRef<HTMLDivElement>(null), trackRef = useRef<HTMLDivElement>(null), offRef = useRef(null)
-  const v = useVirtualizer({ count: messages.length, getScrollElement: () => scrollRef.current, estimateSize: () => 80, overscan: 5 })
+  const v = useVirtualizer({ count: messages.length, getScrollElement: () => scrollRef.current, estimateSize: () => Number(q.get("est") ?? 80), overscan: 5 })
   // glue:start
   const layer = useTanstackTextLayer(v, { containerRef: on ? trackRef : offRef, wrap: wrapText, getText: (i) => messages[i], getRowClass: () => "bubble mtext" })
   // glue:end

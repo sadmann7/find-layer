@@ -34,6 +34,7 @@ R1) find $ops,right mui "tan&win"; find order,right "mui&var" "mui&pin" "mui&com
 R2) find order,amount,clipped "tan@layer@2" "tan@layer@-3" "ag@layer@2" "ag@layer@-3" "rdg@layer@2" "tanchat@layer@2" "tanchat@layer@-3" "virtuoso@layer@2" ;;
 R3) find goto "virtuoso@bare" "vvs&chat@bare" "tanchat@bare" "rvz@bare" "rvz&est@bare"; find order,right "ag&var&exact"; find order,scroll "virtuoso&group" virtuoso "virtuoso&win" "virtuoso@ghost" "vvs&chat"; find order,scroll "rvz&est"; find order plain "plain&hidden" ;;
 R4) find order,amount,right,sort,edit "tan@ghost2" "tan&pin@ghost2" "ag@ghost2" "rdg@ghost2" "rw2&fix@ghost2" "tanchat@ghost2" "mui@ghost"; MODES=bare,ghost2 looks tan "tan&pin" "tan&dark" "tan&rtl" ag "ag&pin" rdg rw2 tanchat; looks mui "mui&pin" "mui&dark" "mui&rtl" ;;
+N1) find goto "tanchat&phone@bare"; NARROW=1 find order,goto "tanchat&phone" "tanchat&phone&est=150" "virtua&phone" "virtuoso&phone"; if [ $b = chromium ]; then NARROW=1 MOBILE=1 find order,goto "tanchat&phone"; fi ;;
 T1) find order,right,sort,amount tan ag tanchat virtuoso ;;
 esac
 node harness/sum.mjs "$out/find.jsonl" 2>/dev/null || true

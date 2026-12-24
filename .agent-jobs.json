@@ -1,1 +1,1 @@
-[{"name":"android-36","run":"bash agent-jobs/android/run.sh"},{"name":"android-latest","run":"bash agent-jobs/android/run.sh latest"}]
+[{"name":"narrow-chromium","run":"bash agent-jobs/run.sh chromium N1"},{"name":"narrow-firefox","run":"bash agent-jobs/run.sh firefox N1"},{"name":"android-chats","run":"bash agent-jobs/android/run.sh latest 'tanchat,tanchat&est=150,virtua,virtuoso'"}]
