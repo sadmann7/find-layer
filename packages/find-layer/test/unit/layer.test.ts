@@ -1001,7 +1001,6 @@ for (const [name, type] of engines) {
               return Math.floor((state / 2 ** 32) * n)
             }
             let id = rows.length
-            // Few rows have more cells than their block or text a grid can't hold.
             function row() {
               const key = id++
               return Array.from(

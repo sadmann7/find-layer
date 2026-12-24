@@ -191,12 +191,9 @@ export interface TextLayer {
 
 interface Group {
   el: HTMLElement
-  /** The element that holds the text. */
   body: HTMLElement
-  /** Drawn in CSS columns, without cutting its text. */
   isGrid: boolean
   gridStyle?: string[][]
-  /** How many cells each row of a grid block has. */
   cells: number
   first: number
   count: number
@@ -228,27 +225,22 @@ interface Pos {
 
 const TAB = 9
 const NEWLINE = 10
-// Three characters start each cell in a grid block. A line can always break
-// after U+0085. The column's step follows, then U+001F, which is the wide glyph
-// and keeps right-to-left text from trading places with the step. Chromium makes
-// an object for a tab or a line break, but not for these.
+// Chromium makes an object for each tab or line break, but not for these. A line
+// can break after U+0085, and U+001F keeps right-to-left text after the step.
 const GRID_BREAK = 0x85
 const GRID_ROW = "\x85\x80\x1f"
 const GRID_ROW_END = "\x80\x1f"
-// Chromium goes over a whole line to measure one match, so after about this many
-// cells a row starts with a line break in place of U+0085.
+// Chromium reads a whole line to measure one match, so some rows start with "\n".
 const GRID_LINE_CELLS = 30
 const MAX_GRID_CELL_LENGTH = 1000
-// Chromium drops wider glyphs, in device pixels.
+// Chromium drops glyphs wider than this in device pixels.
 const MAX_GLYPH = 32000
-// Chromium goes over a whole text node for each line it draws, and draws all of
-// a grid block when any of it changes.
+// Chromium reads a whole text node for each line it draws.
 const GRID_CELLS = 300
 // oxlint-disable-next-line no-control-regex
 const NOT_PLAIN = /[\t\n\r\x1f\x80-\x9f]/
 const gridTab = (code: string) => "\x85" + code + "\x1f"
-// Starts a cell that a short row doesn't have.
-const FILLER = "\x9f"
+const MISSING_CELL = "\x9f"
 const SPACER = "fl-sp"
 const STRUT = "fl-st"
 const BIDI = "fl-bidi"
@@ -416,8 +408,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   const oversized = new Set<Group>()
   // Only Blink needs idle completion to keep its find highlights.
   const completeShown = isBlinkFind(win)
-  // Rows of one height need no cuts: their cells are lines in CSS columns.
-  // A screen reader would read such a block as one long text.
+  // A screen reader would read a grid block as one long text.
   let canUseGrid =
     !!options.ariaHidden &&
     completeShown &&
@@ -605,7 +596,6 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     c ? gridTab(codeOf(c)) : "",
   )
 
-  // Every row of a grid block has a cell in each of its columns.
   function lineOf(
     text: RowText,
     { isGrid, cells }: Pick<Group, "isGrid" | "cells">,
@@ -621,13 +611,12 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       if (c) line += isGrid ? gridTabs[c] : "\t"
       line += cell
     }
-    return isGrid ? line + fillers(parts.length, cells) : line
+    return isGrid ? line + missingCells(parts.length, cells) : line
   }
 
-  const fillers = (from: number, to: number) =>
-    gridTab(FILLER).repeat(Math.max(0, to - from))
+  const missingCells = (from: number, to: number) =>
+    gridTab(MISSING_CELL).repeat(Math.max(0, to - from))
 
-  // Text a grid can't hold gets a block that is cut.
   function readRows(first: number, n: number, inGrid = isGrid): Rows {
     hasOddCell = false
     let lines: string[] = []
@@ -637,7 +626,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       const text = textOf(first + lines.length)
       if (inGrid && !isGrid) return readRows(first, n, false)
       if (inGrid && before < cellCount)
-        lines = lines.map((line) => line + fillers(before, cellCount))
+        lines = lines.map((line) => line + missingCells(before, cellCount))
       lines.push(lineOf(text, { isGrid: inGrid, cells: cellCount }))
     }
     return inGrid && hasOddCell
@@ -856,20 +845,18 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     if (isGrid) placeSteps(style)
   }
 
-  // A layer that isn't in the page yet has no styles to go by.
+  // Styles are empty until the layer is in the page.
   const hasGridStyle = (style: CSSStyleDeclaration) =>
     style.direction !== "rtl" &&
     /^(start|left|)$/.test(style.textAlign) &&
     !parseFloat(style.letterSpacing)
 
-  // Each cell starts with a glyph too wide for the line it's on, so it wraps
-  // into the next column, and a step that moves it to its own edge.
+  // A glyph too wide for its line wraps each cell into the next CSS column.
   function placeSteps(style: CSSStyleDeclaration) {
     addFonts(doc)
-    // Glyphs are rounded, so the wide one is measured. It has no width while
-    // the list is hidden, and next to none when the font doesn't work.
+    // NaN while the list is hidden, and close to 0 when the font is blocked.
     const wide = parseFloat(win.getComputedStyle(wideSample).width)
-    if (Number.isNaN(wide)) return
+    if (!(wide >= 0)) return
     const { devicePixelRatio } = win
     // Chromium draws text at a whole 64th of a device pixel.
     const unit = 64 * devicePixelRatio
@@ -906,7 +893,6 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     g.gridStyle = gridStyle
     for (const [name, value] of [
       ...gridStyle,
-      // Rows of one cell are lines of plain text.
       ["--fl-n", g.cells > 1 ? g.cells + "" : "auto"],
     ])
       g.el.style.setProperty(name, value)
@@ -924,15 +910,14 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     return breaks
   }
 
-  // Swaps in tabs and line breaks. Each goes in before the old separator comes
-  // out, so a range that starts after it stays there.
   function leaveGrid(g: Group) {
     if (!g.isGrid) return
     const breaks = gridBreaks(g)
     for (let k = breaks.length - 1; k >= 0; k--) {
       const { node, offset, isRow } = breaks[k]
-      let text = isRow ? "\n" : "\t"
-      if (!k || node.data[offset + 1] === FILLER) text = ""
+      const isGone = !k || node.data[offset + 1] === MISSING_CELL
+      const text = isGone ? "" : isRow ? "\n" : "\t"
+      // Inserting first keeps a range that starts after the separator in place.
       node.insertData(offset, text)
       node.deleteData(offset + text.length, GRID_ROW.length)
     }
@@ -940,15 +925,13 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     g.el.classList.remove("fl-grid")
   }
 
-  // Gives each row of a grid block the cells it lacks.
-  function widenGrid(g: Group) {
-    const more = fillers(g.cells, cellCount)
+  function addMissingCells(g: Group) {
+    const more = missingCells(g.cells, cellCount)
     ;(g.body.lastChild as Text).appendData(more)
     const breaks = gridBreaks(g).filter(({ isRow }) => isRow)
     for (let k = breaks.length - 1; k > 0; k--) {
       const { node, offset } = breaks[k]
-      if (offset) node.insertData(offset, more)
-      else (node.previousSibling as Text).appendData(more)
+      node.insertData(offset, more)
     }
     g.cells = cellCount
     g.gridStyle = undefined
@@ -958,16 +941,13 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   const canFitGrid = (g: Group, texts: string[][]) =>
     !g.isGrid || (isGrid && texts.flat().every(fitsGrid))
 
-  // Makes room in a grid block for rows that are new or have changed.
   function fitGrid(g: Group, texts: string[][]) {
     if (!canFitGrid(g, texts)) leaveGrid(g)
     else if (g.isGrid && texts.some((cells) => cells.length > g.cells))
-      widenGrid(g)
+      addMissingCells(g)
   }
 
-  // A selection of several cells would draw the wide glyphs over the text, and
-  // give their separators to a copy, a drag and the app. Find leaves a selection
-  // inside one cell, which is fine. Until this has run, a grid draws neither.
+  // Several selected cells would show the wide glyphs and copy the separators.
   function leaveIfSelected(g: Group) {
     if (!g.isGrid) return
     if (!isGrid) {
@@ -1802,7 +1782,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
           cell.node.remove()
         continue
       }
-      const code = c < text.length ? codeOf(c) : FILLER
+      const code = c < text.length ? codeOf(c) : MISSING_CELL
       if (g.isGrid && c && cell.node.data[cell.start - 2] !== code)
         cell.node.replaceData(cell.start - 2, 1, code)
       const old = cell.node.data.slice(cell.start, cell.end)
@@ -1843,9 +1823,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       if (shown.has(g)) measureSpacers(remeasure)
       else g.measured = false
     }
-    // The rest of the block needs its cells placed again.
-    if (wasGrid[0] !== isGrid || (wasGrid[1] && !g.isGrid && shown.has(g)))
-      sync()
+    if (wasGrid[0] !== isGrid || wasGrid[1] !== g.isGrid) sync()
   }
 
   function addGroups(first: number, rows: Rows[], at: number, total: number) {

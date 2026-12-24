@@ -317,7 +317,6 @@ const ORDER = Object.keys(SCENARIOS)
 const LIST = params.get("list") || "own"
 const IS_APP_TEXT = LIST.startsWith("app-")
 const host = $("scroller")
-// Chromium leaves the rows of a layer hidden from screen readers uncut.
 const ARIA_HIDDEN =
   (params.get("ariahidden") ?? (/^(own|chat|app)/.test(LIST) ? "0" : "1")) ===
   "1"
@@ -624,7 +623,7 @@ function misplacedCells() {
   const range = document.createRange()
   const misplaced: { row: number; cell: number; by: number }[] = []
   for (const group of shownBlocks(layer.element)) {
-    // Each row of a grid block starts with the break the others have between them.
+    // The first row of a grid block starts with a break too.
     const isGrid = group.classList.contains("fl-grid")
     let row = layer.rowOf(group.firstChild!)! - (isGrid ? 1 : 0)
     let cell = 0

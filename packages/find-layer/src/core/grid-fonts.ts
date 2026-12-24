@@ -24,7 +24,6 @@ type FromBase64 = Uint8ArrayConstructor & {
 
 const added = new WeakMap<Document, FontFace[]>()
 
-// Shows the steps in place of empty glyphs, and gives each an axis of its own.
 function makeStepFont(font: Uint8Array<ArrayBuffer>) {
   const view = new DataView(font.buffer)
   font[MAP] = STEP_MAP
@@ -38,7 +37,7 @@ function makeStepFont(font: Uint8Array<ArrayBuffer>) {
   return font
 }
 
-// Any change to a document's fonts restyles all of it, so its lists share these.
+// Adding a font restyles the whole document, so its lists share these.
 export function addFonts(doc: Document) {
   let faces = added.get(doc)
   if (!faces) {
@@ -54,11 +53,11 @@ export function addFonts(doc: Document) {
     ]
     added.set(doc, faces)
   }
-  for (const face of faces) if (!doc.fonts.has(face)) doc.fonts.add(face)
+  // The page may have called fonts.clear().
+  for (const face of faces) doc.fonts.add(face)
 }
 
-// A step's axis goes from -1000 to 1000 as its glyph goes from 0 to 500 ems.
-// Fonts keep 1/16,384 of that, so it's rounded down here to never go too far.
+// Fonts round an axis to 1/16,384, so this rounds down to never go too far.
 export const stepsOf = (ems: number[]) =>
   ems.map(
     (width, cell) =>

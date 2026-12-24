@@ -1,5 +1,3 @@
-// Chromium's uncut blocks: rows of one height whose cells are lines in CSS
-// columns. Lists they can't hold are cut, as in other browsers.
 import { test, before, after } from "node:test"
 import assert from "node:assert/strict"
 import path from "node:path"
@@ -20,7 +18,6 @@ interface Grid {
   track: HTMLElement
   make(options?: Partial<TextLayerOptions>): TextLayer
   frame(): Promise<number>
-  /** The left edges of a row's cells, or NaN and their rows when one is off its row. */
   place(layer: TextLayer, row: number): number[]
   grids(layer: TextLayer): number
 }
@@ -586,7 +583,6 @@ for (const [name, type] of engines) {
       await open(page)
       const out = await page.evaluate(async () => {
         const { FontFace } = window
-        // A blocked or broken font never gives the glyphs their widths.
         window.FontFace = class extends FontFace {
           constructor(
             family: string,
@@ -829,8 +825,6 @@ for (const [name, type] of engines) {
       assert.deepEqual(out, { grids: 10, place: [0, 120, 240] })
     })
 
-    // Chromium goes over a whole line to measure one match, which made a count
-    // that starts far down the list three times slower.
     await context.test("a hidden block has short lines", async () => {
       await open(page)
       const out = await page.evaluate(async () => {

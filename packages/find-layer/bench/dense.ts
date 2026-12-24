@@ -1,7 +1,4 @@
-// Times a list with a match in every row: a search typed over an older one, then
-// far jumps, scrolling, Next and Previous while the matches are open. Compares
-// fixtures/lib-base with fixtures/lib.
-//
+// Times find in a list with a match in every row, on fixtures/lib-base and lib.
 // Usage: node bench/dense.ts <out.jsonl> <rounds> <chromium|firefox> <rows> [page params].
 import { appendFileSync, mkdirSync } from "node:fs"
 import { dirname, join } from "node:path"
@@ -45,8 +42,7 @@ async function open(lib: string) {
   return it
 }
 
-// Rows whose id starts with the typed digits: the first is digits + "0".
-const target = +digits.padEnd(7, "0")
+const firstMatchRow = +digits.padEnd(7, "0")
 
 async function retype(lib: string) {
   const { browser, page } = await open(lib)
@@ -69,7 +65,7 @@ async function retype(lib: string) {
         const r = window.__page.rowEl?.(i)?.getBoundingClientRect()
         return r && r.top >= s.top && r.bottom <= s.bottom && Date.now()
       },
-      target,
+      firstMatchRow,
       { timeout: 60000, polling: "raf" },
     )
     seen.catch(() => {})
@@ -146,7 +142,6 @@ async function dense(lib: string) {
         appRow: +(t / 20).toFixed(2),
       }
     })
-    // Next and Previous each reach a row near the one before.
     await page.evaluate(() => window.__probe.clear())
     const step = async (key: string) => {
       const p = page.evaluate(
