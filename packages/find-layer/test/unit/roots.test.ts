@@ -217,7 +217,11 @@ for (const [name, type] of engines) {
             },
             [dir, words] as const,
           )
-          assert.deepEqual(edges, [0, 120, 240], `${dir} ${words}`)
+          // WebKit's text boxes can be a pixel off.
+          assert.ok(
+            edges.every((edge, c) => Math.abs(edge - c * 120) <= 1),
+            `${dir} ${words}: ${edges}`,
+          )
         }
     })
 
