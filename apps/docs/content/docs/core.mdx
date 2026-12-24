@@ -145,6 +145,13 @@ Rows are one line by default. For messages, transcripts and logs, pass
 
 Change the underlying rows first. Keep the track height in sync with the data.
 
+Edits made in the same task share one layout update, so changing rows in many
+places at once stays fast. For each edit, change the rows and call the method
+before moving on to the next, because an edit can read the rows around it. The
+layer’s text, height and drawn rows change right away. Rows that come into view
+get their columns in a microtask, or as soon as you read `layer.element` or call
+`sync()`, `measure()` or `select()`.
+
 | Method         | When to call it                                                                         |
 | -------------- | --------------------------------------------------------------------------------------- |
 | `update(i)`    | Text changed in row `i`. The layer edits the changed text in place.                     |

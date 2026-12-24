@@ -4,7 +4,7 @@
 import { test, before, after } from "node:test"
 import assert from "node:assert/strict"
 import path from "node:path"
-import { engines } from "./engines.ts"
+import { engines, knownIssue } from "./engines.ts"
 import type { Page } from "playwright"
 import type { TextLayer, TextLayerOptions } from "find-layer"
 import { serve } from "../../bench/lib.ts"
@@ -411,6 +411,7 @@ for (const [name, type] of engines) {
             list.sync()
             const scrolled = warnings
             list.setCount(9)
+            list.sync()
             list.destroy()
             return { header, scrolled, warnings, zoom: scroller.currentCSSZoom }
           } finally {
@@ -1344,6 +1345,7 @@ for (const [name, type] of engines) {
               rows.splice(index, 0, ["new", "person", "note"])
               options.container.style.height = rows.length * 20 + "px"
               layer.insert(index)
+              layer.sync()
             }
             while (layer.stats().splitRows < 50) await t.frame()
             layer.select(3, 2, 0, 4)
@@ -2722,6 +2724,27 @@ for (const [name, type] of engines) {
     )
 
     await context.test(
+      "removing a row with an empty first cell leaves the next row in its column",
+      async () => {
+        await open(page)
+        const [left, nextLeft] = await page.evaluate(async () => {
+          t.rows[0][0] = ""
+          t.layer.reset()
+          await t.frame()
+          t.rows.shift()
+          t.layer.remove(0)
+          await t.frame()
+          const range = t.rangeOn("ID-1")
+          return [
+            range.getBoundingClientRect().left,
+            t.rangeOn("ID-2").getBoundingClientRect().left,
+          ]
+        })
+        assert.equal(left, nextLeft)
+      },
+    )
+
+    await context.test(
       "resizing the tail leaves earlier groups in place",
       async () => {
         await open(page, "", { variable: true })
@@ -3441,6 +3464,618 @@ for (const [name, type] of engines) {
           }
         },
       )
+
+    for (const kind of ["fixed", "fractional", "varying", "one row a block"])
+      await context.test(
+        `edits made together end up like edits laid out one by one (${kind})`,
+        async () => {
+          await open(page)
+          const result = await page.evaluate(async (kind) => {
+            t.layer.destroy()
+            const isFixed = kind === "fixed" || kind === "fractional"
+            const height = kind === "fractional" ? 20.5 : 20
+            const sizeOf = (id: number) => (isFixed ? height : 16 + (id % 9))
+            let seed = 7
+            const random = (max: number) =>
+              (seed = (seed * 16807) % 2147483647) % max
+            const scripts = Array.from({ length: 12 }, () =>
+              Array.from({ length: 20 }, () => ({
+                kind: random(5),
+                at: random(1e6),
+                n: 1 + random(random(4) ? 3 : 60),
+                near: random(2) === 1,
+              })),
+            )
+
+            // Scroll anchoring moves the view after every layout, however many edits it covers.
+            t.scroller.style.overflowAnchor = "none"
+            async function run(isBatched: boolean) {
+              let ids = Array.from({ length: 1000 }, (_, i) => i)
+              let next = ids.length
+              let starts: number[] = []
+              const place = () => {
+                let start = 0
+                starts = ids.map((id) => (start += sizeOf(id)) - sizeOf(id))
+                t.options.container.style.height = start + "px"
+              }
+              place()
+              const layer = window.lib.createTextLayer({
+                ...t.options,
+                count: ids.length,
+                getText: (i) =>
+                  kind === "one row a block"
+                    ? `row ${ids[i]}`
+                    : [`row ${ids[i]}`, `name ${ids[i] % 7}`, "note"],
+                groupSize: kind === "one row a block" ? 1 : 10,
+                ...(isFixed
+                  ? { rowHeight: height }
+                  : {
+                      rowHeight: undefined,
+                      getRowStart: (i) => starts[i],
+                      getRowSize: (i) => sizeOf(ids[i]),
+                    }),
+              })
+              const out = []
+              for (const [step, script] of scripts.entries()) {
+                t.scroller.scrollTop = step * 1500
+                await t.frame()
+                // The middle of the view, where the user's selection sits.
+                const held = ids[Math.floor(ids.length / 2)]
+                const match = layer.select(ids.indexOf(held), 0, 4, 8)!
+                const heldText = match.toString()
+                for (const { kind, at, n, near } of script) {
+                  const base = near ? step * 70 : 0
+                  const index = Math.min(base + (at % 900), ids.length - 1)
+                  if (kind < 2) {
+                    ids.splice(
+                      index,
+                      0,
+                      ...Array.from({ length: n }, () => next++),
+                    )
+                    place()
+                    layer.insert(index, n)
+                  } else if (kind === 2) {
+                    const row = ids.indexOf(held)
+                    const count = index < row ? Math.min(n, row - index) : n
+                    const from = index === row ? index + 1 : index
+                    if (from >= ids.length) continue
+                    ids.splice(from, count)
+                    place()
+                    layer.remove(from, count)
+                  } else if (kind === 3) {
+                    if (ids[index] === held) continue
+                    ids[index] = next++
+                    place()
+                    layer.update(index)
+                    if (!isFixed) layer.measure()
+                  } else {
+                    ids = ids.concat(Array.from({ length: n }, () => next++))
+                    place()
+                    layer.setCount(ids.length)
+                  }
+                  if (!isBatched) layer.sync()
+                }
+                layer.stats()
+                const { top, left } = layer.element.getBoundingClientRect()
+                const blocks = layer.element.querySelectorAll<HTMLElement>(
+                  ".fl-group:not(.fl-ruler)",
+                )
+                const view = t.scroller.getBoundingClientRect()
+                const drawn = []
+                let first = 0
+                let misplaced = 0
+                for (const block of blocks) {
+                  const start = starts[first]
+                  first += block.textContent.split("\n").length
+                  const end =
+                    starts[first] ??
+                    parseFloat(t.options.container.style.height)
+                  // A nested block is placed when it shows.
+                  if (kind === "one row a block" && block.hidden) continue
+                  const box = block.getBoundingClientRect()
+                  if (
+                    Math.abs(box.top - top - start) > 0.1 ||
+                    Math.abs(box.bottom - top - end) > 0.1
+                  )
+                    misplaced++
+                }
+                const range = document.createRange()
+                for (const block of blocks) {
+                  const walker = document.createTreeWalker(
+                    block,
+                    NodeFilter.SHOW_TEXT,
+                  )
+                  if (getComputedStyle(block).contentVisibility === "hidden")
+                    continue
+                  for (let n = walker.nextNode(); n; n = walker.nextNode())
+                    for (const word of (n as Text).data.matchAll(/[^\t\n]+/g)) {
+                      range.setStart(n, word.index)
+                      range.setEnd(n, word.index + word[0].length)
+                      const box = range.getBoundingClientRect()
+                      if (box.bottom > view.top && box.top < view.bottom)
+                        drawn.push([
+                          word[0],
+                          Math.round((box.left - left) * 10),
+                          Math.round((box.top - top) * 10),
+                        ])
+                    }
+                }
+                out.push({
+                  count: layer.count,
+                  drawn,
+                  // Rows sharing a block can differ, since a block is only split
+                  // once it's out of view, but its place can't.
+                  misplaced,
+                  height: layer.element.style.height,
+                  selected: match.toString() === heldText,
+                  row: layer.rowOfSelection() === ids.indexOf(held),
+                  right:
+                    Array.from(blocks, (b) => b.textContent).join("\n") ===
+                    ids
+                      .map((id) =>
+                        kind === "one row a block"
+                          ? `row ${id}`
+                          : `row ${id}\tname ${id % 7}\tnote`,
+                      )
+                      .join("\n"),
+                })
+              }
+              layer.destroy()
+              return out
+            }
+            return { batched: await run(true), single: await run(false) }
+          }, kind)
+          for (const [step, batched] of result.batched.entries()) {
+            const single = result.single[step]
+            assert.ok(batched.drawn.length > 10)
+            assert.deepEqual(batched.drawn, single.drawn, `step ${step}`)
+            assert.deepEqual(batched, single)
+            assert.equal(batched.misplaced, 0)
+            assert.ok(batched.right && batched.selected && batched.row)
+          }
+        },
+      )
+
+    await context.test(
+      "scattered edits made together read the layout once",
+      async () => {
+        await open(page)
+        const reads = await page.evaluate(async () => {
+          const { layer, scroller, rows } = t
+          let reads = 0
+          scroller.getBoundingClientRect = () => {
+            reads++
+            return HTMLElement.prototype.getBoundingClientRect.call(scroller)
+          }
+          const take = () => {
+            const n = reads
+            reads = 0
+            return n
+          }
+          const insert = (i: number) => {
+            rows.splice(i, 0, ["new"])
+            layer.insert(i)
+          }
+          insert(1000)
+          await Promise.resolve()
+          const one = take()
+          for (let i = 19; i >= 0; i--) insert(i * 90)
+          const early = take()
+          await Promise.resolve()
+          const together = take()
+          for (let i = 19; i >= 0; i--) {
+            rows.splice(i * 90, 1)
+            layer.remove(i * 90)
+          }
+          await Promise.resolve()
+          const removed = take()
+          insert(1000)
+          layer.sync()
+          await Promise.resolve()
+          const synced = take()
+          for (let i = 0; i < 20; i++) insert(3)
+          await Promise.resolve()
+          return { one, early, together, removed, synced, inView: take() }
+        })
+        assert.ok(reads.one > 0)
+        assert.deepEqual(reads, {
+          one: reads.one,
+          early: 0,
+          together: reads.one,
+          removed: reads.one,
+          synced: reads.one,
+          // Once right away, and once for the edits after it.
+          inView: reads.one * 2,
+        })
+      },
+    )
+
+    for (const variable of [false, true])
+      await context.test(
+        `a row added in view is cut before the app scrolls (variable=${variable})`,
+        async () => {
+          await open(page, "", { variable })
+          const cells = await page.evaluate(async () => {
+            const { layer, rows, scroller, frame } = t
+            // Reading it after an edit would lay out the edit.
+            const el = layer.element
+            scroller.scrollTop = 1e9
+            await frame()
+            await frame()
+            const added: string[][] = []
+            // The first row starts a block, and the second joins it.
+            for (const id of ["one", "two"]) {
+              rows.push([id, "name", "note"])
+              layer.setCount(rows.length)
+              const last = Array.from(
+                el.querySelectorAll(".fl-group:not(.fl-ruler)"),
+              ).at(-1)!
+              added.push([
+                last.textContent ?? "",
+                ...Array.from(last.childNodes, (n) => n.textContent ?? "")
+                  .filter(Boolean)
+                  .slice(-2),
+              ])
+              await frame()
+            }
+            return added
+          })
+          const one = "one\tname\tnote"
+          assert.deepEqual(cells, [
+            [one, "\tname", "\tnote"],
+            [`${one}\ntwo\tname\tnote`, "\tname", "\tnote"],
+          ])
+        },
+      )
+
+    for (const variable of [false, true])
+      await context.test(
+        `the reader's row stays put through scattered edits (variable=${variable})`,
+        knownIssue(
+          "webkit",
+          name,
+          "WebKit loses the app's scroll anchor while a layer is drawn",
+        ),
+        async () => {
+          await open(page, "", { variable })
+          const moved = await page.evaluate(async () => {
+            t.layer.destroy()
+            const { rows, options, scroller, frame } = t
+            const track = options.container
+            // Rows the app draws in normal flow, which the browser can anchor to.
+            const draw = () => {
+              const row = document.createElement("div")
+              row.style.height = "20px"
+              return row
+            }
+            track.style.height = ""
+            const layer = window.lib.createTextLayer(options)
+            const drawn = rows.map(draw)
+            track.append(...drawn)
+            scroller.scrollTop = 20010
+            await frame()
+            const reader = drawn[1000]
+            const top = reader.getBoundingClientRect().top
+            const moved: number[] = []
+            for (const spots of [
+              [990, 700, 400, 30],
+              [1008, 1005, 1003, 1002],
+              [1900, 1500, 1300, 1100],
+              [1500, 1004, 900, 30],
+            ]) {
+              for (const at of spots) {
+                rows.splice(at, 0, ["new", "name", "note"])
+                drawn[at].before(draw())
+                layer.insert(at)
+              }
+              await frame()
+              moved.push(reader.getBoundingClientRect().top - top)
+              for (const at of spots.toReversed()) {
+                rows.splice(at, 1)
+                drawn[at].previousElementSibling!.remove()
+                layer.remove(at)
+              }
+              await frame()
+              moved.push(reader.getBoundingClientRect().top - top)
+            }
+            layer.destroy()
+            return moved
+          })
+          assert.deepEqual(moved, Array(8).fill(0))
+        },
+      )
+
+    for (const variable of [false, true])
+      await context.test(
+        `a virtual list keeps the reader's row in place as well as it does alone (variable=${variable})`,
+        knownIssue(
+          "webkit",
+          name,
+          "WebKit loses the app's scroll anchor while a layer is drawn",
+        ),
+        async () => {
+          async function run(hasLayer: boolean) {
+            await open(page, "", { variable })
+            return page.evaluate(async (hasLayer) => {
+              const { rows, options, scroller, frame } = t
+              const layer = hasLayer ? t.layer : undefined
+              if (!hasLayer) t.layer.destroy()
+              const track = options.container
+              const space = track.appendChild(document.createElement("div"))
+              const drawn = new Map<unknown, HTMLElement>()
+              // Rows near the view, in normal flow after a spacer.
+              function draw() {
+                const from = Math.floor(scroller.scrollTop / 20) - 5
+                space.style.height = from * 20 + "px"
+                const near = rows.slice(from, from + 60)
+                for (const [row, el] of drawn)
+                  if (!near.includes(row as string[])) {
+                    el.remove()
+                    drawn.delete(row)
+                  }
+                let last: HTMLElement = space
+                for (const row of near) {
+                  let el = drawn.get(row)
+                  if (!el) {
+                    el = document.createElement("div")
+                    el.style.height = "20px"
+                    drawn.set(row, el)
+                  }
+                  if (last.nextSibling !== el) last.after(el)
+                  last = el
+                }
+              }
+              scroller.addEventListener("scroll", draw)
+              const moved: number[] = []
+              for (const top of [20010, 9010, 30010]) {
+                scroller.scrollTop = top
+                await new Promise((r) => setTimeout(r, 200))
+                const reader = drawn.get(rows[top / 20 + 2.5])!
+                const before = reader.getBoundingClientRect().top
+                for (const at of [400, 300, 200, 30]) {
+                  rows.splice(at, 0, ["new", "name", "note"])
+                  layer?.insert(at)
+                }
+                draw()
+                await frame()
+                moved.push(reader.getBoundingClientRect().top - before)
+              }
+              // Edits while the page scrolls, in the handler and in later frames.
+              const reader = drawn.get(rows[1504])!
+              const insert = () => {
+                rows.splice(30, 0, ["new", "name", "note"])
+                draw()
+                // An app can measure its rows before it updates the layer.
+                void space.offsetHeight
+                layer?.insert(30)
+              }
+              let before = 0
+              scroller.addEventListener(
+                "scroll",
+                () => {
+                  before = reader.getBoundingClientRect().top
+                  insert()
+                },
+                { once: true },
+              )
+              scroller.scrollTop += 7
+              for (let i = 0; i < 6; i++) {
+                await new Promise(requestAnimationFrame)
+                insert()
+              }
+              await frame()
+              moved.push(reader.getBoundingClientRect().top - before)
+              return moved.map(Math.abs)
+            }, hasLayer)
+          }
+          const alone = await run(false)
+          const layered = await run(true)
+          assert.deepEqual(alone.slice(-1), [0])
+          assert.ok(
+            layered.every((px, i) => px <= alone[i]),
+            JSON.stringify({ alone, layered }),
+          )
+        },
+      )
+
+    for (const [size, note] of [
+      [1, "single rows"],
+      [12, "more rows than a block holds"],
+    ] as const)
+      await context.test(
+        `scattered inserts place later blocks once (${note})`,
+        async () => {
+          await open(page)
+          const calls = await page.evaluate(async (size) => {
+            t.layer.destroy()
+            const { rows } = t
+            let calls = 0
+            const layer = window.lib.createTextLayer({
+              ...t.options,
+              groupSize: 5,
+              rowHeight: undefined,
+              getRowStart: (i) => (calls++, i * 20),
+              getRowSize: () => 20,
+            })
+            async function insert(edits: number) {
+              calls = 0
+              for (let i = 0; i < edits; i++) {
+                const at = i * 90 + 3
+                rows.splice(
+                  at,
+                  0,
+                  ...Array.from({ length: size }, () => ["new"]),
+                )
+                layer.insert(at, size)
+              }
+              await Promise.resolve()
+              return calls
+            }
+            const one = await insert(1)
+            const together = await insert(20)
+            const largest = Math.max(
+              ...Array.from(
+                layer.element.querySelectorAll(".fl-group"),
+                (g) => g.textContent.split("\n").length,
+              ),
+            )
+            layer.destroy()
+            return { one, together, largest }
+          }, size)
+          assert.ok(calls.one > 400)
+          assert.ok(calls.together < calls.one * 3, JSON.stringify(calls))
+          // The block in view takes two inserts, and is only split out of view.
+          assert.ok(calls.largest <= 29, String(calls.largest))
+        },
+      )
+
+    for (const variable of [false, true])
+      await context.test(
+        `reading right after an edit sees it (variable=${variable})`,
+        async () => {
+          await open(page, "", { variable })
+          const out = await page.evaluate(async () => {
+            const { layer, rows, rangeOn, scroller, frame } = t
+            const el = layer.element
+            scroller.scrollTop = 20000
+            await frame()
+            const topOf = (range: Range) =>
+              Math.round(
+                range.getBoundingClientRect().top -
+                  el.getBoundingClientRect().top,
+              )
+            const insert = (i: number, id: string) => {
+              rows.splice(i, 0, [id, "name", "note"])
+              layer.insert(i)
+            }
+            const match = rangeOn("word1005")
+            const start = topOf(match)
+            // Reads through the page, with no call on the layer in between.
+            insert(3, "early")
+            insert(1002, "near")
+            const moved = topOf(match) - start
+            const height = el.offsetHeight
+            rows.splice(0, 1)
+            layer.remove(0)
+            const back = topOf(match) - start
+            const row = layer.rowOf(match.startContainer, match.startOffset)
+            // Reads through the layer.
+            insert(1500, "far")
+            const far = layer.select(1500, 0, 0, 3)!
+            const farText = far.toString()
+            const farTop = topOf(far)
+            const selected = layer.rowOfSelection()
+            insert(1700, "focus")
+            layer.focusRow(1700)
+            const focused =
+              document.activeElement!.textContent!.includes("focus")
+            insert(1600, "last")
+            const blocks = layer.element.querySelectorAll<HTMLElement>(
+              ".fl-group:not(.fl-ruler)",
+            )
+            const bottom =
+              Array.from(blocks).at(-1)!.getBoundingClientRect().bottom -
+              el.getBoundingClientRect().top
+            insert(5, "stats")
+            const { shownGroups } = layer.stats()
+            layer.sync()
+            return {
+              moved,
+              height,
+              back,
+              row,
+              farText,
+              farTop,
+              selected,
+              focused,
+              bottom,
+              count: layer.count,
+              sameGroups: shownGroups === layer.stats().shownGroups,
+            }
+          })
+          assert.deepEqual(out, {
+            moved: 40,
+            height: 2002 * 20,
+            back: 20,
+            row: 1006,
+            farText: "far",
+            farTop: out.farTop,
+            selected: 1500,
+            focused: true,
+            bottom: 2004 * 20,
+            count: 2005,
+            sameGroups: true,
+          })
+          assert.equal(Math.floor(out.farTop / 20), 1500)
+        },
+      )
+
+    await context.test(
+      "a match revealed right after edits lands on its row",
+      async () => {
+        await open(page, "", { variable: true })
+        const out = await page.evaluate(async () => {
+          t.layer.destroy()
+          const reveals: (number | undefined)[] = []
+          t.options.onReveal = ({ row }) => reveals.push(row)
+          const layer = (t.layer = window.lib.createTextLayer(t.options))
+          const match = t.rangeOn("word1500")
+          const block = match.startContainer.parentElement!
+          for (const i of [10, 700, 1400]) {
+            t.rows.splice(i, 0, ["new"])
+            layer.insert(i)
+          }
+          getSelection()!.removeAllRanges()
+          getSelection()!.addRange(match)
+          block.dispatchEvent(new Event("beforematch", { bubbles: true }))
+          block.removeAttribute("hidden")
+          await t.frame()
+          await t.frame()
+          const box = match.getBoundingClientRect()
+          const view = t.scroller.getBoundingClientRect()
+          return {
+            reveals,
+            word: match.toString(),
+            inView: box.top >= view.top && box.bottom <= view.bottom,
+          }
+        })
+        assert.deepEqual(out, {
+          reveals: [1503],
+          word: "word1500",
+          inView: true,
+        })
+      },
+    )
+
+    await context.test(
+      "many edits at one row keep blocks small, and destroy drops the rest",
+      async () => {
+        await open(page)
+        const out = await page.evaluate(async () => {
+          const { layer, rows, options } = t
+          for (let i = 0; i < 1000; i++) {
+            rows.splice(1525, 0, ["new " + i])
+            layer.insert(1525)
+          }
+          const largest = Math.max(
+            ...Array.from(
+              layer.element.querySelectorAll(".fl-group"),
+              (g) => g.textContent.split("\n").length,
+            ),
+          )
+          rows.splice(0, 1)
+          layer.remove(0)
+          layer.destroy()
+          options.getText = () => {
+            throw new Error("read after destroy")
+          }
+          await Promise.resolve()
+          return { largest, attached: layer.element.isConnected }
+        })
+        assert.ok(out.largest <= 101, String(out.largest))
+        assert.equal(out.attached, false)
+      },
+    )
 
     await context.test("no page errors", () => assert.deepEqual(errors, []))
   })
