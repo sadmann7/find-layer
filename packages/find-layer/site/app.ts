@@ -315,6 +315,7 @@ const ORDER = Object.keys(SCENARIOS)
 // The list: row chrome drawn behind, text in the find layer. With ?list=,
 // a real virtualizer draws it through one of the adapters instead.
 const LIST = params.get("list") || "own"
+const IS_APP_TEXT = LIST.startsWith("app-")
 const host = $("scroller")
 // Uneven by default: even columns hide a WebKit layout that spaces cells with tab stops.
 const columns = params.get("columns") ?? "130px 96px minmax(0, 1fr)"
@@ -563,6 +564,8 @@ function rowInView(i: number) {
     return false
   if (VARIED && layer.rowOfSelection() === i && !isSelectionOnRow(i))
     return false
+  if (IS_APP_TEXT && layer.rowOfSelection() === i && !isSelectionOnText())
+    return false
   return i >= a && i <= b
 }
 // The highlighted word has to sit on its own row's box, not only on screen.
@@ -576,6 +579,19 @@ function isSelectionOnRow(i: number) {
     word.bottom <= top + rowSize(i) + 1
   )
 }
+// Every planted word ends its cell, so the highlight has to end there too.
+function isSelectionOnText() {
+  const word = getSelection()!.getRangeAt(0).getBoundingClientRect()
+  return Array.from(
+    scroller.querySelectorAll("fl-text:not([inert])"),
+    (text) => [text, text.getBoundingClientRect()] as const,
+  ).some(
+    ([text, box]) =>
+      text.getAttribute("data-text")!.endsWith(scenario.query) &&
+      Math.abs(box.right - word.right) < 1.5 &&
+      Math.abs(box.top + box.bottom - word.top - word.bottom) < 4,
+  )
+}
 // In Firefox the blocks sit in shadow roots.
 function shownBlocks(root: ParentNode): Element[] {
   return Array.from(
@@ -585,7 +601,13 @@ function shownBlocks(root: ParentNode): Element[] {
 // Compares where the text of each cell in view starts with its column's edge.
 // Safari spaces found rows evenly in lists of more than 100,000 cells.
 function misplacedCells() {
-  if (ONE_CELL || LIST.startsWith("chat") || params.has("searchable")) return []
+  if (
+    ONE_CELL ||
+    IS_APP_TEXT ||
+    LIST.startsWith("chat") ||
+    params.has("searchable")
+  )
+    return []
   const isSafari = /^((?!Chrom).)*Safari/.test(navigator.userAgent)
   if (isSafari && SPLIT === "view" && N * 3 > 100_000) return []
   const grid = document.createElement("div")
