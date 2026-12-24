@@ -86,15 +86,15 @@ Pressing Enter can take nearly as long as the first search.
 
 A search that matches every row used to slow Firefox down on every jump.
 These are medians from four runs per build, taking turns with
-[the build before the change](https://github.com/sadmann7/find-layer/commit/3f91d45),
+[the build before the change](https://github.com/sadmann7/find-layer/commit/76e5409),
 with a match in each row:
 
 | With 100,000 matches open | Before | After |
 | ------------------------- | -----: | ----: |
-| Jump to a distant row     |  2,702 |    36 |
-| Next match                |    656 |    32 |
-| Previous match            |  3,279 |    43 |
-| Frame while scrolling     |    281 |    17 |
+| Jump to a distant row     |  2,160 |    37 |
+| Next match                |    411 |    12 |
+| Previous match            |  2,970 |    34 |
+| Frame while scrolling     |    223 |    17 |
 
 Lists with [mouse selection](/docs/core#let-people-select-text) and lists with
 one row per group work as before, so their times haven’t changed.
