@@ -135,6 +135,7 @@ async function trial(
       const time = (fn: () => void) => {
         const t = clock.now()
         fn()
+        layer.sync()
         return clock.now() - t
       }
       const edit =
