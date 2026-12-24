@@ -1831,10 +1831,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     // The rest of the block needs its cells placed again.
     if (wasGrid && !g.isGrid && shown.has(g)) sync()
     // Starting over reads every row, so the app gets to finish its edits first.
-    if (isGridStale)
-      queueMicrotask(() => {
-        if (isGridStale) sync()
-      })
+    if (isGridStale) queueMicrotask(settle)
   }
 
   function addGroups(first: number, rows: Rows[], at: number, total: number) {
@@ -2075,7 +2072,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   }
 
   function settle() {
-    if (staleFrom <= count) sync()
+    if (staleFrom <= count || isGridStale) sync()
   }
 
   function placeFrom(k: number) {

@@ -538,6 +538,24 @@ for (const [name, type] of engines) {
       },
     )
 
+    await context.test(
+      "a cell selected right after such an update stays selected",
+      async () => {
+        await open(page)
+        const out = await page.evaluate(async () => {
+          for (const row of g.rows) row.length = 2
+          const layer = g.make({ columns: [0, 120, 40000] })
+          await g.frame()
+          g.rows[5] = ["ID-5", "name 5", "far"]
+          layer.update(5)
+          layer.select(5, 1, 0, 4)
+          await g.frame()
+          return [String(getSelection()), layer.rowOfSelection()]
+        })
+        assert.deepEqual(out, ["name", 5])
+      },
+    )
+
     await context.test("rows removed from the top move no cells", async () => {
       await open(page)
       const out = await page.evaluate(async () => {
