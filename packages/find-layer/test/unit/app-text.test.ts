@@ -465,7 +465,7 @@ for (const [name, type] of engines) {
         const row = document.createElement("div")
         row.innerHTML = `<i class="cell">one</i><i class="cell">$1,200</i>`
         scroller.append(row)
-        for (let k = 0; k < 2; k++)
+        const create = () =>
           window.lib.createTextLayer({
             container: document.getElementById("track")!,
             scrollElement: scroller,
@@ -474,6 +474,8 @@ for (const [name, type] of engines) {
             getText: () => ["one", "$1,200"],
             visibleText: window.appText({ cells: ".cell" }),
           })
+        create()
+        const second = create()
         const tick = () => new Promise((resolve) => setTimeout(resolve))
         const [a, b] = row.querySelectorAll<HTMLElement>(".cell")
         const drawn = () =>
@@ -482,6 +484,10 @@ for (const [name, type] of engines) {
           ).join("|") + row.textContent
         const out: string[] = []
         await tick()
+        second.destroy()
+        create()
+        await tick()
+        out.push(drawn())
         ;(a.firstChild as Text).data = "new"
         row.contentEditable = "false"
         await tick()
@@ -496,7 +502,13 @@ for (const [name, type] of engines) {
         out.push(drawn())
         return out
       })
-      assert.deepEqual(seen, ["new|$1,200", "1200", "new1200", "1200"])
+      assert.deepEqual(seen, [
+        "one|$1,200",
+        "new|$1,200",
+        "1200",
+        "new1200",
+        "1200",
+      ])
     })
 
     await t.test("an empty first cell adds nothing on each cut", async () => {

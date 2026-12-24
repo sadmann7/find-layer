@@ -75,8 +75,6 @@ const copies = new WeakMap<Text, HTMLElement>()
 // Texts just emptied here, which another layer's observer still hears about.
 const emptied = new Set<Node>()
 
-const forget = () => emptied.clear()
-
 const isNear = (a: number, b: number) => Math.abs(a - b) < 0.75
 
 /**
@@ -147,6 +145,8 @@ function keepAppText(
     if (node.nextSibling !== copy) node.after(copy)
     emptied.add(node)
     node.data = ""
+    // Queued after the write, so it runs behind the observers the write wakes.
+    queueMicrotask(() => emptied.delete(node))
   }
 
   const isSkipped = (el: Element | null) =>
@@ -238,7 +238,6 @@ function keepAppText(
     }
     // The records left are this function's own changes.
     observer.takeRecords()
-    queueMicrotask(forget)
     if (hasChanged) requestAlign()
   }
 
@@ -493,7 +492,6 @@ function keepAppText(
 
   const observer = new win.MutationObserver(onMutations)
   convertIn(root)
-  queueMicrotask(forget)
   if (isWebKit && selector) {
     // WebKit forgets a subgrid's columns when text in it changes, until the grid
     // around it changes too. react-data-grid's rows are subgrids of its scroller.
