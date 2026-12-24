@@ -31,9 +31,9 @@ It calls `scrollToIndex` to center a match when the browser needs help.
 Omit `rowHeight` for variable rows. The adapter reads the measurements cache
 and subtracts `scrollMargin` from each start. It watches the track for resizes.
 
-Call `adapter.refresh()` when the count changes without a resize.
-If the total height stays the same but individual heights change,
-call `adapter.layer.measure()`. Call `adapter.destroy()` on unmount.
+Call `adapter.refresh()` when the count changes without a resize, or when
+individual heights change but the total stays the same. The framework
+bindings do both whenever they update. Call `adapter.destroy()` on unmount.
 
 ## Use the React hook
 
