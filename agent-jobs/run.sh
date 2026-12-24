@@ -17,6 +17,8 @@ find() { node harness/find.mjs "$b" "$out/find" "$@" | tee -a "$out/find.jsonl" 
 looks() { node harness/looks.mjs "$b" "$out/looks" "$@" | tee -a "$out/looks.jsonl"; }
 ops=order,sort,filter,edit,append,scroll,clipped,amount
 case $group in
+CL1) find order,right,sort,scroll,clipped,amount "tan&clip@layer" "tan&clip@app" ;;
+CL2) find order,right,sort,scroll,clipped,amount "tan@layer" "tan@app" ;;
 trial) find order,right "tan&pin" cdk; looks "tan&pin" ;;
 A1) find $ops,right tan rw2 ;;
 A2) find $ops,right rw1 ag ;;

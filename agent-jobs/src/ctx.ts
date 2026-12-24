@@ -26,7 +26,7 @@ byId("edit", () => { const i = 2700; all = store.rows.slice(); all[i] = { ...all
 byId("append", () => { const from = all.length; all = all.concat(Array.from({ length: 50 }, (_, i) => makeRow(from + i))); all[from + 40] = { ...all[from + 40], customer: "Zebrafish New" }; set(all, { kind: "append", count: 50 }) })
 export const t = ((window as any).__t = { mode, store, layers: [] as any[], cells, rowSel: "[data-id]", idOf: "data-id", scrollTo: (_: number) => {}, ready: false, problems: [] as string[], messages: /chat|virtuoso|virtua$/.test(q.get("app") + (has("chat") ? "chat" : "")) ? messages : undefined } as any)
 document.body.classList.add(mode)
-for (const k of ["dark", "win", "labels"]) if (has(k)) document.body.classList.add(k)
+for (const k of ["dark", "win", "labels", "clip"]) if (has(k)) document.body.classList.add(k)
 if (has("rtl")) document.getElementById("app")!.dir = "rtl"
 /** Tells a layer what the store did, as the docs say. */
 export function follow(layer: any) { const c = store.change; if (c.kind === "edit") layer.update(c.index); else if (c.kind === "append") layer.setCount(store.rows.length); else if (c.kind !== "init") layer.reset(store.rows.length) }

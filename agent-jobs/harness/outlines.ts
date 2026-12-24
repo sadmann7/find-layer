@@ -358,7 +358,7 @@ function safariVersion() {
 }
 
 
-const BASE_CSS = "body{padding-top:250px!important;height:450px}#bar{position:absolute;top:8px}#app,.grid{height:240px!important}"
+const BASE_CSS = "body{padding-top:200px!important;height:360px}#bar{position:absolute;top:8px}#app,.grid{height:200px!important}"
 // Matches in shown text, by where they sit against the scroller.
 const COUNT = (q: string, sel: string) => `(() => {
   const g = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(), out = { above: 0, inside: 0, below: 0, offscreen: 0 }
@@ -374,7 +374,7 @@ const COUNT = (q: string, sel: string) => `(() => {
   }
   return { ...out, grid: [g.left, g.top, g.width, g.height], scroll: document.querySelector(${JSON.stringify(sel)}).scrollTop, view: [screenX, screenY, outerHeight - innerHeight, innerWidth, innerHeight, devicePixelRatio], sel: String(getSelection()) }
 })()`
-interface Case { name: string; url: string; css?: string; pos?: number; grid?: string; q?: string; steps?: number }
+interface Case { name: string; url: string; css?: string; pos?: number; grid?: string; q?: string; steps?: number; isDrag?: boolean }
 const tan = (mode: string, extra = "") => `index.html?app=tan&dark&n=1000&mode=${mode}${extra}`
 const cases: Case[] = []
 for (const mode of ["bare", "layer", "app"]) for (const [p, at] of [["top", 0], ["middle", 500], ["end", 999]] as const) cases.push({ name: `${mode}-${p}`, url: tan(mode), pos: at })
@@ -386,9 +386,14 @@ const fixes: Record<string, string> = {
 for (const [k, css] of Object.entries(fixes)) cases.push({ name: `${k === "row-cv" ? "bare" : "layer"}-${k}`, url: tan(k === "row-cv" ? "bare" : "layer"), css, pos: 500 })
 for (const mode of ["bare", "app"]) cases.push({ name: `${mode}-parent-clip`, url: tan(mode), css: fixes["parent-clip"], pos: 500 })
 for (const k of ["none", "clip"]) cases.push({ name: `steps-${k}`, url: tan("layer"), css: k === "clip" ? fixes["parent-clip"] : "", steps: 4 }, { name: `far-${k}`, url: tan("layer").replace("n=1000", "n=5000"), css: k === "clip" ? fixes["parent-clip"] : "", q: "zebrafish", steps: 4 })
+for (const mode of ["bare", "layer", "app"]) for (const k of ["none", "clip"]) cases.push({ name: `drag-${mode}-${k}`, url: tan(mode, "&mouse"), css: k === "clip" ? fixes["parent-clip"] : "", pos: 500, isDrag: true })
+function drag(x0: number, y0: number, x1: number, y1: number) {
+  const js = `ObjC.import("CoreGraphics"); const ev = (t, x, y) => { $.CGEventPost(0, $.CGEventCreateMouseEvent(null, t, { x, y }, 0)); delay(0.03) }; ev(5, ${x0}, ${y0}); ev(1, ${x0}, ${y0}); for (let i = 1; i <= 8; i++) ev(6, ${x0} + (${x1} - ${x0}) * i / 8, ${y0} + (${y1} - ${y0}) * i / 8); ev(2, ${x1}, ${y1})`
+  execFileSync("osascript", ["-l", "JavaScript", "-e", js], { timeout: 15000 })
+}
 const plain: Record<string, string> = { none: "", clip: "#wrap{overflow:clip}", hidden: "#s{overflow:hidden}", iframe: "" }
 const lines = Array.from({ length: 40 }, (_, i) => `<p>Row ${i} overdue</p>`).join("")
-const page = (css: string, body: string) => `<!doctype html><html><head><meta charset="utf-8"><title>m</title></head><style>body{margin:0;padding:250px 40px 0;font:16px/30px sans-serif}p{margin:0}#s{height:150px;width:400px;overflow:auto;border:1px solid}#wrap{width:402px}${css}</style>${body}<script>window.__t={ready:true}</script></html>`
+const page = (css: string, body: string) => `<!doctype html><html><head><meta charset="utf-8"><title>m</title></head><style>body{margin:0;padding:200px 40px 0;font:16px/30px sans-serif}p{margin:0}#s{height:150px;width:400px;overflow:auto;border:1px solid}#wrap{width:402px}${css}</style>${body}<script>window.__t={ready:true}</script></html>`
 for (const [k, css] of Object.entries(plain)) {
   const body = k === "iframe" ? `<iframe id="s" srcdoc="${`<style>body{font:16px/30px sans-serif}p{margin:0}</style>${lines}`.replaceAll('"', "&quot;")}"></iframe>` : `<div id="wrap"><div id="s">${lines}</div></div><script>s.scrollTop=450</script>`
   fs.writeFileSync(path.join(site, `m-${k}.html`), page(css, body))
@@ -397,6 +402,11 @@ for (const [k, css] of Object.entries(plain)) {
 for (const app of ["ag", "mui", "rdg"]) cases.push({ name: `lib-${app}`, url: `index.html?app=${app}&dark&n=1000&mode=layer`, pos: 500, css: "" })
 console.log("Safari", safariVersion(), execFileSync("sw_vers", ["-productVersion"]).toString().trim())
 quitSafari()
+// The runner's screen captures only show page content that WebKit draws without acceleration.
+for (const k of ["WebKitDebugAcceleratedDrawingEnabled", "WebKitPreferences.acceleratedDrawingEnabled"]) execFileSync("defaults", ["write", "com.apple.Safari", k, "-bool", "NO"])
+execFileSync("defaults", ["write", "com.apple.dock", "autohide", "-bool", "YES"])
+try { execFileSync("killall", ["Dock"]) } catch {}
+await sleep(1500)
 const only = process.env.ONLY && new RegExp(process.env.ONLY)
 for (const c of cases) {
   if (only && !only.test(c.name)) continue
@@ -408,6 +418,13 @@ for (const c of cases) {
     const go = async () => { if (c.pos !== undefined) { await evaluate(`(window.__t.scrollTo(${c.pos}), 1)`); await sleep(500) } }
     await go()
     capture(path.join(outDir, c.name + "-before.png"))
+    if (c.isDrag) {
+      const [x, y] = await evaluate<number[]>(`(() => { const b = document.querySelector(".grid").getBoundingClientRect(); return [screenX + b.left, screenY + outerHeight - innerHeight + b.top] })()`)
+      drag(x + 125, y + 90, x + 420, y + 170); await sleep(400)
+      capture(path.join(outDir, c.name + ".png"))
+      console.log(c.name, "selected", JSON.stringify(await evaluate("String(getSelection())")))
+      continue
+    }
     for (let i = 0; i <= (c.steps ?? 0); i++) {
       keys(i ? ["key:Return"] : ["key:ctrl+f", "sleep:400", "type:" + q])
       await sleep(i ? 900 : 1700)

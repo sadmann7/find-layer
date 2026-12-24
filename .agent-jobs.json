@@ -1,1 +1,1 @@
-[]
+[{"name":"chromium-clip","run":"bash agent-jobs/run.sh chromium CL1"},{"name":"chromium-none","run":"bash agent-jobs/run.sh chromium CL2"},{"name":"firefox-clip","run":"bash agent-jobs/run.sh firefox CL1"},{"name":"firefox-none","run":"bash agent-jobs/run.sh firefox CL2"}]

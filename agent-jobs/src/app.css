@@ -28,3 +28,4 @@ body.win .grid{height:auto;overflow:visible}
 .fl-layer .fl-row.bubble{margin-block:6px;margin-inline:16px;background:none;max-width:calc((100% - 32px)*.7)}
 body.phone #app,body.phone .grid{width:100%}
 .g::before{content:attr(data-t)}.ghost2 .fl-layer{color:transparent}.ghost2 [inert]{user-select:none}
+.clip #app{overflow:clip}
