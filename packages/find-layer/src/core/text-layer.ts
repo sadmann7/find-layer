@@ -270,6 +270,7 @@ flbreak{display:block}
 .fl-group:focus{outline:none}
 flgrid,flrows{display:block}
 .fl-grid[hidden]{font-family:fl-blank!important}
+.fl-grid[hidden] flrows{width:2.5em;white-space:pre-wrap;text-wrap:wrap}
 .fl-grid:not([hidden])>flgrid{width:calc(var(--fl-n)*1px);columns:var(--fl-n);gap:0;column-fill:auto;column-height:var(--fl-row);column-wrap:wrap}
 .fl-grid:not([hidden]) flrows{width:calc(1.9*var(--fl-back));margin-inline-start:calc(-1*var(--fl-back));text-indent:0;font-family:var(--fl-font)!important;text-align:start;white-space:pre-wrap;text-wrap-style:auto;line-break:auto;overflow-wrap:normal;word-break:normal;orphans:1;widows:1}
 flfont>flfont{white-space:pre;text-indent:0;font-family:fl-wide}flfont>flfont::before{content:"\\1f"}

@@ -582,6 +582,24 @@ for (const [name, type] of engines) {
       assert.deepEqual(out, { grids: 10, place: [0, 120, 240] })
     })
 
+    // Chromium goes over a whole line to measure one match, which made a count
+    // that starts far down the list three times slower.
+    await context.test("a hidden block has short lines", async () => {
+      await open(page)
+      const out = await page.evaluate(async () => {
+        const layer = g.make({ columns: undefined })
+        await g.frame()
+        const block = blocksOf(layer.element).at(-1)!
+        const hidden = block.closest<HTMLElement>("[hidden]")!
+        hidden.style.contentVisibility = "visible"
+        const range = document.createRange()
+        range.selectNodeContents(block)
+        const tops = Array.from(range.getClientRects(), (rect) => rect.top)
+        return new Set(tops).size
+      })
+      assert.ok(out >= 50, `${out} lines`)
+    })
+
     await context.test("no page errors", () => assert.deepEqual(errors, []))
   })
 }
