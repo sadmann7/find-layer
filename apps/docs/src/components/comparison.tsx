@@ -228,7 +228,7 @@ function DemoList({
           ))}
         </div>
       )}
-      <div className="relative min-h-0 flex-1">
+      <div className="relative min-h-0 flex-1 overflow-clip">
         <div
           ref={viewport}
           className={cn(
