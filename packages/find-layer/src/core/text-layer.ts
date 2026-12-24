@@ -1016,12 +1016,15 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     return el?.closest(".fl-group") ?? null
   }
 
-  // Timed in the layer: Firefox only visits ranges for nodes in the page.
-  function removalMs(): number {
-    const node = ruler.appendChild(doc.createTextNode(""))
+  // Timed in the same tree: Firefox only visits the ranges there. A root holds
+  // few of them, so one removal there would be too short for its coarse clock.
+  function isRemovalSlow(parent: Node, times = 1): boolean {
+    const nodes = Array.from({ length: times }, () =>
+      parent.appendChild(doc.createTextNode("")),
+    )
     const t = now()
-    node.remove()
-    return now() - t
+    for (const node of nodes) node.remove()
+    return now() - t > 0.5
   }
 
   function retryMerge(ms: number) {
@@ -1063,7 +1066,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       }
       // A merge removes hundreds of nodes, which freezes the page for seconds
       // while a query with many matches is open.
-      if (removalMs() > 0.5) {
+      if (isRemovalSlow(ruler)) {
         retryMerge(5000)
         return
       }
@@ -1078,6 +1081,10 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
         .sort((x, y) => x.lastShown - y.lastShown)
       for (const g of candidates) {
         if (splitTotal <= maxSplitRows * 0.75) break
+        if (isRooted && isRemovalSlow(g.el.parentNode!, 10)) {
+          retryMerge(5000)
+          return
+        }
         mergeGroup(g)
         if (deadline && deadline.timeRemaining() < 4) break
       }

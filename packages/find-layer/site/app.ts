@@ -29,6 +29,7 @@ interface TraceEvent {
   kind: string
   t: number
   hidden?: string | null
+  inRoot?: boolean
 }
 interface PlatformResult {
   name: string
@@ -518,12 +519,11 @@ addEventListener("blur", () => startFind("blur"))
 layer.element.addEventListener(
   "beforematch",
   (event) => {
-    const host = event.target as Element
-    const block = host.shadowRoot
-      ? getSelection()!.anchorNode?.parentElement
-      : host
+    const target = event.target as Element
     log("beforematch", {
-      hidden: block?.getAttribute("hidden"),
+      hidden: target.getAttribute("hidden"),
+      // In Firefox the event names the element around the block's shadow root.
+      inRoot: !!target.shadowRoot,
       composed: event.composed,
     })
     startFind("beforematch")

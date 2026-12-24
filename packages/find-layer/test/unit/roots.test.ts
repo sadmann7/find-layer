@@ -132,7 +132,7 @@ for (const [name, type] of engines) {
         return { largest, isInOrder, kept, left, again: rows.length }
       })
       assert.deepEqual(
-        { ...out, largest: out.largest <= 12 },
+        { ...out, largest: out.largest <= 10 },
         {
           largest: true,
           isInOrder: true,

@@ -77,19 +77,21 @@ async function open(
   }, extra)
 }
 
-async function measureMerging<T>(page: Page, measure: () => T) {
+async function measureMerging<T>(page: Page, engine: string, measure: () => T) {
   async function run(isSlow: boolean) {
     await open(page)
-    await page.evaluate((slow) => {
+    // Firefox times ten removals at once.
+    const cost = isSlow ? 1 : engine === "firefox" ? 0.04 : 0.5
+    await page.evaluate((cost) => {
       // A coarse clock can make a cheap removal look slower than 0.5 ms.
       let time = 0
       performance.now = () => time
       const remove = Text.prototype.remove
       Text.prototype.remove = function () {
-        if (this.isConnected) time += slow ? 1 : 0.5
+        if (this.isConnected) time += cost
         remove.call(this)
       }
-    }, isSlow)
+    }, cost)
     return page.evaluate(measure)
   }
   return { fast: await run(false), slow: await run(true) }
@@ -736,7 +738,7 @@ for (const [name, type] of engines) {
     await context.test(
       "lazy merging bounds single-column rows of different heights",
       async () => {
-        const { fast, slow } = await measureMerging(page, () => {
+        const { fast, slow } = await measureMerging(page, name, () => {
           t.layer.destroy()
           const count = 10000
           const starts = [0]
@@ -848,7 +850,7 @@ for (const [name, type] of engines) {
     await context.test(
       "a hidden variable-height group can merge after an insertion",
       async () => {
-        const { fast, slow } = await measureMerging(page, () => {
+        const { fast, slow } = await measureMerging(page, name, () => {
           const { layer, options, scroller } = t
           layer.destroy()
           const idle: IdleRequestCallback[] = []
@@ -880,10 +882,18 @@ for (const [name, type] of engines) {
         await open(page)
         const merged = await page.evaluate((count) => {
           const { layer, options, scroller } = t
+          const ranges: Range[] = []
+          const match = (text: Text) => {
+            for (let i = 0; i < count; i++) {
+              const range = document.createRange()
+              range.setStart(text, 0)
+              ranges.push(range)
+            }
+          }
           layer.destroy()
           const idle: IdleRequestCallback[] = []
           window.requestIdleCallback = (fn) => idle.push(fn)
-          const splitAfterIdle = () => {
+          const splitAfterIdle = (hasMatches = false) => {
             idle.length = 0
             scroller.scrollTop = 0
             const list = window.lib.createTextLayer({
@@ -894,6 +904,7 @@ for (const [name, type] of engines) {
             list.sync()
             scroller.scrollTop = 4400
             list.sync()
+            if (hasMatches) match(textNodesOf(list.element)[0])
             const before = list.stats().splitRows
             for (const run of idle.splice(0))
               run({ timeRemaining: () => 50, didTimeout: false })
@@ -906,20 +917,20 @@ for (const [name, type] of engines) {
           performance.now = () => 0
           const quiet = splitAfterIdle()
           performance.now = now
-          const text = document.body.appendChild(
-            document.createTextNode("match"),
-          )
-          const ranges = Array.from({ length: count }, () => {
-            const range = document.createRange()
-            range.setStart(text, 0)
-            return range
-          })
-          const searching = splitAfterIdle()
-          return { quiet, searching, held: ranges.length }
+          const inList = splitAfterIdle(true)
+          ranges.length = 0
+          match(document.body.appendChild(document.createTextNode("match")))
+          return {
+            quiet,
+            inList,
+            onPage: splitAfterIdle(),
+            held: ranges.length,
+          }
         }, 200000)
         assert.deepEqual(merged, {
           quiet: true,
-          searching: false,
+          inList: false,
+          onPage: false,
           held: 200000,
         })
       },

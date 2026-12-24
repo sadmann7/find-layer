@@ -140,7 +140,9 @@ far jumps stay fast while Find has many matches open. That changes three things 
   the text. Selectors for elements inside a block don’t match, and selected text
   gets Firefox’s own colors instead of your `::selection` styles.
 - `layer.element.textContent` and `querySelector` don’t see the rows. Pass a node
-  from `layer.select()` or the page’s selection to `layer.rowOf()`.
+  from `layer.select()` or the page’s selection to `layer.rowOf()`. Pressing
+  Ctrl+A or Cmd+A still copies the rows near the view, but
+  `getSelection().toString()` leaves them out.
 - A `beforematch` listener on the page still runs once per reveal, after `onReveal`,
   with an element around several blocks as its target. Use `onReveal` for the row.
 
