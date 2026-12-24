@@ -6,6 +6,7 @@ interface DragHost {
   pane: Element
   rowAtY: (y: number) => HTMLElement | undefined
   rowElementOf: (node: Node) => HTMLElement | undefined
+  sync: () => void
   viewEdges: () => [number, number]
 }
 
@@ -47,7 +48,7 @@ export function selectionIn(root: Node) {
 // layer in the page. A selection from one to the other covers every row, so an
 // end in an app row moves to the nearest text of that message.
 export function followDrag(host: DragHost): () => void {
-  const { container, layer, pane, rowAtY, rowElementOf, viewEdges } = host
+  const { container, layer, pane, rowAtY, rowElementOf, sync, viewEdges } = host
   const doc = container.ownerDocument
   const win = doc.defaultView!
   const root = layer.getRootNode() as Document
@@ -97,6 +98,8 @@ export function followDrag(host: DragHost): () => void {
     const y = Math.max(top, Math.min(clientY, bottom - 1))
     const row = rowAtY(y)
     if (!row) return undefined
+    // Scrolling during a drag can reach a row before the scroll event draws it.
+    if (row.closest("[hidden]")) sync()
     const box = row.getBoundingClientRect()
     const { pointerEvents, direction } = win.getComputedStyle(row)
     if (pointerEvents === "none" || row.closest("[hidden]")) return undefined
@@ -234,21 +237,7 @@ export function followDrag(host: DragHost): () => void {
 
   function onMouseUp(event: MouseEvent) {
     pointer = event
-    const dbg = (label: string) => {
-      const sel = selectionIn(root)
-      const d = (n: any) =>
-        n && (n.nodeType === 3 ? n.data.slice(0, 11) : n.nodeName + "#" + n.id)
-      const [top, bottom] = viewEdges()
-      const y = Math.max(top, Math.min(event.clientY, bottom - 1))
-      const row = rowAtY(y)
-      const over = root.elementFromPoint(event.clientX, event.clientY)
-      ;(win as any).L?.push(
-        `${label} sel ${d(sel?.anchorNode)}:${sel?.anchorOffset}>${d(sel?.focusNode)}:${sel?.focusOffset} over ${d(over)} y ${y} row ${row?.textContent?.slice(0, 11)} hidden ${!!row?.closest("[hidden]")} pe ${row && win.getComputedStyle(row).pointerEvents} textAt ${textAt(event)?.map((v) => (typeof v === "object" ? d(v) : v))} isInChat ${press?.isInChat} text ${!!press?.text} ss ${!!selectStart}`,
-      )
-    }
-    dbg("UP before")
     correct()
-    dbg("UP after")
     stop()
   }
 
