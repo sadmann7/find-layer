@@ -468,6 +468,120 @@ for (const [name, type] of engines) {
       },
     )
 
+    await context.test("the last row changes after a full block", async () => {
+      await open(page)
+      const out = await page.evaluate(async () => {
+        const layer = g.make({ count: 100 })
+        layer.setCount(101)
+        g.rows[99] = ["ID-99", "changed", "note 99"]
+        layer.update(99)
+        await g.frame()
+        return [99, 100].map((i) => layer.select(i, 1, 0, 8)?.toString())
+      })
+      assert.deepEqual(out, ["changed", "name 100"])
+    })
+
+    for (const [kind, columns, cells] of [
+      ["a long cell", [0, 120, 240], ["ID-5", "long ".repeat(130), "note 5"]],
+      ["31 cells", undefined, Array.from({ length: 31 }, (_, c) => `c${c}`)],
+    ] as [string, number[] | undefined, string[]][])
+      await context.test(
+        `a visible row that gets ${kind} moves no other`,
+        async () => {
+          await open(page)
+          const out = await page.evaluate(
+            async ({ columns, cells }) => {
+              for (const row of g.rows) row.length = 2
+              const layer = g.make({ columns })
+              await g.frame()
+              // Selecting a cell places its row, so the ranges come first.
+              const ranges = [2, 9].flatMap((i) =>
+                [0, 1].map((c) => layer.select(i, c, 0, 2)!.cloneRange()),
+              )
+              const lefts = () =>
+                ranges.map((range) =>
+                  Math.round(range.getBoundingClientRect().left),
+                )
+              const isGrid = g.grids(layer) > 0
+              const before = lefts()
+              g.rows[5] = cells
+              layer.update(5)
+              const after = lefts()
+              layer.sync()
+              return { isGrid, before, after, synced: lefts() }
+            },
+            { columns, cells },
+          )
+          assert.ok(out.isGrid)
+          assert.deepEqual(out.after, out.synced)
+          if (columns) assert.deepEqual(out.after, out.before)
+        },
+      )
+
+    await context.test(
+      "a cell added in a column too far out is placed right away",
+      async () => {
+        await open(page)
+        const out = await page.evaluate(async () => {
+          for (const row of g.rows) row.length = 2
+          const layer = g.make({ columns: [0, 120, 40000] })
+          await g.frame()
+          const built = g.grids(layer)
+          g.rows[5] = ["ID-5", "name 5", "far"]
+          layer.update(5)
+          return { built, grids: g.grids(layer), place: g.place(layer, 5) }
+        })
+        assert.deepEqual(out, { built: 10, grids: 0, place: [0, 120, 40000] })
+      },
+    )
+
+    await context.test("two copies of the library share a page", async () => {
+      await open(page)
+      const out = await page.evaluate(async () => {
+        const layer = g.make()
+        const script = performance
+          .getEntriesByType("resource")
+          .map((e) => e.name)
+          .filter((name) => name.endsWith(".js"))
+        let copies = 0
+        for (const url of script) {
+          const copy = await import(`${url}?copy`)
+          const make = Object.values(copy).find(
+            (value) =>
+              typeof value === "function" &&
+              value.name === window.lib.createTextLayer.name,
+          ) as typeof window.lib.createTextLayer | undefined
+          if (!make || (make as unknown) === window.lib.createTextLayer)
+            continue
+          copies++
+          make({
+            container: g.track,
+            scrollElement: g.scroller,
+            count: 1000,
+            getText: (i) => g.rows[i],
+            rowHeight: 20,
+            columns: [0, 200, 400],
+            ariaHidden: true,
+          })
+          break
+        }
+        await g.frame()
+        return { copies, place: g.place(layer, 5) }
+      })
+      assert.deepEqual(out, { copies: 1, place: [0, 120, 240] })
+    })
+
+    await context.test("an indent on the page doesn't move cells", async () => {
+      await open(page)
+      const out = await page.evaluate(async () => {
+        g.track.style.textIndent = "20px"
+        const layer = g.make()
+        await g.frame()
+        return { grids: g.grids(layer), place: g.place(layer, 5) }
+      })
+      assert.deepEqual(out, { grids: 10, place: [0, 120, 240] })
+    })
+
     await context.test("no page errors", () => assert.deepEqual(errors, []))
   })
 }

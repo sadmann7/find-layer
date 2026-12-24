@@ -247,7 +247,6 @@ const ROWS_PER_PARENT = 100
 const GROUPS_PER_ROOT = 10
 const GROUPS_PER_BREAK = 100
 const BREAK = "flbreak"
-let layers = 0
 // Safari walks every text node after load, which stalls the page in long lists.
 const WEBKIT_CELL_NODES = 100_000
 
@@ -273,7 +272,7 @@ flgrid,flrows{display:block}
 .fl-grid[hidden]{font-family:fl-blank!important}
 .fl-grid:not([hidden])>flgrid{width:calc(var(--fl-n)*1px);columns:var(--fl-n);gap:0;column-fill:auto;column-height:var(--fl-row);column-wrap:wrap}
 .fl-grid:not([hidden]) flrows{width:calc(1.9*var(--fl-back));margin-inline-start:calc(-1*var(--fl-back));text-indent:0;font-family:var(--fl-font)!important;text-align:start;white-space:pre-wrap;text-wrap-style:auto;line-break:auto;overflow-wrap:normal;word-break:normal;orphans:1;widows:1}
-flfont>flfont{white-space:pre;font-family:fl-wide}flfont>flfont::before{content:"\\1f"}
+flfont>flfont{white-space:pre;text-indent:0;font-family:fl-wide}flfont>flfont::before{content:"\\1f"}
 `
 
 function cleanCell(text: string): string {
@@ -429,7 +428,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   if (options.injectStyles !== false)
     injectStyles(container, STYLE_ID, textLayerCss)
 
-  const family = `fl-${++layers}`
+  // Fonts are shared by the page, which can load two copies of this module.
+  const family = `fl-${Math.random().toString(36).slice(2)}`
   const layer = doc.createElement("div")
   layer.className = "fl-layer"
   // Safari 26.4 shipped grid lanes and started reporting page zoom in devicePixelRatio.
@@ -1754,6 +1754,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     if (index < 0 || index >= count) return
     const g = groups[groupIndexOfRow(index)]
     const text = [textOf(index)].flat()
+    const wasGrid = g.isGrid
     fitGrid(g, [text])
     const next = text.map(cleanCell)
     while (g.isGrid && next.length < g.cells) next.push("")
@@ -1811,9 +1812,12 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       if (!cutAll && !shown.has(g)) cutTextNodes(g)
       else if (!deferCut(g, now())) layoutRows(g, row, row, remeasure)
     }
-    if (!remeasure.length) return
-    if (shown.has(g)) measureSpacers(remeasure)
-    else g.measured = false
+    if (remeasure.length) {
+      if (shown.has(g)) measureSpacers(remeasure)
+      else g.measured = false
+    }
+    // The rest of the block needs its cells placed again.
+    if (isGridStale || (wasGrid && !g.isGrid && shown.has(g))) sync()
   }
 
   function addGroups(first: number, rows: Rows[], at: number, total: number) {
@@ -1912,11 +1916,13 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     const rowBreak = g.isGrid ? "" : "\n"
     const lines = texts.slice(0, grown).map((text) => lineOf(text, g))
     if (isEnd) {
-      const added = rowBreak + lines.join(rowBreak)
-      const nodes = textNodes(g.body)
-      if (g.isGrid && g.count * g.cells >= nodes.length * GRID_CELLS)
-        g.body.append(added)
-      else if (grown) nodes.at(-1)!.appendData(added)
+      if (grown) {
+        const added = rowBreak + lines.join(rowBreak)
+        const nodes = textNodes(g.body)
+        if (g.isGrid && g.count * g.cells >= nodes.length * GRID_CELLS)
+          g.body.append(added)
+        else nodes.at(-1)!.appendData(added)
+      }
       if (grown < n) addGroups(index + grown, rows, k + 1, count + n)
     } else if (!grown) {
       addGroups(index, rows, k, count + n)
