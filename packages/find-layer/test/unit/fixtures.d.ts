@@ -5,6 +5,7 @@ declare global {
     ready: boolean
     lib: typeof import("find-layer")
     mouseSelection: typeof import("find-layer/mouse-selection").mouseSelection
+    appText: typeof import("find-layer/app-text").appText
     workerLib: typeof import("find-layer/search")
     app: { layer: TextLayer | null; rows: number }
   }
