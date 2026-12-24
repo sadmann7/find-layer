@@ -3,14 +3,14 @@ title: Browser support
 description: See which browsers can find text in rows that aren’t on screen.
 ---
 
-| Browser            | From version | Main limit                                                                         |
-| ------------------ | ------------ | ---------------------------------------------------------------------------------- |
-| Chrome, Edge       | 102          | The first search in a very long list is slow.                                      |
-| Firefox            | 139          | A search with a space can count extra matches.                                     |
-| Safari on Mac      | 26.2         | The current match number can be off.                                               |
-| Safari on iPhone   | 26.2         | Searching 100,000 rows for a common letter can take minutes.                       |
-| Chrome on Android  | 102          | In long [chats](/docs/chat), Find can stop before the match. A fix is in progress. |
-| Firefox on Android | 139          | –                                                                                  |
+| Browser            | From version | Main limit                                                                               |
+| ------------------ | ------------ | ---------------------------------------------------------------------------------------- |
+| Chrome, Edge       | 102          | The first search in a very long list is slow.                                            |
+| Firefox            | 139          | A search with a space can count extra matches.                                           |
+| Safari on Mac      | 26.2         | The current match number can be off.                                                     |
+| Safari on iPhone   | 26.2         | Searching 100,000 rows for a common letter can take minutes.                             |
+| Chrome on Android  | 102          | Find can stop far from the match if [row heights are guessed wrong](#chrome-on-android). |
+| Firefox on Android | 139          | –                                                                                        |
 
 ## Older browsers
 
@@ -48,6 +48,12 @@ To check before you create a layer, call `supportsUntilFound()` from `find-layer
 - **Ctrl+A** can freeze a long list with `groupSize: 1`. Keep the default `groupSize`.
 - In Electron, `findInPage()` can report the first match while the last is still
   on screen. This also happens without find-layer.
+
+### Chrome on Android
+
+- If your list guesses row heights and gets them wrong, Find can stop far from the
+  match. Give it the right heights. This doesn’t affect
+  [wrapped text](/docs/chat) with TanStack Virtual or virtua.
 
 ### Firefox
 
@@ -115,5 +121,5 @@ Offer [app search](/docs/app-search) and move focus to the result once it’s dr
 | NVDA               | 2026.3        | Windows, with Chrome 159 and Firefox 162 |
 | VoiceOver          | Not recorded  | Mac, with Safari and Chrome              |
 
-Not tested: a real Android phone, VoiceOver on iPhone, TalkBack, older Safari, and
+Not tested: a real Android phone, Chrome on Android after 149, chats in Android WebView, VoiceOver on iPhone, TalkBack, older Safari, and
 the Vue, Svelte, Solid, Angular and Lit bindings in Safari’s Find.
