@@ -491,6 +491,13 @@ function keepAppText(
   const observer = new win.MutationObserver(onMutations)
   convertIn(root)
   converted.clear()
+  if (isWebKit && selector) {
+    // WebKit forgets a subgrid's columns when text in it changes, until the grid
+    // around it changes too. react-data-grid's rows are subgrids of its scroller.
+    const nudge = root.appendChild(doc.createElement(TAG))
+    void nudge.offsetWidth
+    nudge.remove()
+  }
   watch(root)
   scrollElement.addEventListener("scroll", onScroll, { passive: true })
   requestAlign()
