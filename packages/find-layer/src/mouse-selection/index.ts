@@ -228,12 +228,6 @@ export function mouseSelection(host: SelectionHost): () => void {
         hidden.before(box)
         boxes.push(box)
       }
-      // Blink takes minutes to walk 100,000 hidden groups, but skips them all
-      // when their parent isn't laid out.
-      if (hidden !== group && !drawn.has(hidden)) {
-        hidden.style.setProperty("display", "none", "important")
-        drawn.add(hidden)
-      }
       const text = group.textContent!
       lines.push(text)
       size += text.length
