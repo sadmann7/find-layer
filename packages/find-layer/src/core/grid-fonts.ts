@@ -1,48 +1,61 @@
-import { BLANK, WIDE } from "./fonts"
+import {
+  FONT,
+  MAP,
+  OFFSETS,
+  PEAK_SIZE,
+  PEAKS,
+  STEP_MAP,
+  STEP_SIZE,
+  TAGS,
+} from "./fonts"
+
+export const MAX_GRID_CELLS = 30
+export const WIDE_EMS = 2500
+export const MAX_STEP_EMS = 500
 
 // U+0085 starts a row, so it can't also be a step.
-const pointOf = (cell: number) => 128 + cell + (cell > 4 ? 1 : 0)
+export const codeOf = (cell: number) =>
+  String.fromCharCode(128 + cell + (cell > 4 ? 1 : 0))
 
-export const codeOf = (cell: number) => String.fromCharCode(pointOf(cell))
+const added = new WeakMap<Document, FontFace[]>()
 
-const bytes = (font: string) =>
-  Uint8Array.from(atob(font), (c) => c.charCodeAt(0))
+// Shows the steps in place of empty glyphs, and gives each an axis of its own.
+function makeStepFont(font: Uint8Array<ArrayBuffer>) {
+  const view = new DataView(font.buffer)
+  font[MAP] = STEP_MAP
+  for (let i = 0; i < MAX_GRID_CELLS; i++) {
+    const peak = PEAKS + i * (STEP_SIZE + 2)
+    font[TAGS + i * 20] = 48 + i
+    view.setInt16(OFFSETS + i * 2, ((i + 1) * STEP_SIZE) / 2)
+    view.setInt16(peak, -0x4000)
+    view.setInt16(peak + PEAK_SIZE, 0x4000)
+  }
+  return font
+}
 
-// The weight keeps the browser from making its own bold.
-const sized = (scale: number, unicodeRange: string) => ({
-  sizeAdjust: scale * 100 + "%",
-  unicodeRange,
-  weight: "1 1000",
-})
-
-const added = new WeakSet<Document>()
-let source: Uint8Array<ArrayBuffer>
-
+// Any change to a document's fonts restyles all of it, so its lists share these.
 export function addFonts(doc: Document) {
-  if (added.has(doc)) return
-  added.add(doc)
-  source = bytes(WIDE)
-  const blank = bytes(BLANK)
-  const { FontFace } = doc.defaultView as Window & typeof globalThis
-  doc.fonts.add(new FontFace("fl-blank", blank))
-  // 1,250 ems, as 16 glyphs of 50, because Chromium drops a glyph wider than
-  // 32,767 device pixels.
-  doc.fonts.add(new FontFace("fl-wide", source, sized(1250 / 16 / 50, "U+1F")))
-  doc.fonts.add(new FontFace("fl-wide", blank, sized(1, "U+80-9F")))
+  let faces = added.get(doc)
+  if (!faces) {
+    const { FontFace } = doc.defaultView as Window & typeof globalThis
+    const bytes = () => Uint8Array.from(atob(FONT), (c) => c.charCodeAt(0))
+    faces = [
+      new FontFace("fl-blank", bytes()),
+      new FontFace("fl-step", makeStepFont(bytes()), {
+        unicodeRange: "U+1F,U+80-9F",
+        // Keeps the browser from making its own bold.
+        weight: "1 1000",
+      }),
+    ]
+    added.set(doc, faces)
+  }
+  for (const face of faces) if (!doc.fonts.has(face)) doc.fonts.add(face)
 }
 
-export function stepFaces(
-  win: Window & typeof globalThis,
-  family: string,
-  ems: number[],
-): FontFace[] {
-  return ems.flatMap((width, cell) =>
-    width > 0
-      ? new win.FontFace(
-          family,
-          source,
-          sized(width / 4, "U+" + pointOf(cell).toString(16)),
-        )
-      : [],
+// A step's axis goes from -1000 to 1000 as its glyph goes from 0 to 500 ems.
+// Fonts keep 1/16,384 of that, so it's rounded down here to never go too far.
+export const stepsOf = (ems: number[]) =>
+  ems.map(
+    (width, cell) =>
+      `"fl0${String.fromCharCode(48 + cell)}" ${Math.floor((width / 250 - 1) * 16384) / 16.384}`,
   )
-}

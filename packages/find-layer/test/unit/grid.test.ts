@@ -103,7 +103,7 @@ for (const [name, type] of engines) {
         grids: isChromium ? 10 : 0,
         isCut: !isChromium,
         place: [0, 120, 240],
-        fonts: isChromium ? 6 : 0,
+        fonts: isChromium ? 2 : 0,
       })
     })
 
@@ -179,45 +179,68 @@ for (const [name, type] of engines) {
       ["letter-spacing", "letter-spacing: 1px"],
       ["right alignment", "text-align: right"],
     ])
-      await context.test(`a list that gets ${kind} later is cut`, async () => {
-        await open(page)
-        const out = await page.evaluate(async (css) => {
-          const layer = g.make()
-          await g.frame()
-          const before = g.grids(layer)
-          g.track.style.cssText += css
-          layer.measure()
-          layer.sync()
-          await g.frame()
-          const spacers = layer.element.querySelectorAll(".fl-sp").length
-          g.rows[4][1] = "changed"
-          layer.update(4)
-          return {
-            before,
-            after: g.grids(layer),
-            isCut: spacers > 0,
-            cell: layer.select(4, 1, 0, 7)?.toString(),
-          }
-        }, css)
-        assert.deepEqual(out, {
-          before: 10,
-          after: 0,
-          isCut: true,
-          cell: "changed",
-        })
-      })
+      await context.test(
+        `a list that gets ${kind} later is cut as it shows`,
+        async () => {
+          await open(page)
+          const out = await page.evaluate(async (css) => {
+            const layer = g.make()
+            await g.frame()
+            const before = g.grids(layer)
+            g.track.style.cssText += css
+            layer.measure()
+            layer.sync()
+            await g.frame()
+            const spacers = layer.element.querySelectorAll(".fl-sp").length
+            g.rows[4][1] = "changed"
+            layer.update(4)
+            return {
+              before,
+              after: g.grids(layer),
+              isCut: spacers > 0,
+              cell: layer.select(4, 1, 0, 7)?.toString(),
+            }
+          }, css)
+          assert.deepEqual(out, {
+            before: 10,
+            after: 9,
+            isCut: true,
+            cell: "changed",
+          })
+        },
+      )
 
     await context.test(
-      "columns moved past 20,000 px later are cut in place",
+      "columns moved past 20,000 px later are cut as they show, with matches kept",
       async () => {
         await open(page)
         const out = await page.evaluate(async () => {
           const layer = g.make()
+          await g.frame()
+          const matches = [4, 904].map((i) =>
+            layer.select(i, 1, 0, 6)!.cloneRange(),
+          )
           layer.setColumns([0, 120, 40000])
           await g.frame()
-          return { grids: g.grids(layer), place: g.place(layer, 5) }
+          return {
+            matches: matches.map((range) => [
+              range.toString(),
+              layer.rowOf(range.startContainer, range.startOffset),
+              !!range.startContainer.parentElement!.closest(".fl-grid"),
+            ]),
+            place: [5, 905].map((i) => g.place(layer, i)),
+          }
         })
-        assert.deepEqual(out, { grids: 0, place: [0, 120, 40000] })
+        assert.deepEqual(out, {
+          matches: [
+            ["name 4", 4, false],
+            ["name 9", 904, false],
+          ],
+          place: [
+            [0, 120, 40000],
+            [0, 120, 40000],
+          ],
+        })
       },
     )
 
@@ -297,7 +320,7 @@ for (const [name, type] of engines) {
     await context.test("the widest cells stay on their row", async () => {
       await open(page)
       const out = await page.evaluate(async () => {
-        g.rows[3] = ["漢".repeat(600), "字".repeat(600), "漢".repeat(600)]
+        g.rows[3] = ["漢".repeat(1000), "字".repeat(1000), "漢".repeat(1000)]
         const layer = g.make({ columns: [0, 120, 6000] })
         await g.frame()
         return {
@@ -327,6 +350,86 @@ for (const [name, type] of engines) {
       })
       assert.deepEqual(places, [[120], [240], [0], [0, 120, 240]])
     })
+
+    for (const [kind, isShadow] of [
+      ["the page", false],
+      ["a shadow root", true],
+    ] as const)
+      await context.test(
+        `only a selection of several cells in ${kind} cuts blocks`,
+        async () => {
+          await open(page)
+          const out = await page.evaluate(async (isShadow) => {
+            let root = document as Document | ShadowRoot
+            if (isShadow) {
+              const host = document.body.appendChild(
+                document.createElement("div"),
+              )
+              root = host.attachShadow({ mode: "open" })
+              g.scroller.style.cssText = "height: 300px; overflow: auto"
+              root.append(g.scroller)
+            }
+            g.track.insertAdjacentHTML(
+              "beforebegin",
+              "<style>::selection { background: rgb(1, 2, 3) }</style>",
+            )
+            const layer = g.make()
+            await g.frame()
+            const selection = (root as Document).getSelection()!
+            const read = () => {
+              const rows = layer.element.querySelector("flrows")!
+              const style = getComputedStyle(rows, "::selection")
+              return [g.grids(layer), style.backgroundColor]
+            }
+            const none = read()
+            const range = layer.select(4, 1, 0, 6)!
+            selection.setBaseAndExtent(
+              range.startContainer,
+              range.startOffset,
+              range.endContainer,
+              range.endOffset,
+            )
+            await g.frame()
+            const cell = read()
+            selection.selectAllChildren(g.scroller)
+            await g.frame()
+            return {
+              none,
+              cell,
+              all: g.grids(layer),
+              text: selection.toString(),
+            }
+          }, isShadow)
+          assert.deepEqual(out.none, [10, "rgba(0, 0, 0, 0)"])
+          assert.deepEqual(out.cell, [10, "rgb(1, 2, 3)"])
+          assert.equal(out.all, 9)
+          assert.match(out.text, /^ID-0\tname 0\tnote 0\nID-1\t/)
+          // oxlint-disable-next-line no-control-regex
+          assert.doesNotMatch(out.text, /[\x1f\x80-\x9f]/)
+        },
+      )
+
+    await context.test(
+      "copied rows have the cells they last got, without asking the app",
+      async () => {
+        await open(page)
+        const text = await page.evaluate(async () => {
+          g.rows[2] = ["ID-2"]
+          const layer = g.make()
+          await g.frame()
+          g.rows[2] = ["ID-2", "new"]
+          layer.update(2)
+          g.rows[3] = ["ID-3"]
+          layer.update(3)
+          g.rows.length = 0
+          getSelection()!.selectAllChildren(document.body)
+          document.dispatchEvent(new ClipboardEvent("copy"))
+          return getSelection()!.toString()
+        })
+        assert.match(text, /note 1\nID-2\tnew\nID-3\nID-4\tname 4\t/)
+        assert.deepEqual(errors, [])
+      },
+    )
 
     await context.test(
       "copying the page gives tabs and line breaks, and keeps the layer whole",
@@ -380,17 +483,60 @@ for (const [name, type] of engines) {
       },
     )
 
-    await context.test("the layer's fonts leave with it", async () => {
+    await context.test("moving columns changes no fonts", async () => {
       await open(page)
-      const out = await page.evaluate(() => {
+      const out = await page.evaluate(async () => {
         const one = g.make()
-        const count = document.fonts.size
-        g.make().destroy()
+        const before = [...document.fonts]
+        const two = g.make()
         one.setColumns([0, 130, 260])
-        return [count, document.fonts.size]
+        await g.frame()
+        const place = g.place(one, 5)
+        one.destroy()
+        one.setColumns([0, 140, 280])
+        two.destroy()
+        const after = [...document.fonts]
+        return {
+          place,
+          isSame: before.every((font, i) => font === after[i]),
+          added: after.length - before.length,
+        }
       })
-      assert.equal(out[0], out[1])
+      assert.deepEqual(out, { place: [0, 130, 260], isSame: true, added: 0 })
     })
+
+    for (const [kind, css] of [
+      ["fonts are cleared", ""],
+      ["a max-width is set on everything", "* { max-width: 100% }"],
+      ["text gets exact widths", "* { text-rendering: geometricPrecision }"],
+    ])
+      await context.test(`cells stay in place when ${kind}`, async () => {
+        await open(page)
+        const out = await page.evaluate(async (css) => {
+          const layer = g.make()
+          await g.frame()
+          // Selecting a cell places its row, so the ranges come first.
+          const ranges = [0, 1, 2].map((c) =>
+            layer.select(5, c, 0, 2)!.cloneRange(),
+          )
+          const lefts = () =>
+            ranges.map((range) => range.getBoundingClientRect().left)
+          const before = lefts()
+          if (css)
+            document.head.append(
+              Object.assign(document.createElement("style"), {
+                textContent: css,
+              }),
+            )
+          else document.fonts.clear()
+          await g.frame()
+          return {
+            grids: g.grids(layer),
+            moved: lefts().map((left, c) => Math.round(left - before[c])),
+          }
+        }, css)
+        assert.deepEqual(out, { grids: 10, moved: [0, 0, 0] })
+      })
 
     await context.test("a page that blocks fonts still works", async () => {
       await open(page)
@@ -482,7 +628,7 @@ for (const [name, type] of engines) {
     })
 
     for (const [kind, columns, cells] of [
-      ["a long cell", [0, 120, 240], ["ID-5", "long ".repeat(130), "note 5"]],
+      ["a long cell", [0, 120, 240], ["ID-5", "long ".repeat(210), "note 5"]],
       ["31 cells", undefined, Array.from({ length: 31 }, (_, c) => `c${c}`)],
     ] as [string, number[] | undefined, string[]][])
       await context.test(
@@ -534,7 +680,7 @@ for (const [name, type] of engines) {
           await Promise.resolve()
           return { built, grids: g.grids(layer), place: g.place(layer, 5) }
         })
-        assert.deepEqual(out, { built: 10, grids: 0, place: [0, 120, 40000] })
+        assert.deepEqual(out, { built: 10, grids: 8, place: [0, 120, 40000] })
       },
     )
 
