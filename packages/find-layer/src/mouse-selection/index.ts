@@ -479,9 +479,11 @@ export function mouseSelection(host: SelectionHost): () => void {
     for (const group of covered)
       if (ends.some((node) => group.contains(node))) draw(group)
     standIn(covered)
+    // Blink copies nothing from a page that is all shadow root if the selection
+    // is read here.
+    if (!isWebKit || root !== doc || !ends.length) return
     const { focusNode, focusOffset } = selection
-    if (isWebKit && root === doc && focusNode && ends.length)
-      selection.extend(focusNode, focusOffset)
+    if (focusNode) selection.extend(focusNode, focusOffset)
   }
 
   // On the root, so handlers in the rows run first and can prevent this.
