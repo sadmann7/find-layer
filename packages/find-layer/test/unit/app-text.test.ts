@@ -23,6 +23,7 @@ interface GridOptions {
   mouse?: boolean
   zoom?: number
   count?: number
+  isLoading?: boolean
 }
 interface Grid {
   layer?: TextLayer
@@ -55,13 +56,21 @@ async function open(page: Page, options: GridOptions = {}) {
   await page.waitForFunction(() => window.ready)
   await page.addStyleTag({ content: css })
   await page.evaluate(
-    async ({ mode = "layer", rtl, varying, mouse, zoom, count = 1000 }) => {
+    async ({
+      mode = "layer",
+      rtl,
+      varying,
+      mouse,
+      zoom,
+      count = 1000,
+      isLoading,
+    }) => {
       const scroller = document.getElementById("scroller")!
       const track = document.getElementById("track")!
       if (rtl) scroller.dir = "rtl"
       if (zoom) scroller.style.zoom = String(zoom)
       const makeRow = (i: number) => [
-        String(i * 7),
+        isLoading ? "" : String(i * 7),
         rtl ? `דנה ${i}` : `Ada Lind ${i}`,
         (((i * 7919) % 90000) / 7).toFixed(2),
         "x".repeat((i % 5) + 1) + i,
@@ -200,7 +209,7 @@ function differentPixels(a: Buffer, b: Buffer): number {
 }
 
 test("a text layer without appText doesn't bundle it", async () => {
-  const { metafile } = await build({
+  const { metafile, outputFiles } = await build({
     stdin: {
       contents: `import { createTextLayer } from "find-layer"; createTextLayer({})`,
       resolveDir: root,
@@ -211,6 +220,8 @@ test("a text layer without appText doesn't bundle it", async () => {
     metafile: true,
   })
   const [{ inputs }] = Object.values(metafile.outputs)
+  // Safari before 16.4 can't parse a module with a lookbehind in it.
+  assert.doesNotMatch(outputFiles[0].text, /\(\?<[=!]/)
   assert.ok(!Object.keys(inputs).some((file) => file.includes("app-text")))
 })
 
@@ -344,6 +355,114 @@ for (const [name, type] of engines) {
         "back",
         "one  edit",
       ])
+    })
+
+    await t.test("writes in one task, editors and reused rows", async () => {
+      await open(page)
+      const seen = await page.evaluate(async () => {
+        const { layer, track, scroller, rows } = window.grid
+        const cells = track.querySelectorAll<HTMLElement>(".cell")
+        const drawn = (cell: Element) =>
+          Array.from(cell.querySelectorAll("fl-text:not([inert])"), (el) =>
+            el.getAttribute("data-text"),
+          ).join("|") + cell.textContent
+        const tick = () => new Promise((resolve) => setTimeout(resolve))
+        const out: string[] = []
+        const [a, b, c, d] = cells
+        ;(a.firstChild as Text).data = "one"
+        ;(a.firstChild as Text).data = "two"
+        const text = document.createTextNode("three")
+        b.replaceChildren(text)
+        text.data = "four"
+        c.contentEditable = "true"
+        await tick()
+        out.push(drawn(a), drawn(b), c.textContent!)
+        c.textContent = "typed"
+        c.contentEditable = "false"
+        await tick()
+        out.push(drawn(c), c.textContent!)
+
+        const row = track.querySelector(".row:nth-child(2)")!
+        row.remove()
+        ;(d.firstChild as Text).data = "last"
+        layer!.destroy()
+        out.push(d.textContent!)
+        const second = window.lib.createTextLayer({
+          container: track,
+          scrollElement: scroller,
+          count: rows.length,
+          rowHeight: 31,
+          getText: (i) => rows[i],
+          visibleText: window.appText(),
+        })
+        track.append(row)
+        await tick()
+        ;(row.children[1].firstChild as Text).data = "again"
+        await tick()
+        out.push(drawn(row.children[1]))
+        second.destroy()
+        out.push(row.children[1].textContent!)
+        return out
+      })
+      assert.deepEqual(seen, [
+        "two",
+        "four",
+        "0.00",
+        "typed",
+        "",
+        "last",
+        "again",
+        "again",
+      ])
+    })
+
+    await t.test("rows a grid writes to before they are back", async () => {
+      await page.goto(`${base}test/unit/fixture.html`)
+      await page.waitForFunction(() => window.ready)
+      const seen = await page.evaluate(async () => {
+        const body = document.createElement("div")
+        body.innerHTML = `<p role="row"><i role="gridcell">old</i><i role="gridcell">kept</i></p>`
+        const scroller = document.getElementById("scroller")!
+        scroller.append(body)
+        window.lib.createTextLayer({
+          container: document.getElementById("track")!,
+          scrollElement: scroller,
+          count: 1,
+          rowHeight: 20,
+          getText: () => ["old", "kept"],
+          visibleText: window.appText({ cells: "[role=gridcell]" }),
+        })
+        const tick = () => new Promise((resolve) => setTimeout(resolve))
+        const row = body.firstElementChild!
+        row.remove()
+        await tick()
+        ;(row.children[0].firstChild as Text).data = ""
+        await tick()
+        body.append(row)
+        await tick()
+        return Array.from(row.querySelectorAll("fl-text:not([inert])"), (el) =>
+          el.getAttribute("data-text"),
+        )
+      })
+      assert.deepEqual(seen, ["kept"])
+    })
+
+    await t.test("cells that fill in later", async () => {
+      for (const varying of [false, true]) {
+        await open(page, { varying, count: 240, isLoading: true })
+        await page.evaluate(async () => {
+          const { layer, rows, draw, settle } = window.grid
+          for (const [i, row] of rows.entries()) {
+            row[0] = String(i * 7)
+            // The cell draws only part of this one, after a space Find ignores.
+            if (i % 2) row[1] = `Dr\u00a0 ${row[1]}`
+            layer!.update(i)
+          }
+          draw()
+          await settle()
+        })
+        await assertAligned(page, varying ? "many heights" : "one height")
+      }
     })
 
     await t.test(

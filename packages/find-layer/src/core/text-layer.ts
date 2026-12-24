@@ -474,15 +474,11 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   // Firefox drops a match that starts where its row is cut from the one before,
   // so with a spacer in front of each row, rows start in their own nodes.
   const cellTexts = (text: string) =>
-    text.split(
-      !isWebKit
-        ? /(?<=\n)/
-        : placesAll
-          ? /(?<=\n)|(?=[\t\n])/
-          : fixed
-            ? /(?=\t)/
-            : /(?=[\t\n])/,
-    )
+    placesAll
+      ? (text.match(isWebKit ? /\n|\t?[^\t\n]+|\t/g : /[^\n]*\n|[^\n]+/g) ?? [
+          "",
+        ])
+      : text.split(fixed ? /(?=\t)/ : /(?=[\t\n])/)
 
   function makeGroup(first: number, lines: string[], total: number): Group {
     const hasCellNodes = isWebKit
@@ -755,6 +751,10 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
         spacer._width = 0
         spacer._drawsTab = false
         g.el.insertBefore(spacer, tail)
+        // An empty first cell has no text node of its own to fill later.
+        const next = spacer.previousSibling
+        if (!cut.cell && isElement(next, SPACER))
+          next.before(spacer, doc.createTextNode(""))
         spacers.push(spacer)
         if (fixed && cut.cell === firstCell) {
           g.splitRows++
