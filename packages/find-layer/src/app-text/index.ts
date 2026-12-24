@@ -42,6 +42,7 @@ interface Match {
 const TAG = "fl-text"
 const COPY = TAG + ":not([inert])"
 const ATTRIBUTE = "data-text"
+const ALTERNATIVE = `""/attr(${ATTRIBUTE})`
 const STYLE_ID = "find-layer-app-text-styles"
 const SETTLE_MS = 100
 const MAX_WAIT_MS = 1000
@@ -54,11 +55,15 @@ const SKIPPED =
 // element draws the text and the one around it has only its alternative text.
 export const appTextCss = `
 .fl-app{color:transparent;line-height:0;text-shadow:none;forced-color-adjust:none}
+.fl-app ::selection{color:transparent;background:color-mix(in srgb,Highlight 30%,transparent)}
 fl-text::before{content:attr(${ATTRIBUTE})}
-@supports (-moz-appearance:none){${COPY}::before{content:""/attr(${ATTRIBUTE})}}
+@supports (-moz-appearance:none) and (content:${ALTERNATIVE}){${COPY}::before{content:${ALTERNATIVE}}}
 `
 
 const plain = (text: string) => text.replace(/\s+/g, " ").trim()
+
+// Shared, so a new layer knows the rows an app kept from an earlier one.
+const copies = new WeakMap<Text, HTMLElement>()
 
 const isNear = (a: number, b: number) => Math.abs(a - b) < 0.75
 
@@ -84,13 +89,17 @@ function keepAppText(
   const root = selector ? (scroller ?? doc.body) : container
   const isWebKit = win.navigator.vendor === "Apple Computer, Inc."
   const template = doc.createElement(TAG)
-  if (win.CSS.supports("-moz-appearance", "none")) {
+  if (
+    win.CSS.supports("-moz-appearance", "none") &&
+    win.CSS.supports("content", ALTERNATIVE)
+  ) {
     const drawn = doc.createElement(TAG)
     drawn.inert = true
     drawn.setAttribute("aria-hidden", "true")
     template.append(drawn)
   }
-  const copies = new WeakMap<Text, HTMLElement>()
+  // Converting empties a node, so a second record for it isn't the app's.
+  const converted = new Set<Node>()
   const margins = new WeakMap<Spacer, number>()
   const widths = new WeakMap<Spacer, number>()
   const range = doc.createRange()
@@ -108,6 +117,7 @@ function keepAppText(
   // The app's framework still owns the text node, so it stays in place, empty.
   // When the app writes to it again, the observer moves the new text over.
   function convert(node: Text, isAdded: boolean) {
+    converted.add(node)
     const text = node.data
     let copy = copies.get(node)
     if (!text && copy && isAdded) {
@@ -156,6 +166,16 @@ function keepAppText(
     for (const text of texts) convert(text, true)
   }
 
+  function restoreIn(el: Element) {
+    for (const copy of el.querySelectorAll(COPY)) {
+      const node = copy.previousSibling as Text | null
+      if (!node || copies.get(node) !== copy) continue
+      node.data = copy.getAttribute(ATTRIBUTE)!
+      copies.delete(node)
+      copy.remove()
+    }
+  }
+
   // The layer cuts its text on every scroll, so its own changes aren't observed.
   function watch(el: Element) {
     if (el === layer) return
@@ -164,6 +184,7 @@ function keepAppText(
         childList: true,
         characterData: true,
         subtree: true,
+        attributeFilter: ["contenteditable"],
       })
     observer.observe(el, { childList: true })
     for (const child of el.children) watch(child)
@@ -172,15 +193,25 @@ function keepAppText(
   function onMutations(records: MutationRecord[]) {
     let hasChanged = false
     for (const { type, target, addedNodes, removedNodes } of records) {
+      if (type === "attributes") {
+        // An editor reads and writes the text itself.
+        if (isSkipped(target as Element)) restoreIn(target as Element)
+        else convertIn(target as Element)
+        hasChanged = true
+        continue
+      }
       if (type === "characterData") {
-        if (isSkipped(target.parentElement)) continue
+        if (converted.has(target) || isSkipped(target.parentElement)) continue
         convert(target as Text, false)
         hasChanged = true
         continue
       }
-      for (const node of removedNodes)
-        if (node.nodeType === 3 && !node.isConnected)
-          copies.get(node as Text)?.remove()
+      for (const node of removedNodes) {
+        if (node.isConnected) continue
+        if (node.nodeType === 3) copies.get(node as Text)?.remove()
+        // Grids that reuse rows can write to them before they're back.
+        else if (selector && node.nodeType === 1) watch(node as Element)
+      }
       for (const node of addedNodes) {
         if (!node.isConnected) continue
         if (node.nodeType === 1 && target.contains(layer))
@@ -196,6 +227,7 @@ function keepAppText(
     }
     // The records left are this function's own changes.
     observer.takeRecords()
+    converted.clear()
     if (hasChanged) requestAlign()
   }
 
@@ -412,7 +444,9 @@ function keepAppText(
       if (at > 0) {
         // The app draws this cell in parts, and this one starts further in.
         range.setStart(node, from)
-        range.setEnd(node, from + data.indexOf(drawn.text))
+        let end = 0
+        while (!plain(data.slice(end)).startsWith(drawn.text)) end++
+        range.setEnd(node, from + end)
         start = drawn.start - range.getBoundingClientRect().width / scale
       } else if (shifts.length < 20) {
         range.setStart(node, from)
@@ -456,6 +490,7 @@ function keepAppText(
 
   const observer = new win.MutationObserver(onMutations)
   convertIn(root)
+  converted.clear()
   watch(root)
   scrollElement.addEventListener("scroll", onScroll, { passive: true })
   requestAlign()
@@ -463,16 +498,12 @@ function keepAppText(
   return {
     place,
     destroy() {
+      onMutations(observer.takeRecords())
       win.clearTimeout(timer)
       win.cancelAnimationFrame(frame)
       observer.disconnect()
       scrollElement.removeEventListener("scroll", onScroll)
-      for (const copy of root.querySelectorAll(COPY)) {
-        const node = copy.previousSibling as Text | null
-        if (!node || copies.get(node) !== copy) continue
-        node.data = copy.getAttribute(ATTRIBUTE)!
-        copy.remove()
-      }
+      restoreIn(root)
     },
   }
 }
