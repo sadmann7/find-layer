@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react"
+import React, { StrictMode, useEffect, useRef, useState } from "react"
 import { createRoot } from "react-dom/client"
 import { useVirtualizer } from "@tanstack/react-virtual"
 import {
@@ -11,6 +11,7 @@ import {
   useTanstackTextLayer,
   useTextLayer,
 } from "../../src/react/index.ts"
+import { appText } from "../../src/app-text/index.ts"
 
 const ROW = 20
 
@@ -192,13 +193,69 @@ function Results({
   )
 }
 
+function OwnTextList({ step }: { step: number }) {
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const containerRef = useRef<HTMLDivElement>(null)
+  const virtualizer = useVirtualizer({
+    count: 1000,
+    getScrollElement: () => scrollRef.current,
+    estimateSize: () => ROW,
+  })
+  const cellsOf = (i: number) => [
+    `Name ${i}${step ? " edited" : ""}`,
+    `${i} items${step ? ` in ${step}` : ""}`,
+  ]
+  const layer = useTanstackTextLayer(virtualizer, {
+    containerRef,
+    getText: cellsOf,
+    rowHeight: ROW,
+    visibleText: appText(),
+  })
+  useEffect(() => {
+    if (step) for (let i = 0; i < 1000; i++) layer?.update(i)
+  }, [layer, step])
+  return (
+    <div ref={scrollRef} style={{ height: 200, overflow: "auto" }}>
+      <div
+        ref={containerRef}
+        style={{ position: "relative", height: virtualizer.getTotalSize() }}
+      >
+        {virtualizer.getVirtualItems().map(({ index, start }) => (
+          <div
+            key={index}
+            className="own-row"
+            style={{ position: "absolute", top: start }}
+          >
+            <span>{step ? <b>{cellsOf(index)[0]}</b> : cellsOf(index)[0]}</span>
+            <span>
+              {index} items{step > 0 && <> in {step}</>}
+            </span>
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+function OwnText() {
+  const [step, setStep] = useState(0)
+  return (
+    <StrictMode>
+      <button onClick={() => setStep((step + 1) % 4)}>Next</button>
+      {step < 3 && <OwnTextList step={step} />}
+    </StrictMode>
+  )
+}
+
 const host = document.getElementById("root")!
 const root =
   location.search === "?shadow" ? host.attachShadow({ mode: "open" }) : host
 const Page =
   location.search === "?variable" || location.search === "?shrink"
     ? VariableLists
-    : location.search
-      ? DelayedList
-      : App
+    : location.search === "?own-text"
+      ? OwnText
+      : location.search
+        ? DelayedList
+        : App
 createRoot(root).render(<Page />)

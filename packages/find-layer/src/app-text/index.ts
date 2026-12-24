@@ -53,7 +53,7 @@ const SKIPPED =
 // it when it's inert, which also hides it from screen readers, so there an inert
 // element draws the text and the one around it has only its alternative text.
 export const appTextCss = `
-.fl-app{color:transparent;text-shadow:none;forced-color-adjust:none}
+.fl-app{color:transparent;line-height:0;text-shadow:none;forced-color-adjust:none}
 fl-text::before{content:attr(${ATTRIBUTE})}
 @supports (-moz-appearance:none){${COPY}::before{content:""/attr(${ATTRIBUTE})}}
 `
@@ -82,7 +82,14 @@ function keepAppText(
   const scroller =
     "tagName" in scrollElement ? (scrollElement as HTMLElement) : undefined
   const root = selector ? (scroller ?? doc.body) : container
-  const isGecko = win.CSS.supports("-moz-appearance", "none")
+  const isWebKit = win.navigator.vendor === "Apple Computer, Inc."
+  const template = doc.createElement(TAG)
+  if (win.CSS.supports("-moz-appearance", "none")) {
+    const drawn = doc.createElement(TAG)
+    drawn.inert = true
+    drawn.setAttribute("aria-hidden", "true")
+    template.append(drawn)
+  }
   const copies = new WeakMap<Text, HTMLElement>()
   const margins = new WeakMap<Spacer, number>()
   const widths = new WeakMap<Spacer, number>()
@@ -113,12 +120,7 @@ function keepAppText(
       return
     }
     if (!copy) {
-      copy = doc.createElement(TAG)
-      if (isGecko) {
-        const drawn = doc.createElement(TAG)
-        drawn.inert = true
-        copy.append(drawn)
-      }
+      copy = template.cloneNode(true) as HTMLElement
       copies.set(node, copy)
     }
     copy.setAttribute(ATTRIBUTE, text)
@@ -138,24 +140,38 @@ function keepAppText(
     }
     // Collected first, because converting adds elements to walk into.
     const texts: Text[] = []
-    const walker = doc.createTreeWalker(
-      el,
-      NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT,
-      (node) =>
-        node.nodeType === 1 && (node as Element).matches(SKIPPED)
-          ? NodeFilter.FILTER_REJECT
-          : NodeFilter.FILTER_ACCEPT,
-    )
+    const walker = el.querySelector(SKIPPED)
+      ? doc.createTreeWalker(
+          el,
+          NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT,
+          (node) =>
+            node.nodeType === 1 && (node as Element).matches(SKIPPED)
+              ? NodeFilter.FILTER_REJECT
+              : NodeFilter.FILTER_ACCEPT,
+        )
+      : doc.createTreeWalker(el, NodeFilter.SHOW_TEXT)
     while (walker.nextNode())
       if (walker.currentNode.nodeType === 3)
         texts.push(walker.currentNode as Text)
     for (const text of texts) convert(text, true)
   }
 
+  // The layer cuts its text on every scroll, so its own changes aren't observed.
+  function watch(el: Element) {
+    if (el === layer) return
+    if (!el.contains(layer))
+      return observer.observe(el, {
+        childList: true,
+        characterData: true,
+        subtree: true,
+      })
+    observer.observe(el, { childList: true })
+    for (const child of el.children) watch(child)
+  }
+
   function onMutations(records: MutationRecord[]) {
     let hasChanged = false
     for (const { type, target, addedNodes, removedNodes } of records) {
-      if (layer.contains(target)) continue
       if (type === "characterData") {
         if (isSkipped(target.parentElement)) continue
         convert(target as Text, false)
@@ -167,6 +183,8 @@ function keepAppText(
           copies.get(node as Text)?.remove()
       for (const node of addedNodes) {
         if (!node.isConnected) continue
+        if (node.nodeType === 1 && target.contains(layer))
+          watch(node as Element)
         if (node.nodeType === 3) {
           if (isSkipped(node.parentElement)) continue
           convert(node as Text, true)
@@ -230,19 +248,17 @@ function keepAppText(
 
   function placeRow(first: Spacer, starts?: Map<Spacer, number>) {
     let end = 0
-    for (
-      let spacer: Spacer | undefined = first;
-      spacer;
-      spacer = nextSpacer(spacer)
-    ) {
+    for (let spacer: Spacer | undefined = first; spacer;) {
       const width = widths.get(spacer) ?? 0
+      const next = nextSpacer(spacer)
       const start = starts?.get(spacer) ?? expectedStart(spacer._cell, width)
       const margin = start - end
       if (margins.get(spacer) !== margin) {
         margins.set(spacer, margin)
         spacer.style.marginInlineStart = margin + "px"
       }
-      end = start + width
+      end = start + (next?._width ?? 0)
+      spacer = next
     }
   }
 
@@ -250,9 +266,14 @@ function keepAppText(
     if (isMeasured)
       for (const spacer of spacers) {
         const next = nextSpacer(spacer)
-        widths.set(spacer, next ? next._width : measureCell(spacer))
+        // WebKit's advance after a tab can be wider than the text it draws.
+        widths.set(
+          spacer,
+          next && !isWebKit ? next._width : measureCell(spacer),
+        )
         const before = spacer.previousElementSibling as Spacer | null
-        if (spacer._cell && before) widths.set(before, spacer._width)
+        if (spacer._cell && before)
+          widths.set(before, isWebKit ? measureCell(before) : spacer._width)
       }
     else requestAlign()
     for (const row of rowsOf(spacers)) placeRow(row)
@@ -407,9 +428,9 @@ function keepAppText(
       for (const row of shownRows()) if (!rows.has(row)) placeRow(row)
     for (const row of rows) placeRow(row, starts)
     shifts.sort((a, b) => a - b)
-    const next = shifts[shifts.length >> 1] ?? 0
-    if (Math.abs(next - shift) < 0.5) return
-    shift = next
+    const change = shifts[shifts.length >> 1] ?? 0
+    if (Math.abs(change) < 0.5) return
+    shift += change
     layer.style.top = shift + "px"
   }
 
@@ -435,11 +456,7 @@ function keepAppText(
 
   const observer = new win.MutationObserver(onMutations)
   convertIn(root)
-  observer.observe(root, {
-    childList: true,
-    characterData: true,
-    subtree: true,
-  })
+  watch(root)
   scrollElement.addEventListener("scroll", onScroll, { passive: true })
   requestAlign()
 
