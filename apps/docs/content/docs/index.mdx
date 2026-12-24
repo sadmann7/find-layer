@@ -1,7 +1,26 @@
 ---
 title: Getting started
-description: Let the browser find text in rows that your virtualizer hasn’t drawn yet.
+description: Make the browser’s Cmd+F find every row in a virtual list.
 ---
+
+A virtual list only draws the rows on screen, so **Cmd+F** or **Ctrl+F** misses
+the rest. find-layer puts every row’s text in the page. The browser’s own Find
+then counts every match and scrolls to it.
+
+## Does it work for my app?
+
+| Your app                                          | Start here                                                                                                                                                    |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| TanStack Virtual, virtua or react-window 2        | [TanStack Virtual](/docs/tanstack-virtual), [virtua](/docs/virtua) or [react-window](/docs/react-window)                                                      |
+| A chat, transcript or log with text that wraps    | [Chats and logs](/docs/chat)                                                                                                                                  |
+| MUI X, AG Grid, Ant Design or another styled grid | [Keep your grid’s look](/docs/app-text)                                                                                                                       |
+| Your own list                                     | [React](/docs/react), [Vue](/docs/vue), [Svelte](/docs/svelte), [Solid](/docs/solid), [Angular](/docs/angular) or [plain JavaScript](#make-a-list-searchable) |
+| A custom element or Lit                           | [Web components](/docs/web-components)                                                                                                                        |
+| A canvas                                          | [Connect a grid or canvas](/docs/core#connect-a-grid-or-canvas)                                                                                               |
+| Rows that aren’t loaded yet                       | [App search](/docs/app-search) with your server                                                                                                               |
+
+Check [browser support](/docs/browser-support) for versions and known limits, and
+[how tall a list can be](/docs/performance#check-the-scroll-height).
 
 ## Install
 
@@ -11,19 +30,12 @@ Pick your framework, then copy this prompt into your agent.
 
 <InstallCommand />
 
-The core has no runtime dependencies. You can use it with a list, a grid, or a canvas.
-If you already use a virtualizer, start with its adapter.
-
-- [TanStack Virtual](/docs/tanstack-virtual) reads the virtualizer’s measurements.
-- [virtua](/docs/virtua) reads item offsets and sizes from a handle.
-- [react-window](/docs/react-window) uses the list element for scrolling and layout.
-- [React](/docs/react) includes hooks for all three and for custom lists.
-- [Chats and logs](/docs/chat) covers messages that wrap, Markdown and streaming.
+The core has no runtime dependencies.
 
 ## Make a list searchable
 
-Give the list a scrolling viewport and a track as tall as all its rows.
-The top of the track is the top of the first row.
+Give the list a scrolling viewport and a track as tall as all its rows. The top
+of the track is the top of the first row.
 
 ```html
 <div id="viewport" style="height: 360px; overflow: auto">
@@ -31,7 +43,7 @@ The top of the track is the top of the first row.
 </div>
 ```
 
-Set the track height before you create the layer. Each row in this example is 32 pixels tall.
+Then set the track’s height and create the layer.
 
 ```js
 import { createTextLayer } from "find-layer"
@@ -50,9 +62,8 @@ const layer = createTextLayer({
 })
 ```
 
-Open the browser’s Find bar with **Cmd+F** or **Ctrl+F** and search for
-`Invoice 48210`. The browser can reach the text even when that row starts
-outside the viewport. Try the [live comparison](/) with the same shortcut.
+Press **Cmd+F** or **Ctrl+F** and search for `Invoice 48210`. Find scrolls to that
+row. You can also try the [live demo](/).
 
 ## Draw each value once
 
@@ -67,7 +78,7 @@ cell, apply the [label CSS](/docs/react#label-rows-and-cells) and set
 
 ## Keep the layer in sync
 
-Change your data first. Then tell the layer what changed.
+Change your data first, then tell the layer.
 
 ```js
 rows[5] = "Invoice 6 paid"
@@ -78,5 +89,5 @@ track.style.height = `${rows.length * rowHeight}px`
 layer.setCount(rows.length)
 ```
 
-Call `layer.destroy()` when the list unmounts. The [core API](/docs/core)
-covers variable heights, multiple columns, and edits in the middle of a list.
+Call `layer.destroy()` when the list unmounts. The [core API](/docs/core) covers
+columns, rows of different heights and other edits.
