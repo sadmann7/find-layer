@@ -30,7 +30,8 @@ framework binding. The layer reads it once, when it’s created.
 
 ## Add it to a data grid
 
-A data grid makes its own elements, so add an empty track to it yourself. Put the track
+Most data grids make their own elements, so add an empty track to yours yourself. AG Grid
+doesn’t need one: see the table below. Put the track
 in the element that holds the rows, start it below the header, and make it as tall as all
 the rows. This example uses react-data-grid.
 
@@ -100,16 +101,17 @@ export function Orders({ rows }: { rows: Order[] }) {
 
 `cells` tells `appText` where your cells are. It looks inside the element that scrolls.
 
-| Grid            | Element that scrolls           | Put the track in                      | `cells`             |
-| --------------- | ------------------------------ | ------------------------------------- | ------------------- |
-| react-data-grid | The grid                       | The grid                              | `[role=gridcell]`   |
-| MUI X Pro       | `.MuiDataGrid-virtualScroller` | `.MuiDataGrid-virtualScrollerContent` | `.MuiDataGrid-cell` |
+| Grid                 | Element that scrolls           | Container                                        | `cells`             |
+| -------------------- | ------------------------------ | ------------------------------------------------ | ------------------- |
+| react-data-grid      | The grid                       | A track in the grid                              | `[role=gridcell]`   |
+| MUI X Pro            | `.MuiDataGrid-virtualScroller` | A track in `.MuiDataGrid-virtualScrollerContent` | `.MuiDataGrid-cell` |
+| AG Grid 36 and later | `.ag-grid-viewport`            | `.ag-grid-scrolling-container` itself            | Leave out           |
+| AG Grid 35           | `.ag-body-viewport`            | `.ag-center-cols-container` itself               | Leave out           |
 
 - **MUI X:** the free grid shows up to 100 rows per page, and Find only reaches the
   current page.
-- **AG Grid:** pass `.ag-center-cols-container` as the container and `.ag-body-viewport` as the element that scrolls, or `.ag-grid-scrolling-container` and `.ag-grid-viewport` in newer versions. Leave out
-  `cells`. The grid sets `user-select: none`, which stops Safari’s Find from scrolling to
-  a match. Turn on its `enableCellTextSelection`, or set
+- **AG Grid in Safari:** the grid sets `user-select: none`, which stops Find from
+  scrolling to a match. Turn on the grid’s `enableCellTextSelection`, or set
   `layer.element.style.webkitUserSelect = "text"`.
 - **Ant Design:** use `cells: ".ant-table-cell"` with `groupSize: 1`. In `onReveal`, call
   the table’s `scrollTo({ index: row ?? groupStart })`, or Find doesn’t scroll to the
