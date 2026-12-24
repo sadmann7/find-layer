@@ -437,7 +437,14 @@ function keepAppText(
     const { top } = layer.getBoundingClientRect()
     for (const { cell, drawn, at } of matches) {
       const { spacer, node, from, data } = cell
-      const width = widths.get(spacer) ?? 0
+      let width = widths.get(spacer) ?? 0
+      // WebKit rounds the box of part of a text node out to whole pixels.
+      if (
+        isWebKit &&
+        Math.abs(width - drawn.width) < 2 &&
+        cell.text === drawn.text
+      )
+        width = drawn.width
       const side = columns[spacer._cell]?.align ?? 0
       let start = drawn.start + side * (drawn.width - width)
       if (at > 0) {
