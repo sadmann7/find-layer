@@ -104,7 +104,7 @@ block clicks on the canvas. Give editors inside that track
 For an editable grid, keep the grid’s own cell selection and copy handler.
 Leave `selectable` off if a double-click opens the editor. If app search
 selects a match but you can’t see the selection, check whether the grid
-sets `user-select: none`. Set `layer.element.style.userSelect = "text"`
+sets `user-select: none`. Set `layer.element.style.webkitUserSelect = "text"`
 to let the browser show the selection.
 
 Open the editor above the layer. To avoid matching

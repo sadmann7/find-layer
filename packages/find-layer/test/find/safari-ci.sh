@@ -21,11 +21,6 @@ else
   echo "Safari Return delivery diagnostics unavailable"
 fi
 
-git fetch --depth 1 origin agent-jobs/keep-look-safari
-git worktree add --detach "$RUNNER_TEMP/compat" FETCH_HEAD
-bash "$RUNNER_TEMP/compat/agent-jobs/safari.sh" "$PWD" "$PWD/results/find/app-text" "$PWD"
-exit
-
 SECONDS=0
 node test/find/safari.ts "${ROWS:-100000}" "${SCENARIOS:-order,drawn,edges,deep,handoff}"
 status=$?
