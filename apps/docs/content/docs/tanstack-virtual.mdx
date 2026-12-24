@@ -33,7 +33,7 @@ and subtracts `scrollMargin` from each start. It watches the track for resizes.
 
 Call `adapter.refresh()` when the count changes without a resize, or when
 individual heights change but the total stays the same. The framework
-bindings do both for you. Call `adapter.destroy()` on unmount.
+bindings do both whenever they update. Call `adapter.destroy()` on unmount.
 
 ## Use the React hook
 

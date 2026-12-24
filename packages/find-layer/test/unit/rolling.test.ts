@@ -67,15 +67,17 @@ interface Input {
   bundle: string
   kind: string
   mode: ListProps["mode"]
+  /** Rows as tall as the virtualizer's estimate, so only a resize moves them. */
+  isEstimated?: boolean
 }
 
-async function exercise({ bundle, kind, mode }: Input) {
+async function exercise({ bundle, kind, mode, isEstimated }: Input) {
   const { mountLog }: { mountLog: MountLog } = await import(`./${bundle}.js`)
   const host = document.getElementById("host")!
   let id = 0
   function makeLine(): Line {
-    const isLong = id % 3 === 1
-    const [short, long] = mode === "wrap" ? [16, 48] : [24, 40]
+    const isLong = !isEstimated && id % 3 === 1
+    const [short, long] = mode === "wrap" && !isEstimated ? [16, 48] : [24, 40]
     const size = isLong && mode !== "fixed" ? long : short
     const text = `line ${id} ${isLong && mode === "wrap" ? "word ".repeat(12) + "end" : "end"}`
     return { id: id++, text, size }
@@ -165,7 +167,21 @@ async function exercise({ bundle, kind, mode }: Input) {
     log.change(lines, (layer) => layer.remove(0, drop), order)
   }
 
+  function resize(sizes: Record<number, number>) {
+    lines = lines.map((line) => ({
+      ...line,
+      size: line.size + (sizes[line.id] ?? 0),
+    }))
+    log.change(lines, () => {}, "rows")
+  }
+
   await check("mount")
+  if (isEstimated) {
+    resize({ [lines.at(-6)!.id]: 8, [lines.at(-3)!.id]: -8 })
+    await check("two rows resized to the same total")
+    await log.destroy()
+    return problems
+  }
   for (const order of ["rows", "layer", "effect"] as const) {
     // React can render the old rows again after an edit made before them, so
     // the docs ask for edits in a layout effect.
@@ -192,13 +208,6 @@ async function exercise({ bundle, kind, mode }: Input) {
 
   if (kind === "tanstack" && mode !== "fixed") {
     const [upper, lower] = [lines.at(-6)!.id, lines.at(-3)!.id]
-    const resize = (sizes: Record<number, number>) => {
-      lines = lines.map((line) => ({
-        ...line,
-        size: line.size + (sizes[line.id] ?? 0),
-      }))
-      log.change(lines, () => {}, "rows")
-    }
     resize({ [upper]: 8 })
     await check("a taller row")
     resize({ [upper]: -8, [lower]: 8 })
@@ -301,17 +310,21 @@ for (const [, engine] of engines)
         await page.close()
       }
     }
-    const inputs = cases.flatMap(([bundle, kinds]) =>
+    const inputs: Input[] = cases.flatMap(([bundle, kinds]) =>
       kinds.flatMap((kind) =>
         (["fixed", "varying", "wrap"] as const)
           .filter((mode) => kind !== "react-window" || mode !== "wrap")
           .map((mode) => ({ bundle, kind, mode })),
       ),
     )
+    for (const input of [...inputs])
+      if (input.kind === "tanstack" && input.mode !== "fixed")
+        inputs.push({ ...input, isEstimated: true })
     await Promise.all(
       inputs.map((input) =>
-        t.test(`${input.bundle} ${input.kind}, ${input.mode} heights`, () =>
-          run(input),
+        t.test(
+          `${input.bundle} ${input.kind}, ${input.isEstimated ? "estimated " : ""}${input.mode} heights`,
+          () => run(input),
         ),
       ),
     )

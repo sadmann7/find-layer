@@ -69,11 +69,13 @@ export function createTanstackTextLayer(
     isStale = false
     return virtualizer.measurementsCache
   }
-  // The rows the layer read since it last measured, as they were then.
+  // Rows as the layer read them since it last measured. These are copies, as
+  // Solid's binding edits the virtualizer's own rows in place.
   const read = new Map<number, Row>()
   function rowAt(index: number) {
     const row = items()[index]
-    if (row && !read.has(index)) read.set(index, row)
+    if (row && !read.has(index))
+      read.set(index, { start: row.start, size: row.size })
     return row
   }
   function rowStart(index: number) {
