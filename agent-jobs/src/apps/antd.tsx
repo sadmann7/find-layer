@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { Table, ConfigProvider, theme } from "antd"
 import { useTextLayer } from "find-layer/react"
 import { render, useRows, T, t } from "../react"
-import { cells, cols, follow, has, labelOf, on, statusClass, store } from "../ctx"
+import { look, cells, cols, follow, has, labelOf, on, statusClass, store } from "../ctx"
 const pin = has("pin")
 function App() {
   const rows = useRows()
@@ -12,7 +12,7 @@ function App() {
   const scrollRef = useRef<HTMLElement>(null), trackRef = useRef<HTMLElement>(null)
   const [ready, setReady] = useState(0)
   useEffect(() => { setTimeout(() => { const holder = root.current!.querySelector<HTMLElement>(".ant-table-tbody-virtual-holder"); scrollRef.current = holder; const inner = holder.querySelector<HTMLElement>(".ant-table-tbody-virtual-holder-inner")!; const box = document.createElement("div"); const place = () => { box.style.cssText = `position:absolute;pointer-events:none;top:0;left:${inner.style.marginLeft || 0};width:${cols.reduce((a, c) => a + c.width, 0)}px;height:${store.rows.length * 55}px` }; place(); new MutationObserver(place).observe(inner, { attributes: true, attributeFilter: ["style"] }); holder.firstElementChild!.append(box); trackRef.current = box; setReady(55) }, 400) }, [])
-  const layer = useTextLayer({ scrollRef: scrollRef as any, containerRef: on && ready ? (trackRef as any) : offRef, count: rows.length, rowHeight: ready || 47, getText: (i) => cells(rows[i]), columns: cols.map((_, i) => cols.slice(0, i).reduce((a, c) => a + c.width, 0)), cellPadding: 16, ...(has("fix") ? { groupSize: 1, onReveal: ({ row, groupStart }: any) => tbl.current.scrollTo({ index: row ?? groupStart }) } : {}), ariaHidden: true })
+  const layer = useTextLayer({ scrollRef: scrollRef as any, containerRef: on && ready ? (trackRef as any) : offRef, count: rows.length, rowHeight: ready || 47, getText: (i) => cells(rows[i]), columns: cols.map((_, i) => cols.slice(0, i).reduce((a, c) => a + c.width, 0)), cellPadding: 16, ...(has("fix") ? { groupSize: 1, onReveal: ({ row, groupStart }: any) => tbl.current.scrollTo({ index: row ?? groupStart }) } : {}), ariaHidden: true, ...look(".ant-table-cell") })
   const seen = useRef(store.version)
   useLayoutEffect(() => { if (layer && seen.current !== store.version) { seen.current = store.version; follow(layer) } })
   // glue:end

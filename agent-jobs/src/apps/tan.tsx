@@ -3,7 +3,7 @@ import { useReactTable, getCoreRowModel, flexRender } from "@tanstack/react-tabl
 import { useVirtualizer, useWindowVirtualizer } from "@tanstack/react-virtual"
 import { useTanstackTextLayer } from "find-layer/react"
 import { render, useRows, T, label, t } from "../react"
-import { cells, cols, follow, has, labelOf, on, statusClass, store } from "../ctx"
+import { look, cells, cols, follow, has, labelOf, on, statusClass, store } from "../ctx"
 import type { Row } from "../data"
 const pin = has("pin"), win = has("win"), wide = has("wide"), group = has("group"), vary = has("var")
 type Item = Row | { header: string }
@@ -28,7 +28,7 @@ function App() {
     rowHeight: vary || group ? undefined : 40,
     columns: template,
     cellPadding: 12,
-    ariaHidden: true,
+    ariaHidden: true, ...look(),
   })
   const seen = useRef(store.version)
   useLayoutEffect(() => { if (layer && seen.current !== store.version) { seen.current = store.version; follow(layer) } })
@@ -44,7 +44,7 @@ function App() {
           const style = { position: "absolute", top: 0, insetInlineStart: 0, width, height: item.size, lineHeight: item.size - 1 + "px", transform: `translateY(${item.start - (win ? v.options.scrollMargin : 0)}px)`, gridTemplateColumns: template } as const
           if ("header" in r) return <div key={r.header} data-id={r.header} role="row" className="row group" style={{ ...style, display: "block" }}><T>{r.header}</T></div>
           const got = model[item.index].getAllCells()
-          return <div key={r.id} data-id={r.id} role="row" className="row" style={style}>{shownCols.map((i) => { const text = String(got[i].getValue()); return <div key={i} role="gridcell" {...label(text)} style={{ gridColumn: i + 1 }} className={"cell " + (cols[i].right ? "right " : "") + (cols[i].key === "status" ? statusClass(r) : "") + (pin && !i ? " pin" : "")}><T>{text}</T></div> })}</div>
+          return <div key={r.id} data-id={r.id} role="row" className={"row" + (item.index % 2 ? " even" : "")} style={style}>{shownCols.map((i) => { const text = String(got[i].getValue()); return <div key={i} role="gridcell" {...label(text)} style={{ gridColumn: i + 1 }} className={"cell " + (cols[i].right ? "right " : "") + (cols[i].key === "status" ? statusClass(r) : "") + (pin && !i ? " pin" : "")}><T>{text}</T></div> })}</div>
         })}
       </div>
     </div>

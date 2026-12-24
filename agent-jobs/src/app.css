@@ -7,8 +7,8 @@ body.win #app{height:auto}
 body.win .grid{height:auto;overflow:visible}
 .head{position:sticky;top:0;z-index:3;display:grid;background:#f3f3f3;font-weight:600;height:36px;line-height:36px}
 .row{display:grid;box-sizing:border-box;border-bottom:1px solid #e5e5e5}
-.row:nth-child(even){background:#fafafa}
-.dark .head{background:#262626}.dark .row{border-color:#333}.dark .row:nth-child(even){background:#1b1b1b}
+.row.even{background:#fafafa}
+.dark .head{background:#262626}.dark .row{border-color:#333}.dark .row.even{background:#1b1b1b}
 .cell{padding:0 12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;box-sizing:border-box}
 .right{text-align:right;justify-content:flex-end}
 .st-Overdue{color:#c62828;font-weight:600}.st-Paid{color:#2e7d32}.st-Draft{color:#777}

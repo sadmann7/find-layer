@@ -1,5 +1,5 @@
 import { createTextLayer } from "find-layer"
-import { cells, cols, follow, has, labelOf, mode, on, store, subscribe, t } from "./ctx"
+import { look, cells, cols, follow, has, labelOf, mode, on, store, subscribe, t } from "./ctx"
 export function mountAg(el: HTMLElement, ag: any) {
   ag.ModuleRegistry.registerModules([ag.AllCommunityModule])
   const pin = has("pin"), vary = has("var")
@@ -30,7 +30,7 @@ export function mountAg(el: HTMLElement, ag: any) {
         container: box, scrollElement: el.querySelector<HTMLElement>(".ag-body-viewport, .ag-grid-viewport")!, count: api.getDisplayedRowCount(),
         ...(vary ? { getRowStart: (i: number) => row(i).rowTop, getRowSize: (i: number) => row(i).rowHeight } : { rowHeight: 42 }),
         getText: (i) => { const all = cells(row(i).data); return shown.length === 1 ? all[from] : all.slice(from, to) },
-        columns: shown.length === 1 ? undefined : shown.map((c: any) => c.getLeft() - base), cellPadding: 16, ariaHidden: true,
+        columns: shown.length === 1 ? undefined : shown.map((c: any) => c.getLeft() - base), cellPadding: 16, ariaHidden: true, ...look(),
       })
       t.layers.push(layer)
       api.addEventListener("modelUpdated", () => follow(layer))

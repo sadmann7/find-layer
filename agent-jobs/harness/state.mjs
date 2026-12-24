@@ -1,0 +1,13 @@
+// state.mjs <browser> <app?params@mode>...: headless screenshot plus how far each layer cell is from the text it stands for.
+import { chromium, firefox, webkit } from "playwright"; import { serve } from "./lib.mjs"
+const [n,out,...jobs]=process.argv.slice(2);const sv=await serve();const b=await({chromium,firefox,webkit})[n].launch()
+await Promise.all(jobs.map(async job=>{const [app,mode="app"]=job.split("@");const p=await b.newPage({viewport:{width:1000,height:620}});const errs=[];p.on("pageerror",e=>errs.push(e.message));p.on("console",m=>m.type()=="error"&&!/404|license/i.test(m.text())&&errs.push(m.text().slice(0,300)))
+ await p.goto(`${sv.base}?app=${app}&mode=${mode}`);await p.waitForFunction(()=>window.__t?.ready);await p.waitForTimeout(500)
+ for(const at of ["top","jump","side"]){await p.evaluate(at=>{const T=window.__t;if(at=="jump")T.scrollTo(3000);if(at=="side")for(const e of document.querySelectorAll("#app *"))if(e.scrollWidth>e.clientWidth+30&&/auto|scroll/.test(getComputedStyle(e).overflowX)&&e.clientWidth>600&&!e.closest(".fl-layer"))e.scrollLeft=getComputedStyle(e).direction==="rtl"?-300:300},at);await p.waitForTimeout(at=="top"?100:500)
+ const r=await p.evaluate(()=>{const out={n:0,bad:[],real:0};const rg=document.createRange(),w=document.createTreeWalker(document.querySelector("#app"),4);const lay=[];while(w.nextNode()){const t=w.currentNode;if(!t.data.trim())continue;if(!t.parentElement.closest(".fl-layer")){if(t.parentElement.closest("[role=gridcell],.ant-table-tbody-virtual .ant-table-cell"))out.real++;continue}if(t.parentElement.closest("[hidden]")&&!t.parentElement.style.contentVisibility)continue
+   for(const m of t.data.matchAll(/[^\t\n]+/g)){rg.setStart(t,m.index);rg.setEnd(t,m.index+m[0].length);const c=rg.getBoundingClientRect();if(c.width)lay.push([m[0],c])}}
+  for(const e of document.querySelectorAll("fl-text:not([inert])")){const q=e.getBoundingClientRect();const R=document.querySelector('#app').getBoundingClientRect();if(!q.width||q.top<R.top||q.bottom>R.bottom)continue;out.n++;const s=e.dataset.text;const near=lay.filter(l=>l[0]===s&&Math.abs((l[1].top+l[1].bottom-q.top-q.bottom)/2)<8).map(l=>[l[1].left-q.left,l[1].right-q.right]).sort((a,b)=>Math.min(Math.abs(a[0]),Math.abs(a[1]))-Math.min(Math.abs(b[0]),Math.abs(b[1])))[0];if(!near||Math.min(Math.abs(near[0]),Math.abs(near[1]))>1)out.bad.push([s,near&&near.map(Math.round)])}
+  return out});console.log(n,job,at,"cells",r.n,"real",r.real,"bad",r.bad.length,JSON.stringify(r.bad.slice(0,4)))
+ await p.screenshot({path:`${out}/st-${n}-${job.replace(/[&@=]/g,"-")}-${at}.png`})}
+ if(errs.length)console.log(job,"ERRORS",[...new Set(errs)].slice(0,3))}))
+await b.close();process.exit()

@@ -3,7 +3,7 @@ import { DataGrid } from "react-data-grid"
 import "react-data-grid/lib/styles.css"
 import { useTextLayer } from "find-layer/react"
 import { render, useRows, T, t } from "../react"
-import { cells, cols, follow, has, labelOf, on, statusClass, store } from "../ctx"
+import { look, cells, cols, follow, has, labelOf, on, statusClass, store } from "../ctx"
 const pin = has("pin")
 function App() {
   const rows = useRows()
@@ -14,7 +14,7 @@ function App() {
   const [ready, setReady] = useState(false)
   useEffect(() => { const el = grid.current.element as HTMLElement; const track = document.createElement("div"); track.style.cssText = `position:absolute;pointer-events:none;top:35px;inset-inline-start:0;width:${cols.reduce((a, c) => a + c.width, 0)}px`; el.append(track); scrollRef.current = el; trackRef.current = track; setReady(true); return () => track.remove() }, [])
   useLayoutEffect(() => { if (trackRef.current) trackRef.current.style.height = rows.length * 35 + "px" })
-  const layer = useTextLayer({ scrollRef: scrollRef as any, containerRef: on && ready ? (trackRef as any) : offRef, count: rows.length, rowHeight: 35, getText: (i) => cells(rows[i]), columns: cols.map((_, i) => cols.slice(0, i).reduce((a, c) => a + c.width, 0)), cellPadding: 8, ariaHidden: true })
+  const layer = useTextLayer({ scrollRef: scrollRef as any, containerRef: on && ready ? (trackRef as any) : offRef, count: rows.length, rowHeight: 35, getText: (i) => cells(rows[i]), columns: cols.map((_, i) => cols.slice(0, i).reduce((a, c) => a + c.width, 0)), cellPadding: 8, ariaHidden: true, ...look("[role=gridcell]") })
   const seen = useRef(store.version)
   useLayoutEffect(() => { if (layer && seen.current !== store.version) { seen.current = store.version; follow(layer) } })
   // glue:end

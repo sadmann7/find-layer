@@ -1,0 +1,5 @@
+import { open, serve, start, xvfb, sleep, diff } from "./lib.mjs"; const out=process.argv[2]
+await xvfb(); const sv=await serve(), br=await start("chromium"); const shot=async(mode,css,f)=>{const s=await open(br,`${sv.base}?app=tan&pin&mode=${mode}`);if(css)await s.page.addStyleTag({content:css});await sleep(400);await (await s.page.$("#app")).screenshot({path:f});await s.close();return f}
+const ref=await shot("bare","",out+"/aa-ref.png"), again=await shot("bare","",out+"/aa-again.png");console.log("bare again",diff(ref,again))
+for(const [k,css] of Object.entries({app:"",nolayer:".fl-layer{display:none!important}",z0:".fl-layer{z-index:auto!important}",nocontain:".fl-layer{contain:none!important}",nogroupcontain:".fl-layer,.fl-group{contain:none!important}",isolate:".row{isolation:isolate}",z3:".fl-layer{z-index:3!important}",wc:".fl-layer{will-change:transform}",nofl:"fl-text::before{content:none!important}"}))console.log(k,diff(ref,await shot("app",css,`${out}/aa-${k}.png`)))
+process.exit()

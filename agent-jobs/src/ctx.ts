@@ -1,7 +1,10 @@
+import { appText } from "find-layer/app-text"
+import { mouseSelection } from "find-layer/mouse-selection"
 import { COLS, makeRow, message, type Row } from "./data"
 export const q = new URLSearchParams(location.search)
 export const has = (k: string) => q.has(k)
-export const mode = q.get("mode") ?? "bare" // bare | layer | ghost
+export const mode = q.get("mode") ?? "bare" // bare | layer | ghost | app
+export const keep = mode === "app"
 export const on = mode !== "bare"
 const n = Number(q.get("n") ?? 5000)
 export const cols = has("wide") ? [...COLS, ...Array.from({ length: 30 }, (_, i) => ({ key: "x" + i, label: "X" + i, width: 100 }))] : COLS
@@ -27,3 +30,6 @@ for (const k of ["dark", "win", "labels"]) if (has(k)) document.body.classList.a
 if (has("rtl")) document.getElementById("app")!.dir = "rtl"
 /** Tells a layer what the store did, as the docs say. */
 export function follow(layer: any) { const c = store.change; if (c.kind === "edit") layer.update(c.index); else if (c.kind === "append") layer.setCount(store.rows.length); else if (c.kind !== "init") layer.reset(store.rows.length) }
+
+/** The one option that keeps the app's own text. */
+export const look = (cells?: string) => ({ ...(keep ? { visibleText: appText({ cells }) } : {}), ...(has("mouse") ? { selectable: mouseSelection } : {}) })

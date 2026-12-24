@@ -14,7 +14,7 @@ for (const app of apps) {
         await sleep(700)
         const f = `${out}/${browser}-${name}-${step[0]}-${mode}.png`
         await el.screenshot({ path: f })
-        if (mode !== "bare" && modes.includes("bare")) console.log(JSON.stringify({ browser, app, mode, at: step[0], px: diff(f.replace(`-${mode}.png`, "-bare.png"), f), layers: await s.page.evaluate(() => window.__t.layers.map((l) => [l.count, l.element.getBoundingClientRect().width | 0])), problems: i ? undefined : [...new Set(s.problems)] }))
+        if (mode !== "bare" && modes.includes("bare")) console.log(JSON.stringify({ browser, app, mode, at: step[0], px: diff(f.replace(`-${mode}.png`, "-bare.png"), f, 0), layers: await s.page.evaluate(() => window.__t.layers.map((l) => [l.count, l.element.getBoundingClientRect().width | 0])), problems: i ? undefined : [...new Set(s.problems)] }))
         else if (!i && s.problems.length) console.log(JSON.stringify({ app, mode, problems: [...new Set(s.problems)].slice(0, 4) }))
       }
       await s.close()
