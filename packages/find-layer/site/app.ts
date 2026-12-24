@@ -620,14 +620,20 @@ function misplacedCells() {
   const range = document.createRange()
   const misplaced: { row: number; cell: number; by: number }[] = []
   for (const group of shownBlocks(layer.element)) {
-    let row = layer.rowOf(group.firstChild!)!
+    // Each row of a grid block starts with the break the others have between them.
+    const isGrid = group.classList.contains("fl-grid")
+    let row = layer.rowOf(group.firstChild!)! - (isGrid ? 1 : 0)
     let cell = 0
     let isStart = true
     const walker = document.createTreeWalker(group, NodeFilter.SHOW_TEXT)
     while (walker.nextNode() && row <= last) {
       const text = walker.currentNode as Text
       for (let k = 0; k < text.length; k++) {
-        const c = text.data[k]
+        let c = text.data[k]
+        if (c === "\x85") {
+          c = text.data[k + 1] === "\x80" ? "\n" : "\t"
+          k += 2
+        }
         if (c === "\n" || c === "\t") {
           if (c === "\n") row++
           cell = c === "\n" ? 0 : cell + 1

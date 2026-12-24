@@ -42,7 +42,7 @@ export interface TextLayerOptions {
   columns?: string | readonly number[]
   /** Space between a cell's left edge and its text, in pixels: one number, or one per cell. */
   cellPadding?: number | readonly number[]
-  /** Rows per hidden group; 100 by default, and fewer when rows have more than 20 cells. */
+  /** Rows per hidden group; 100 by default, and fewer when rows have many cells. */
   groupSize?: number
   /**
    * Which cells go in the layer, by position; all by default. Cells left out
@@ -220,17 +220,21 @@ interface Pos {
 
 const TAB = 9
 const NEWLINE = 10
-// In a grid block these start each later cell and every row. The column's step
-// follows, then U+001F, which keeps right-to-left text from trading places with
-// the step. Chromium makes an object for a tab or a line break, but not for these.
-const GRID_TAB = 11
-const GRID_NEWLINE = 0x85
+// Three characters start each cell in a grid block. A line can always break
+// after U+0085. The column's step follows, then U+001F, which is the wide glyph
+// and keeps right-to-left text from trading places with the step. Chromium makes
+// an object for a tab or a line break, but not for these.
+const GRID_BREAK = 0x85
 const GRID_ROW = "\x85\x80\x1f"
 const MAX_GRID_CELLS = 30
 const MAX_GRID_CELL_LENGTH = 1000
+// Chromium goes over a whole text node for each line it draws, and draws all of
+// a grid block when any of it changes.
+const GRID_NODE_CELLS = 100
+const GRID_BLOCK_CELLS = 300
 // oxlint-disable-next-line no-control-regex
-const NOT_PLAIN = /[\t\n\v\r\x1f\x80-\x9f]/
-const gridTab = (cell: number) => "\v" + codeOf(cell) + "\x1f"
+const NOT_PLAIN = /[\t\n\r\x1f\x80-\x9f]/
+const gridTab = (cell: number) => "\x85" + codeOf(cell) + "\x1f"
 const SPACER = "fl-sp"
 const STRUT = "fl-st"
 const BIDI = "fl-bidi"
@@ -267,8 +271,8 @@ flbreak{display:block}
 flgrid,flrows{display:block}
 .fl-grid[hidden]{font-family:fl-blank!important}
 .fl-grid:not([hidden])>flgrid{width:calc(var(--fl-n)*1px);columns:var(--fl-n);gap:0;column-fill:auto;column-height:var(--fl-row);column-wrap:wrap}
-.fl-grid:not([hidden]) flrows{width:calc(1.9*var(--fl-back));margin-inline-start:calc(-1*var(--fl-back));text-indent:0;font-family:var(--fl-font)!important;text-align:start;white-space:pre-wrap;text-wrap-style:auto;line-break:anywhere;orphans:1;widows:1}
-flfont>flfont{white-space:pre;font-family:var(--fl-font)}flfont>flfont::before{content:"\\85"}
+.fl-grid:not([hidden]) flrows{width:calc(1.9*var(--fl-back));margin-inline-start:calc(-1*var(--fl-back));text-indent:0;font-family:var(--fl-font)!important;text-align:start;white-space:pre-wrap;text-wrap-style:auto;line-break:auto;overflow-wrap:normal;word-break:normal;orphans:1;widows:1}
+flfont>flfont{white-space:pre;font-family:var(--fl-font)}flfont>flfont::before{content:"\\1f"}
 `
 
 function cleanCell(text: string): string {
@@ -283,10 +287,20 @@ const isElement = (node: Node | null, className: string): node is HTMLElement =>
   node.nodeType === 1 &&
   (node as Element).classList.contains(className)
 
+// Rows of one cell are lines of plain text.
+const columnsOf = (cells: number) => (cells > 1 ? String(cells) : "auto")
+
 const rowBreakOf = (g: Group) => (g.isGrid ? GRID_ROW : "\n")
 
 const breaksIn = (text: string, rowBreak = "\n") =>
-  text.split(rowBreak[0]).length - 1
+  text.split(rowBreak).length - 1
+
+function breakAt(g: Group, text: string, at: number) {
+  const c = text.charCodeAt(at)
+  if (g.isGrid && c === GRID_BREAK)
+    return text[at + 1] === GRID_ROW[1] ? NEWLINE : TAB
+  return c === TAB || c === NEWLINE ? c : 0
+}
 
 const now = () => performance.now()
 
@@ -387,7 +401,9 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   // Only Blink needs idle completion to keep its find highlights.
   const completeShown = isBlinkFind(win)
   // Rows of one height need no cuts: their cells are lines in CSS columns.
+  // A screen reader would read such a block as one long text.
   let canUseGrid =
+    !!options.ariaHidden &&
     completeShown &&
     fixed &&
     !cutAll &&
@@ -604,7 +620,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       if (inGrid && !isGrid) {
         inGrid = false
         // oxlint-disable-next-line no-control-regex
-        lines = lines.map((line) => line.slice(3).replace(/\v.\x1f/g, "\t"))
+        lines = lines.map((line) => line.slice(3).replace(/\x85.\x1f/g, "\t"))
       } else if (inGrid && before < cellCount)
         lines = lines.map((line) => line + moreCells(before, cellCount))
       lines.push(lineOf(text, { isGrid: inGrid, cells: cellCount }))
@@ -625,7 +641,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     if (gridBlock?.cells === cells) return gridBlock.el
     const el = groupTemplate.cloneNode() as HTMLElement
     el.classList.add("fl-grid")
-    el.style.setProperty("--fl-n", String(cells))
+    el.style.setProperty("--fl-n", columnsOf(cells))
     el.appendChild(doc.createElement("flgrid")).append(
       doc.createElement("flrows"),
     )
@@ -645,9 +661,15 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       true,
     ) as HTMLElement
     const body = inGrid ? (el.firstChild!.firstChild as HTMLElement) : el
-    const text = lines.join(inGrid ? "" : "\n")
-    if (hasCellNodes) el.append(...cellTexts(text))
-    else body.append(text)
+    if (inGrid) {
+      const n = Math.ceil(GRID_NODE_CELLS / cells)
+      for (let k = 0; k < lines.length; k += n)
+        body.append(lines.slice(k, k + n).join(""))
+    } else {
+      const text = lines.join("\n")
+      if (hasCellNodes) el.append(...cellTexts(text))
+      else el.append(text)
+    }
     const g: Group = {
       el,
       body,
@@ -719,14 +741,17 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       (c) => options.searchable?.[c] !== false,
     )
     cellCount = kept.length
+    if (cellCount > MAX_GRID_CELLS) isGrid = false
+    const blockCells = isGrid ? GRID_BLOCK_CELLS : 2000
     // Showing a row lays out its whole block, so wide rows go in smaller blocks.
     groupSize = Math.max(
       1,
       Math.floor(
-        options.groupSize ?? Math.max(10, Math.min(100, 2000 / cellCount)),
+        options.groupSize ??
+          Math.max(10, Math.min(100, blockCells / cellCount)),
       ) || 1,
     )
-    if (groupSize < 2 || cellCount > MAX_GRID_CELLS) isGrid = false
+    if (groupSize < 2) isGrid = false
     const before = hiddenAttribute
     // Without beforematch, cutting cells after Find scrolls loses its highlight.
     if (
@@ -882,9 +907,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     for (const node of textNodes(g.body)) {
       const { data } = node
       for (let k = 0; k < data.length; k++) {
-        const c = data.charCodeAt(k)
-        if (c === GRID_TAB || c === GRID_NEWLINE)
-          breaks.push({ node, offset: k, isRow: c === GRID_NEWLINE })
+        const c = breakAt(g, data, k)
+        if (c) breaks.push({ node, offset: k, isRow: c === NEWLINE })
       }
     }
     return breaks
@@ -926,7 +950,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       }
     }
     g.cells = cellCount
-    g.el.style.setProperty("--fl-n", String(cellCount))
+    g.el.style.setProperty("--fl-n", columnsOf(cellCount))
   }
 
   const canFitGrid = (g: Group, texts: string[][]) =>
@@ -972,7 +996,6 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     const texts = textNodes(g.body)
     if (!texts.length) return undefined
     const rowBreak = rowBreakOf(g)
-    const [tab, newline] = g.isGrid ? [GRID_TAB, GRID_NEWLINE] : [TAB, NEWLINE]
     let ti = 0
     let k = -1
     for (let left = g.isGrid ? j + 1 : j; left > 0;) {
@@ -987,22 +1010,17 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     for (;;) {
       const { data } = node
       let p = cellStart
-      while (
-        p < data.length &&
-        data.charCodeAt(p) !== tab &&
-        data.charCodeAt(p) !== newline
-      )
-        p++
+      while (p < data.length && !breakAt(g, data, p)) p++
       const next = p === data.length ? texts[++ti] : undefined
       const end: Pos = next ? { node: next, offset: 0 } : { node, offset: p }
-      const c = end.node.data.charCodeAt(end.offset)
+      const c = breakAt(g, end.node.data, end.offset)
       // An empty start of a cell at the end of a node belongs to the next node.
-      if (!next || p > cellStart || c === tab || c === newline)
+      if (!next || p > cellStart || c)
         cells.push({ node, start: cellStart, end: p })
-      if (c === newline || (!next && p === data.length))
+      if (c === NEWLINE || (!next && p === data.length))
         return { start, end, cells }
       node = end.node
-      cellStart = end.offset + (c === tab ? rowBreak.length : 0)
+      cellStart = end.offset + (c === TAB ? rowBreak.length : 0)
     }
   }
 
@@ -1887,16 +1905,18 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     const texts = Array.from({ length: grown }, (_, i) =>
       [textOf(index + i)].flat(),
     )
+    if (!isEnd && shown.has(g) && g.count + n > groupSize * 2) leaveGrid(g)
     if (!isEnd || canFitGrid(g, texts)) fitGrid(g, texts)
     else grown = 0
     const rows = readGroups(index + grown, n - grown)
     const rowBreak = g.isGrid ? "" : "\n"
     const lines = texts.slice(0, grown).map((text) => lineOf(text, g))
     if (isEnd) {
-      if (grown)
-        textNodes(g.body)
-          .at(-1)!
-          .appendData(rowBreak + lines.join(rowBreak))
+      const added = rowBreak + lines.join(rowBreak)
+      const nodes = textNodes(g.body)
+      if (g.isGrid && g.count * g.cells >= nodes.length * GRID_NODE_CELLS)
+        g.body.append(added)
+      else if (grown) nodes.at(-1)!.appendData(added)
       if (grown < n) addGroups(index + grown, rows, k + 1, count + n)
     } else if (!grown) {
       addGroups(index, rows, k, count + n)
@@ -2179,7 +2199,6 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   doc.addEventListener("selectionchange", onSelectionChange)
   resizeObserver?.observe(layer)
   resizeObserver?.observe(fontSample)
-  resizeObserver?.observe(wideSample)
   if (!isWindow && resizeObserver) {
     // Virtua can mount the layer while WebKit is delivering this scroller's resize.
     const observe = () => {

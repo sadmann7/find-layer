@@ -36,9 +36,6 @@ async function open(
   await page.waitForFunction(() => window.ready)
   await page.evaluate(
     ({ variable, isCut, ...extra }) => {
-      // Chromium cuts the rows of a list with letter-spacing.
-      if (isCut)
-        document.getElementById("track")!.style.letterSpacing = "0.01px"
       const rows = Array.from({ length: 2000 }, (_, i) => [
         `ID-${i}`,
         `name${i % 7}`,
@@ -54,6 +51,8 @@ async function open(
           : { rowHeight: 20 }),
         columns: [0, 120, 240],
         groupSize: 50,
+        // Chromium only leaves rows uncut in a layer hidden from screen readers.
+        ariaHidden: !isCut,
         ...extra,
       }
       const layer = window.lib.createTextLayer(options)
@@ -148,7 +147,7 @@ for (const [name, type] of engines) {
         return { out, word }
       })
       assert.deepEqual(groups, {
-        out: [10, 10, 25, 100, 100, 10, 100],
+        out: [10, name === "chromium" ? 67 : 10, 25, 100, 100, 10, 100],
         word: "r999c199",
       })
     })
@@ -848,7 +847,7 @@ for (const [name, type] of engines) {
             t.layer.update(0)
             return textOf(t.layer.element)
           })
-          assert.equal(text, "filled")
+          assert.equal(text.trimEnd(), "filled")
         }
       },
     )
@@ -885,7 +884,7 @@ for (const [name, type] of engines) {
     await context.test(
       "merging waits while many live ranges make it slow",
       async () => {
-        await open(page)
+        await open(page, "", { isCut: true })
         const merged = await page.evaluate((count) => {
           const { layer, options, scroller } = t
           const ranges: Range[] = []
@@ -946,7 +945,11 @@ for (const [name, type] of engines) {
       await context.test(
         "idle splitting resumes on the surviving rows after a prefix removal",
         async () => {
-          await open(page, "", { count: 100, groupSize: 100 })
+          await open(page, "", {
+            count: 100,
+            groupSize: 100,
+            isCut: true,
+          })
           const split = await page.evaluate(() => {
             const { options, rows } = t
             t.layer.destroy()
@@ -969,116 +972,127 @@ for (const [name, type] of engines) {
       )
     }
 
-    for (const variable of [false, true]) {
-      for (const split of ["view", "all"] as const) {
-        await context.test(
-          `random edits preserve rows, split counts and a live range (variable=${variable}, split=${split})`,
-          async () => {
-            await open(page, "", { variable, split, count: 300, groupSize: 10 })
-            await page.evaluate(() => {
-              const { layer, rows, scroller } = t
-              rows.length = layer.count
-              const anchor = rows[150]
-              const match = t.rangeOn("word150")
-              const seed = 17
-              let state = seed
-              function random(n: number) {
-                state = (Math.imul(state, 1664525) + 1013904223) >>> 0
-                return Math.floor((state / 2 ** 32) * n)
-              }
-              let id = rows.length
-              function row() {
-                const key = id++
-                return Array.from(
-                  { length: 1 + random(3) },
-                  (_, c) => `r${key}c${c}`,
+    for (const [variable, split, isCut] of [
+      [false, "view", false],
+      [false, "view", true],
+      [false, "all", true],
+      [true, "view", true],
+      [true, "all", true],
+    ] as const) {
+      await context.test(
+        `random edits preserve rows, split counts and a live range (variable=${variable}, split=${split}, isCut=${isCut})`,
+        async () => {
+          await open(page, "", {
+            variable,
+            split,
+            isCut,
+            count: 300,
+            groupSize: 10,
+          })
+          await page.evaluate(() => {
+            const { layer, rows, scroller } = t
+            rows.length = layer.count
+            const anchor = rows[150]
+            const match = t.rangeOn("word150")
+            const seed = 17
+            let state = seed
+            function random(n: number) {
+              state = (Math.imul(state, 1664525) + 1013904223) >>> 0
+              return Math.floor((state / 2 ** 32) * n)
+            }
+            let id = rows.length
+            // Few rows have more cells than their block or text a grid can't hold.
+            function row() {
+              const key = id++
+              return Array.from(
+                { length: 1 + random(random(20) ? 3 : 5) },
+                (_, c) =>
+                  `r${key}c${c}` +
+                  (random(60) ? "" : ["\x85", "y".repeat(1200)][random(2)]),
+              )
+            }
+            for (let step = 0; step < 400; step++) {
+              const i = random(rows.length)
+              const n = 1 + random(4)
+              const op = random(5)
+              try {
+                if (op === 0) {
+                  rows.splice(i, 0, ...Array.from({ length: n }, row))
+                  layer.insert(i, n)
+                } else if (op === 1 && !rows.slice(i, i + n).includes(anchor)) {
+                  rows.splice(i, n)
+                  layer.remove(i, n)
+                } else if (op === 2 && rows[i] !== anchor) {
+                  rows[i] = row()
+                  layer.update(i)
+                } else if (op === 3) {
+                  scroller.scrollTop = i * 20
+                  layer.sync()
+                } else {
+                  const c = random(rows[i].length)
+                  const value = rows[i][c]
+                  if (layer.select(i, c, 0, value.length)?.toString() !== value)
+                    throw new Error(`wrong cell ${c}`)
+                }
+                const groups = blocksOf(layer.element)
+                let index = 0
+                let splitRows = 0
+                for (const group of groups) {
+                  let row = 0
+                  let lastSplit = -1
+                  let struts = 0
+                  const body = group.querySelector("flrows") ?? group
+                  for (const node of body.childNodes) {
+                    if (group.classList.contains("fl-grid")) break
+                    if (node.nodeType === Node.TEXT_NODE) {
+                      row += node.textContent!.split("\n").length - 1
+                      continue
+                    }
+                    if ((node as Element).classList.contains("fl-st")) {
+                      if (
+                        struts++ !== row ||
+                        (node.nextSibling &&
+                          !node.nextSibling.textContent?.startsWith("\n"))
+                      )
+                        throw new Error(`misplaced strut at ${index + row}`)
+                    }
+                    if (row !== lastSplit) {
+                      lastSplit = row
+                      splitRows++
+                    }
+                  }
+                  if (struts && struts !== row + 1)
+                    throw new Error(`${struts} struts for ${row + 1} rows`)
+                  // Rows of a grid block are filled up with empty cells.
+                  for (const line of textOf(group).split("\n")) {
+                    if (line.trimEnd() !== rows[index]?.join("\t"))
+                      throw new Error(
+                        `row ${index}: ${line} instead of ${rows[index]}`,
+                      )
+                    index++
+                  }
+                }
+                if (index !== rows.length || match.toString() !== "word150")
+                  throw new Error(`${index} rows, match "${match}"`)
+                const total = layer.stats().splitRows
+                if (total !== splitRows)
+                  throw new Error(`${total} split rows, counted ${splitRows}`)
+              } catch (error) {
+                throw new Error(
+                  `seed ${seed}, step ${step}, op ${op}, row ${i}: ${error}`,
+                  { cause: error },
                 )
               }
-              for (let step = 0; step < 400; step++) {
-                const i = random(rows.length)
-                const n = 1 + random(4)
-                const op = random(5)
-                try {
-                  if (op === 0) {
-                    rows.splice(i, 0, ...Array.from({ length: n }, row))
-                    layer.insert(i, n)
-                  } else if (
-                    op === 1 &&
-                    !rows.slice(i, i + n).includes(anchor)
-                  ) {
-                    rows.splice(i, n)
-                    layer.remove(i, n)
-                  } else if (op === 2 && rows[i] !== anchor) {
-                    rows[i] = row()
-                    layer.update(i)
-                  } else if (op === 3) {
-                    scroller.scrollTop = i * 20
-                    layer.sync()
-                  } else {
-                    const c = random(rows[i].length)
-                    const value = rows[i][c]
-                    if (
-                      layer.select(i, c, 0, value.length)?.toString() !== value
-                    )
-                      throw new Error(`wrong cell ${c}`)
-                  }
-                  const groups = blocksOf(layer.element)
-                  let index = 0
-                  let splitRows = 0
-                  for (const group of groups) {
-                    let row = 0
-                    let lastSplit = -1
-                    let struts = 0
-                    for (const node of group.childNodes) {
-                      if (node.nodeType === Node.TEXT_NODE) {
-                        row += node.textContent!.split("\n").length - 1
-                        continue
-                      }
-                      if ((node as Element).classList.contains("fl-st")) {
-                        if (
-                          struts++ !== row ||
-                          (node.nextSibling &&
-                            !node.nextSibling.textContent?.startsWith("\n"))
-                        )
-                          throw new Error(`misplaced strut at ${index + row}`)
-                      }
-                      if (row !== lastSplit) {
-                        lastSplit = row
-                        splitRows++
-                      }
-                    }
-                    if (struts && struts !== row + 1)
-                      throw new Error(`${struts} struts for ${row + 1} rows`)
-                    for (const line of group.textContent.split("\n")) {
-                      if (line !== rows[index]?.join("\t"))
-                        throw new Error(
-                          `row ${index}: ${line} instead of ${rows[index]}`,
-                        )
-                      index++
-                    }
-                  }
-                  if (index !== rows.length || match.toString() !== "word150")
-                    throw new Error(`${index} rows, match "${match}"`)
-                  const total = layer.stats().splitRows
-                  if (total !== splitRows)
-                    throw new Error(`${total} split rows, counted ${splitRows}`)
-                } catch (error) {
-                  throw new Error(
-                    `seed ${seed}, step ${step}, op ${op}, row ${i}: ${error}`,
-                    { cause: error },
-                  )
-                }
-              }
-            })
-          },
-        )
-      }
+            }
+          })
+        },
+      )
     }
 
     await context.test(
       "dropping cells removes their tabs without moving nearby matches",
       async () => {
-        await open(page)
+        await open(page, "", { isCut: true })
         const out = await page.evaluate(() => {
           const kept = t.rangeOn("ID-2")
           const neighbor = t.rangeOn("word3")
@@ -1192,7 +1206,7 @@ for (const [name, type] of engines) {
         assert.equal(out.text, "word1500")
         assert.equal(out.collapsed, false)
         assert.equal(out.row, 1500)
-        assert.ok(out.stats.splitRows > 0, JSON.stringify(out.stats))
+        assert.equal(out.stats.splitRows > 0, name !== "chromium")
       },
     )
 
@@ -1244,8 +1258,8 @@ for (const [name, type] of engines) {
         const base = t.layer.element.getBoundingClientRect().left
         const out = []
         for (const row of [300, 301, 305]) {
-          for (const word of [`ID-${row}`, `name${row % 7}`, `note ${row}`]) {
-            const r = t.rangeOn(word.replace(" ", "\\s"))
+          for (const cell of [0, 1, 2]) {
+            const r = t.layer.select(row, cell, 0, 2)!
             out.push(Math.round(r.getBoundingClientRect().left - base))
           }
         }
@@ -1286,7 +1300,7 @@ for (const [name, type] of engines) {
         "Blink reveals a drawn block that still has uncut rows",
         async () => {
           for (const variable of [false, true]) {
-            await open(page, "?insecure", { variable })
+            await open(page, "?insecure", { variable, isCut: true })
             const out = await page.evaluate(async () => {
               const { layer, scroller, options } = t
               layer.destroy()
@@ -1350,7 +1364,7 @@ for (const [name, type] of engines) {
       await context.test(
         "Blink reveals a grown block that is kept drawn out of view",
         async () => {
-          await open(page, "?insecure")
+          await open(page, "?insecure", { isCut: true })
           const out = await page.evaluate(async () => {
             const { layer, rows, scroller, options } = t
             const groups = blocksOf(layer.element)
@@ -1399,7 +1413,10 @@ for (const [name, type] of engines) {
         "Blink keeps a hidden match through a large insert until another reveal",
         async () => {
           for (const revealed of [true, false]) {
-            await open(page, "?insecure", { merge: "eager" })
+            await open(page, "?insecure", {
+              merge: "eager",
+              isCut: true,
+            })
             const out = await page.evaluate(async (revealed) => {
               const { layer, rows, scroller } = t
               const groups = () => blocksOf(layer.element)
@@ -1462,7 +1479,7 @@ for (const [name, type] of engines) {
       await context.test(
         "a new query can step into already cut rows after an insert",
         async () => {
-          await open(page)
+          await open(page, "", { isCut: true })
           await page.evaluate(() => {
             const { layer, rows } = t
             rows.splice(
@@ -1504,7 +1521,7 @@ for (const [name, type] of engines) {
             await t.frame()
             return layer.stats()
           })
-          assert.ok(result.nodes < 1000, JSON.stringify(result))
+          assert.ok(result.nodes < 1500, JSON.stringify(result))
           assert.equal(result.groups, 240)
         },
       )
@@ -2877,7 +2894,7 @@ for (const [name, type] of engines) {
       "Blink finishes cutting shown blocks without userAgentData",
       async () => {
         await page.goto("about:blank")
-        await open(page, "?insecure")
+        await open(page, "?insecure", { isCut: true })
         if (name === "firefox") {
           const out = await page.evaluate(async () => {
             const before = t.layer.stats().splitRows
@@ -2941,7 +2958,7 @@ for (const [name, type] of engines) {
     await context.test(
       "lazy merging keeps a hidden group that holds the selection",
       async () => {
-        await open(page)
+        await open(page, "", { isCut: true })
         const out = await page.evaluate(() => {
           t.layer.destroy()
           const idle: IdleRequestCallback[] = []

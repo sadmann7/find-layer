@@ -27,12 +27,8 @@ export function addFonts(doc: Document) {
   doc.fonts.add(new FontFace("fl-blank", blank))
   // 1,250 ems, as 16 glyphs of 50, because Chromium drops a glyph wider than
   // 32,767 device pixels.
-  doc.fonts.add(
-    new FontFace("fl-wide", source, sized(1250 / 16 / 50, "U+B,U+85")),
-  )
-  doc.fonts.add(
-    new FontFace("fl-wide", blank, sized(1, "U+1F,U+80-84,U+86-9F")),
-  )
+  doc.fonts.add(new FontFace("fl-wide", source, sized(1250 / 16 / 50, "U+1F")))
+  doc.fonts.add(new FontFace("fl-wide", blank, sized(1, "U+80-9F")))
 }
 
 export function stepFaces(

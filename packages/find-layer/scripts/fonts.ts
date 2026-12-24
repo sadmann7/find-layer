@@ -91,7 +91,7 @@ const blank = font([0, 0], [0, 0xd7ff, 1, 0xe000, 0x10ffff, 1], [join, join])
 // of a pixel, which a wider step would magnify.
 const wide = font(
   [0, 0, 50 * EM, 4 * EM],
-  [0x0b, 0x0b, 1, 0x80, 0x84, 3, 0x85, 0x85, 1, 0x86, 0x9f, 3],
+  [0x1f, 0x1f, 1, 0x80, 0x9f, 3],
   [spread],
 )
 
