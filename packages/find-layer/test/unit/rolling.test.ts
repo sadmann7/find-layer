@@ -8,6 +8,7 @@ import { build, type BuildOptions } from "esbuild"
 import { svelte } from "../../scripts/lists.ts"
 import { serve } from "../../bench/lib.ts"
 import { engines } from "./engines.ts"
+import { addLayerReaders } from "./layer-dom.ts"
 import type {
   Edit,
   Line,
@@ -96,10 +97,9 @@ async function exercise({ bundle, kind, mode, isEstimated }: Input) {
   const scroller = host.querySelector<HTMLElement>("[role=list]") ?? host
 
   function topOf(layer: HTMLElement, line: Line) {
-    const walker = document.createTreeWalker(layer, NodeFilter.SHOW_TEXT)
     const start = `line ${line.id} `
-    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-      const { data } = node as Text
+    for (const node of textNodesOf(layer)) {
+      const { data } = node
       const at = data.startsWith(start) ? 0 : data.indexOf("\n" + start) + 1
       if (at === 0 && !data.startsWith(start)) continue
       const range = document.createRange()
@@ -114,9 +114,10 @@ async function exercise({ bundle, kind, mode, isEstimated }: Input) {
     const layer = log.layer()!
     if (layer.count !== lines.length)
       problems.push(`${name}: ${layer.count} rows instead of ${lines.length}`)
-    const blocks = layer.element.querySelectorAll(
-      mode === "wrap" ? ".fl-row" : ".fl-group:not(.fl-ruler)",
-    )
+    const blocks =
+      mode === "wrap"
+        ? layer.element.querySelectorAll(".fl-row")
+        : blocksOf(layer.element)
     const own = Array.from(blocks).flatMap((el) => el.textContent!.split("\n"))
     const at = lines.findIndex((line, i) => line.text !== own[i])
     if (at >= 0 || own.length !== lines.length)
@@ -297,6 +298,7 @@ for (const [, engine] of engines)
     t.after(() => browser.close())
     async function run(input: Input) {
       const page = await browser.newPage()
+      await addLayerReaders(page)
       const errors: string[] = []
       // WebKit reports it as an error when measuring a row resizes the list.
       page.on("pageerror", ({ message }) => {

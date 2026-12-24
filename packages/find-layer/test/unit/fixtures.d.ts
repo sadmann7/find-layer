@@ -6,6 +6,11 @@ declare global {
     lib: typeof import("find-layer")
     mouseSelection: typeof import("find-layer/mouse-selection").mouseSelection
     workerLib: typeof import("find-layer/search")
+    mountList: (extra?: Partial<TextLayerOptions>) => {
+      rows: string[]
+      layer: TextLayer
+    }
+    rootSizes: (root: ParentNode) => number[]
     app: { layer: TextLayer | null; rows: number }
   }
   var t: {
@@ -16,6 +21,9 @@ declare global {
     frame: () => Promise<number>
     rangeOn: (word: string) => Range
   }
+  var blocksOf: (root: ParentNode) => HTMLElement[]
+  var textOf: (root: ParentNode) => string
+  var textNodesOf: (root: ParentNode) => Text[]
   var makeRoot: (doc?: Document) => ShadowRoot
   var mount: (
     root: ShadowRoot | HTMLElement,

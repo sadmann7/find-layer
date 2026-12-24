@@ -4,6 +4,7 @@ import { test, before, after } from "node:test"
 import assert from "node:assert/strict"
 import path from "node:path"
 import { engines } from "./engines.ts"
+import { addLayerReaders } from "./layer-dom.ts"
 import type { Page } from "playwright"
 import type { RowText, TextLayer, TextLayerOptions } from "find-layer"
 import { serve } from "../../bench/lib.ts"
@@ -46,12 +47,8 @@ async function open(page: Page, suffix = "") {
       return layer
     }
     window.leftOf = (word) => {
-      const walker = document.createTreeWalker(
-        layer.element,
-        NodeFilter.SHOW_TEXT,
-      )
-      for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-        const at = (n as Text).data.search(new RegExp(`${word}(?!\\d)`))
+      for (const n of textNodesOf(layer.element)) {
+        const at = n.data.search(new RegExp(`${word}(?!\\d)`))
         if (at < 0) continue
         const range = document.createRange()
         range.setStart(n, at)
@@ -79,6 +76,7 @@ for (const [name, type] of engines) {
     const page = await browser.newPage({
       viewport: { width: 800, height: 600 },
     })
+    await addLayerReaders(page)
     const errors: string[] = []
     page.setDefaultTimeout(5000)
     page.on("pageerror", (e) => errors.push(e.message))

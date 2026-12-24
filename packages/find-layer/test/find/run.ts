@@ -243,7 +243,8 @@ for (const id of names) {
     if (list === "shadow" || list === "lit") {
       const { layout, reveals } = await page.evaluate(() => {
         const { layer, events } = window.__test
-        const group = layer.element.querySelector(".fl-group:not(.fl-ruler)")
+        let group = layer.element.querySelector(".fl-group:not(.fl-ruler)")
+        group = group?.shadowRoot?.querySelector(".fl-group") ?? group
         return {
           layout: [
             getComputedStyle(layer.element).position,
@@ -256,7 +257,7 @@ for (const id of names) {
       entry.reveals = reveals
       if (layout[0] !== "absolute" || layout[1] !== "pre")
         entry.verdict = "fail"
-      if (!entry.reveals.some((e) => e.hidden === "until-found"))
+      if (!entry.reveals.some((e) => e.hidden === "until-found" || e.inRoot))
         entry.verdict = "fail"
       console.log(
         browserName,

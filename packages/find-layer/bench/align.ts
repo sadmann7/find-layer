@@ -32,7 +32,10 @@ const out = await page.evaluate(async () => {
   // A tab inside a text node marks a cell boundary that wasn't cut; on screen it means a misaligned cell.
   const check = () => {
     let bad = 0
-    for (const g of document.querySelectorAll(".fl-group:not(.fl-ruler)")) {
+    const blocks = Array.from(
+      document.querySelectorAll(".fl-group:not(.fl-ruler)"),
+    ).flatMap((g) => (g.shadowRoot ? Array.from(g.shadowRoot.children) : g))
+    for (const g of blocks) {
       const { top, bottom } = g.getBoundingClientRect()
       if (bottom <= box.top || top >= box.bottom) continue
       for (let n = g.firstChild; n; n = n.nextSibling) {
