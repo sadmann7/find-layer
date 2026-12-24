@@ -204,7 +204,7 @@ export const textLayerCss = `
 .fl-layer [hidden]>.fl-group{position:static;text-wrap:nowrap}
 .fl-group[hidden]{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 .fl-sp{display:inline}
-.fl-bidi::before{content:"\\200e"}.fl-rtl>.fl-group>.fl-bidi::before{content:"\\200f"}
+.fl-bidi::before{content:"\\200e"}.fl-rtl .fl-bidi::before{content:"\\200f"}
 .fl-st{display:inline-block;width:0;vertical-align:middle}
 .fl-ruler{display:grid!important;visibility:hidden;height:0;top:0;left:0;right:0}
 flfont{position:absolute!important}flfont::before{content:"Aimw 01"}
@@ -506,7 +506,9 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
 
   function countCells(cells: number) {
     allCells = cells
-    kept = Array.from({ length: cells }, (_, c) => c).filter(isSearchable)
+    kept = Array.from({ length: cells }, (_, c) => c).filter(
+      (c) => options.searchable?.[c] !== false,
+    )
     cellCount = kept.length
     // Showing a row lays out its whole block, so wide rows go in smaller blocks.
     groupSize = Math.max(
@@ -570,11 +572,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       // build() reads the columns once its groups are in the layer.
       if (groups[0]?.el.isConnected) alignColumns()
     }
-    return options.searchable ? text.filter(isSearchable) : text
+    return options.searchable ? kept.map((c) => text[c] ?? "") : text
   }
-
-  const isSearchable = (_: unknown, c: number) =>
-    options.searchable?.[c] !== false
 
   const paddingOf = (c: number) =>
     typeof cellPadding === "number" ? cellPadding : (cellPadding[c] ?? 0)

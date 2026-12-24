@@ -137,7 +137,7 @@ for (const [name, type] of engines) {
 
     for (const suffix of ["", "?apple"])
       await context.test(
-        `rows that load later line up without moving a match ${suffix}`,
+        `rows that load later line up and keep a match's range ${suffix}`,
         async () => {
           await open(page, suffix)
           const out = await page.evaluate(
@@ -172,6 +172,27 @@ for (const [name, type] of engines) {
             isSameNode: true,
             header: 0,
           })
+        },
+      )
+
+    for (const extra of [{}, { variable: true, groupSize: 1 }])
+      await context.test(
+        `right-to-left columns match a list of full rows (${JSON.stringify(extra)})`,
+        async () => {
+          await open(page)
+          const out = await page.evaluate(
+            ({ lists, extra }) => {
+              document.getElementById("track")!.dir = "rtl"
+              return lists.map((rows) => {
+                const layer = mountRows(rows, extra)
+                const lefts = leftsOf(3)
+                layer.destroy()
+                return lefts
+              })
+            },
+            { lists: [list("Group header"), list(cells(0))], extra },
+          )
+          assert.deepEqual(out[0], out[1])
         },
       )
 
