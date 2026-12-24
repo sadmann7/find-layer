@@ -1,5 +1,23 @@
 # find-layer
 
+## 0.6.2
+
+### Patch Changes
+
+- 50c33b2: Make many scattered inserts and removals fast. Edits made in the same task now share one layout update, so cells of rows that come into view are cut in a microtask, or as soon as the layer is read.
+- e21e3a5: Copy the right messages from a chat when a drag starts or ends on an author name or in the empty space around a bubble. It used to select other messages, or only the names. A drag released outside the chat now stops at the last message in view, instead of also selecting every message above or below it. Names are left out of a selection that crosses messages. Copied messages are now always on separate lines in Chromium.
+- 95807cf: Copy only the messages up to the edge of the chat when a drag is released outside it while it's still scrolling. If the release came just before the newly reached messages were drawn, the selection could run on past the end of the chat and copy every later message.
+- 74ec81a: Close large lists without a pause in Safari when rows have different heights or the page is zoomed, even when the container is removed before `destroy()`.
+- 887a2c3: Jump and scroll quickly in Firefox while Find has thousands of matches open. The layer now keeps its blocks of rows in small shadow roots there, except in lists with `selectable`, one row per block or wrapped text. Inherited styles and padding on `.fl-group` still apply in Firefox, but its other styles, `::selection` colors and selectors for elements inside a block no longer reach the text, and `layer.element.textContent` is empty.
+- 00b6084: Keep columns in line after Find on Page jumps to a hidden row on iPhone, and after a text-fragment link opens one in Safari. Columns of different widths moved out of place for as long as the found rows stayed in view. In Safari, a list with 100,000 searchable cells now takes about 50 MB more memory and pauses for about half a second once after it loads. Larger lists keep the old spacing.
+- 20d819b: Keep Find on the right line after a TanStack Virtual list with measured rows changes. When new rows brought the list back to its old height at once, the lines at the end could sit a few pixels off until the next change.
+- ddc3129: Keep text on its rows in TanStack Virtual lists when measured heights change but the total height doesn't. The React, Vue, Svelte, Solid and Angular bindings do this whenever they update; with the plain adapter, call `refresh()`.
+- 49b4a00: Show new rows in lists that drop as many as they add, such as a log with a size limit. The React hooks and the Vue, Svelte, Solid and Angular bindings no longer leave the newest end blank.
+- 50c33b2: Stop the layer from making a list jump when rows are added or removed. The browser could keep its place by the layer's copy of the text instead of the app's own rows.
+- 3f91d45: Copy every row after Ctrl+A or Cmd+A in a list with `mouseSelection`, along with the page's text around it. Rows out of view were left out before, and so were rows in a selection that started or ended outside the list.
+- 76e5409: Keep columns lined up when the first row has fewer cells than the rest, such as a group header or a row that's still loading. Every row's cells used to run together. `searchable` also leaves out the right cells in these lists.
+- ae15c88: Land on every match when stepping with Find on Page on iPhone in chats that are scaled close to 1, such as `transform: scale(.99)`. Row heights were off by a pixel there, which stopped Find on the way to the match.
+
 ## 0.6.1
 
 ### Patch Changes
