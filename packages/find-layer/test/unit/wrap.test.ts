@@ -1265,6 +1265,105 @@ for (const [name, type] of engines) {
         }
       })
 
+    // Chrome on Android glides to where the match was at the start, and its
+    // highlight is the only sign of which row matched.
+    if (name === "chromium")
+      for (const kind of ["setRowSize", "no setRowSize", "desktop site mode"])
+        await t.test(`a glide ends on each match with ${kind}`, async () => {
+          await open(page, kind === "desktop site mode" ? "" : "?android")
+          const seen = await page.evaluate(async (kind) => {
+            const matches = [700, 1599, 2999]
+            const rows = Array.from({ length: 3000 }, (_, i) =>
+              matches.includes(i)
+                ? `the mango${i} word`
+                : "some words to wrap ".repeat(5 + (i % 9)),
+            )
+            const list = w.makeList(
+              rows,
+              kind === "no setRowSize" ? { setRowSize: undefined } : {},
+            )
+            const seen: boolean[] = []
+            for (const index of [...matches, 700, 2999, 1599]) {
+              const range = w.rangeOn(list.layer.element, `mango${index}`)
+              const text = range.startContainer.parentElement!
+              const hidden = text.closest<HTMLElement>("[hidden]")
+              if (hidden) w.reveal(hidden)
+              const ended = new Promise((done) =>
+                w.scroller.addEventListener("scrollend", done, { once: true }),
+              )
+              const view = w.scroller.getBoundingClientRect()
+              const box = range.getBoundingClientRect()
+              w.scroller.scrollBy({
+                top: (box.top + box.bottom - view.top - view.bottom) / 2,
+                behavior: "smooth",
+              })
+              await ended
+              await new Promise((done) => setTimeout(done, 200))
+              seen.push(w.isInView(range))
+            }
+            return seen
+          }, kind)
+          assert.deepEqual(seen, [true, true, true, true, true, true])
+        })
+
+    if (name === "chromium")
+      for (const kind of ["a reply streams in", "older messages load"])
+        await t.test(`a glide lands while ${kind}`, async () => {
+          await open(page, "?android")
+          const out = await page.evaluate(async (kind) => {
+            const isReply = kind === "a reply streams in"
+            const rows = Array.from({ length: isReply ? 1550 : 900 }, (_, i) =>
+              i === 1540 ? "the mango word" : "some words ".repeat(9 + (i % 9)),
+            )
+            const list = w.makeList(rows)
+            const add = (at: number, added: string[]) => {
+              rows.splice(at, 0, ...added)
+              list.sizes.splice(at, 0, ...added.map(() => 40))
+              list.place()
+              list.layer.insert(at, added.length)
+            }
+            if (!isReply) {
+              w.scroller.scrollTop = 30000
+              await w.frame()
+              // A first block with room for the messages that load above it.
+              add(
+                0,
+                Array.from({ length: 30 }, (_, i) =>
+                  i === 15 ? "the mango word" : "older words",
+                ),
+              )
+            }
+            const range = w.rangeOn(list.layer.element, "mango")
+            const text = range.startContainer.parentElement!
+            w.reveal(text.closest<HTMLElement>("[hidden]")!)
+            const ended = new Promise((done) =>
+              w.scroller.addEventListener("scrollend", done, { once: true }),
+            )
+            const view = w.scroller.getBoundingClientRect()
+            const box = range.getBoundingClientRect()
+            w.scroller.scrollBy({
+              top: (box.top + box.bottom - view.top - view.bottom) / 2,
+              behavior: "smooth",
+            })
+            await new Promise((done) => setTimeout(done, 150))
+            if (isReply) add(1550, ["a reply"])
+            else add(0, Array<string>(30).fill("even older words"))
+            const last = rows.length - 1
+            const stream = setInterval(() => {
+              rows[last] += " word"
+              list.layer.update(last)
+              list.draw()
+            }, 50)
+            await ended
+            await new Promise((done) => setTimeout(done, 300))
+            const { max, count } = w.drift(list)
+            const isInView = w.isInView(range)
+            clearInterval(stream)
+            return { isInView, isAligned: max < 1 && count > 0 }
+          }, kind)
+          assert.deepEqual(out, { isInView: true, isAligned: true })
+        })
+
     await t.test(
       "rows report the height a list measures in a zoomed or scaled page",
       async () => {
