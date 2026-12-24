@@ -194,6 +194,9 @@ export function mouseSelection(host: SelectionHost): () => void {
     }
   }
 
+  // A block's last line break isn't drawn, so an empty last row needs another.
+  const endsEmpty = (text: string) => !text || text.endsWith("\n")
+
   // Drawing every group is slow in long lists, so plain blocks hold the text of
   // the hidden ones for a frame.
   function standIn(groups: HTMLElement[]) {
@@ -211,8 +214,7 @@ export function mouseSelection(host: SelectionHost): () => void {
       if (!lines.length) return
       const block = doc.createElement("div")
       const text = lines.join("\n")
-      // A block's last line break isn't drawn, so an empty last row needs two.
-      block.textContent = /(^|\n)$/.test(text) ? text + "\n" : text
+      block.textContent = endsEmpty(text) ? text + "\n" : text
       box!.append(block)
       lines = []
       size = 0
@@ -225,8 +227,7 @@ export function mouseSelection(host: SelectionHost): () => void {
         flush()
         box = undefined
         draw(group)
-        // The group's last line break isn't drawn, so an empty last row is lost.
-        if (group.textContent!.endsWith("\n")) {
+        if (endsEmpty(group.textContent!)) {
           const line = makeBox()
           line.textContent = "\n"
           group.after(line)
@@ -451,18 +452,20 @@ export function mouseSelection(host: SelectionHost): () => void {
     if (!groups.length) return
     const range = selectedRange(selection)
     if (!range || range.collapsed || !range.intersectsNode(layer)) return
-    const first = groups[0]
-    const last = groups[groups.length - 1]
-    draw(first)
-    draw(last)
-    // Blink clips a page-wide selection to the drawn text and caches that
-    // range, but `containsNode()` looks again.
-    const isClipped = (text: Node | null) =>
-      !!text &&
-      selection.containsNode(text, true) &&
-      !range.intersectsNode(text)
-    if (isClipped(first.firstChild)) range.setStart(first, 0)
-    if (isClipped(last.lastChild)) range.setEnd(last, last.childNodes.length)
+    if (root === doc) {
+      const first = groups[0]
+      const last = groups[groups.length - 1]
+      draw(first)
+      draw(last)
+      // Blink clips a page-wide selection to the drawn text and caches that
+      // range, but `containsNode()` looks again.
+      const isClipped = (text: Node | null) =>
+        !!text &&
+        selection.containsNode(text, true) &&
+        !range.intersectsNode(text)
+      if (isClipped(first.firstChild)) range.setStart(first, 0)
+      if (isClipped(last.lastChild)) range.setEnd(last, last.childNodes.length)
+    }
     const ends = [range.startContainer, range.endContainer].filter((node) =>
       layer.contains(node),
     )

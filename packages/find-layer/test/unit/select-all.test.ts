@@ -244,16 +244,11 @@ test("select all and copy", { concurrency: false }, async (context) => {
         assertSame(texts[1], texts[0], edge)
       }
     })
-    for (const isShadow of [false, true])
+    // The other engines end a drag from the page before the list, where the rows
+    // themselves have no text.
+    for (const isShadow of name === "chromium" ? [false, true] : [])
       await context.test(
         `${name}: a drag into the list${isShadow ? " in a shadow root" : ""}`,
-        isShadow
-          ? knownIssue(
-              name,
-              "webkit",
-              "WebKit hides selections in shadow roots",
-            )
-          : {},
         async () => {
           await open(page, { kind: "one", hasText: true, isShadow })
           await page.evaluate(async () => {
