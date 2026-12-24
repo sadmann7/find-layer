@@ -10,15 +10,17 @@ export function mountAg(el: HTMLElement, ag: any) {
       field: c.key, headerName: c.label, width: c.width, pinned: pin && !i ? (has("rtl") ? "right" : "left") : undefined, type: c.right ? "rightAligned" : undefined, sortable: true, editable: c.key === "customer",
       valueGetter: (p: any) => p.data && labelOf(p.data, c.key),
       cellClass: c.key === "status" ? (p: any) => "st-" + p.data.status : undefined,
-      ...(mode === "layer" ? { cellRenderer: () => "" } : mode === "ghost" ? { cellRenderer: (p: any) => { const s = document.createElement("span"); s.inert = true; s.textContent = p.value; return s } } : {}),
+      ...(mode === "layer" ? { cellRenderer: () => "" } : mode === "ghost" ? { cellRenderer: (p: any) => { const s = document.createElement("span"); s.inert = true; s.textContent = p.value; return s } } : mode === "ghost2" ? { cellRenderer: (p: any) => { const s = document.createElement("span"); s.inert = true; s.className = "g"; s.dataset.t = p.value; return s } } : {}),
     })),
-    rowData: store.rows, getRowId: (p: any) => p.data.id, animateRows: false, ...(vary ? { getRowHeight: (p: any) => 40 + (Number(p.data.id.slice(4)) % 3) * 16 } : { rowHeight: 42 }),
+    enableCellTextSelection: has("select"), rowData: store.rows, getRowId: (p: any) => p.data.id, animateRows: false, ...(vary ? { getRowHeight: (p: any) => 40 + (Number(p.data.id.slice(4)) % 3) * 16 } : { rowHeight: 42 }),
   })
   subscribe(() => api.setGridOption("rowData", store.rows))
   t.rowSel = ".ag-center-cols-container .ag-row, .ag-grid-scrolling-cells .ag-row, .ag-row"; t.idOf = "row-id"; t.scrollTo = (i: number) => api.ensureIndexVisible(i, "middle"); t.api = api
   if (!on) return
   // glue:start
   return new Promise<void>((done) => setTimeout(() => {
+    // The grid only estimates heights of rows it hasn't drawn, so set them all once.
+    if (vary && has("exact")) { api.forEachNode((n: any) => n.setRowHeight(40 + (Number(n.data.id.slice(4)) % 3) * 16)); api.onRowHeightChanged() }
     const make = (box: HTMLElement | null, from: number, to: number) => {
       if (!box) return
       const shown = api.getAllDisplayedColumns().slice(from, to)

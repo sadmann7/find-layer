@@ -21,7 +21,7 @@ async function ref(query, n) {
 const expected = (s, query) => s.page.evaluate((q) => { const T = window.__t; if (/^m\d/.test(document.querySelector(T.rowSel)?.getAttribute("data-id") ?? "")) return window.__msgs.flatMap((m, i) => m.toLowerCase().includes(q) ? ["m" + i] : []); return T.store.rows.slice(0, window.__limit ?? 1e9).flatMap((r) => T.cells(r).some((c) => c.toLowerCase().includes(q)) ? [r.id] : []) }, query)
 const click = (s, id) => s.page.evaluate((i) => document.getElementById(i).click(), id)
 async function walk(s, query, keysFirst, tag, extra = 1) {
-  const want = await expected(s, query), R = await ref(query, want.length); const steps = []
+  const want = await expected(s, query); if (!want.length) throw new Error("no expected matches"); const R = await ref(query, want.length); const steps = []
   for (let i = 0; i < want.length + extra + 1; i++) {
     const back = i === want.length + extra
     x(...(i ? [back ? "key:shift+Return" : "key:Return"] : keysFirst)); if (!i) await sleep(500)
@@ -37,6 +37,8 @@ async function walk(s, query, keysFirst, tag, extra = 1) {
   return { n: want.length, pass: steps.every((o) => o.ok), bars: steps.every((o) => o.bar === "ok"), steps }
 }
 const S = {
+  // The app alone: does its own jump show the row?
+  async goto(s, tag) { const i = s.page && (await s.page.evaluate(() => { const T = window.__t, i = T.messages ? 2450 : 4900; T.scrollTo(i); return (T.messages ? "m" : "ORD-0") + i })); await sleep(2500); const st = await s.page.evaluate((id) => { const T = window.__t, r = document.querySelector("[data-root]").getBoundingClientRect(); const e = [...document.querySelectorAll(T.rowSel)].find((e) => (T.idFor?.(e) ?? e.getAttribute(T.idOf)) === id)?.getBoundingClientRect(); return e && { top: Math.round(e.top - r.top), bottom: Math.round(e.bottom - r.top), root: Math.round(r.height) } }, i); await s.page.screenshot({ path: `${out}/${tag}.png` }); return { n: 1, pass: !!st && st.top > -5 && st.bottom < st.root + 5, steps: [{ want: i, got: st }] } },
   order: (s, tag) => walk(s, "zebrafish", F("zebrafish"), tag),
   rtl: (s, tag) => walk(s, "quokka", F("quokka"), tag),
   right: (s, tag) => walk(s, "quokka", F("quokka"), tag),
@@ -48,7 +50,7 @@ const S = {
   async edit(s, tag) { await click(s, "edit"); await sleep(900); return walk(s, "zebrafish", F("zebrafish"), tag) },
   async append(s, tag) { await click(s, "append"); await sleep(900); return walk(s, "zebrafish", F("zebrafish"), tag) },
   // Scroll away by hand between two steps; the next step must go on from the match.
-  async scroll(s, tag) { x(...F("zebrafish")); await settle(s, "zebrafish"); await s.page.evaluate(() => window.__t.scrollTo(4000)); await sleep(800); x("key:Return"); await sleep(500); const st = await settle(s, "zebrafish"); const want = await expected(s, "zebrafish"); await s.page.screenshot({ path: `${out}/${tag}.png` }); return { n: 1, pass: st.id === want[1] && !!st.on, steps: [{ want: want[1], got: st.id, onWord: st.on }] } },
+  async scroll(s, tag) { x(...F("zebrafish")); await settle(s, "zebrafish"); await s.page.evaluate(() => window.__t.scrollTo(window.__t.messages ? 2000 : 4000)); await sleep(800); x("key:Return"); await sleep(500); const st = await settle(s, "zebrafish"); const want = await expected(s, "zebrafish"); await s.page.screenshot({ path: `${out}/${tag}.png` }); return { n: 1, pass: st.id === want[1] && !!st.on, steps: [{ want: want[1], got: st.id, onWord: st.on }] } },
 }
 const names = which === "all" ? ["order", "right", "clipped", "amount", "drawn", "sort", "filter", "edit", "append", "scroll"] : which.split(",")
 for (const job of jobs) {

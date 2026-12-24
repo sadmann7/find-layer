@@ -19,7 +19,7 @@ function App() {
   useLayoutEffect(() => { if (layer && seen.current !== store.version) { seen.current = store.version; follow(layer) } })
   // glue:end
   useEffect(() => { if (layer) t.layers = [layer]; t.scrollTo = (i: number) => tableRef.current.scrollToRow(i) })
-  return <div data-root ref={root}><Table ref={tableRef} width={900} height={480} headerHeight={36} rowHeight={({ index }) => size(index)} rowCount={rows.length} rowGetter={({ index }) => rows[index]}
+  return <div data-root ref={root}><Table ref={tableRef} width={900} height={480} headerHeight={36} {...(has("est") ? { estimatedRowSize: 40 } : {})} rowHeight={({ index }) => size(index)} rowCount={rows.length} rowGetter={({ index }) => rows[index]}
     rowRenderer={(p) => { const el: any = defaultTableRowRenderer(p); return <div {...el.props} key={p.key} data-id={(p.rowData as any).id} /> }}>
     {used.map((c) => <Column key={c.key} dataKey={c.key} label={c.label} width={c.width} headerRenderer={defaultTableHeaderRenderer} cellDataGetter={() => ""} defaultSortDirection="ASC" flexGrow={0} style={{}} flexShrink={0} className={c.right ? "right" : ""} cellRenderer={({ rowData }) => { const s = labelOf(rowData, c.key); return <span {...label(s)} className={c.key === "status" ? statusClass(rowData) : ""}><T>{s}</T></span> }} />)}
   </Table></div>

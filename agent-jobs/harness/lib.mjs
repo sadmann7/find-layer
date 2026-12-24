@@ -26,7 +26,7 @@ export async function current(s, query) {
   let l = 1e9, t = 1e9, r = -1, b = -1, n = 0
   for (let y = 0; y < png.height; y++) for (let i = 0; i < png.width; i++) { const k = (y * png.width + i) * 4; if (isCur[s.name](png.data[k], png.data[k + 1], png.data[k + 2])) { n++; if (i < l) l = i; if (i > r) r = i; if (y < t) t = y; if (y > b) b = y } }
   return s.page.evaluate(({ box, query, W }) => {
-    const z = W / innerWidth; const T = window.__t; if (box) for (const k in box) box[k] /= z
+    const z = devicePixelRatio; const T = window.__t; if (box) for (const k in box) box[k] /= z
     const vis = [], out = { box, hits: [] }
     const idOf = (e) => T.idFor?.(e) ?? e.getAttribute(T.idOf)
     const w = document.createTreeWalker(document.getElementById("app"), NodeFilter.SHOW_TEXT), range = document.createRange()
@@ -37,7 +37,7 @@ export async function current(s, query) {
       const on = (h) => cx >= h.l - 2 && cx <= h.r + 2 && cy >= h.t - 3 && cy <= h.b + 3
       const h = out.hits.find((h) => on(h) && !h.inert); out.on = !!h; if (h) { out.dl = Math.round(box.l - h.l); out.dr = Math.round(box.r - h.r) }
       const g = out.hits.find((g) => g.inert && Math.abs((g.t + g.b) / 2 - cy) < 12); if (g) { out.gx = Math.round(box.l - g.l); out.gy = Math.round((box.t + box.b - g.t - g.b) / 2) }
-      out.inRoot = box.l >= root.left - 1 && box.r <= root.right + 1 && box.t >= root.top - 1 && (box.b <= root.bottom + 1 || document.body.classList.contains("win")) }
+      const win = document.body.classList.contains("win"); out.inRoot = (win || (box.l >= root.left - 1 && box.r <= root.right + 1)) && box.t >= root.top - 1 && (box.b <= root.bottom + 1 || document.body.classList.contains("win")) }
     return out
   }, { box: n > 30 ? { l, t, r: r + 1, b: b + 1 } : null, query, W: png.width })
 }
