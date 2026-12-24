@@ -81,7 +81,7 @@ function mountTanstack(
         el.className = "d"
         if (isApp) {
           el.style.gridTemplateColumns = String(o.columns)
-          for (const text of o.getText(item.index)) {
+          for (const text of o.getText(item.index) as string[]) {
             const cell = el.appendChild(document.createElement("span"))
             cell.className = "app-cell"
             cell.textContent = text
