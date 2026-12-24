@@ -56,7 +56,7 @@ That has a few effects on your code:
 - The layer and the `fl-text` elements count for `:nth-child` and `:last-child`.
   Color alternate rows by their index instead.
 - Inputs, SVG and cells with `contenteditable` are left alone. A cell gets its
-  text back when it becomes editable.
+  text back when it becomes editable, once the code that changed it finishes.
 - If you load styles yourself with `injectStyles: false`, include `appTextCss`
   from `find-layer/app-text` too.
 
@@ -64,8 +64,9 @@ That has a few effects on your code:
 
 People can’t select the text your cells draw. Add
 [`mouseSelection`](/docs/core#let-people-select-text) as `selectable` to let them
-drag over it and copy each value once. The selection shows as a tint, so your cell’s own colors stay. Without it, <kbd>Ctrl</kbd>+<kbd>A</kbd>
-still copies the rows near the view, from the layer.
+drag over it and copy each value once. The selection shows as a tint, so your cell’s
+own colors stay. Without it, <kbd>Ctrl</kbd>+<kbd>A</kbd> still copies the rows
+near the view, from the layer.
 
 ## Know the limits
 

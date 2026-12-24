@@ -25,6 +25,7 @@ interface GridOptions {
   zoom?: number
   count?: number
   isLoading?: boolean
+  merge?: "lazy" | "eager"
 }
 interface Grid {
   layer?: TextLayer
@@ -65,6 +66,7 @@ async function open(page: Page, options: GridOptions = {}) {
       zoom,
       count = 1000,
       isLoading,
+      merge,
     }) => {
       const scroller = document.getElementById("scroller")!
       const track = document.getElementById("track")!
@@ -96,7 +98,7 @@ async function open(page: Page, options: GridOptions = {}) {
           const cell = document.createElement("div")
           cell.className = "cell"
           cell.setAttribute("role", "gridcell")
-          cell.textContent = text
+          cell.textContent = text.replace(/^Dr\s+/, "")
           row.append(cell)
         }
         drawn.set(i, row)
@@ -136,6 +138,7 @@ async function open(page: Page, options: GridOptions = {}) {
                 ? { getRowStart: startOf, getRowSize: sizeOf }
                 : { rowHeight: 31 }),
               visibleText: window.appText(),
+              merge,
               selectable: mouse ? window.mouseSelection : undefined,
             })
       const range = document.createRange()
@@ -156,7 +159,14 @@ async function open(page: Page, options: GridOptions = {}) {
               const text = cell.querySelector("fl-text")
               if (!text) continue
               const shown = text.getBoundingClientRect()
-              const selected = layer!.select(i, c, 0, rows[i][c].length)!
+              const { length } = rows[i][c]
+              const drawnLength = text.getAttribute("data-text")!.length
+              const selected = layer!.select(
+                i,
+                c,
+                length - drawnLength,
+                length,
+              )!
               range.setStart(selected.startContainer, selected.startOffset)
               range.setEnd(selected.endContainer, selected.endOffset)
               const own = range.getBoundingClientRect()
@@ -447,6 +457,65 @@ for (const [name, type] of engines) {
       assert.deepEqual(seen, ["kept"])
     })
 
+    await t.test("two layers over the same cells", async () => {
+      await page.goto(`${base}test/unit/fixture.html`)
+      await page.waitForFunction(() => window.ready)
+      const seen = await page.evaluate(async () => {
+        const scroller = document.getElementById("scroller")!
+        const row = document.createElement("div")
+        row.innerHTML = `<i class="cell">one</i><i class="cell">$1,200</i>`
+        scroller.append(row)
+        for (let k = 0; k < 2; k++)
+          window.lib.createTextLayer({
+            container: document.getElementById("track")!,
+            scrollElement: scroller,
+            count: 1,
+            rowHeight: 20,
+            getText: () => ["one", "$1,200"],
+            visibleText: window.appText({ cells: ".cell" }),
+          })
+        const tick = () => new Promise((resolve) => setTimeout(resolve))
+        const [a, b] = row.querySelectorAll<HTMLElement>(".cell")
+        const drawn = () =>
+          Array.from(row.querySelectorAll("fl-text:not([inert])"), (el) =>
+            el.getAttribute("data-text"),
+          ).join("|") + row.textContent
+        const out: string[] = []
+        await tick()
+        ;(a.firstChild as Text).data = "new"
+        row.contentEditable = "false"
+        await tick()
+        out.push(drawn())
+        ;(b.firstChild as Text).data = "1200"
+        b.contentEditable = "true"
+        await tick()
+        out.push(b.textContent!, drawn())
+        ;(a.firstChild as Text).data = "x"
+        ;(a.firstChild as Text).data = ""
+        await tick()
+        out.push(drawn())
+        return out
+      })
+      assert.deepEqual(seen, ["new|$1,200", "1200", "new1200", "1200"])
+    })
+
+    await t.test("an empty first cell adds nothing on each cut", async () => {
+      await open(page, { count: 1000, isLoading: true, merge: "eager" })
+      const nodes = await page.evaluate(async () => {
+        const { layer, scroller } = window.grid
+        const counts: number[] = []
+        for (let k = 0; k < 6; k++) {
+          for (const top of [0, 20000]) {
+            scroller.scrollTop = top
+            await new Promise((resolve) => setTimeout(resolve, 60))
+          }
+          counts.push(layer!.stats().nodes)
+        }
+        return counts
+      })
+      assert.ok(nodes[5] <= nodes[1], nodes.join())
+    })
+
     await t.test("cells that fill in later", async () => {
       for (const varying of [false, true]) {
         await open(page, { varying, count: 240, isLoading: true })
@@ -454,7 +523,7 @@ for (const [name, type] of engines) {
           const { layer, rows, draw, settle } = window.grid
           for (const [i, row] of rows.entries()) {
             row[0] = String(i * 7)
-            // The cell draws only part of this one, after a space Find ignores.
+            // The cell draws this one without its title.
             if (i % 2) row[1] = `Dr\u00a0 ${row[1]}`
             layer!.update(i)
           }
@@ -549,6 +618,16 @@ for (const [name, type] of engines) {
         return Math.abs(own.left - shown.left)
       })
       assert.ok(gap < 1, String(gap))
+    })
+
+    await t.test("a selection tints the app's text", async () => {
+      await open(page)
+      const color = await page.evaluate(() => {
+        const range = window.grid.layer!.select(2, 1, 0, 3)!
+        const el = range.startContainer.parentElement!
+        return getComputedStyle(el, "::selection").color
+      })
+      assert.equal(color, "rgba(0, 0, 0, 0)")
     })
 
     await t.test("copies rows once, without the app's own text", async (t) => {
