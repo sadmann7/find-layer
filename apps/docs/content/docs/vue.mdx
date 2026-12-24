@@ -1,11 +1,11 @@
 ---
 title: Vue
-description: Connect template refs and a reactive row count to the browser’s Find bar.
+description: Add a text layer to a virtual list with a composable.
 ---
 
-## Install
-
-Use Vue 3.5 or later in the 3.x series. Install the package for your list.
+Vue 3.5 or later is required. Each composable returns a ref to the
+[text layer](/docs/core). It’s `null` until the list has mounted, and Vue removes the
+layer on unmount.
 
 ```sh
 pnpm add find-layer @tanstack/vue-virtual
@@ -13,14 +13,9 @@ pnpm add find-layer @tanstack/vue-virtual
 pnpm add find-layer virtua
 ```
 
-Each composable returns a shallow ref. Its value is `null` until the elements
-are ready. Replacing the container or scroll element creates a new layer.
-Read the current layer from the ref. Vue removes it on unmount.
-
 ## TanStack Virtual
 
-Pass the ref from `useVirtualizer` directly. The layer reads the count from it.
-The track holds the text, so the list doesn’t need to draw the names again.
+Pass the ref from `useVirtualizer`. The layer draws the text, so the track stays empty.
 
 ```vue
 <script setup lang="ts">
@@ -58,8 +53,8 @@ useTanstackTextLayer(list, {
 
 ## virtua
 
-Use a ref for the handle and a getter for the row count. The empty rows
-let virtua measure the list.
+Pass a ref for the handle and a getter for the count. Leave the rows empty, because the
+layer draws the text.
 
 ```vue
 <script setup lang="ts">
@@ -95,25 +90,16 @@ const layer = useVirtuaTextLayer({
 </template>
 ```
 
+## Other lists
+
+Call `useTextLayer` with the virtua options, without `handle`, and add `rowHeight`. Set the
+track’s height yourself.
+
 ## Update rows
 
-For a custom list, call `useTextLayer` with the same options as the virtua
-example, omit `handle`, and add `rowHeight: 32`. Size the track yourself.
+The layer follows the row count and always reads the latest `getText`. After you edit a
+row, call `layer.value?.update(i)`. If you add or remove rows anywhere but the end, call
+`insert` or `remove` before Vue updates the count. The [core API](/docs/core#update-the-data) lists every method.
 
-The layer follows the count and reads the latest `getText`. After editing a
-row, call `layer.value?.update(i)`. For middle edits, call `insert` or
-`remove` before Vue flushes the new count. See the [core API](/docs/core).
-
-In a log that drops old lines as new ones arrive, call
-`layer.value?.remove(0, dropped)` in the function that sets the rows, or in a
-`watch` on them. The layer adds the new lines by the next frame, even when the
-count stays the same.
-
-## What was tested
-
-Vue 3.5.47 with `@tanstack/vue-virtual` 3.14.3 and virtua 0.56.0.
-
-On Linux, Chromium 160 and Firefox 162 ran both lists with 100,000 rows.
-The checks covered match order and wrap, a visible match, first and last
-rows, a text fragment, and handoff from app search. Separate tests covered
-mount, edits, inserts, removals, and cleanup. Safari and iOS weren’t tested.
+If a log drops old lines as new ones arrive, call `layer.value?.remove(0, dropped)`
+in the function that sets the rows, or in a `watch` on them. The layer adds the new lines by the next frame.

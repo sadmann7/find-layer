@@ -1,12 +1,12 @@
 ---
 title: Solid
-description: Mount a text layer with a Solid primitive and read it through an accessor.
+description: Add a text layer to a virtual list in a Solid component.
 ---
 
-## Install
-
-Use Solid 1.9 or later in the 1.x series with TanStack Virtual 3.14.
-For virtua 0.56, use Solid 2.0 or later in the 2.x series and `@solidjs/web`.
+Use Solid 1.9 or later 1.x with TanStack Virtual, or Solid 2 with virtua. Each function
+returns an accessor for the [text layer](/docs/core). It’s `null` until the list has
+mounted, and Solid removes the layer on cleanup. If an element can change, pass a signal
+getter for it.
 
 ```sh
 # Solid 1
@@ -15,14 +15,9 @@ pnpm add find-layer @tanstack/solid-virtual
 pnpm add find-layer virtua @solidjs/web
 ```
 
-The accessor returns `null` until the refs are ready. For elements that can
-change, use signal getters for the container and scroll element. The primitive
-replaces the layer when either changes and destroys it on disposal.
-
 ## TanStack Virtual
 
-Pass the same count getter to both calls. Solid Virtual copies the count
-into a plain number, and the total height can stay the same when rows change.
+Pass the same `count` getter to both calls, so the layer sees every change.
 
 ```tsx
 import { createVirtualizer } from "@tanstack/solid-virtual"
@@ -60,8 +55,8 @@ export function Names(props: { rows: string[] }) {
 
 ## virtua
 
-Pass accessors for the handle, both elements, and the count. Leave the
-rows empty so the browser counts each name once.
+Pass getters for the handle, both elements and the count. Leave the rows empty, because
+the layer draws the text.
 
 ```tsx
 import { Virtualizer, type VirtualizerHandle } from "virtua/solid"
@@ -97,27 +92,16 @@ export function Names(props: { rows: string[] }) {
 }
 ```
 
+## Other lists
+
+Call `createTextLayer` with the virtua options, without `handle`, and add `rowHeight`. Set the
+track’s height yourself.
+
 ## Update rows
 
-For a custom list, call `createTextLayer` with the virtua options, omit
-`handle`, and add `rowHeight: 32`. Size the track yourself.
+The layer follows the row count and always reads the latest `getText`. After you edit a
+row, call `layer()?.update(i)`. If you add or remove rows anywhere but the end, call
+`insert` or `remove` before the layer gets the new count. The [core API](/docs/core#update-the-data) lists every method.
 
-The layer reads the latest `getText`. Call `layer()?.update(i)` after editing
-a row. Call `insert` or `remove` for middle edits before the new count
-reaches the layer. See the [core API](/docs/core).
-
-In a log that drops old lines as new ones arrive, call
-`layer()?.remove(0, dropped)` just before you set the rows, or in a
-`createRenderEffect` on them. The layer adds the new lines by the next frame,
-even when the count stays the same.
-
-## What was tested
-
-Solid 1.9.21 with `@tanstack/solid-virtual` 3.14.3, and Solid 2.0.5 with
-virtua 0.56.0 and `@solidjs/web` 2.0.5.
-
-On Linux, Chromium 160 and Firefox 162 ran both lists with 100,000 rows.
-The checks covered match order and wrap, a visible match, first and last
-rows, a text fragment, and handoff from app search. Separate tests covered
-mount, edits, inserts, removals, and cleanup. The Solid 2 tests also checked
-unmounting in development mode. Safari and iOS weren’t tested.
+If a log drops old lines as new ones arrive, call `layer()?.remove(0, dropped)`
+just before you set the rows, or in a `createRenderEffect` on them. The layer adds the new lines by the next frame.

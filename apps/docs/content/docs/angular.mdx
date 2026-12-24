@@ -1,11 +1,11 @@
 ---
 title: Angular
-description: Use signal queries to mount a text layer after Angular renders the list.
+description: Add a text layer to a virtual list in an Angular component.
 ---
 
-## Install
-
-Use Angular 22 or later in the 22.x series. Install the package for your list.
+Angular 22 is required. Call the function in a field initializer or the constructor. It
+returns a signal with the [text layer](/docs/core), which is `null` until the list has
+rendered. Angular removes the layer with the component.
 
 ```sh
 pnpm add find-layer @tanstack/angular-virtual
@@ -13,15 +13,9 @@ pnpm add find-layer @tanstack/angular-virtual
 pnpm add find-layer virtua
 ```
 
-Call the binding in a component field initializer or constructor. It returns
-a read-only signal that starts at `null`. The layer mounts after render and
-is replaced when the container or scroll element changes.
-`DestroyRef` removes it when Angular destroys the component.
-
 ## TanStack Virtual
 
-Pass the result of `injectVirtualizer` and the track query directly.
-The layer draws the names and reads the row count from the virtualizer.
+Pass the result of `injectVirtualizer` and the track query.
 
 ```ts
 import { Component, type ElementRef, input, viewChild } from "@angular/core"
@@ -59,8 +53,8 @@ export class Names {
 
 ## virtua
 
-Query the virtualizer component for its handle. The empty rows let virtua
-measure their heights. Its `resized` output tells the layer to measure again.
+Query the `Virtualizer` for its handle. Leave the rows empty, because the layer draws the
+text.
 
 ```ts
 import { Component, type ElementRef, input, viewChild } from "@angular/core"
@@ -93,25 +87,16 @@ export class Names {
 }
 ```
 
+## Other lists
+
+Call `injectTextLayer` with the virtua options, without `handle`, and add `rowHeight`. Set the
+track’s height yourself.
+
 ## Update rows
 
-For a custom list, call `injectTextLayer` with the virtua options, omit
-`handle`, and add `rowHeight: 32`. Size the track yourself.
+The layer follows the row count and always reads the latest `getText`. After you edit a
+row, call `this.layer()?.update(i)`. If you add or remove rows anywhere but the end, call
+`insert` or `remove` before the next render. The [core API](/docs/core#update-the-data) lists every method.
 
-The layer follows the count and reads the latest `getText`. Call
-`this.layer()?.update(i)` after editing a row. Call `insert` or `remove`
-for middle edits before the next render. See the [core API](/docs/core).
-
-In a log that drops old lines as new ones arrive, call
-`this.layer()?.remove(0, dropped)` in the method that sets the rows, or in an
-`effect` that reads them. The layer adds the new lines by the next frame, even
-when the count stays the same.
-
-## What was tested
-
-Angular 22.3.4 with `@tanstack/angular-virtual` 6.2.3 and virtua 0.56.0.
-
-On Linux, Chromium 160 and Firefox 162 ran both lists with 100,000 rows.
-The checks covered match order and wrap, a visible match, first and last
-rows, a text fragment, and handoff from app search. Separate tests covered
-mount, edits, inserts, removals, and cleanup. Safari and iOS weren’t tested.
+If a log drops old lines as new ones arrive, call `this.layer()?.remove(0, dropped)`
+in the method that sets the rows, or in an `effect` that reads them. The layer adds the new lines by the next frame.
