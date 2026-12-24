@@ -30,51 +30,57 @@ async function open(
       | "merge"
       | "searchable"
     >
-  > & { variable?: boolean } = {},
+  > & { variable?: boolean; isCut?: boolean } = {},
 ) {
   await page.goto(`${base}test/unit/fixture.html${suffix}`)
   await page.waitForFunction(() => window.ready)
-  await page.evaluate(({ variable, ...extra }) => {
-    const rows = Array.from({ length: 2000 }, (_, i) => [
-      `ID-${i}`,
-      `name${i % 7}`,
-      `note ${i} word${i}`,
-    ])
-    const options: TextLayerOptions = {
-      container: document.getElementById("track")!,
-      scrollElement: document.getElementById("scroller")!,
-      count: rows.length,
-      getText: (i) => rows[i],
-      ...(variable
-        ? { getRowStart: (i) => i * 20, getRowSize: () => 20 }
-        : { rowHeight: 20 }),
-      columns: [0, 120, 240],
-      groupSize: 50,
-      ...extra,
-    }
-    const layer = window.lib.createTextLayer(options)
-    document.getElementById("track")!.style.height = rows.length * 20 + "px"
-    const scroller = document.getElementById("scroller")!
-    const frame = () =>
-      new Promise<number>((r) =>
-        requestAnimationFrame(() => requestAnimationFrame(r)),
-      )
-    // A range over `word` in row i, found in the layer's text the way find would.
-    function rangeOn(word: string) {
-      for (const n of textNodesOf(window.t.layer.element)) {
-        const re = new RegExp(`(?<![\\w-])${word}(?![\\w-])`)
-        const m = re.exec(n.data)
-        if (m) {
-          const r = document.createRange()
-          r.setStart(n, m.index)
-          r.setEnd(n, m.index + word.length)
-          return r
-        }
+  await page.evaluate(
+    ({ variable, isCut, ...extra }) => {
+      // Chromium cuts the rows of a list with letter-spacing.
+      if (isCut)
+        document.getElementById("track")!.style.letterSpacing = "0.01px"
+      const rows = Array.from({ length: 2000 }, (_, i) => [
+        `ID-${i}`,
+        `name${i % 7}`,
+        `note ${i} word${i}`,
+      ])
+      const options: TextLayerOptions = {
+        container: document.getElementById("track")!,
+        scrollElement: document.getElementById("scroller")!,
+        count: rows.length,
+        getText: (i) => rows[i],
+        ...(variable
+          ? { getRowStart: (i) => i * 20, getRowSize: () => 20 }
+          : { rowHeight: 20 }),
+        columns: [0, 120, 240],
+        groupSize: 50,
+        ...extra,
       }
-      throw new Error("Missing word: " + word)
-    }
-    window.t = { rows, layer, options, scroller, frame, rangeOn }
-  }, extra)
+      const layer = window.lib.createTextLayer(options)
+      document.getElementById("track")!.style.height = rows.length * 20 + "px"
+      const scroller = document.getElementById("scroller")!
+      const frame = () =>
+        new Promise<number>((r) =>
+          requestAnimationFrame(() => requestAnimationFrame(r)),
+        )
+      // A range over `word` in row i, found in the layer's text the way find would.
+      function rangeOn(word: string) {
+        for (const n of textNodesOf(window.t.layer.element)) {
+          const re = new RegExp(`(?<![\\w-])${word}(?![\\w-])`)
+          const m = re.exec(n.data)
+          if (m) {
+            const r = document.createRange()
+            r.setStart(n, m.index)
+            r.setEnd(n, m.index + word.length)
+            return r
+          }
+        }
+        throw new Error("Missing word: " + word)
+      }
+      window.t = { rows, layer, options, scroller, frame, rangeOn }
+    },
+    { isCut: !!process.env.CUT, ...extra },
+  )
 }
 
 async function measureMerging<T>(page: Page, engine: string, measure: () => T) {
