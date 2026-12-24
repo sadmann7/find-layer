@@ -943,9 +943,12 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   function widenGrid(g: Group) {
     const more = fillers(g.cells, cellCount)
     ;(g.body.lastChild as Text).appendData(more)
-    for (const { node, offset, isRow } of gridBreaks(g).reverse())
-      if (isRow && offset) node.insertData(offset, more)
-      else if (isRow) (node.previousSibling as Text | null)?.appendData(more)
+    const breaks = gridBreaks(g).filter(({ isRow }) => isRow)
+    for (let k = breaks.length - 1; k > 0; k--) {
+      const { node, offset } = breaks[k]
+      if (offset) node.insertData(offset, more)
+      else (node.previousSibling as Text).appendData(more)
+    }
     g.cells = cellCount
     g.gridStyle = undefined
     if (shown.has(g)) styleGrid(g)

@@ -45,6 +45,8 @@ const spread = u16(2, 0, 1, 8, 1, 8, 1, 14, 1, 1, 2, PARTS, ...fill(PARTS, 3))
 // Chromium drops all of a font's axes when it has no `gvar`, and reads advances
 // from there. An empty glyph has four points, and the second is its advance.
 const deltas = (by: number) => [0, 0x80, 0x40, ...u16(by), 0x81, 0x83, 0]
+const axes = [...Array(STEPS).keys()]
+const axis = [...tag("fl00"), ...u32(-1000 << 16, 0, 1000 << 16), 0, 0, 1, 0]
 const peak = [...u16(8, 0xa000), ...fill(STEPS * 2)]
 const step = [
   ...u16(2, 4 + peak.length * 2),
@@ -71,9 +73,7 @@ const tables: Record<string, number[]> = {
   cmap: [...u16(0, 1, 3, 10), ...u32(12), ...blankMap, ...stepMap],
   fvar: [
     ...u16(1, 0, 16, 2, STEPS, 20, 0, 4 + STEPS * 4),
-    ...Array(STEPS)
-      .fill([...tag("fl00"), ...u32(-1000 << 16, 0, 1000 << 16), 0, 0, 1, 0])
-      .flat(),
+    ...axes.flatMap(() => axis),
   ],
   glyf: fill(4),
   gvar: [
@@ -82,7 +82,7 @@ const tables: Record<string, number[]> = {
     ...u16(glyphs, 0),
     ...u32(stepsAt),
     ...fill((glyphs + 1) * 2),
-    ...Array(STEPS).fill(step).flat(),
+    ...axes.flatMap(() => step),
   ],
   head: [
     ...u32(65536, 0, 0, 0x5f0f3cf5),
