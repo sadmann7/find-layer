@@ -69,7 +69,7 @@ async function open(page: Page, suffix = "") {
   })
 }
 
-const cells = (i: number) => [`id${i}`, `name${i}`, `state${i}`]
+const cells = (i: number): RowText => [`id${i}`, `name${i}`, `state${i}`]
 const list = (first: RowText, count = 200): RowText[] =>
   Array.from({ length: count }, (_, i) => (i ? cells(i) : first))
 
@@ -200,7 +200,7 @@ for (const [name, type] of engines) {
       await open(page)
       const out = await page.evaluate(
         (rows) => {
-          const short = rows.map((row) => row.slice(0, 2))
+          const short = rows.map((row): RowText => row.slice(0, 2))
           const layer = mountRows(short, { columns: undefined })
           const before = [leftOf("id2"), leftOf("name2")]
           short[150] = rows[150]
