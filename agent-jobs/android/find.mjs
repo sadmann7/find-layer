@@ -8,7 +8,7 @@ const shot = (n) => fs.writeFileSync(`${out}/${n}.png`, execFileSync("adb", ["ex
 function ui() { for (let i = 0; i < 4; i++) try { sh("uiautomator dump /sdcard/u.xml"); return adb("exec-out", "cat", "/sdcard/u.xml") } catch {} return "" }
 const node = (x, re) => x.split("<node").find((n) => re.test(n))
 async function tap(re, tries = 8) { for (let i = 0; i < tries; i++) { const n = node(ui(), re); if (n) { const [, a, b, c, d] = n.match(/bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/).map(Number); sh(`input tap ${(a + c) >> 1} ${(b + d) >> 1}`); await sleep(900); return true } await sleep(700) } return false }
-const sv = await serve(); const port = new URL(sv.base).port; adb("reverse", `tcp:${port}`, `tcp:${port}`)
+const sv = await serve(); const port = new URL(sv.base).port; for (let i = 0; ; i++) { try { adb("wait-for-device"); adb("reverse", `tcp:${port}`, `tcp:${port}`); break } catch (e) { if (i > 20) throw e; await sleep(5000) } }
 const version = (p) => sh(`dumpsys package ${p} | grep versionName | head -1`).trim()
 console.log("android", sh("getprop ro.build.version.release").trim(), "chrome", version("com.android.chrome"), "webview", version("com.google.android.webview"))
 async function state(socket, own) {
