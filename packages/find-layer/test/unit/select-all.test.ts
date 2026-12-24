@@ -197,16 +197,22 @@ test("select all and copy", { concurrency: false }, async (context) => {
         assertSame(text.trim(), rows.join("\n"), "only the list")
       },
     )
-    await context.test(`${name}: empty rows out of view`, async () => {
+    await context.test(`${name}: empty rows`, async () => {
       for (const kind of ["one", "single"] as const) {
         await open(page, { kind, hasText: true, emptyEvery: 100 })
         await page.keyboard.press("ControlOrMeta+A")
         const { text } = await copy(page)
         const lines = text.split(/\r?\n/)
-        const from = lines.indexOf("Row 0-150")
-        const to = lines.indexOf("Row 0-1850")
-        assert.equal(to - from, 1700, kind)
-        assert.equal(lines[lines.indexOf("Row 0-198") + 1], "", kind)
+        const from = lines.indexOf("Row 0-0")
+        assert.ok(from > 0, kind)
+        const rows = Array.from({ length: COUNT }, (_, i) =>
+          i % 100 === 99 ? "" : `Row 0-${i}`,
+        )
+        assertSame(
+          lines.slice(from, from + COUNT).join("\n"),
+          rows.join("\n"),
+          kind,
+        )
       }
     })
     await context.test(`${name}: the page keeps its format`, async () => {
@@ -238,6 +244,39 @@ test("select all and copy", { concurrency: false }, async (context) => {
         assertSame(texts[1], texts[0], edge)
       }
     })
+    for (const isShadow of [false, true])
+      await context.test(
+        `${name}: a drag into the list${isShadow ? " in a shadow root" : ""}`,
+        isShadow
+          ? knownIssue(
+              name,
+              "webkit",
+              "WebKit hides selections in shadow roots",
+            )
+          : {},
+        async () => {
+          await open(page, { kind: "one", hasText: true, isShadow })
+          await page.evaluate(async () => {
+            document.getElementById("scroller")!.scrollTop = 1900
+            await new Promise((resolve) => setTimeout(resolve, 100))
+          })
+          const title = (await page.locator("h1").boundingBox())!
+          const list = (await page.locator("#scroller").boundingBox())!
+          await page.mouse.move(title.x + 1, title.y + title.height / 2)
+          await page.mouse.down()
+          await page.mouse.move(list.x + 30, list.y + 210, { steps: 8 })
+          await page.mouse.up()
+          await page.evaluate(async () => {
+            document.getElementById("scroller")!.scrollTop = 0
+            await new Promise((resolve) => setTimeout(resolve, 100))
+          })
+          const { text } = await copy(page)
+          const lines = text.split(/\r?\n/)
+          const rows = lines.slice(lines.indexOf("Row 0-0"))
+          assert.ok(rows.length > 100 && rows.length < 115, `${rows.length}`)
+          rows.slice(0, -1).forEach((row, i) => assert.equal(row, `Row 0-${i}`))
+        },
+      )
     await context.test(`${name}: after edits and scrolling`, async () => {
       const setup = { kind: "one", hasText: true } as const
       const all = await copyAll(page, { ...setup, isDrawn: true })

@@ -198,6 +198,12 @@ export function mouseSelection(host: SelectionHost): () => void {
   // the hidden ones for a frame.
   function standIn(groups: HTMLElement[]) {
     drawFrame ||= win.requestAnimationFrame(restore)
+    const makeBox = () => {
+      const made = doc.createElement("div")
+      made.style.cssText = "position:relative;height:0;white-space:pre"
+      boxes.push(made)
+      return made
+    }
     let box: HTMLElement | undefined
     let lines: string[] = []
     let size = 0
@@ -219,14 +225,18 @@ export function mouseSelection(host: SelectionHost): () => void {
         flush()
         box = undefined
         draw(group)
+        // The group's last line break isn't drawn, so an empty last row is lost.
+        if (group.textContent!.endsWith("\n")) {
+          const line = makeBox()
+          line.textContent = "\n"
+          group.after(line)
+        }
         continue
       }
       if (box?.parentElement !== hidden.parentElement) {
         flush()
-        box = doc.createElement("div")
-        box.style.cssText = "position:relative;height:0;white-space:pre"
+        box = makeBox()
         hidden.before(box)
-        boxes.push(box)
       }
       const text = group.textContent!
       lines.push(text)
@@ -399,6 +409,30 @@ export function mouseSelection(host: SelectionHost): () => void {
     }
   }
 
+  // The part of the selection in the list's own document or shadow root.
+  function selectedRange(selection: Selection): Range | undefined {
+    const own = selection.rangeCount
+      ? selection.getRangeAt(0).cloneRange()
+      : undefined
+    if (root === doc || (own && root.contains(own.commonAncestorContainer)))
+      return own
+    if (selection.type === "Caret") return undefined
+    // Blink reports a selection that ends in a shadow root as collapsed, and
+    // one with both ends in shadow roots as none.
+    if (own && !own.collapsed && !own.intersectsNode(outermost()))
+      return undefined
+    const range = doc.createRange()
+    range.selectNodeContents(root)
+    const ends = selection.getComposedRanges?.({
+      shadowRoots: [root as ShadowRoot],
+    })[0]
+    if (ends && root.contains(ends.startContainer))
+      range.setStart(ends.startContainer, ends.startOffset)
+    if (ends && root.contains(ends.endContainer))
+      range.setEnd(ends.endContainer, ends.endOffset)
+    return range
+  }
+
   // WebKit keeps the ends it found when it selected the page.
   function onSelectStart(event: Event) {
     const groups = groupsOf()
@@ -415,19 +449,8 @@ export function mouseSelection(host: SelectionHost): () => void {
     if (drawFrame) restore()
     const groups = groupsOf()
     if (!groups.length) return
-    const range = selection.rangeCount
-      ? selection.getRangeAt(0).cloneRange()
-      : undefined
-    if (!range || range.collapsed) {
-      // Blink hides a selection that has both ends in shadow roots.
-      if (root !== doc && selection.type !== "Caret") standIn(groups)
-      return
-    }
-    if (range.startContainer.getRootNode() !== root) {
-      if (range.intersectsNode(outermost())) standIn(groups)
-      return
-    }
-    if (!range.intersectsNode(layer)) return
+    const range = selectedRange(selection)
+    if (!range || range.collapsed || !range.intersectsNode(layer)) return
     const first = groups[0]
     const last = groups[groups.length - 1]
     draw(first)
@@ -454,7 +477,7 @@ export function mouseSelection(host: SelectionHost): () => void {
       if (ends.some((node) => group.contains(node))) draw(group)
     standIn(covered)
     const { focusNode, focusOffset } = selection
-    if (isWebKit && focusNode && ends.length)
+    if (isWebKit && root === doc && focusNode && ends.length)
       selection.extend(focusNode, focusOffset)
   }
 
