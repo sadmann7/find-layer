@@ -1,0 +1,81 @@
+---
+title: Screen readers
+description: Keep names, cells and buttons together for people who use a screen reader.
+---
+
+What to do depends on who draws the text:
+
+- **Your cells draw it** with [`appText()`](/docs/app-text): nothing. Screen readers
+  read your cells.
+- **The layer draws it**: label your rows and cells, as below.
+- **The text wraps**: [point each row to its text](/docs/chat#support-screen-readers).
+
+## Label rows and cells
+
+Pass `ariaHidden: true` to the layer, and give each list item or grid cell an
+`aria-label` with its text. Otherwise the text is read apart from its row and buttons.
+
+Name each button after its row, such as `aria-label="Edit Name 3"`. Then add this CSS,
+so NVDA reads the labels and Find doesn’t count them.
+
+```css
+:is([role="gridcell"], [role="listitem"])[aria-label] {
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+:is([role="gridcell"], [role="listitem"])[aria-label]::before {
+  content: attr(aria-label);
+  opacity: 0;
+  pointer-events: none;
+  user-select: none;
+}
+
+@supports (-moz-appearance: none) {
+  :is([role="gridcell"], [role="listitem"])[aria-label]::before {
+    content: "" / attr(aria-label);
+  }
+}
+```
+
+- Limit the rule to your virtual list or grid.
+- Keep the `::before` text inline. With absolute positioning, NVDA says “blank” between
+  cells in Chrome.
+- The invisible label takes up space. Position row buttons separately, so a long name
+  can’t push them out of view.
+- Draw menus in a portal outside the row, or `overflow: hidden` cuts them off.
+
+## Lists
+
+Put `role="list"` on the container. Give each row `role="listitem"`, `aria-posinset`
+starting at one, and `aria-setsize` with the total. Some virtualizers, such as
+react-window, add these for you.
+
+## Grids
+
+Give the grid a name and `aria-rowcount`. Give each row `aria-rowindex`, starting at one.
+
+```tsx
+<div
+  role="row"
+  aria-rowindex={index + 1}
+  aria-label={`Order ${index + 1}`}
+  style={style}
+>
+  <div role="gridcell" aria-label={order.id} />
+  <div role="gridcell" aria-label={order.customer} />
+</div>
+```
+
+Return the same values from `getText`, in the same order. The
+[TanStack Virtual page](/docs/tanstack-virtual#draw-a-grid) has a full grid.
+
+## Know the limits
+
+- After a Find match, the screen reader
+  [stays where it was or continues nearby](/docs/browser-support#screen-readers-and-find).
+  Offer [app search](/docs/app-search) and move focus to the result.
+- NVDA’s own search doesn’t reach rows that aren’t drawn. NVDA can also count only the
+  drawn rows and skip positions in a list.
+- VoiceOver on Mac can read grid values twice and repeat list positions.
+- VoiceOver on iPhone and TalkBack haven’t been tested.
