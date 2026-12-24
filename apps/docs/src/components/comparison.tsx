@@ -24,6 +24,8 @@ const chat = {
   term: chatTerm,
 }
 const demos = [chat, ...examples]
+const invoiceColumns =
+  "[--columns:104px_minmax(0,1fr)_92px] @min-[640px]:[--columns:1.1fr_1.5fr_1.1fr_1fr_1fr]"
 
 interface ComparisonProps {
   intro: React.ReactNode
@@ -212,19 +214,28 @@ function DemoList({
     <div
       className={cn(
         "@container flex min-h-0 flex-1 flex-col",
-        example.name === "Invoices"
-          ? "[--columns:35cqw_34cqw_1fr]"
-          : "[--columns:10ch_7ch_1fr]",
+        !example.fields && "[--columns:10ch_7ch_1fr]",
       )}
       data-example={example.name}
     >
       {example.fields && (
         <div
-          className="grid shrink-0 grid-cols-(--columns) border-b py-2.5 ps-(--pad) text-xs font-medium text-(--subtle)"
+          className={cn(
+            "grid shrink-0 grid-cols-(--columns) overflow-hidden border-b px-(--pad) py-2.5 text-xs font-medium text-(--subtle) [scrollbar-gutter:stable] [scrollbar-width:thin]",
+            invoiceColumns,
+          )}
           aria-hidden
         >
-          {example.fields.map((field) => (
-            <span key={field}>{field}</span>
+          {example.fields.map(({ key, label, isWideOnly }) => (
+            <span
+              key={key}
+              className={cn(
+                key === "amount" && "text-end",
+                isWideOnly && "@max-[640px]:hidden",
+              )}
+            >
+              {label}
+            </span>
           ))}
         </div>
       )}
@@ -234,8 +245,8 @@ function DemoList({
           className={cn(
             "viewport relative h-full overflow-y-scroll overscroll-contain outline-none [overflow-anchor:none] [scrollbar-width:thin] [--row-line:color-mix(in_srgb,var(--color-fd-border)_65%,transparent)] focus-visible:inset-ring-2 focus-visible:inset-ring-ring",
             "leading-(--row)",
-            example.name === "Invoices"
-              ? "font-sans text-sm tabular-nums"
+            example.fields
+              ? cn("font-sans text-sm tabular-nums", invoiceColumns)
               : "font-mono text-[13px]",
           )}
           role="list"

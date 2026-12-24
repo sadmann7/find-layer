@@ -42,7 +42,8 @@ const switchStep = (
     <span className="whitespace-nowrap" translate="no">
       find-layer
     </span>{" "}
-    off and search again: no results.
+    off and search again: no results. Turn it back on, then retype the last
+    letter.
   </>
 )
 

@@ -1,10 +1,14 @@
 import { createTextLayer } from "find-layer"
+import { appText } from "find-layer/app-text"
 import type { Example } from "@/components/comparison-data"
 
 export interface ListView {
   first: number
   end: number
 }
+
+// The header in comparison.tsx hides the same columns below this width.
+const WIDE = 640
 
 interface MountOptions {
   onView: (view: ListView) => void
@@ -22,29 +26,49 @@ export function mountList(
   const drawn = new Map<number, HTMLElement>()
   track.style.height = `${count * rowHeight}px`
 
-  const layer = onRevealSample
-    ? createTextLayer({
-        container: track,
-        scrollElement: viewport,
-        count,
-        rowHeight,
-        columns: "var(--columns)",
-        groupSize: 250,
-        getText: getRow,
-        ariaHidden: true,
-        onReveal({ row, groupStart, groupCount }) {
-          // Chromium reports the group without a row.
-          if (
-            matches.some((index) =>
-              row === undefined
-                ? index >= groupStart && index < groupStart + groupCount
-                : index === row,
-            )
+  let isWide = viewport.offsetWidth >= WIDE
+  let layer = createLayer()
+
+  function getCells(index: number) {
+    const cells = getRow(index)
+    return fields && !isWide
+      ? cells.filter((_, c) => !fields[c].isWideOnly)
+      : cells
+  }
+
+  function createLayer() {
+    if (!onRevealSample) return
+    return createTextLayer({
+      container: track,
+      scrollElement: viewport,
+      count,
+      rowHeight,
+      groupSize: 250,
+      getText: getCells,
+      ...(fields
+        ? { visibleText: appText() }
+        : { columns: "var(--columns)", ariaHidden: true }),
+      onReveal({ row, groupStart, groupCount }) {
+        // Chromium paints the jump before the scroll event that draws the rows.
+        if (fields) {
+          const margin = Math.ceil(viewport.clientHeight / rowHeight)
+          drawRows(
+            Math.max(0, groupStart - margin),
+            Math.min(count, groupStart + groupCount + margin),
           )
-            onRevealSample()
-        },
-      })
-    : undefined
+        }
+        // Chromium reports the group without a row.
+        if (
+          matches.some((index) =>
+            row === undefined
+              ? index >= groupStart && index < groupStart + groupCount
+              : index === row,
+          )
+        )
+          onRevealSample()
+      },
+    })
+  }
 
   function render() {
     const top = viewport.scrollTop
@@ -57,27 +81,29 @@ export function mountList(
       row.remove()
       drawn.delete(index)
     }
+    drawRows(first, end)
+  }
+
+  function drawRows(first: number, end: number) {
+    const shown = fields?.filter((field) => isWide || !field.isWideOnly)
     for (let i = end - 1; i >= first; i--) {
       if (drawn.has(i)) continue
-      const cells = getRow(i)
+      const cells = getCells(i)
       const row = document.createElement("div")
       row.className = "line"
       row.setAttribute("role", "listitem")
       row.setAttribute("aria-posinset", String(i + 1))
       row.setAttribute("aria-setsize", String(count))
-      row.setAttribute(
-        "aria-label",
-        cells
-          .map((text, c) => (fields ? `${fields[c]} ${text}` : text))
-          .join(", "),
-      )
+      if (!shown) row.setAttribute("aria-label", cells.join(", "))
       row.style.top = `${i * rowHeight}px`
       row.style.height = `${rowHeight}px`
       if (matches.includes(i)) row.dataset.sample = ""
-      if (!layer) {
-        for (const text of cells) {
+      if (shown || !layer) {
+        for (const [c, text] of cells.entries()) {
           const cell = document.createElement("span")
           cell.textContent = text
+          if (shown) cell.dataset.field = shown[c].key
+          if (shown?.[c].key === "status") cell.dataset.status = text
           row.append(cell)
         }
       }
@@ -86,12 +112,27 @@ export function mountList(
     }
   }
 
+  function clear() {
+    layer?.destroy()
+    for (const row of drawn.values()) row.remove()
+    drawn.clear()
+  }
+
+  function onResize() {
+    if (fields && isWide !== viewport.offsetWidth >= WIDE) {
+      clear()
+      isWide = !isWide
+      layer = createLayer()
+    }
+    render()
+  }
+
   function scrollToRow(row: number) {
     viewport.scrollTop =
       row * rowHeight - (viewport.clientHeight - rowHeight) / 2
   }
 
-  const observer = new ResizeObserver(render)
+  const observer = new ResizeObserver(onResize)
   observer.observe(viewport)
   viewport.addEventListener("scroll", render, { passive: true })
   render()
@@ -100,8 +141,7 @@ export function mountList(
     destroy() {
       observer.disconnect()
       viewport.removeEventListener("scroll", render)
-      layer?.destroy()
-      for (const row of drawn.values()) row.remove()
+      clear()
     },
   }
 }
