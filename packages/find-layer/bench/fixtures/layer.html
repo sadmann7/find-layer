@@ -242,7 +242,11 @@
         scroller,
         label: "find-layer",
         rowOfStandIn: (el) => {
-          const g = el.closest(".fl-group")
+          // Firefox's blocks sit in shadow roots, so the event names the host.
+          const block = el.shadowRoot
+            ? getSelection().anchorNode?.parentElement
+            : el
+          const g = block?.closest(".fl-group")
           return g?.firstChild ? layer.rowOf(g.firstChild) : undefined
         },
         drawnRange: () => window0.join("-"),

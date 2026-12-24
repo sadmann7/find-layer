@@ -5,6 +5,7 @@ import { test, before, after } from "node:test"
 import assert from "node:assert/strict"
 import path from "node:path"
 import { engines, knownIssue } from "./engines.ts"
+import { addLayerReaders } from "./layer-dom.ts"
 import type { Page } from "playwright"
 import type { TextLayer, TextLayerOptions } from "find-layer"
 import { serve } from "../../bench/lib.ts"
@@ -60,13 +61,9 @@ async function open(
       )
     // A range over `word` in row i, found in the layer's text the way find would.
     function rangeOn(word: string) {
-      const walker = document.createTreeWalker(
-        window.t.layer.element,
-        NodeFilter.SHOW_TEXT,
-      )
-      for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      for (const n of textNodesOf(window.t.layer.element)) {
         const re = new RegExp(`(?<![\\w-])${word}(?![\\w-])`)
-        const m = re.exec((n as Text).data)
+        const m = re.exec(n.data)
         if (m) {
           const r = document.createRange()
           r.setStart(n, m.index)
@@ -104,6 +101,7 @@ for (const [name, type] of engines) {
     const page = await browser.newPage({
       viewport: { width: 800, height: 600 },
     })
+    await addLayerReaders(page)
     const errors: string[] = []
     page.on("pageerror", (e) => errors.push(e.message))
     context.after(() => browser.close())
@@ -182,7 +180,7 @@ for (const [name, type] of engines) {
               : !(property === "display" && value === "grid-lanes") &&
                 supports(property, value)
           const layer = window.lib.createTextLayer(t.options)
-          const last = layer.element.lastElementChild as HTMLElement
+          const last = blocksOf(layer.element).at(-1)!
           const position = getComputedStyle(last).position
           layer.destroy()
           return [position, last.style.top]
@@ -197,7 +195,7 @@ for (const [name, type] of engines) {
         await open(page, "", { groupSize: 1 })
         const result = await page.evaluate(() => {
           const { layer, scroller } = t
-          const last = layer.element.lastElementChild!
+          const last = blocksOf(layer.element).at(-1)!
           const position = getComputedStyle(last).position
           const top =
             last.getBoundingClientRect().top -
@@ -262,7 +260,10 @@ for (const [name, type] of engines) {
               let run = 0
               let longest = 0
               let breaks = 0
-              for (const el of layer.element.children) {
+              const blocks = layer.element.querySelector("flbreak")
+                ? layer.element.children
+                : blocksOf(layer.element)
+              for (const el of blocks) {
                 if (el.classList.contains("fl-ruler")) continue
                 if (getComputedStyle(el).position !== "absolute") {
                   run = 0
@@ -574,7 +575,7 @@ for (const [name, type] of engines) {
           const row = layer.rowOf(node)
           t.scroller.scrollTop = row! * 30
           layer.sync()
-          const inOrder = layer.element.textContent === rows.join("")
+          const inOrder = textOf(layer.element) === rows.join("")
           const sameNode = node === match.startContainer
           const top = node.parentElement!.style.top
           const visible = !node.parentElement!.closest("[hidden]")
@@ -586,7 +587,7 @@ for (const [name, type] of engines) {
             expected: rows.indexOf("word310"),
             top,
             visible,
-            reset: layer.element.textContent === rows.slice(0, 3).join(""),
+            reset: textOf(layer.element) === rows.slice(0, 3).join(""),
           }
         })
         assert.equal(result.inOrder, true)
@@ -621,7 +622,7 @@ for (const [name, type] of engines) {
             rows.splice(150, 0, "inserted" + i)
             layer.insert(150)
           }
-          const inOrder = layer.element.textContent === rows.join("")
+          const inOrder = textOf(layer.element) === rows.join("")
           const selected = layer.select(152, 0, 0, 11)!
           const group = selected.startContainer.parentElement!
           const parent = group.parentElement!
@@ -649,7 +650,7 @@ for (const [name, type] of engines) {
               range.startContainer === node && range.toString() === "row-173",
             restored:
               layer.rowOf(node) === 173 &&
-              layer.element.textContent === rows.join(""),
+              textOf(layer.element) === rows.join(""),
           }
         })
         assert.deepEqual(out, {
@@ -764,7 +765,9 @@ for (const [name, type] of engines) {
             run({ timeRemaining: () => 50, didTimeout: false })
           return {
             ...t.layer.stats(),
-            hidden: t.layer.element.querySelectorAll("[hidden] .fl-st").length,
+            hidden: blocksOf(t.layer.element).filter(
+              (el) => el.hidden && el.querySelector(".fl-st"),
+            ).length,
             text: range.toString(),
           }
         })
@@ -805,9 +808,11 @@ for (const [name, type] of engines) {
           t.options.getRowSize = () => 32
           t.layer.measure()
           return {
-            text: t.layer.element.textContent,
+            text: textOf(t.layer.element),
             heights: Array.from(
-              t.layer.element.querySelectorAll<HTMLElement>(".fl-st"),
+              blocksOf(t.layer.element)[0].querySelectorAll<HTMLElement>(
+                ".fl-st",
+              ),
               (el) => el.style.height,
             ),
             extra: !!t.layer.select(0, 3, 0, 1),
@@ -833,7 +838,7 @@ for (const [name, type] of engines) {
             t.layer.remove(1)
             t.rows[0] = ["filled"]
             t.layer.update(0)
-            return t.layer.element.textContent
+            return textOf(t.layer.element)
           })
           assert.equal(text, "filled")
         }
@@ -861,7 +866,7 @@ for (const [name, type] of engines) {
           list.insert(10)
           for (const run of idle)
             run({ timeRemaining: () => 50, didTimeout: false })
-          const first = list.element.querySelector(".fl-group:not(.fl-ruler)")!
+          const first = blocksOf(list.element)[0]
           return [first.childNodes.length, list.stats().splitRows]
         })
         assert.deepEqual(fast, [name === "webkit" ? 51 : 1, 50])
@@ -1000,9 +1005,7 @@ for (const [name, type] of engines) {
                     )
                       throw new Error(`wrong cell ${c}`)
                   }
-                  const groups = layer.element.querySelectorAll(
-                    ".fl-group:not(.fl-ruler)",
-                  )
+                  const groups = blocksOf(layer.element)
                   let index = 0
                   let splitRows = 0
                   for (const group of groups) {
@@ -1068,7 +1071,7 @@ for (const [name, type] of engines) {
             t.layer.update(i)
           }
           const after = t.layer.stats().splitRows
-          const updated = t.layer.element.textContent
+          const updated = textOf(t.layer.element)
           const matches = [kept.toString(), neighbor.toString()]
           const cell = t.layer.select(2, 1, 0, 1)
           t.layer.reset()
@@ -1076,7 +1079,7 @@ for (const [name, type] of engines) {
             matches,
             removed: !cell,
             delta: split - after,
-            same: updated === t.layer.element.textContent,
+            same: updated === textOf(t.layer.element),
           }
         })
         assert.deepEqual(out, {
@@ -1123,7 +1126,7 @@ for (const [name, type] of engines) {
           })
           layer.update(0)
           layer.insert(2)
-          const text = layer.element.textContent
+          const text = textOf(layer.element)
           const selected = !!layer.select(1, 0, 0, 6)
           layer.destroy()
           return { text, selected }
@@ -1253,7 +1256,7 @@ for (const [name, type] of engines) {
           return {
             a: r.toString(),
             b: r2.toString(),
-            has: t.layer.element.textContent.includes(
+            has: textOf(t.layer.element).includes(
               "ID-42\trenamed\tnote 42 word42",
             ),
           }
@@ -1282,9 +1285,7 @@ for (const [name, type] of engines) {
                 ...options,
                 onReveal: (detail) => reveals.push(detail.groupStart),
               })
-              const groups = t.layer.element.querySelectorAll<HTMLElement>(
-                ".fl-group:not(.fl-ruler)",
-              )
+              const groups = blocksOf(t.layer.element)
               scroller.scrollTop = 500 * 20
               await t.frame()
               const rects = (g: HTMLElement) => {
@@ -1336,9 +1337,7 @@ for (const [name, type] of engines) {
           await open(page, "?insecure")
           const out = await page.evaluate(async () => {
             const { layer, rows, scroller, options } = t
-            const groups = layer.element.querySelectorAll<HTMLElement>(
-              ".fl-group:not(.fl-ruler)",
-            )
+            const groups = blocksOf(layer.element)
             const idle: IdleRequestCallback[] = []
             const native = window.requestIdleCallback
             const grow = (index: number) => {
@@ -1387,10 +1386,7 @@ for (const [name, type] of engines) {
             await open(page, "?insecure", { merge: "eager" })
             const out = await page.evaluate(async (revealed) => {
               const { layer, rows, scroller } = t
-              const groups = () =>
-                layer.element.querySelectorAll<HTMLElement>(
-                  ".fl-group:not(.fl-ruler)",
-                )
+              const groups = () => blocksOf(layer.element)
               const target = groups()[10]
               if (revealed) {
                 target.dispatchEvent(
@@ -1462,9 +1458,8 @@ for (const [name, type] of engines) {
           })
           await page.waitForFunction(
             () =>
-              t.layer.element
-                .querySelector(".fl-group:not(.fl-ruler)")!
-                .querySelectorAll(".fl-sp").length === 500,
+              blocksOf(t.layer.element)[0].querySelectorAll(".fl-sp").length ===
+              500,
             undefined,
             { timeout: 5000 },
           )
@@ -1521,7 +1516,7 @@ for (const [name, type] of engines) {
           t.rows.push(["NEW-3", "w", "appended"])
           t.layer.setCount(t.rows.length)
           await t.frame()
-          const text = t.layer.element.textContent
+          const text = textOf(t.layer.element)
           let at = 0
           let order: boolean | number = true
           for (let i = 0; i < t.rows.length; i++) {
@@ -1783,13 +1778,9 @@ for (const [name, type] of engines) {
           })
           const nodesIn = (block: Element) => block.childNodes.length
           layer.setCount(33_300)
-          const under = nodesIn(
-            layer.element.querySelector(".fl-group:last-child")!,
-          )
+          const under = nodesIn(blocksOf(layer.element).at(-1)!)
           layer.setCount(50_000)
-          const over = nodesIn(
-            layer.element.querySelector(".fl-group:last-child")!,
-          )
+          const over = nodesIn(blocksOf(layer.element).at(-1)!)
           layer.destroy()
           return { under, over }
         })
@@ -1813,9 +1804,7 @@ for (const [name, type] of engines) {
           for (let i = 0; i < 3; i++) layer.insert(5000 + i * 50, 60)
           layer.measure()
           await t.frame()
-          const blocks = layer.element.querySelectorAll(
-            ".fl-group:not(.fl-ruler)",
-          )
+          const blocks = blocksOf(layer.element)
           const whole = Array.from(blocks).filter(
             (block) => block.childNodes.length === 1,
           ).length
@@ -1840,7 +1829,7 @@ for (const [name, type] of engines) {
             getText: (i) => ["a" + i, "b", "c"],
           })
           for (let i = 0; i < 250; i++) layer.insert(layer.count)
-          const last = layer.element.querySelector(".fl-group:last-child")!
+          const last = blocksOf(layer.element).at(-1)!
           const out = {
             spacers: last.querySelectorAll(".fl-sp").length,
             nodes: last.childNodes.length,
@@ -1865,7 +1854,7 @@ for (const [name, type] of engines) {
             columns: undefined,
             getText: () => row,
           })
-          const last = layer.element.lastElementChild!.childNodes.length
+          const last = blocksOf(layer.element).at(-1)!.childNodes.length
           layer.destroy()
           return last
         })
@@ -2029,18 +2018,14 @@ for (const [name, type] of engines) {
         await open(page)
         const yes = await page.evaluate(() => ({
           reaches: t.layer.reachesHiddenRows,
-          attr: t.layer.element
-            .querySelector(".fl-group[hidden]")
-            ?.getAttribute("hidden"),
+          attr: blocksOf(t.layer.element).at(-1)!.getAttribute("hidden"),
         }))
         assert.deepEqual(yes, { reaches: true, attr: "until-found" })
         await page.goto("about:blank")
         await open(page, "#no-until-found")
         const no = await page.evaluate(() => ({
           reaches: t.layer.reachesHiddenRows,
-          attr: t.layer.element
-            .querySelector(".fl-group[hidden]")
-            ?.getAttribute("hidden"),
+          attr: blocksOf(t.layer.element).at(-1)!.getAttribute("hidden"),
         }))
         assert.deepEqual(no, { reaches: false, attr: "" })
       },
@@ -2057,7 +2042,7 @@ for (const [name, type] of engines) {
           const { layer, scroller } = t
           const empty = layer.reachesHiddenRows
           layer.setCount(t.rows.length)
-          const group = layer.element.lastElementChild!
+          const group = blocksOf(layer.element).at(-1)!
           const text = group.firstChild
           const style = getComputedStyle(group)
           const before = [
@@ -2196,7 +2181,7 @@ for (const [name, type] of engines) {
               .getBoundingClientRect().left
             const left = (w: string) =>
               Math.round(t.rangeOn(w).getBoundingClientRect().left - base)
-            const text = t.layer.element.textContent
+            const text = textOf(t.layer.element)
             const sel = t.layer.select(3, 2, 0, 4)?.toString()
             t.rows[3] = ["ID-3", "renamed", "note 3 word3"]
             t.layer.update(3)
@@ -2525,8 +2510,9 @@ for (const [name, type] of engines) {
           return handles.map((handle) => {
             const layer = handle.layer.element
             const result = [
-              layer.querySelector<HTMLElement>(".fl-st")?.style.height,
-              (layer.children[2] as HTMLElement).style.top,
+              blocksOf(layer)[0].querySelector<HTMLElement>(".fl-st")?.style
+                .height,
+              blocksOf(layer)[1].style.top,
             ]
             handle.destroy()
             return result
@@ -2703,7 +2689,7 @@ for (const [name, type] of engines) {
               rowHeight: height,
               getText: (i) => "word" + i,
             })
-            const last = layer.element.lastElementChild!
+            const last = blocksOf(layer.element).at(-1)!
             reference.style.top = 9999 * height + "px"
             for (const zoom of ["1", "1.1"]) {
               t.scroller.style.zoom = zoom
@@ -2765,9 +2751,7 @@ for (const [name, type] of engines) {
           t.rows.splice(1919, 0, ["new"])
           t.layer.insert(1919)
           const insert = Math.min(...reads)
-          const groups = t.layer.element.querySelectorAll<HTMLElement>(
-            ".fl-group:not(.fl-ruler)",
-          )
+          const groups = blocksOf(t.layer.element)
           return {
             append,
             remove,
@@ -2796,7 +2780,7 @@ for (const [name, type] of engines) {
         const out = await page.evaluate(async () => {
           const sizes = () =>
             Array.from(
-              t.layer.element.querySelectorAll(".fl-group:not(.fl-ruler)"),
+              blocksOf(t.layer.element),
               (g) => g.textContent.split("\n").length,
             )
           t.scroller.scrollTop = 1000 * 20
@@ -2832,7 +2816,7 @@ for (const [name, type] of engines) {
           t.scroller.scrollTop = 15000 * 20
           await t.frame()
           const afterInsert = Math.max(...sizes())
-          const text = t.layer.element.textContent
+          const text = textOf(t.layer.element)
           let at = 0
           let order: boolean | number = true
           for (let i = 0; i < t.rows.length; i++) {
@@ -2920,9 +2904,7 @@ for (const [name, type] of engines) {
             onReveal: (detail) => calls.push(detail),
           })
           t.layer = layer
-          const groupA = layer.element.querySelectorAll<HTMLElement>(
-            ".fl-group:not(.fl-ruler)",
-          )[10]
+          const groupA = blocksOf(layer.element)[10]
           groupA.dispatchEvent(new Event("beforematch", { bubbles: true }))
           groupA.removeAttribute("hidden")
           const range = t.rangeOn("word1234")
@@ -2962,9 +2944,7 @@ for (const [name, type] of engines) {
           const selectedGroup = range.startContainer.parentElement!
           t.scroller.scrollTop = 200 * 20
           layer.sync()
-          const middleGroup = layer.element.querySelectorAll<HTMLElement>(
-            ".fl-group:not(.fl-ruler)",
-          )[4]
+          const middleGroup = blocksOf(layer.element)[4]
           getSelection()!.removeAllRanges()
           getSelection()!.addRange(range)
           t.scroller.scrollTop = 500 * 20
@@ -3116,9 +3096,7 @@ for (const [name, type] of engines) {
           })
           window.scrollTo(0, 200 + 210 * 20)
           layer.sync()
-          const groups = layer.element.querySelectorAll<HTMLElement>(
-            ".fl-group:not(.fl-ruler)",
-          )
+          const groups = blocksOf(layer.element)
           return Array.from(groups, (el, k) => {
             const style = getComputedStyle(el)
             return style.contentVisibility === "hidden" ||
@@ -3144,7 +3122,7 @@ for (const [name, type] of engines) {
           return {
             selected,
             row: t.layer.rowOf(range.startContainer, range.startOffset),
-            text: t.layer.element.textContent,
+            text: textOf(t.layer.element),
           }
         })
         assert.deepEqual(out, {
@@ -3206,15 +3184,11 @@ for (const [name, type] of engines) {
           )
           const out = {
             tanstack: Array.from(
-              tanstack.layer.element.querySelectorAll<HTMLElement>(
-                ".fl-group:not(.fl-ruler)",
-              ),
+              blocksOf(tanstack.layer.element),
               (g) => g.style.top,
             ).slice(0, 2),
             virtua: Array.from(
-              virtua.layer.element.querySelectorAll<HTMLElement>(
-                ".fl-group:not(.fl-ruler)",
-              ),
+              blocksOf(virtua.layer.element),
               (g) => g.style.top,
             ).slice(0, 2),
           }
@@ -3246,9 +3220,7 @@ for (const [name, type] of engines) {
           await page.waitForFunction(() => window.__test?.scenario === "order")
           const result = await page.evaluate(async () => {
             const t = window.__test
-            const group = t.layer.element.querySelectorAll(
-              ".fl-group:not(.fl-ruler)",
-            )[30]
+            const group = blocksOf(t.layer.element)[30]
             const node = Array.from(group.childNodes).find((n) =>
               n.textContent!.includes("mangotrio"),
             ) as Text
@@ -3557,9 +3529,7 @@ for (const [name, type] of engines) {
                 }
                 layer.stats()
                 const { top, left } = layer.element.getBoundingClientRect()
-                const blocks = layer.element.querySelectorAll<HTMLElement>(
-                  ".fl-group:not(.fl-ruler)",
-                )
+                const blocks = blocksOf(layer.element)
                 const view = t.scroller.getBoundingClientRect()
                 const drawn = []
                 let first = 0
@@ -3707,9 +3677,7 @@ for (const [name, type] of engines) {
             for (const id of ["one", "two"]) {
               rows.push([id, "name", "note"])
               layer.setCount(rows.length)
-              const last = Array.from(
-                el.querySelectorAll(".fl-group:not(.fl-ruler)"),
-              ).at(-1)!
+              const last = Array.from(blocksOf(el)).at(-1)!
               added.push([
                 last.textContent ?? "",
                 ...Array.from(last.childNodes, (n) => n.textContent ?? "")
@@ -3915,7 +3883,7 @@ for (const [name, type] of engines) {
             const together = await insert(20)
             const largest = Math.max(
               ...Array.from(
-                layer.element.querySelectorAll(".fl-group"),
+                blocksOf(layer.element),
                 (g) => g.textContent.split("\n").length,
               ),
             )
@@ -3970,9 +3938,7 @@ for (const [name, type] of engines) {
             const focused =
               document.activeElement!.textContent!.includes("focus")
             insert(1600, "last")
-            const blocks = layer.element.querySelectorAll<HTMLElement>(
-              ".fl-group:not(.fl-ruler)",
-            )
+            const blocks = blocksOf(layer.element)
             const bottom =
               Array.from(blocks).at(-1)!.getBoundingClientRect().bottom -
               el.getBoundingClientRect().top
@@ -4059,7 +4025,7 @@ for (const [name, type] of engines) {
           }
           const largest = Math.max(
             ...Array.from(
-              layer.element.querySelectorAll(".fl-group"),
+              blocksOf(layer.element),
               (g) => g.textContent.split("\n").length,
             ),
           )

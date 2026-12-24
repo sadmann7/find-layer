@@ -518,8 +518,12 @@ addEventListener("blur", () => startFind("blur"))
 layer.element.addEventListener(
   "beforematch",
   (event) => {
+    const host = event.target as Element
+    const block = host.shadowRoot
+      ? getSelection()!.anchorNode?.parentElement
+      : host
     log("beforematch", {
-      hidden: (event.target as Element).getAttribute("hidden"),
+      hidden: block?.getAttribute("hidden"),
       composed: event.composed,
     })
     startFind("beforematch")
@@ -572,6 +576,12 @@ function isSelectionOnRow(i: number) {
     word.bottom <= top + rowSize(i) + 1
   )
 }
+// In Firefox the blocks sit in shadow roots.
+function shownBlocks(root: ParentNode): Element[] {
+  return Array.from(
+    root.querySelectorAll(".fl-group:not([hidden],.fl-ruler)"),
+  ).flatMap((el) => (el.shadowRoot ? shownBlocks(el.shadowRoot) : el))
+}
 // Compares where the text of each cell in view starts with its column's edge.
 // Safari spaces found rows evenly in lists of more than 100,000 cells.
 function misplacedCells() {
@@ -587,9 +597,7 @@ function misplacedCells() {
   const [first, last] = visibleRows()
   const range = document.createRange()
   const misplaced: { row: number; cell: number; by: number }[] = []
-  for (const group of layer.element.querySelectorAll(
-    ".fl-group:not([hidden],.fl-ruler)",
-  )) {
+  for (const group of shownBlocks(layer.element)) {
     let row = layer.rowOf(group.firstChild!)!
     let cell = 0
     let isStart = true
