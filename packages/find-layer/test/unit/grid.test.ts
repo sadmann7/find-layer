@@ -529,11 +529,50 @@ for (const [name, type] of engines) {
           const built = g.grids(layer)
           g.rows[5] = ["ID-5", "name 5", "far"]
           layer.update(5)
+          g.rows.length = 900
+          layer.setCount(900)
+          await Promise.resolve()
           return { built, grids: g.grids(layer), place: g.place(layer, 5) }
         })
         assert.deepEqual(out, { built: 10, grids: 0, place: [0, 120, 40000] })
       },
     )
+
+    await context.test("rows removed from the top move no cells", async () => {
+      await open(page)
+      const out = await page.evaluate(async () => {
+        const out = []
+        for (const [cells, n] of [
+          [1, 30],
+          [3, 10],
+          [30, 1],
+        ]) {
+          const rows = g.rows.map((_, i) =>
+            Array.from({ length: cells }, (_, c) => `r${i}c${c}`),
+          )
+          const columns = rows[0].map((_, c) => c * 40)
+          const layer = g.make({ getText: (i) => rows[i], columns })
+          await g.frame()
+          rows.splice(0, n)
+          layer.remove(0, n)
+          await g.frame()
+          const from = g.track.getBoundingClientRect()
+          const box = layer.select(4, cells - 1, 0, 2)!.getBoundingClientRect()
+          out.push([
+            g.grids(layer) > 0,
+            Math.round(box.left - from.left) - columns[cells - 1],
+            Math.floor((box.top - from.top) / 20),
+          ])
+          layer.destroy()
+        }
+        return out
+      })
+      assert.deepEqual(out, [
+        [true, 0, 4],
+        [true, 0, 4],
+        [true, 0, 4],
+      ])
+    })
 
     await context.test("two copies of the library share a page", async () => {
       await open(page)
@@ -587,7 +626,8 @@ for (const [name, type] of engines) {
     await context.test("a hidden block has short lines", async () => {
       await open(page)
       const out = await page.evaluate(async () => {
-        const layer = g.make({ columns: undefined })
+        const layer = g.make({ columns: undefined, count: 900 })
+        for (let n = 901; n <= 1000; n++) layer.setCount(n)
         await g.frame()
         const block = blocksOf(layer.element).at(-1)!
         const hidden = block.closest<HTMLElement>("[hidden]")!

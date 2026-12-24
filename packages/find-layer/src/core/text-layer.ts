@@ -299,6 +299,12 @@ const rowBreakOf = (g: Group) => (g.isGrid ? GRID_ROW_END : "\n")
 const breaksIn = (text: string, rowBreak = "\n") =>
   text.split(rowBreak).length - 1
 
+function breakLines(lines: string[], first: number, cells: number) {
+  const n = Math.ceil(GRID_LINE_CELLS / cells)
+  for (let i = 0; i < lines.length; i++)
+    if (first + i && (first + i) % n === 0) lines[i] = "\n" + lines[i].slice(1)
+}
+
 function breakAt(g: Group, text: string, at: number) {
   const c = text.charCodeAt(at)
   if (g.isGrid && (c === GRID_BREAK || c === NEWLINE))
@@ -668,9 +674,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     const body = inGrid ? (el.firstChild!.firstChild as HTMLElement) : el
     if (inGrid) {
       const n = Math.ceil(GRID_CELLS / cells)
-      const rowsPerLine = Math.ceil(GRID_LINE_CELLS / cells)
-      for (let k = rowsPerLine; k < lines.length; k += rowsPerLine)
-        lines[k] = "\n" + lines[k].slice(1)
+      breakLines(lines, 0, cells)
       for (let k = 0; k < lines.length; k += n)
         body.append(lines.slice(k, k + n).join(""))
     } else {
@@ -1825,7 +1829,12 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       else g.measured = false
     }
     // The rest of the block needs its cells placed again.
-    if (isGridStale || (wasGrid && !g.isGrid && shown.has(g))) sync()
+    if (wasGrid && !g.isGrid && shown.has(g)) sync()
+    // Starting over reads every row, so the app gets to finish its edits first.
+    if (isGridStale)
+      queueMicrotask(() => {
+        if (isGridStale) sync()
+      })
   }
 
   function addGroups(first: number, rows: Rows[], at: number, total: number) {
@@ -1925,6 +1934,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     const lines = texts.slice(0, grown).map((text) => lineOf(text, g))
     if (isEnd) {
       if (grown) {
+        if (g.isGrid) breakLines(lines, g.count, g.cells)
         const added = rowBreak + lines.join(rowBreak)
         const nodes = textNodes(g.body)
         if (g.isGrid && g.count * g.cells >= nodes.length * GRID_CELLS)
@@ -2020,6 +2030,12 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
         if (!g.body.firstChild || isElement(g.body.firstChild, STRUT))
           g.body.prepend("")
         if (a === 0) g.first = index
+        const top = g.body.firstChild as Text
+        // A line break at the start of a drawn block would add an empty line.
+        if (g.isGrid && top.data?.startsWith("\n")) {
+          top.insertData(0, "\x85")
+          top.deleteData(1, 1)
+        }
         g.count -= removed
         if (g.splitFrom > a) g.splitFrom = Math.max(a, g.splitFrom - removed)
         if (g.hasStruts) {
