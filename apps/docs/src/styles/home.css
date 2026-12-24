@@ -3,6 +3,11 @@
   padding-inline-start: var(--pad);
 }
 
+/* appText() already places the text where each cell draws it. */
+.track .fl-app .fl-group {
+  padding-inline-start: 0;
+}
+
 .rows > .line {
   position: absolute;
   inset-inline: 0;
@@ -36,6 +41,52 @@
 
 .rows > .line[data-sample] {
   background: color-mix(in srgb, #ffd24c 22%, var(--color-fd-background));
+}
+
+[data-example="Invoices"] .line {
+  padding-inline-end: var(--pad);
+}
+
+.line > [data-field] {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.line > :is([data-field="invoice"], [data-field="due"]) {
+  color: var(--subtle);
+}
+
+.line > [data-field="amount"] {
+  text-align: end;
+}
+
+.line > [data-field="status"] {
+  --tone: var(--subtle);
+  justify-self: start;
+  padding-inline: 8px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--tone) 11%, var(--color-fd-background));
+  color: var(--tone);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 22px;
+}
+
+.line > [data-status="Paid"] {
+  --tone: #17683d;
+}
+
+.line > [data-status="Overdue"] {
+  --tone: #b3261e;
+}
+
+.dark .line > [data-status="Paid"] {
+  --tone: #83d9a6;
+}
+
+.dark .line > [data-status="Overdue"] {
+  --tone: #ff9f97;
 }
 
 .chat-text {
