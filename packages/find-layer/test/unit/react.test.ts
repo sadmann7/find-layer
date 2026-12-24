@@ -48,6 +48,15 @@ function slowScheduler() {
   })
 }
 
+const drawnCells = () =>
+  Array.from(
+    document.querySelectorAll(".own-row > span"),
+    (cell) =>
+      Array.from(cell.querySelectorAll("fl-text:not([inert])"), (text) =>
+        text.getAttribute("data-text"),
+      ).join("") + cell.textContent,
+  )
+
 for (const [name, type] of engines) {
   test(name, async (t) => {
     const browser = await type.launch()
@@ -105,6 +114,92 @@ for (const [name, type] of engines) {
         )
       },
     )
+
+    await t.test("React keeps updating text that appText draws", async () => {
+      await page.goto(`${base}bench/tmp/react-test/index.html?own-text`)
+      const next = page.getByRole("button", { name: "Next" })
+      const expected = [
+        ["Name 0", "0 items", "Name 1", "1 items"],
+        ["Name 0 edited", "0 items in 1", "Name 1 edited", "1 items in 1"],
+        ["Name 0 edited", "0 items in 2", "Name 1 edited", "1 items in 2"],
+      ]
+      await page.waitForSelector(".fl-app")
+      // The second round mounts the list again after it was removed.
+      for (let round = 0; round < 2; round++) {
+        for (const cells of expected) {
+          await page.waitForTimeout(150)
+          assert.deepEqual((await page.evaluate(drawnCells)).slice(0, 4), cells)
+          await next.click()
+        }
+        assert.equal(await page.locator("fl-text, .fl-layer").count(), 0)
+        await next.click()
+      }
+    })
+
+    for (const [label, buttons] of [
+      ["under one layer", ["Change text"]],
+      ["before a new layer", ["Change text", "Replace layer"]],
+      ["after a new layer", ["Replace layer", "Change text"]],
+      ["along with a new layer", ["Change both"]],
+    ] as const)
+      await t.test(`a cell changes, empties and fills ${label}`, async () => {
+        await page.goto(`${base}bench/tmp/react-test/index.html?changing-cells`)
+        await page.waitForSelector("fl-text")
+        for (const [step, text] of ["a", "b", "", "a"].entries()) {
+          if (step)
+            for (const name of buttons) {
+              await page.getByRole("button", { name }).click()
+              await page.waitForTimeout(100)
+            }
+          assert.deepEqual(await page.evaluate(drawnCells), [
+            text,
+            text,
+            `${text} items`,
+          ])
+          assert.equal(await page.locator(".fl-layer").count(), 1)
+        }
+        await page.getByRole("button", { name: "Remove layer" }).click()
+        assert.equal(await page.locator("fl-text, .fl-layer").count(), 0)
+        assert.deepEqual(
+          await page.locator(".own-row > span").allTextContents(),
+          ["a", "a", "a items"],
+        )
+      })
+
+    // Without appText the late rows hydrate as they are, so the error is its doing.
+    for (const [label, search, errors] of [
+      ["after the layer took their text", "hydrate-late", 1],
+      ["after a layer without appText", "hydrate-late-plain", 0],
+      ["along with the layer", "hydrate-together", 0],
+    ] as const)
+      await t.test(`server rows hydrate ${label}`, async () => {
+        await page.goto(`${base}bench/tmp/react-test/index.html?${search}`)
+        const layer = page.locator(".fl-layer")
+        if (search !== "hydrate-together")
+          await layer.waitFor({ state: "attached" })
+        assert.equal(
+          (await page.locator("fl-text").count()) > 0,
+          search === "hydrate-late",
+        )
+        await page.evaluate(() => window.hydration!.loadRows())
+        await layer.waitFor({ state: "attached" })
+        await page.waitForTimeout(200)
+        for (const clicks of [0, 1]) {
+          assert.deepEqual(
+            await page.evaluate(drawnCells),
+            Array.from({ length: 5 }, (_, i) => [
+              `Name ${i}`,
+              `${i} items, ${clicks} clicks`,
+            ]).flat(),
+          )
+          await page.locator(".own-row").first().dispatchEvent("click")
+          await page.waitForTimeout(100)
+        }
+        assert.equal(
+          await page.evaluate(() => window.hydration!.errors.length),
+          errors,
+        )
+      })
 
     await t.test("variable heights follow appended rows", async () => {
       await page.goto(`${base}bench/tmp/react-test/index.html?variable`)
