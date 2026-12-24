@@ -379,66 +379,49 @@ const STATE = (q: string) => `(() => {
   }
   return out
 })()`.replace('"Q"', JSON.stringify(q))
-interface Case { app: string; q: string; mode?: string; steps?: number; system?: boolean }
-const cases: Case[] = [
-  { app: "tan&pin", q: "zebrafish" },
-  { app: "tan", q: "7777.70" },
-  { app: "tan", q: "overdue", steps: 3 },
-  { app: "tan&dark", q: "7777.70" },
-  { app: "tan&dark", q: "overdue", steps: 2 },
-  { app: "mui", q: "zebrafish" },
-  { app: "mui", q: "7777.70" },
-  { app: "mui", q: "overdue", steps: 2 },
-  { app: "rdg", q: "zebrafish" },
-  { app: "rdg&dark", q: "7777.70" },
-  { app: "ag", q: "zebrafish" },
-  { app: "antd", q: "7777.70" },
-  { app: "tan", q: "walrus" },
-  { app: "tan", q: "overdue", mode: "bare", steps: 2 },
-  { app: "tan", q: "7777.70", mode: "layer", steps: 2 },
-  { app: "tan&dark", q: "overdue", mode: "bare", steps: 2 },
-  { app: "tan&dark", q: "7777.70", steps: 2, system: true },
-  { app: "mui&dark", q: "zebrafish", steps: 2, system: true },
-]
-const only = process.env.ONLY?.split(",").map(Number)
-console.log("Safari", safariVersion())
-quitSafari()
-let isDark = false
-let bad = 0
-for (const [n, c] of cases.entries()) {
-  if (only && !only.includes(n)) continue
-  const mode = c.mode ?? "app"
-  const tag = `${String(n).padStart(2, "0")}-${c.app.replaceAll("&", "-")}-${mode}-${c.q}${c.system ? "-system" : ""}`
+
+const enter = (n: number) => keys(n ? ["key:Return"] : ["key:ctrl+f", "sleep:500", "type:zebrafish"])
+async function burst(tag: string) {
   const t0 = Date.now()
-  try {
-    if (!!c.system !== isDark) {
-      osascript(`tell application "System Events" to tell appearance preferences to set dark mode to ${!!c.system}`)
-      isDark = !!c.system
-      await sleep(1500)
-    }
-    for (let k = 1; ; k++)
-      try { await open(`http://127.0.0.1:${new URL(base).port}/index.html?app=${c.app}&mode=${mode}`); break }
-      catch (error) { console.log(tag, "retry", String(error)); capture(path.join(outDir, tag + "-setup.png")); if (k === 2) throw error; quitSafari() }
-    await sleep(700)
-    capture(path.join(outDir, tag + "-before.png"))
-    const want = await evaluate<string[]>(`window.__t.store.rows.flatMap((r) => window.__t.cells(r).some((c) => c.toLowerCase().includes(${JSON.stringify(c.q)})) ? [r.id] : [])`)
-    const total = c.steps ?? want.length + 2
-    for (let i = 0; i < total; i++) {
-      const isBack = !c.steps && i === total - 1
-      keys(i ? [isBack ? "key:shift+Return" : "key:Return"] : ["key:ctrl+f", "sleep:500", "type:" + c.q])
-      await sleep(i ? 1500 : 3000)
-      let bar = findBar()
-      if (!i && bar.query !== c.q) { console.log(tag, "retyping over", bar.query); keys(["key:ctrl+a", "type:" + c.q]); await sleep(3000); bar = findBar() }
-      const at = isBack ? (total - 3) % want.length : i % want.length
-      const st = await evaluate<Record<string, unknown>>(STATE(c.q))
-      capture(path.join(outDir, `${tag}-${i}.png`))
-      const isOk = mode !== "app" || (st.id === want[at] && st.appRow === want[at] && st.inView)
-      if (!isOk) bad++
-      console.log(JSON.stringify({ tag, i, back: isBack || undefined, ok: isOk, want: want[at], expectCount: `${at + 1} of ${want.length}`, count: bar.count, ...st }))
-    }
-  } catch (error) { bad++; capture(path.join(outDir, tag + "-error.png")); console.log(tag, "ERROR", String(error)) }
-  try { keys(["key:Escape"]) } catch {}
-  console.log(tag, Math.round((Date.now() - t0) / 1000) + " s")
+  for (let k = 0; k < 6; k++) {
+    const f = `${tag}-t${Date.now() - t0}.png`
+    capture(path.join(outDir, f))
+    await sleep(150)
+  }
 }
-console.log("bad steps:", bad)
+const page = (app: string, mode: string) => `${base}index.html?app=${app}&mode=${mode}`
+console.log("Safari", safariVersion())
+const tryDefaults = (v: string, ...names: string[]) => {
+  for (const n of names) for (const p of ["WebKitDebug", "WebKit", "WebKitPreferences.", "WebKitExperimental", "WebKitInternal"]) for (const d of ["com.apple.Safari", "-g"])
+    try { execFileSync("defaults", ["write", d, p + (p.endsWith(".") ? n[0].toLowerCase() + n.slice(1) : n), "-bool", v], { stdio: "pipe" }) } catch (e) { console.log("defaults", d, p, String((e as { stderr?: Buffer }).stderr).trim().slice(0, 120)) }
+}
+const setups: [string, () => void][] = [
+  ["asis", () => {}],
+  ["nogpudom", () => tryDefaults("NO", "UseGPUProcessForDOMRenderingEnabled")],
+  ["noaccel", () => tryDefaults("NO", "AcceleratedDrawingEnabled", "CanvasUsesAcceleratedDrawing", "AcceleratedCompositingEnabled")],
+]
+for (const [name, set] of setups) {
+  quitSafari(); set()
+  try {
+    await open(page("tan", "bare")); await sleep(1500)
+    capture(path.join(outDir, `paint-${name}.png`))
+    const id = osascript(`use framework "Foundation"
+use framework "CoreGraphics"
+set l to current application's CGWindowListCopyWindowInfo(1, 0) as list
+repeat with w in l
+  if (kCGWindowOwnerName of w) as text is "Safari" and (kCGWindowLayer of w) as integer is 0 then return (kCGWindowNumber of w) as integer
+end repeat
+return 0`)
+    console.log(name, "window", id)
+    if (+id) execFileSync("screencapture", ["-x", "-o", "-l" + id, path.join(outDir, `paint-${name}-window.png`)], { timeout: 20000 })
+  } catch (e) { console.log(name, "ERROR", String(e).slice(0, 300)) }
+}
+// An ordinary page, whose far matches Safari scrolls to itself.
+fs.writeFileSync(path.join(site, "plain.html"), `<!doctype html><title>Plain</title><div id=app style="height:480px;width:900px;overflow:auto;border:1px solid">${Array.from({ length: 2000 }, (_, i) => `<div style="height:40px">Row ${i}${[5, 900, 1900].includes(i) ? " Zebrafish" : ""}</div>`).join("")}</div><script>window.__t={ready:true}</script>`.replace("<title>", "<head><title>").replace("</title>", "</title></head>"))
+for (const [tag, url] of [["plain", `${base}plain.html?x=1`], ["layer", page("tan", "layer")], ["app", page("tan", "app")]])
+  try {
+    await open(url); await sleep(700)
+    for (let i = 0; i < 3; i++) { enter(i); await burst(`${tag}-${i}`); await sleep(500) }
+    console.log(tag, JSON.stringify(findBar()))
+  } catch (e) { console.log(tag, "ERROR", String(e).slice(0, 300)) }
 process.exit(0)
