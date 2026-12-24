@@ -568,6 +568,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   // row after find lands in it drops the highlight. A block that still has
   // uncut rows is drawn with the attribute on, so find reveals it first.
   function showGroup(g: Group) {
+    leaveIfSelected(g)
     if (nestGroups && !shown.has(g)) {
       measureGroup(g)
       for (
@@ -969,7 +970,10 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   // inside one cell, which is fine. Until this has run, a grid draws neither.
   function leaveIfSelected(g: Group) {
     if (!g.isGrid) return
-    if (!isGrid) return leaveGrid(g)
+    if (!isGrid) {
+      leaveGrid(g)
+      return true
+    }
     let isInCell = false
     for (let node: Node | undefined = g.el; node;) {
       const root = node.getRootNode() as Document & { host?: Element }
@@ -978,7 +982,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
         isInCell =
           sel.anchorNode === sel.focusNode &&
           sel.anchorNode!.nodeType === 3 &&
-          !sel.toString().includes("\x1f")
+          !NOT_PLAIN.test(sel.toString())
         if (!isInCell) {
           leaveGrid(g)
           return true
@@ -1559,7 +1563,6 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     for (let k = ga; k <= gb; k++) {
       const g = groups[k]
       inWindow.add(g)
-      leaveIfSelected(g)
       showGroup(g)
       g.lastShown = t
       ensureMeasured(g, spacers)
@@ -1726,7 +1729,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     if (completeShown) findGroups = new WeakSet([g])
     lastRevealAt = now()
     pinned = g
-    if (!isGrid) leaveGrid(g)
+    leaveIfSelected(g)
     const wasShown = shown.has(g)
     shown.add(g)
     styleGrid(g)

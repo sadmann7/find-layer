@@ -221,8 +221,12 @@ for (const [name, type] of engines) {
             layer.select(i, 1, 0, 6)!.cloneRange(),
           )
           layer.setColumns([0, 120, 40000])
+          const track = g.track.getBoundingClientRect()
+          // App search reads the place of a match right after it selects it.
+          const box = layer.select(500, 2, 0, 4)!.getBoundingClientRect()
           await g.frame()
           return {
+            left: Math.round(box.left - track.left),
             matches: matches.map((range) => [
               range.toString(),
               layer.rowOf(range.startContainer, range.startOffset),
@@ -232,6 +236,7 @@ for (const [name, type] of engines) {
           }
         })
         assert.deepEqual(out, {
+          left: 40000,
           matches: [
             ["name 4", 4, false],
             ["name 9", 904, false],
@@ -408,6 +413,25 @@ for (const [name, type] of engines) {
           assert.doesNotMatch(out.text, /[\x1f\x80-\x9f]/)
         },
       )
+
+    await context.test(
+      "a cell's selection grown by one character is copied without separators",
+      async () => {
+        await open(page)
+        await page.evaluate(async () => {
+          const layer = g.make()
+          await g.frame()
+          layer.select(4, 1, 0, 6)
+          await g.frame()
+        })
+        await page.keyboard.press("Shift+ArrowRight")
+        const text = await page.evaluate(async () => {
+          document.dispatchEvent(new ClipboardEvent("copy"))
+          return getSelection()!.toString()
+        })
+        assert.equal(text, "name 4\t")
+      },
+    )
 
     await context.test(
       "copied rows have the cells they last got, without asking the app",
