@@ -62,11 +62,6 @@ export interface TextLayerOptions {
   split?: "view" | "all"
   /** Lets people select and copy the layer's text. Pass `mouseSelection` from `find-layer/mouse-selection`. */
   selectable?: (host: SelectionHost) => () => void
-  /**
-   * Keeps the text the app draws in its rows. The layer is then transparent
-   * and only carries the highlights. Pass `appText()` from `find-layer/app-text`.
-   */
-  visibleText?: VisibleTextOption
   /** Scrolls a row into view; defaults to centering it in the scroll element. */
   scrollToRow?: (index: number) => void
   /** Find in page or a text fragment revealed a row, or a group when the row isn't known yet. */
@@ -105,29 +100,6 @@ export interface SelectionHost {
   rowOf(node: Node, offset: number): number | undefined
   sync(): void
   onStart(): void
-}
-
-/** What a layer hands `appText`. It's internal and can change in any release. */
-export interface VisibleTextHost extends SelectionHost {
-  injectStyles: boolean
-  isRtl(): boolean
-  /** Where each cell's text starts, going by the layer's options. */
-  edges(): number[]
-  /** The spacers of blocks in view. The others are placed again when they show. */
-  shownSpacers(): Spacer[]
-}
-
-/** What `appText` returns. It's internal and can change in any release. */
-export interface VisibleTextOption {
-  (host: VisibleTextHost): VisibleText
-  /** Styles for blocks in shadow roots, which the page's styles don't reach. */
-  rootCss: string
-}
-
-/** What `appText` hands a layer. It's internal and can change in any release. */
-export interface VisibleText {
-  place(spacers: Spacer[], isMeasured: boolean): void
-  destroy(): void
 }
 
 export interface TextLayerStats {
@@ -194,7 +166,7 @@ interface Group {
   measured: boolean
 }
 
-export interface Spacer extends HTMLElement {
+interface Spacer extends HTMLElement {
   _cell: number
   _width: number
   _drawsTab: boolean
@@ -325,9 +297,6 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   const isWebKit = reaches && isApple
   // iPadOS reports a Mac user agent, so touch points tell iOS Safari apart.
   const isIOS = isWebKit && win.navigator.maxTouchPoints > 0
-  // The app can align each row's text its own way, so every cell gets a spacer.
-  const placesAll = !!options.visibleText
-  const firstCell = placesAll ? 0 : 1
   let nestGroups = false
   // Firefox checks every open match in the same tree on each text change, so
   // blocks sit in small shadow roots of their own.
@@ -382,7 +351,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     Number.isInteger(rowHeight) &&
     (!isWebKit || win.CSS.supports("display", "grid-lanes"))
   if (inFlow) layer.classList.add("fl-flow")
-  if (options.ariaHidden || placesAll) layer.setAttribute("aria-hidden", "true")
+  if (options.ariaHidden) layer.setAttribute("aria-hidden", "true")
   if (fixed) layer.style.lineHeight = rowHeight + "px"
   const ruler = doc.createElement("div")
   ruler.className = "fl-group fl-ruler"
@@ -436,7 +405,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   function styleRoots() {
     rootSheet ??= new win.CSSStyleSheet()
     rootSheet.replaceSync(
-      `${textLayerCss}${options.visibleText?.rootCss ?? ""}.fl-group{padding:inherit;${inFlow ? "position:relative;box-sizing:border-box" : "box-sizing:inherit"}}`,
+      `${textLayerCss}.fl-group{padding:inherit;${inFlow ? "position:relative;box-sizing:border-box" : "box-sizing:inherit"}}`,
     )
   }
 
@@ -517,19 +486,11 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     shown.add(g)
   }
 
-  // Firefox drops a match that starts where its row is cut from the one before,
-  // so with a spacer in front of each row, rows start in their own nodes.
   const cellTexts = (text: string) =>
-    placesAll
-      ? (text.match(isWebKit ? /\n|\t?[^\t\n]+|\t/g : /[^\n]*\n|[^\n]+/g) ?? [
-          "",
-        ])
-      : text.split(fixed ? /(?=\t)/ : /(?=[\t\n])/)
+    text.split(fixed ? /(?=\t)/ : /(?=[\t\n])/)
 
   function makeGroup(first: number, lines: string[], total: number): Group {
-    const hasCellNodes = isWebKit
-      ? total * cellCount <= WEBKIT_CELL_NODES
-      : placesAll && !completeShown
+    const hasCellNodes = isWebKit && total * cellCount <= WEBKIT_CELL_NODES
     const el = groupTemplate.cloneNode(false) as HTMLElement
     const text = lines.join("\n")
     if (hasCellNodes) el.append(...cellTexts(text))
@@ -575,12 +536,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       // their layout together.
       if (!first)
         nestGroups =
-          groupSize === 1 &&
-          allCells === 1 &&
-          !fixed &&
-          !cutAll &&
-          !placesAll &&
-          reaches
+          groupSize === 1 && allCells === 1 && !fixed && !cutAll && reaches
       const g = makeGroup(first, lines, count)
       groups.push(g)
       appendGroup(fragment, g)
@@ -612,7 +568,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       fixed &&
       win.CSS?.supports?.("content-visibility", "auto")
     ) {
-      const render = count > 0 && cellCount === 1 && !placesAll
+      const render = count > 0 && cellCount === 1
       hiddenAttribute = render ? "aria-hidden" : "hidden"
       hiddenValue = render ? "true" : ""
     }
@@ -695,7 +651,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     const starts = kept.map(
       (c) => (edges[Math.min(c, edges.length - 1)] ?? 0) + paddingOf(c),
     )
-    const offset = placesAll ? 0 : (starts[0] ?? 0)
+    const offset = starts[0] ?? 0
     layer.style.setProperty(
       "--fl-left",
       offset ? (isRtl ? -offset : offset) + "px" : "",
@@ -706,9 +662,9 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   function alignColumns() {
     const before = columnEdges.join()
     readColumns()
-    if (!visibleText && columnEdges.join() === before) return
-    if (visibleText) placeSpacers(shownSpacers())
-    else for (const g of groups) if (g.splitRows) placeSpacers(spacersIn(g.el))
+    if (columnEdges.join() === before) return
+    for (const g of groups)
+      if (g.splitRows) for (const spacer of spacersIn(g.el)) placeSpacer(spacer)
     if (isWebKit) for (const g of shown) if (keepsWhole(g)) layoutUncutGroup(g)
   }
 
@@ -760,8 +716,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     a = Math.max(0, a)
     b = Math.min(g.count - 1, b)
     const wantStruts = !fixed && !g.hasStruts
-    if (cellCount < 2 && !wantStruts && !placesAll) return
-    let isRowStart = placesAll
+    if (cellCount < 2 && !wantStruts) return
     let row = 0
     let cell = 0
     const cuts: {
@@ -771,26 +726,17 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       cell: number
     }[] = []
     outer: for (let node = g.el.firstChild; node; node = node.nextSibling) {
-      if (node.nodeType !== 3) {
-        if ((node as Spacer)._cell === 0) isRowStart = false
-        continue
-      }
+      if (node.nodeType !== 3) continue
       const text = node as Text
       const data = text.data
       for (let k = 0; k < data.length; k++) {
         const c = data.charCodeAt(k)
-        if (isRowStart) {
-          if (row >= a && row <= b)
-            cuts.push({ node: text, offset: k, row, cell: 0 })
-          isRowStart = false
-        }
         if (c === NEWLINE) {
-          isRowStart = placesAll
           row++
           cell = 0
           if (row > b && !wantStruts) break outer
           if (wantStruts && (k > 0 || !isElement(text.previousSibling, STRUT)))
-            cuts.push({ node: text, offset: k, row, cell: -1 })
+            cuts.push({ node: text, offset: k, row, cell })
         } else if (c === TAB) {
           cell++
           if (
@@ -817,7 +763,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     for (let i = cuts.length - 1; i >= 0; i--) {
       const cut = cuts[i]
       const tail = cut.offset > 0 ? cut.node.splitText(cut.offset) : cut.node
-      if (cut.cell >= 0) {
+      if (cut.cell) {
         const spacer = doc.createElement("b") as unknown as Spacer
         spacer.className = SPACER
         if (isWebKit) spacer.style.display = "inline-block"
@@ -825,15 +771,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
         spacer._width = 0
         spacer._drawsTab = false
         g.el.insertBefore(spacer, tail)
-        // An empty first cell has no text node of its own to fill later.
-        const next = spacer.previousSibling
-        if (!cut.cell && isElement(next, SPACER)) {
-          const empty = next.previousSibling as Text | null
-          if (empty?.nodeType === 3 && !empty.length) empty.before(spacer)
-          else next.before(spacer, doc.createTextNode(""))
-        }
         spacers.push(spacer)
-        if (fixed && cut.cell === firstCell) {
+        if (fixed && cut.cell === 1) {
           g.splitRows++
           splitTotal++
         }
@@ -884,8 +823,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       isRtl ||
       RTL_TEXT.test(next) ||
       RTL_TEXT.test(before.slice(before.lastIndexOf("\n") + 1))
-    spacer._drawsTab =
-      hasMark && spacer._cell > 0 && (isRtl || RTL_TEXT.test(next.charAt(1)))
+    spacer._drawsTab = hasMark && (isRtl || RTL_TEXT.test(next.charAt(1)))
     if (spacer.classList.contains(BIDI) === hasMark) return
     spacer.classList.toggle(BIDI, hasMark)
     if (isWebKit) spacer.style.display = hasMark ? "" : "inline-block"
@@ -909,11 +847,10 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       tabWidth = range.getBoundingClientRect().width / scale
     }
     for (const spacer of spacers) {
-      if (!spacer._cell) continue
       if (isWebKit) {
         // A range starting after a tab can miss part of WebKit's inline advance.
         const start = (
-          spacer._cell === firstCell
+          spacer._cell === 1
             ? spacer.parentElement!
             : spacer.previousElementSibling!
         ) as Spacer
@@ -937,12 +874,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       range.setEnd(text, data.length)
       spacer._width = range.getBoundingClientRect().width / scale
     }
-    if (columnEdges.length) placeSpacers(spacers, true)
-  }
-
-  function placeSpacers(spacers: Spacer[], isMeasured = false) {
-    if (visibleText) visibleText.place(spacers, isMeasured)
-    else for (const spacer of spacers) placeSpacer(spacer)
+    if (columnEdges.length) for (const spacer of spacers) placeSpacer(spacer)
   }
 
   function placeSpacer(spacer: Spacer) {
@@ -956,14 +888,6 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     return Array.from(
       root.querySelectorAll("." + SPACER),
     ) as unknown as Spacer[]
-  }
-
-  function shownSpacers(): Spacer[] {
-    return groups.flatMap((g) => {
-      if (shown.has(g)) return spacersIn(g.el)
-      g.measured = false
-      return []
-    })
   }
 
   function mergeGroup(g: Group) {
@@ -984,10 +908,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   }
 
   function needsSplit(g: Group): boolean {
-    return (
-      ((cellCount > 1 || placesAll) && g.splitFrom < g.count) ||
-      (!fixed && !g.hasStruts)
-    )
+    return (cellCount > 1 && g.splitFrom < g.count) || (!fixed && !g.hasStruts)
   }
 
   function cutTextNodes(g: Group) {
@@ -1487,7 +1408,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
         const before = cell.node.previousSibling
         if (cell.start === 1 && isElement(before, SPACER)) {
           before.remove()
-          if (!g.hasStruts && c === firstCell) {
+          if (!g.hasStruts && c === 1) {
             g.splitRows--
             splitTotal--
           }
@@ -1516,9 +1437,9 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       )
         remeasure.push(after as Spacer)
       if (RTL_TEXT.test(value)) hasRtl = true
-      else if (!placesAll && !RTL_TEXT.test(old)) continue
+      else if (!RTL_TEXT.test(old)) continue
       const before = cell.node.previousSibling
-      if (cell.start === (c && 1) && isElement(before, SPACER))
+      if (cell.start === 1 && isElement(before, SPACER))
         remeasure.push(before as Spacer)
     }
     // Firefox draws right-to-left text backwards when it's edited into a line
@@ -1674,7 +1595,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     g.splitRows = 0
     for (const child of Array.from(g.el.children)) {
       if (child.classList.contains(STRUT)) child.remove()
-      else if ((child as Spacer)._cell === firstCell) g.splitRows++
+      else if ((child as Spacer)._cell === 1) g.splitRows++
     }
     splitTotal += g.splitRows
     g.hasStruts = false
@@ -1728,7 +1649,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
         } else if (g.splitRows) {
           g.splitRows = 0
           for (const spacer of spacersIn(g.el))
-            if (spacer._cell === firstCell) g.splitRows++
+            if (spacer._cell === 1) g.splitRows++
         }
         splitTotal += g.splitRows
         k++
@@ -1841,7 +1762,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     ensureMeasured(g, spacers)
     measureSpacers(spacers)
     // Blink searches from the selection, and ignores aria-hidden around focus.
-    if (completeShown && layer.ariaHidden) return
+    if (completeShown && options.ariaHidden) return
     if (!g.el.hasAttribute("tabindex")) g.el.tabIndex = -1
     g.el.focus({ preventScroll: true })
     if (range) {
@@ -1885,25 +1806,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     measureSpacers(spacers)
   }
 
-  const host: VisibleTextHost = {
-    container,
-    scrollElement,
-    layer,
-    injectStyles: options.injectStyles !== false,
-    isRtl: () => isRtl,
-    edges: () => columnEdges,
-    shownSpacers,
-    rowAt: (y) => (count ? rowAt(Math.max(0, y)) : 0),
-    cellsOf(i) {
-      const g = groups[groupIndexOfRow(i)]
-      return g && shown.has(g) ? rowSpan(g, i - g.first)?.cells : undefined
-    },
-    rowOf,
-    sync,
-    onStart: () => (pendingMatch = undefined),
-  }
   build()
-  const visibleText = options.visibleText?.(host)
   const scrollTarget: EventTarget = isWindow ? win : scrollElement
   scrollTarget.addEventListener("scroll", onScroll, { passive: true })
   win.addEventListener("resize", sync)
@@ -1921,7 +1824,19 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     else observe()
   }
   doc.fonts?.addEventListener?.("loadingdone", onFonts)
-  const removeSelection = options.selectable?.(host)
+  const removeSelection = options.selectable?.({
+    container,
+    scrollElement,
+    layer,
+    rowAt: (y) => (count ? rowAt(Math.max(0, y)) : 0),
+    cellsOf(i) {
+      const g = groups[groupIndexOfRow(i)]
+      return g && shown.has(g) ? rowSpan(g, i - g.first)?.cells : undefined
+    },
+    rowOf,
+    sync,
+    onStart: () => (pendingMatch = undefined),
+  })
   sync()
 
   return {
@@ -1958,7 +1873,6 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     destroy() {
       destroyed = true
       removeSelection?.()
-      visibleText?.destroy()
       scrollTarget.removeEventListener("scroll", onScroll)
       win.removeEventListener("resize", sync)
       layer.removeEventListener("beforematch", onBeforeMatch)

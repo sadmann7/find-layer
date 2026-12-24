@@ -257,7 +257,7 @@ function keys(actions: string[]) {
     })
     const using = mods.length ? ` using {${mods.join(", ")}}` : ""
     if (key in keyCodes) return `key code ${keyCodes[key]}${using}`
-    if (/^[a-z]$/.test(key)) return `keystroke ${str(key)}${using}`
+    if (/^[a-z0-]$/.test(key)) return `keystroke ${str(key)}${using}`
     throw new Error("Unknown key: " + a)
   })
   const at = Date.now()
@@ -399,6 +399,8 @@ for (const [k, css] of Object.entries(plain)) {
   fs.writeFileSync(path.join(site, `m-${k}.html`), page(css, body))
   cases.push({ name: `plain-${k}`, url: `m-${k}.html?x=1`, grid: "#s" })
 }
+for (const k of ["none", "clip"]) cases.push({ name: `rdg-${k}`, url: `index.html?app=rdg&dark&n=1000&mode=layer`, css: ".rdg{height:200px!important;block-size:200px!important}" + (k === "clip" ? fixes["parent-clip"] : ""), pos: 500 })
+for (const [mode, k] of [["bare", "none"], ["layer", "none"], ["layer", "clip"]]) for (const [p, at] of [["middle", 500], ["end", 999]] as const) cases.push({ name: `tall-${mode}-${k}-${p}`, url: tan(mode), css: "body{padding-top:420px!important}" + (k === "clip" ? fixes["parent-clip"] : ""), pos: at })
 for (const app of ["ag", "mui", "rdg"]) cases.push({ name: `lib-${app}`, url: `index.html?app=${app}&dark&n=1000&mode=layer`, pos: 500, css: "" })
 console.log("Safari", safariVersion(), execFileSync("sw_vers", ["-productVersion"]).toString().trim())
 quitSafari()
@@ -410,11 +412,12 @@ await sleep(1500)
 const only = process.env.ONLY && new RegExp(process.env.ONLY)
 for (const c of cases) {
   if (only && !only.test(c.name)) continue
-  const t0 = Date.now(), q = c.q ?? "overdue", grid = c.grid ?? (c.name.startsWith("lib") ? "#app" : ".grid")
+  const t0 = Date.now(), q = c.q ?? "overdue", grid = c.grid ?? (/^(lib|rdg)/.test(c.name) ? "#app" : ".grid")
   try {
     for (let k = 1; ; k++) try { await open(base + c.url); break } catch (e) { console.log(c.name, "retry", String(e).slice(0, 150)); if (k === 2) throw e; quitSafari() }
     const css = c.grid ? "" : BASE_CSS + (c.css ?? "")
     await evaluate(`{ const s = document.createElement("style"); s.textContent = ${JSON.stringify(css)}; document.head.append(s); dispatchEvent(new Event("resize")); 1 }`)
+    if (c.name.startsWith("tall")) { keys(["key:ctrl+0", "sleep:200", "key:ctrl+-", "sleep:200", "key:ctrl+-", "sleep:200", "key:ctrl+-"]); await sleep(900) }
     const go = async () => { if (c.pos !== undefined) { await evaluate(`(window.__t.scrollTo(${c.pos}), 1)`); await sleep(500) } }
     await go()
     capture(path.join(outDir, c.name + "-before.png"))
@@ -430,7 +433,7 @@ for (const c of cases) {
       await sleep(i ? 900 : 1700)
       let bar = findBar()
       if (!i && bar.query !== q) { console.log(c.name, "retyping over", bar.query); keys(["key:ctrl+a", "type:" + q]); await sleep(1700); bar = findBar() }
-      if (!i && c.pos !== undefined) { await go(); await sleep(500) }
+      if (!i && c.pos !== undefined && !c.url.includes("mode=bare")) { await go(); await sleep(500) }
       capture(path.join(outDir, `${c.name}${c.steps ? "-" + i : ""}.png`))
       const row = await evaluate(`window.__t.layers?.[0]?.rowOfSelection?.()`)
       console.log(JSON.stringify({ name: c.name, i, count: bar.count, row, ...(await evaluate<object>(COUNT(q, grid))) }))

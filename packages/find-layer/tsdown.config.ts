@@ -12,7 +12,6 @@ export default defineConfig({
     "search/index": "src/search/index.ts",
     "search/worker": "src/search/worker.ts",
     "mouse-selection/index": "src/mouse-selection/index.ts",
-    "app-text/index": "src/app-text/index.ts",
     "adapters/tanstack-virtual": "src/adapters/tanstack-virtual.ts",
     "adapters/virtua": "src/adapters/virtua.ts",
     "adapters/lit-virtualizer": "src/adapters/lit-virtualizer.ts",

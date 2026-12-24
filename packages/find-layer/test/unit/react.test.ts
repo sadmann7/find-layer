@@ -106,38 +106,6 @@ for (const [name, type] of engines) {
       },
     )
 
-    await t.test("React keeps updating text that appText draws", async () => {
-      await page.goto(`${base}bench/tmp/react-test/index.html?own-text`)
-      const next = page.getByRole("button", { name: "Next" })
-      const drawn = () =>
-        page.evaluate(() =>
-          Array.from(
-            document.querySelectorAll(".own-row:nth-child(-n+3) > span"),
-            (cell) =>
-              Array.from(
-                cell.querySelectorAll("fl-text:not([inert])"),
-                (text) => text.getAttribute("data-text"),
-              ).join("") + cell.textContent,
-          ),
-        )
-      const expected = [
-        ["Name 0", "0 items", "Name 1", "1 items"],
-        ["Name 0 edited", "0 items in 1", "Name 1 edited", "1 items in 1"],
-        ["Name 0 edited", "0 items in 2", "Name 1 edited", "1 items in 2"],
-      ]
-      await page.waitForSelector(".fl-app")
-      // The second round mounts the list again after it was removed.
-      for (let round = 0; round < 2; round++) {
-        for (const cells of expected) {
-          await page.waitForTimeout(150)
-          assert.deepEqual((await drawn()).slice(0, 4), cells)
-          await next.click()
-        }
-        assert.equal(await page.locator("fl-text, .fl-layer").count(), 0)
-        await next.click()
-      }
-    })
-
     await t.test("variable heights follow appended rows", async () => {
       await page.goto(`${base}bench/tmp/react-test/index.html?variable`)
       const lists = page.locator(".fl-layer")

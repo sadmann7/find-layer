@@ -7,8 +7,8 @@ for (const line of fs.readFileSync(path.join(dir, "steps.log"), "utf8").split("\
   if (!line.startsWith('{"name"')) continue
   const s = JSON.parse(line), many = /^(steps|far)-/.test(s.name)
   const img = PNG.sync.read(fs.readFileSync(path.join(dir, `${s.name}${many ? "-" + s.i : ""}.png`)))
-  const [sx, sy, bar, w, h] = s.view, [gx, gy, gw, gh] = s.grid, k = img.width / Math.round(img.width / s.view[5]) || 1
-  const X = (x) => Math.round((sx + x) * k), Y = (y) => Math.round((sy + bar + y) * k)
+  const [sx, sy, extra, w, h] = s.view, [gx, gy, gw, gh] = s.grid, k = img.width / w, bar = (extra + h) / k - h
+  const X = (x) => Math.round(sx + x * k), Y = (y) => Math.round(sy + (bar + y) * k)
   const count = (y0, y1) => {
     const x0 = X(gx) + 2, x1 = Math.min(X(gx + gw), img.width) - 2, a = Y(y0), b = Math.min(Y(y1), img.height)
     if (b - a < 4) return 0
