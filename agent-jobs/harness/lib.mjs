@@ -29,10 +29,10 @@ export async function current(s, query) {
     const z = CSS.supports("-moz-appearance", "none") ? W / innerWidth : devicePixelRatio; const T = window.__t; if (box) for (const k in box) box[k] /= z
     const vis = [], out = { box, hits: [] }
     const idOf = (e) => T.idFor?.(e) ?? e.getAttribute(T.idOf)
-    const w = document.createTreeWalker(document.getElementById("app"), NodeFilter.SHOW_TEXT), range = document.createRange()
+    const textsIn = (r) => [...r.childNodes].flatMap((x) => x.nodeType === 3 ? [x] : x.nodeType === 1 ? textsIn(x.shadowRoot ?? x) : []), up = (x, sel) => { for (let el = x.parentElement ?? x.getRootNode().host; el; el = el.getRootNode().host) { const f = el.closest(sel); if (f) return f } return null }; const range = document.createRange()
     const rows = [...document.querySelectorAll(T.rowSel)].map((e) => ({ id: idOf(e), q: e.getBoundingClientRect() }))
     const root = (document.querySelector("[data-root]") ?? document.getElementById("app")).getBoundingClientRect()
-    while (w.nextNode()) { const d = w.currentNode.data.toLowerCase(); for (let at = d.indexOf(query); at >= 0; at = d.indexOf(query, at + 1)) { range.setStart(w.currentNode, at); range.setEnd(w.currentNode, at + query.length); const c = range.getClientRects()[0]; if (!c?.width || c.bottom < root.top || c.top > root.bottom) continue; const p = w.currentNode.parentElement; out.hits.push({ l: c.left, r: c.right, t: c.top, b: c.bottom, layer: !!p.closest(".fl-layer"), inert: !!p.closest("[inert]"), color: getComputedStyle(p).color }) } }
+    for (const node of textsIn(document.getElementById("app"))) { const d = node.data.toLowerCase(); for (let at = d.indexOf(query); at >= 0; at = d.indexOf(query, at + 1)) { range.setStart(node, at); range.setEnd(node, at + query.length); const c = range.getClientRects()[0]; if (!c?.width || c.bottom < root.top || c.top > root.bottom) continue; const p = node.parentElement; out.hits.push({ l: c.left, r: c.right, t: c.top, b: c.bottom, layer: !!up(node, ".fl-layer"), inert: !!p.closest("[inert]"), color: getComputedStyle(p).color }) } }
     if (box) { const cy = (box.t + box.b) / 2, cx = (box.l + box.r) / 2; out.id = rows.find((o) => cy >= o.q.top && cy < o.q.bottom)?.id
       const on = (h) => cx >= h.l - 2 && cx <= h.r + 2 && cy >= h.t - 3 && cy <= h.b + 3
       const h = out.hits.find((h) => on(h) && !h.inert); out.on = !!h; if (h) { out.dl = Math.round(box.l - h.l); out.dr = Math.round(box.r - h.r) }
