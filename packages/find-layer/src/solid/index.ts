@@ -55,7 +55,17 @@ export function createTanstackTextLayer(
   options: CreateTanstackTextLayerOptions,
 ): Solid.Accessor<TextLayer | null> {
   const source = tanstackSource(() => virtualizer, options)
-  return createLayer({ ...source, count: options.count })
+  const { getVirtualItems } = virtualizer as {
+    getVirtualItems?(): readonly { start: number }[]
+  }
+  return createLayer({
+    ...source,
+    count() {
+      // Reading the starts tracks rows that move without a new count.
+      getVirtualItems?.().forEach((item) => item.start)
+      return options.count()
+    },
+  })
 }
 
 /** Mounts a text layer using a virtua handle accessor. */

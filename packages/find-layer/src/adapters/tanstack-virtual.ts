@@ -4,6 +4,11 @@ import {
   type TextLayerOptions,
 } from "../core/text-layer"
 
+interface Row {
+  readonly start: number
+  readonly size: number
+}
+
 /**
  * The parts of a TanStack Virtual `Virtualizer` the adapter reads. Any
  * virtualizer from `useVirtualizer`, `useWindowVirtualizer` or virtual-core 3
@@ -16,10 +21,7 @@ export interface TanstackVirtualizer {
     readonly scrollMargin?: number
   }
   readonly scrollElement: Element | Window | null
-  readonly measurementsCache: readonly {
-    readonly start: number
-    readonly size: number
-  }[]
+  readonly measurementsCache: readonly Row[]
   getTotalSize(): number
   scrollToIndex(
     index: number,
@@ -67,10 +69,17 @@ export function createTanstackTextLayer(
     isStale = false
     return virtualizer.measurementsCache
   }
+  // The rows the layer read since it last measured, as they were then.
+  const read = new Map<number, Row>()
+  function rowAt(index: number) {
+    const row = items()[index]
+    if (row && !read.has(index)) read.set(index, row)
+    return row
+  }
   function rowStart(index: number) {
+    const row = rowAt(index)
+    if (row) return row.start - margin()
     const rows = items()
-    const item = rows[index]
-    if (item) return item.start - margin()
     const last = rows[rows.length - 1]
     return last ? last.start + last.size - margin() : 0
   }
@@ -92,7 +101,7 @@ export function createTanstackTextLayer(
     scrollElement,
     count: virtualizer.options.count,
     getRowStart: fixed ? undefined : rowStart,
-    getRowSize: fixed ? undefined : (i) => items()[i]?.size ?? 0,
+    getRowSize: fixed ? undefined : (i) => rowAt(i)?.size ?? 0,
     setRowSize: fixed
       ? undefined
       : (options.setRowSize ?? (takesIndex ? setRowSize : undefined)),
@@ -102,10 +111,13 @@ export function createTanstackTextLayer(
   })
 
   let size = -1
+  let rows: readonly Row[] | undefined
   let frame = 0
   const { measure } = layer
   layer.measure = () => {
     size = virtualizer.getTotalSize()
+    rows = virtualizer.measurementsCache
+    read.clear()
     measure()
     if (fixed) return
     // A row drawn later in the frame can bring back the container's last
@@ -116,12 +128,24 @@ export function createTanstackTextLayer(
     })
   }
 
+  // Rows can move without changing the total. An inline getItemKey makes a new
+  // array on every render, so a new one doesn't mean that they did.
+  function hasMoved() {
+    const next = virtualizer.measurementsCache
+    if (rows === next) return false
+    rows = next
+    for (const [index, { start, size }] of read)
+      if (next[index]?.start !== start || next[index].size !== size) return true
+    return false
+  }
+
   function refresh() {
     const total = virtualizer.getTotalSize()
     const count = virtualizer.options.count
     const countChanged = count !== layer.count
     if (countChanged) layer.setCount(count)
-    if (!fixed && (countChanged || total !== size)) layer.measure()
+    if (!fixed && (countChanged || total !== size || hasMoved()))
+      layer.measure()
   }
 
   const observer =

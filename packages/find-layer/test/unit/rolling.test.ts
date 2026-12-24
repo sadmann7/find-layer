@@ -190,6 +190,21 @@ async function exercise({ bundle, kind, mode }: Input) {
     await check(`fast streaming, ${order}`)
   }
 
+  if (kind === "tanstack" && mode !== "fixed") {
+    const [upper, lower] = [lines.at(-6)!.id, lines.at(-3)!.id]
+    const resize = (sizes: Record<number, number>) => {
+      lines = lines.map((line) => ({
+        ...line,
+        size: line.size + (sizes[line.id] ?? 0),
+      }))
+      log.change(lines, () => {}, "rows")
+    }
+    resize({ [upper]: 8 })
+    await check("a taller row")
+    resize({ [upper]: -8, [lower]: 8 })
+    await check("two rows resized to the same total")
+  }
+
   const edits: [string, Edit][] = [
     [
       "insert",
