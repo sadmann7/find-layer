@@ -30,10 +30,11 @@ framework binding. The layer reads it once, when it’s created.
 
 ## Add it to a data grid
 
-Most data grids make their own elements, so add an empty track to yours yourself. AG Grid
-doesn’t need one: see the table below. Put the track
-in the element that holds the rows, start it below the header, and make it as tall as all
-the rows. This example uses react-data-grid.
+Most data grids make their own elements, so you have to add an empty track. Put it in the
+element that holds the rows, start it below the header, and make it as tall as all the
+rows. AG Grid doesn’t need a track, as the table below shows.
+
+This example uses react-data-grid.
 
 ```tsx
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
