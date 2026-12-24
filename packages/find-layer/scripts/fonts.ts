@@ -101,7 +101,6 @@ const tables: Record<string, number[]> = {
   name: u16(0, 0, 6),
   post: u32(0x30000, ...fill(7)),
 }
-for (const name of (process.env.DROP ?? "").split(",")) delete tables[name]
 const names = Object.keys(tables).toSorted()
 const at: Record<string, number> = {}
 const directory = [

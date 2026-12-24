@@ -17,6 +17,11 @@ export const MAX_STEP_EMS = 500
 export const codeOf = (cell: number) =>
   String.fromCharCode(128 + cell + (cell > 4 ? 1 : 0))
 
+// Every Chromium that has `column-wrap` has this too.
+type FromBase64 = Uint8ArrayConstructor & {
+  fromBase64(text: string): Uint8Array<ArrayBuffer>
+}
+
 const added = new WeakMap<Document, FontFace[]>()
 
 // Shows the steps in place of empty glyphs, and gives each an axis of its own.
@@ -38,7 +43,7 @@ export function addFonts(doc: Document) {
   let faces = added.get(doc)
   if (!faces) {
     const { FontFace } = doc.defaultView as Window & typeof globalThis
-    const bytes = () => Uint8Array.from(atob(FONT), (c) => c.charCodeAt(0))
+    const bytes = () => (Uint8Array as FromBase64).fromBase64(FONT)
     faces = [
       new FontFace("fl-blank", bytes()),
       new FontFace("fl-step", makeStepFont(bytes()), {
