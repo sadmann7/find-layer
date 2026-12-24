@@ -317,11 +317,11 @@ for (const [, engine] of engines)
           .map((mode) => ({ bundle, kind, mode })),
       ),
     )
-    for (const input of [...inputs])
-      if (input.kind === "tanstack" && input.mode !== "fixed")
-        inputs.push({ ...input, isEstimated: true })
+    const estimated = inputs
+      .filter(({ kind, mode }) => kind === "tanstack" && mode !== "fixed")
+      .map((input) => ({ ...input, isEstimated: true }))
     await Promise.all(
-      inputs.map((input) =>
+      [...inputs, ...estimated].map((input) =>
         t.test(
           `${input.bundle} ${input.kind}, ${input.isEstimated ? "estimated " : ""}${input.mode} heights`,
           () => run(input),
