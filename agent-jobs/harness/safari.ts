@@ -379,26 +379,23 @@ const STATE = (q: string) => `(() => {
   }
   return out
 })()`.replace('"Q"', JSON.stringify(q))
-interface Case { app: string; q: string; mode?: string; steps?: number; system?: boolean }
+interface Case { app: string; q: string; mode?: string; steps?: number; system?: boolean; dir?: string }
 const cases: Case[] = [
-  { app: "tan&pin", q: "zebrafish" },
-  { app: "tan", q: "7777.70" },
-  { app: "tan", q: "overdue", steps: 3 },
-  { app: "tan&dark", q: "7777.70" },
+  { app: "tan", q: "ord-02600", mode: "layer", steps: 1, dir: "main/" },
+  { app: "tan", q: "ord-02607", mode: "layer", steps: 1, dir: "main/" },
+  { app: "tan", q: "ord-00005", mode: "layer", steps: 1, dir: "main/" },
+  { app: "tan", q: "ord-00000", mode: "layer", steps: 1, dir: "main/" },
+  { app: "tan", q: "ord-02607", steps: 1 },
+  { app: "tan", q: "overdue", steps: 2 },
+  { app: "tan", q: "7777.70", steps: 2 },
   { app: "tan&dark", q: "overdue", steps: 2 },
-  { app: "mui", q: "zebrafish" },
-  { app: "mui", q: "7777.70" },
-  { app: "mui", q: "overdue", steps: 2 },
-  { app: "rdg", q: "zebrafish" },
-  { app: "rdg&dark", q: "7777.70" },
-  { app: "ag", q: "zebrafish" },
-  { app: "antd", q: "7777.70" },
-  { app: "tan", q: "walrus" },
-  { app: "tan", q: "overdue", mode: "bare", steps: 2 },
-  { app: "tan", q: "7777.70", mode: "layer", steps: 2 },
-  { app: "tan&dark", q: "overdue", mode: "bare", steps: 2 },
   { app: "tan&dark", q: "7777.70", steps: 2, system: true },
-  { app: "mui&dark", q: "zebrafish", steps: 2, system: true },
+  { app: "mui", q: "zebrafish" },
+  { app: "mui", q: "overdue", steps: 1 },
+  { app: "rdg", q: "zebrafish", steps: 2 },
+  { app: "antd", q: "7777.70", steps: 2 },
+  { app: "ag&select", q: "zebrafish" },
+  { app: "ag&select", q: "overdue", steps: 1 },
 ]
 const only = process.env.ONLY?.split(",").map(Number)
 console.log("Safari", safariVersion())
@@ -415,12 +412,46 @@ for (const names of probes) {
   quitSafari()
 }
 for (const n of probes.at(-1)!) execFileSync("defaults", ["write", "-g", n, "-bool", "NO"])
+const lines = (join: string, filler = "") => Array.from({ length: 9 }, (_, i) => `${filler}Row ${i}${i === 4 ? " Zebrafish" : ""} text`).join(join)
+const variants: Record<string, [string, string]> = {
+  pre: ["", lines("\n")],
+  selection: [".x::selection{background:transparent}", lines("\n")],
+  strut: [".x b{display:inline-block;height:40px;vertical-align:top}", lines("\n", "<b></b>")],
+  blocks: [".x div{height:40px}", `<div>${lines("</div><div>")}</div>`],
+}
+for (const [name, [css, body]] of Object.entries(variants)) {
+  fs.writeFileSync(path.join(site, `v-${name}.html`), `<!doctype html><head><title>v</title></head><style>.x{white-space:pre;font:14px/40px sans-serif;margin:20px}${css}</style><div class=x>${body}</div><script>window.__t={ready:true}</script>`)
+  try {
+    await open(`${base}v-${name}.html?x=1`); await sleep(500)
+    keys(["key:ctrl+f", "sleep:500", "type:zebrafish"]); await sleep(2500)
+    capture(path.join(outDir, `variant-${name}.png`)); console.log("variant", name, findBar().count)
+  } catch (e) { console.log("variant", name, String(e).slice(0, 200)) }
+}
+const WIDTHS = String.raw`(() => {
+  const out = [], ctx = document.createElement("canvas").getContext("2d"), range = document.createRange()
+  const w = document.createTreeWalker(document.querySelector(".fl-layer"), NodeFilter.SHOW_TEXT)
+  while (w.nextNode() && out.length < 24) {
+    const n = w.currentNode, el = n.parentElement
+    if (!/^\t?\d+\.\d\d$/.test(n.data)) continue
+    const text = n.data.trim(), own = [...document.querySelectorAll("fl-text")].find((e) => e.dataset.text === text)
+    if (!own) continue
+    const c = getComputedStyle(el); ctx.font = c.fontWeight + " " + c.fontSize + " " + c.fontFamily
+    const box = (e) => { const q = e.getBoundingClientRect(); return [q.left, q.right, q.width].map((v) => +v.toFixed(2)) }
+    const r = (a, b) => { range.setStart(n, a); range.setEnd(n, b); return box(range) }
+    out.push({ text, canvas: +ctx.measureText(text).width.toFixed(2), full: r(0, n.length), partial: r(n.data.indexOf(text), n.length), own: box(own), before: box(n.previousElementSibling), after: n.nextElementSibling && box(n.nextElementSibling) })
+  }
+  return out
+})()`.replaceAll("\\\\", "\\")
+try {
+  await open(`${base}index.html?app=tan&mode=app`); await sleep(1000)
+  console.log("widths", JSON.stringify(await evaluate(WIDTHS)))
+} catch (e) { console.log("widths", String(e)) }
 let isDark = false
 let bad = 0
 for (const [n, c] of cases.entries()) {
   if (only && !only.includes(n)) continue
   const mode = c.mode ?? "app"
-  const tag = `${String(n).padStart(2, "0")}-${c.app.replaceAll("&", "-")}-${mode}-${c.q}${c.system ? "-system" : ""}`
+  const tag = `${String(n).padStart(2, "0")}-${c.app.replaceAll("&", "-")}-${mode}-${c.q}${c.dir ? "-main" : ""}${c.system ? "-system" : ""}`
   const t0 = Date.now()
   try {
     if (!!c.system !== isDark) {
@@ -429,7 +460,7 @@ for (const [n, c] of cases.entries()) {
       await sleep(1500)
     }
     for (let k = 1; ; k++)
-      try { await open(`http://127.0.0.1:${new URL(base).port}/index.html?app=${c.app}&mode=${mode}`); break }
+      try { await open(`http://127.0.0.1:${new URL(base).port}/${c.dir ?? ""}index.html?app=${c.app}&mode=${mode}`); break }
       catch (error) { console.log(tag, "retry", String(error)); capture(path.join(outDir, tag + "-setup.png")); if (k === 2) throw error; quitSafari() }
     await sleep(700)
     capture(path.join(outDir, tag + "-before.png"))
