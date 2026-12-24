@@ -708,10 +708,13 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       const data = text.data
       for (let k = 0; k < data.length; k++) {
         const c = data.charCodeAt(k)
-        if (isRowStart && row >= a && row <= b)
-          cuts.push({ node: text, offset: k, row, cell: 0 })
-        isRowStart = placesAll && c === NEWLINE
+        if (isRowStart) {
+          if (row >= a && row <= b)
+            cuts.push({ node: text, offset: k, row, cell: 0 })
+          isRowStart = false
+        }
         if (c === NEWLINE) {
+          isRowStart = placesAll
           row++
           cell = 0
           if (row > b && !wantStruts) break outer
