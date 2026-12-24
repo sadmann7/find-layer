@@ -1,0 +1,5 @@
+---
+"find-layer": patch
+---
+
+Find the first match in long lists faster in Chromium, with less memory, and keep scrolling smooth while a search has many matches. This applies to lists with rows of one height and `ariaHidden: true`. Lists that are right-to-left or have `selectable`, `visibleText`, letter-spacing or more than 30 columns work as before.
