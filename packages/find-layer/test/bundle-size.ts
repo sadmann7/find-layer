@@ -8,15 +8,15 @@ const limits: Record<string, number> = {
   "./search": 6000,
   "./search/worker": 2000,
   "./mouse-selection": 3500,
-  "./tanstack-virtual": 10700,
+  "./tanstack-virtual": 10800,
   "./virtua": 10400,
   "./react-window": 10500,
   "./lit-virtualizer": 10300,
-  "./react": 12000,
-  "./vue": 11600,
-  "./svelte": 11600,
-  "./solid": 11600,
-  "./angular": 11700,
+  "./react": 12200,
+  "./vue": 11800,
+  "./svelte": 11700,
+  "./solid": 11750,
+  "./angular": 11850,
 }
 
 const rows = []

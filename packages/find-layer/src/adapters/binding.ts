@@ -46,6 +46,8 @@ export interface VirtuaOptions extends Omit<
 interface Handle {
   layer: TextLayer
   refresh?(count: number): void
+  /** Follows rows that moved without a new count. */
+  follow?(): void
   destroy(): void
 }
 
@@ -109,6 +111,10 @@ export function tanstackSource(
       })
       return {
         ...handle,
+        follow() {
+          // After an edit, this waits for the virtualizer to take the new rows.
+          if (handle.layer.count === instance.options.count) handle.refresh()
+        },
         refresh(count) {
           if (options.rowHeight !== undefined || handle.layer.count !== count) {
             handle.refresh()
@@ -198,7 +204,7 @@ export function bindLayer(
       publish(null)
     }
     const { count } = next
-    if (handle && count === previous?.count) return
+    if (handle && count === previous?.count) return handle.follow?.()
     previous = next
     if (!handle) {
       handle = source.mount()
