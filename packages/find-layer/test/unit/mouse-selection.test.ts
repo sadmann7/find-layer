@@ -5,6 +5,7 @@ import assert from "node:assert/strict"
 import path from "node:path"
 import { build } from "esbuild"
 import { engines, knownIssue } from "./engines.ts"
+import { addLayerReaders } from "./layer-dom.ts"
 import type { Page } from "playwright"
 import { serve } from "../../bench/lib.ts"
 
@@ -88,6 +89,7 @@ test("mouse selection", { concurrency: false }, async (context) => {
   for (const [name, engine] of engines) {
     const browser = await engine.launch()
     const page = await browser.newPage()
+    await addLayerReaders(page)
     await context.test(`${name}: off by default`, async () => {
       await open(page, false)
       await page.mouse.move(2, 10)
@@ -546,9 +548,13 @@ test("mouse selection", { concurrency: false }, async (context) => {
       })
       assert.deepEqual(text, { isKept: true, lines: 100 })
     })
-    await context.test(`${name}: the layer's markup is the same`, async () => {
+    await context.test(`${name}: the blocks' markup is the same`, async () => {
       const read = () =>
-        page.evaluate(() => document.querySelector(".fl-layer")!.outerHTML)
+        page.evaluate(() =>
+          blocksOf(document.querySelector(".fl-layer")!).map(
+            (el) => el.outerHTML,
+          ),
+        )
       // Chromium cuts the remaining rows in idle time.
       await page.addInitScript(() => {
         window.requestIdleCallback = () => 0
@@ -556,7 +562,7 @@ test("mouse selection", { concurrency: false }, async (context) => {
       await open(page, false)
       const off = await read()
       await open(page, true)
-      assert.equal(await read(), off)
+      assert.deepEqual(await read(), off)
     })
     await browser.close()
   }

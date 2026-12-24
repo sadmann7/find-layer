@@ -4,6 +4,7 @@ import path from "node:path"
 import { build } from "esbuild"
 import { svelte } from "../../scripts/lists.ts"
 import { engines } from "./engines.ts"
+import { addLayerReaders } from "./layer-dom.ts"
 import type { ListOptions } from "../../site/src/shared.ts"
 import { serve } from "../../bench/lib.ts"
 
@@ -59,7 +60,7 @@ async function exercise({ bundle, kind }: { bundle: string; kind: string }) {
     )
     snapshots.push({
       count: layer.count,
-      text: layer.element.textContent.trim(),
+      text: textOf(layer.element).trim(),
       same:
         track.querySelector(".fl-layer") === layer.element &&
         track.querySelectorAll(".fl-layer").length === 1,
@@ -135,6 +136,7 @@ for (const [, engine] of engines) {
     t.after(() => browser.close())
     await t.test("Solid 2 unmounts in development mode", async (t) => {
       const page = await browser.newPage()
+      await addLayerReaders(page)
       t.after(() => page.close())
       await page.goto(`${base}test/unit/fixture.html`)
       const result = await page.evaluate(exercise, {
@@ -149,6 +151,7 @@ for (const [, engine] of engines) {
         `${kind} follows container and scroll element replacements`,
         async (t) => {
           const page = await browser.newPage()
+          await addLayerReaders(page)
           t.after(() => page.close())
           await page.goto(`${base}test/unit/fixture.html`)
           const result = await page.evaluate(async (kind) => {
@@ -174,6 +177,7 @@ for (const [, engine] of engines) {
         `${framework} remeasures virtua after a middle insert`,
         async () => {
           const page = await browser.newPage()
+          await addLayerReaders(page)
           try {
             await page.goto(`${base}test/unit/fixture.html`)
             const bundle = framework === "solid" ? "solid-virtua" : framework
@@ -192,6 +196,7 @@ for (const [, engine] of engines) {
           `${framework} ${kind} mounts, follows edits and unmounts`,
           async () => {
             const page = await browser.newPage()
+            await addLayerReaders(page)
             const errors: string[] = []
             page.on("pageerror", (error) => errors.push(error.message))
             try {

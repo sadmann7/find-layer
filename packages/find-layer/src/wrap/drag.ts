@@ -6,6 +6,7 @@ interface DragHost {
   pane: Element
   rowAtY: (y: number) => HTMLElement | undefined
   rowElementOf: (node: Node) => HTMLElement | undefined
+  sync: () => void
   viewEdges: () => [number, number]
 }
 
@@ -47,7 +48,7 @@ export function selectionIn(root: Node) {
 // layer in the page. A selection from one to the other covers every row, so an
 // end in an app row moves to the nearest text of that message.
 export function followDrag(host: DragHost): () => void {
-  const { container, layer, pane, rowAtY, rowElementOf, viewEdges } = host
+  const { container, layer, pane, rowAtY, rowElementOf, sync, viewEdges } = host
   const doc = container.ownerDocument
   const win = doc.defaultView!
   const root = layer.getRootNode() as Document
@@ -97,6 +98,8 @@ export function followDrag(host: DragHost): () => void {
     const y = Math.max(top, Math.min(clientY, bottom - 1))
     const row = rowAtY(y)
     if (!row) return undefined
+    // Scrolling during a drag can reach a row before the scroll event draws it.
+    if (row.closest("[hidden]")) sync()
     const box = row.getBoundingClientRect()
     const { pointerEvents, direction } = win.getComputedStyle(row)
     if (pointerEvents === "none" || row.closest("[hidden]")) return undefined

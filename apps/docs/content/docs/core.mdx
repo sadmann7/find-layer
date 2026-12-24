@@ -129,6 +129,28 @@ yourself. If your editor cancels **Cmd+F** or **Ctrl+F**, the browser
 won’t open Find for that shortcut. App search can tell you the row and
 cell of each match. Native Find doesn’t always tell you which row it found.
 
+## Style the text
+
+Set fonts, colors and other inherited styles on `layer.element`, on the
+`.fl-layer` class or on any element around the list. Padding on `.fl-group`
+moves the text of every row.
+
+In Firefox, the layer keeps its blocks of rows in small shadow roots so that
+far jumps stay fast while Find has many matches open. That changes three things there:
+
+- Other styles on `.fl-group`, such as a background or an opacity, don’t reach
+  the text. Selectors for elements inside a block don’t match, and selected text
+  gets Firefox’s own colors instead of your `::selection` styles.
+- `layer.element.textContent` and `querySelector` don’t see the rows. Pass a node
+  from `layer.select()` or the page’s selection to `layer.rowOf()`. Pressing
+  Ctrl+A or Cmd+A still copies the rows near the view, but
+  `getSelection().toString()` leaves them out.
+- A `beforematch` listener on the page still runs once per reveal, after `onReveal`,
+  with an element around several blocks as its target. Use `onReveal` for the row.
+
+Lists with `selectable`, one row per block (`groupSize: 1`) or [wrapped
+text](#wrap-long-text) don’t use shadow roots, and neither do other browsers.
+
 ## Wrap long text
 
 Rows are one line by default. For messages, transcripts and logs, pass

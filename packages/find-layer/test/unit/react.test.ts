@@ -7,6 +7,7 @@ import fs from "node:fs"
 import path from "node:path"
 import { build } from "esbuild"
 import { engines } from "./engines.ts"
+import { addLayerReaders } from "./layer-dom.ts"
 import { PNG } from "pngjs"
 import { serve } from "../../bench/lib.ts"
 
@@ -53,6 +54,7 @@ for (const [name, type] of engines) {
     const page = await browser.newPage({
       viewport: { width: 600, height: 400 },
     })
+    await addLayerReaders(page)
     const errors: string[] = []
     page.on("pageerror", (e) => errors.push(e.message))
     t.after(() => browser.close())
@@ -81,9 +83,12 @@ for (const [name, type] of engines) {
             await first.evaluate((el) => el.parentNode === null),
             true,
           )
-          assert.deepEqual(await page.locator(".fl-layer").allTextContents(), [
-            "ready",
-          ])
+          assert.deepEqual(
+            await page
+              .locator(".fl-layer")
+              .evaluateAll((layers) => layers.map((el) => textOf(el))),
+            ["ready"],
+          )
         },
       )
 
@@ -147,7 +152,7 @@ for (const [name, type] of engines) {
           (expected) =>
             !document.querySelector(".fl-layer") ||
             Array.from(document.querySelectorAll(".fl-layer")).every(
-              (el) => el.textContent === expected,
+              (el) => textOf(el) === expected,
             ),
           text,
         )
@@ -156,7 +161,7 @@ for (const [name, type] of engines) {
           assert.deepEqual(
             await layer.evaluate((el) => [
               el.isConnected,
-              el.textContent,
+              textOf(el as Element),
               el instanceof Element && el.clientHeight,
             ]),
             [true, text, height],
@@ -176,7 +181,7 @@ for (const [name, type] of engines) {
       await page.getByRole("button", { name: "Shrink" }).click()
       await page.waitForFunction(() =>
         Array.from(document.querySelectorAll(".fl-layer")).every(
-          (el) => el.textContent === "0\n1\n2",
+          (el) => textOf(el) === "0\n1\n2",
         ),
       )
       assert.deepEqual(errors, [])
@@ -199,11 +204,30 @@ for (const [name, type] of engines) {
           () =>
             window.app?.rows === 5000 &&
             window.app.layer?.count === 5000 &&
-            window.app.layer.element.textContent.includes("ID-4999\tname4999"),
+            textOf(window.app.layer.element).includes("ID-4999\tname4999"),
           undefined,
           { timeout: 5000 },
         )
       }
+    })
+
+    await t.test("columns line up under a group header", async () => {
+      await page.goto(`${base}bench/tmp/react-test/index.html?grouped`)
+      await page.waitForFunction(
+        () =>
+          window.app?.layer &&
+          textOf(window.app.layer.element).includes("ID-4999\tname4999"),
+        undefined,
+        { timeout: 5000 },
+      )
+      const left = await page.evaluate(() => {
+        const { layer } = window.app
+        const cell = layer!.select(3, 1, 0, 5)!.getBoundingClientRect()
+        return cell.left - layer!.element.getBoundingClientRect().left
+      })
+      assert.equal(Math.round(left), 120)
+      await page.goto(`${base}bench/tmp/react-test/index.html`)
+      await page.waitForFunction(() => window.app?.layer?.count === 5000)
     })
 
     await t.test("text paints over a striped row background", async () => {

@@ -51,7 +51,8 @@ try {
             last = time
           }
           const after = layer.stats()
-          const group = layer.element.lastElementChild!
+          const tail = layer.element.lastElementChild!
+          const group = tail.shadowRoot?.lastElementChild ?? tail
           const end = group.lastChild as Text
           const range = document.createRange()
           range.setStart(end, end.length - 8)

@@ -7,6 +7,7 @@ import path from "node:path"
 import { build } from "esbuild"
 import { PNG } from "pngjs"
 import { engines } from "./engines.ts"
+import { addLayerReaders } from "./layer-dom.ts"
 import { serve } from "../../bench/lib.ts"
 import type { Page } from "playwright"
 import type { TextLayer } from "find-layer"
@@ -229,6 +230,7 @@ for (const [name, type] of engines) {
   test(`${name}: text an app draws itself`, async (t) => {
     const browser = await type.launch()
     const page = await browser.newPage()
+    await addLayerReaders(page)
     const errors: string[] = []
     page.on("pageerror", (error) => errors.push(error.message))
     t.after(async () => {
@@ -306,9 +308,7 @@ for (const [name, type] of engines) {
         const expected = await page.evaluate((word) => {
           const { layer } = window.grid
           let n = 0
-          for (const group of layer!.element.querySelectorAll<HTMLElement>(
-            ".fl-group:not(.fl-ruler)",
-          ))
+          for (const group of blocksOf(layer!.element))
             if (!group.hidden || group.style.contentVisibility)
               n += group.textContent!.split(word).length - 1
           return Math.min(n, 50)
@@ -504,10 +504,9 @@ for (const [name, type] of engines) {
                 layer!.sync()
               }
               if (k % 10) continue
-              const text = Array.from(
-                layer!.element.querySelectorAll(".fl-group:not(.fl-ruler)"),
-                (group) => group.textContent,
-              ).join("\n")
+              const text = blocksOf(layer!.element)
+                .map((group) => group.textContent)
+                .join("\n")
               if (text !== rows.map((row) => row.join("\t")).join("\n"))
                 wrong.push(`text after step ${k}`)
             }
