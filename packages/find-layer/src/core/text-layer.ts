@@ -313,7 +313,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   let groupSize = 1
   let cellCount = 1
   let allCells = 1
-  let kept: number[] | undefined
+  let kept: number[] = []
   let columnEdges: number[] = []
   let groups: Group[] = []
   const shown = new Set<Group>()
@@ -380,7 +380,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     g.el.style.height = rowStart(last) + rowSize(last) - top + "px"
   }
 
-  function appendGroup(fragment: DocumentFragment, g: Group, offset: number) {
+  function appendGroup(fragment: DocumentFragment, g: Group) {
     if (!nestGroups && !isRooted) {
       // Detaching an absolutely positioned element in WebKit walks its siblings
       // up to one in normal flow, so a long list needs a few of those.
@@ -388,14 +388,16 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
         fragment.append(doc.createElement(BREAK))
       return fragment.append(g.el)
     }
-    if (offset % (groupSize * groupsPerParent()) === 0) {
-      const parent = doc.createElement("div")
-      if (isRooted) attachRoot(parent)
-      else parent.setAttribute("hidden", "until-found")
-      fragment.append(parent)
+    const last = fragment.lastElementChild
+    let parent = last?.shadowRoot ?? last
+    if (!parent || parent.childElementCount >= groupsPerParent()) {
+      const el = doc.createElement("div")
+      if (isRooted) attachRoot(el)
+      else el.setAttribute("hidden", "until-found")
+      fragment.append(el)
+      parent = el.shadowRoot ?? el
     }
-    const parent = fragment.lastElementChild!
-    ;(parent.shadowRoot ?? parent).append(g.el)
+    parent.append(g.el)
   }
 
   const groupsPerParent = () => (isRooted ? GROUPS_PER_ROOT : ROWS_PER_PARENT)
@@ -471,7 +473,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       )
         parent.removeAttribute("hidden")
     }
-    // A nested group is one row and its text is never cut.
+    // A nested group is one row, cut as soon as it shows.
     if (completeShown && !nestGroups && needsSplit(g)) {
       drawHidden(g, true)
       if (!g.el.hasAttribute("hidden"))
@@ -519,19 +521,38 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     pendingMatch = undefined
     oversized.clear()
     incomplete.clear()
-    const sample = count ? getText(0) : ""
-    if (typeof sample === "object" && "nodeType" in sample)
-      throw new Error(
-        "find-layer: getText can only return a node with the wrap option",
-      )
-    allCells = typeof sample === "string" ? 1 : sample.length
-    kept =
-      options.searchable && (allCells > 1 || options.searchable[0] === false)
-        ? Array.from({ length: allCells }, (_, c) => c).filter(
-            (c) => options.searchable![c] !== false,
-          )
-        : undefined
-    cellCount = kept ? kept.length : allCells
+    countCells(1)
+    // Only Gecko has an empty vendor.
+    isRooted =
+      reaches && !win.navigator.vendor && groupSize > 1 && !options.selectable
+    if (isRooted) styleRoots()
+    const fragment = doc.createDocumentFragment()
+    for (let first = 0; first < count;) {
+      const lines: string[] = []
+      // A wider row can lower groupSize while its group fills.
+      while (lines.length < groupSize && first + lines.length < count)
+        lines.push(lineOf(textOf(first + lines.length)))
+      // Wrapping rows need separate boxes. A hidden parent lets the browser skip
+      // their layout together.
+      if (!first)
+        nestGroups =
+          groupSize === 1 && allCells === 1 && !fixed && !cutAll && reaches
+      const g = makeGroup(first, lines, count)
+      groups.push(g)
+      appendGroup(fragment, g)
+      first += lines.length
+    }
+    layer.append(fragment)
+    layer.style.height = totalSize() + "px"
+    readColumns()
+  }
+
+  function countCells(cells: number) {
+    allCells = cells
+    kept = Array.from({ length: cells }, (_, c) => c).filter(
+      (c) => options.searchable?.[c] !== false,
+    )
+    cellCount = kept.length
     // Showing a row lays out its whole block, so wide rows go in smaller blocks.
     groupSize = Math.max(
       1,
@@ -539,6 +560,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
         options.groupSize ?? Math.max(10, Math.min(100, 2000 / cellCount)),
       ) || 1,
     )
+    const before = hiddenAttribute
     // Without beforematch, cutting cells after Find scrolls loses its highlight.
     if (
       !reaches &&
@@ -550,30 +572,15 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       hiddenAttribute = render ? "aria-hidden" : "hidden"
       hiddenValue = render ? "true" : ""
     }
-    // Wrapping rows need separate boxes. A hidden parent lets the browser skip
-    // their layout together.
-    nestGroups =
-      groupSize === 1 && allCells === 1 && !fixed && !cutAll && reaches
-    // Only Gecko has an empty vendor.
-    isRooted =
-      reaches && !win.navigator.vendor && groupSize > 1 && !options.selectable
-    if (isRooted) styleRoots()
     groupTemplate = doc.createElement("div")
     groupTemplate.className = "fl-group"
     groupTemplate.setAttribute(hiddenAttribute, hiddenValue)
-    const fragment = doc.createDocumentFragment()
-    for (let first = 0; first < count; first += groupSize) {
-      const n = Math.min(groupSize, count - first)
-      // oxlint-disable-next-line unicorn/no-new-array -- Array.from is slower here.
-      const lines = new Array<string>(n)
-      for (let j = 0; j < n; j++) lines[j] = lineOf(textOf(first + j))
-      const g = makeGroup(first, lines, count)
-      groups.push(g)
-      appendGroup(fragment, g, first)
-    }
-    layer.append(fragment)
-    layer.style.height = totalSize() + "px"
-    readColumns()
+    if (before !== hiddenAttribute)
+      for (const { el } of groups)
+        if (el.hasAttribute(before)) {
+          el.removeAttribute(before)
+          el.setAttribute(hiddenAttribute, hiddenValue)
+        }
   }
 
   function groupIndexOfRow(i: number): number {
@@ -597,9 +604,18 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
 
   function textOf(i: number): RowText {
     const text = getText(i)
-    if (!kept) return text
-    if (typeof text === "string") return kept[0] === 0 ? text : ""
-    return kept.map((c) => text[c] ?? "")
+    if (typeof text === "string")
+      return options.searchable?.[0] === false ? "" : text
+    if ("nodeType" in text)
+      throw new Error(
+        "find-layer: getText can only return a node with the wrap option",
+      )
+    if (text.length > allCells) {
+      countCells(text.length)
+      // build() reads the columns once its groups are in the layer.
+      if (groups[0]?.el.isConnected) alignColumns()
+    }
+    return options.searchable ? kept.map((c) => text[c] ?? "") : text
   }
 
   const paddingOf = (c: number) =>
@@ -632,8 +648,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     }
     // The groups start at the first kept cell's text. The layer and the ruler
     // keep the list's width, so a resize never resizes them again from here.
-    const cells = kept ?? Array.from({ length: allCells }, (_, c) => c)
-    const starts = cells.map(
+    const starts = kept.map(
       (c) => (edges[Math.min(c, edges.length - 1)] ?? 0) + paddingOf(c),
     )
     const offset = starts[0] ?? 0
@@ -641,7 +656,16 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       "--fl-left",
       offset ? (isRtl ? -offset : offset) + "px" : "",
     )
-    columnEdges = cellCount < 2 ? [] : starts.map((x) => x - offset)
+    columnEdges = starts.map((x) => x - offset)
+  }
+
+  function alignColumns() {
+    const before = columnEdges.join()
+    readColumns()
+    if (columnEdges.join() === before) return
+    for (const g of groups)
+      if (g.splitRows) for (const spacer of spacersIn(g.el)) placeSpacer(spacer)
+    if (isWebKit) for (const g of shown) if (keepsWhole(g)) layoutUncutGroup(g)
   }
 
   // The cells of row j, as spans of text nodes, plus where the row starts
@@ -864,14 +888,6 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     return Array.from(
       root.querySelectorAll("." + SPACER),
     ) as unknown as Spacer[]
-  }
-
-  function updateColumns() {
-    const before = columnEdges.join()
-    readColumns()
-    if (columnEdges.join() === before) return
-    for (const g of groups)
-      if (g.splitRows) for (const spacer of spacersIn(g.el)) placeSpacer(spacer)
   }
 
   function mergeGroup(g: Group) {
@@ -1432,9 +1448,9 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     if (next.length > span.cells.length) {
       const row = index - g.first
       g.splitFrom = Math.min(g.splitFrom, row)
-      cutTextNodes(g)
-      if ((cutAll || shown.has(g)) && !deferCut(g, now()))
-        layoutRows(g, row, row, remeasure)
+      // Laying out a drawn block makes the same cuts and keeps the selection.
+      if (!cutAll && !shown.has(g)) cutTextNodes(g)
+      else if (!deferCut(g, now())) layoutRows(g, row, row, remeasure)
     }
     if (!remeasure.length) return
     if (shown.has(g)) measureSpacers(remeasure)
@@ -1472,7 +1488,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       const g = makeGroup(first + off, lines.slice(off, off + groupSize), total)
       added.push(g)
       if (inside) fragment.append(g.el)
-      else appendGroup(fragment, g, off)
+      else appendGroup(fragment, g)
     }
     if (next) next.before(fragment)
     else (inside ?? layer).append(fragment)
@@ -1687,7 +1703,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   }
 
   function measure() {
-    updateColumns()
+    alignColumns()
     for (const g of nestGroups ? shown : groups) measureGroup(g)
     layer.style.height = totalSize() + "px"
     sync()
@@ -1709,9 +1725,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     ensureMeasured(g, spacers)
     layoutRows(g, index - g.first, index - g.first, spacers)
     measureSpacers(spacers)
-    const target = rowSpan(g, index - g.first)?.cells[
-      kept ? kept.indexOf(cell) : cell
-    ]
+    const target = rowSpan(g, index - g.first)?.cells[kept.indexOf(cell)]
     if (!target) return undefined
     const range = doc.createRange()
     range.setStart(target.node, Math.min(target.end, target.start + start))
@@ -1760,8 +1774,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
 
   function setColumns(next: string | readonly number[] | undefined) {
     columns = next
-    updateColumns()
-    if (isWebKit) for (const g of shown) if (keepsWhole(g)) layoutUncutGroup(g)
+    alignColumns()
     sync()
   }
 
@@ -1783,7 +1796,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     typeof ResizeObserver === "undefined"
       ? undefined
       : new ResizeObserver(() => {
-          updateColumns()
+          alignColumns()
           sync()
         })
   const onFonts = () => {

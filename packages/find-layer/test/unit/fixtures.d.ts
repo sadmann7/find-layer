@@ -6,7 +6,7 @@ declare global {
     lib: typeof import("find-layer")
     mouseSelection: typeof import("find-layer/mouse-selection").mouseSelection
     workerLib: typeof import("find-layer/search")
-    mountRows: (extra?: Partial<TextLayerOptions>) => {
+    mountList: (extra?: Partial<TextLayerOptions>) => {
       rows: string[]
       layer: TextLayer
     }

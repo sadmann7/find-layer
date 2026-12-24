@@ -22,7 +22,7 @@ async function open(page: Page, css = "p {}") {
   await page.evaluate(() => {
     const container = document.getElementById("track")!
     container.style.height = "40000px"
-    window.mountRows = (extra = {}) => {
+    window.mountList = (extra = {}) => {
       const rows = Array.from({ length: 2000 }, (_, i) => `ID-${i}`)
       const options: TextLayerOptions = {
         container,
@@ -61,7 +61,7 @@ for (const [name, type] of engines) {
         await open(page)
         const sizes = await page.evaluate(() => {
           const sizesWith = (extra?: Partial<TextLayerOptions>) => {
-            const { layer } = window.mountRows(extra)
+            const { layer } = window.mountList(extra)
             const sizes = window.rootSizes(layer.element)
             layer.destroy()
             return sizes
@@ -93,7 +93,7 @@ for (const [name, type] of engines) {
     await t.test("roots stay small and ordered through edits", async () => {
       await open(page)
       const out = await page.evaluate(() => {
-        const { rows, layer } = window.mountRows()
+        const { rows, layer } = window.mountList()
         const match = textNodesOf(layer.element).find((node) =>
           node.data.includes("ID-505"),
         )!
@@ -157,7 +157,7 @@ for (const [name, type] of engines) {
             ([dir, variable]) => {
               const scroller = document.getElementById("scroller")!
               scroller.dir = dir as string
-              const { layer } = window.mountRows(
+              const { layer } = window.mountList(
                 variable
                   ? { getRowStart: (i) => i * 20, getRowSize: () => 20 }
                   : {},
@@ -198,7 +198,7 @@ for (const [name, type] of engines) {
           const edges = await page.evaluate(
             ([dir, words]) => {
               document.getElementById("scroller")!.dir = dir as string
-              const { layer } = window.mountRows({ getText: () => words })
+              const { layer } = window.mountList({ getText: () => words })
               const track = layer.element.getBoundingClientRect()
               const edges = Array.from(words, (word, c) => {
                 const box = layer
@@ -225,11 +225,91 @@ for (const [name, type] of engines) {
         }
     })
 
+    for (const wide of [1, 3, 55])
+      await t.test(
+        `roots stay small and line up when row ${wide} is the first full row`,
+        async () => {
+          await open(page)
+          for (const dir of ["ltr", "rtl"]) {
+            const out = await page.evaluate(
+              ([dir, wide]) => {
+                document.getElementById("scroller")!.dir = dir as string
+                const cells = Array.from({ length: 40 }, (_, c) => `c${c}`)
+                const { layer } = window.mountList({
+                  getText: (i) => (i < +wide ? "Group header" : cells),
+                  columns: cells.map((_, c) => c * 60),
+                  groupSize: undefined,
+                })
+                const track = layer.element.getBoundingClientRect()
+                const edges = [wide as number, 700, 1999].map((row) => {
+                  const box = layer
+                    .select(row, 2, 0, 2)!
+                    .getBoundingClientRect()
+                  return dir === "rtl"
+                    ? track.right - box.right
+                    : box.left - track.left
+                })
+                const sizes = window.rootSizes(layer.element)
+                layer.destroy()
+                return { edges, largest: Math.max(0, ...sizes) }
+              },
+              [dir, wide] as const,
+            )
+            // WebKit's text boxes can be a pixel off.
+            assert.ok(
+              out.edges.every((edge) => Math.abs(edge - 120) <= 1),
+              `${dir}: ${out.edges}`,
+            )
+            assert.equal(out.largest, isFirefox ? 10 : 0)
+          }
+        },
+      )
+
+    await t.test(
+      "a row that loads later moves rows in other roots",
+      async () => {
+        await open(page)
+        const out = await page.evaluate(() => {
+          const rows: (string | string[])[] = Array.from(
+            { length: 400 },
+            () => ["ID", "name"],
+          )
+          rows[0] = "Group header"
+          const { layer } = window.mountList({
+            count: rows.length,
+            getText: (i) => rows[i],
+            columns: undefined,
+            groupSize: 2,
+          })
+          document.getElementById("scroller")!.scrollTop = 200
+          layer.sync()
+          const track = document.getElementById("track")!
+          const edgeOf = (row: number) => {
+            const box = blocksOf(layer.element)
+              .flatMap((block) => textNodesOf(block))
+              .filter((node) => node.data.includes("name"))[row - 1]
+            const range = document.createRange()
+            range.selectNodeContents(box)
+            return Math.round(
+              (range.getBoundingClientRect().left -
+                track.getBoundingClientRect().left) /
+                (track.clientWidth / 6),
+            )
+          }
+          const before = [edgeOf(15), edgeOf(25)]
+          rows[300] = ["ID", "name", "note"]
+          layer.update(300)
+          return { before, after: [edgeOf(15), edgeOf(25)] }
+        })
+        assert.deepEqual(out, { before: [3, 3], after: [2, 2] })
+      },
+    )
+
     await t.test("a reveal reaches listeners on the page once", async () => {
       await open(page)
       const events = await page.evaluate(() => {
         const events: string[] = []
-        const { layer } = window.mountRows({
+        const { layer } = window.mountList({
           onReveal: ({ groupStart }) => events.push(`reveal ${groupStart}`),
         })
         for (const capture of [true, false])

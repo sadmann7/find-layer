@@ -1160,8 +1160,7 @@ for (const [name, type] of engines) {
           t.layer.insert(0, t.rows.length)
           return reads
         })
-        // The first row is read once more to count its cells.
-        assert.ok(reads <= 2001, `read ${reads} rows`)
+        assert.equal(reads, 2000)
       },
     )
 

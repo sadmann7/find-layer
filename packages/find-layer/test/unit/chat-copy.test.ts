@@ -419,6 +419,29 @@ for (const [name, type] of engines) {
         }
     })
 
+    await t.test("a release before a scroll draws its messages", async () => {
+      for (const spot of ["words", "beside", "name"] as const) {
+        await open(page, "long")
+        await page.evaluate((top) => (scroller.scrollTop = top), ROW * 50)
+        await page.waitForTimeout(50)
+        // WebKit does both in the frame before the release.
+        await page.evaluate((top) => {
+          const release = () => {
+            scroller.scrollTop += top
+            const { firstChild } = document.querySelector("#after")!
+            getSelection()!.extend(firstChild!, 5)
+          }
+          const options = { capture: true, once: true }
+          window.addEventListener("mouseup", release, options)
+        }, ROW * 20)
+        await drag(page, await pointAt(page, spot, 53), [110, 518])
+        const text = await copied(page)
+        assert.doesNotMatch(text, /the chat/, spot)
+        assert.match(text, /Message 7\d/, spot)
+        assert.doesNotMatch(text, /Message 8/, spot)
+      }
+    })
+
     await t.test("a drag onto a header over the messages", async () => {
       await open(page, "long&sticky")
       await page.evaluate((top) => (scroller.scrollTop = top), ROW * 50)
