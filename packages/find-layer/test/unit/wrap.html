@@ -58,6 +58,10 @@
     Object.defineProperty(navigator, "vendor", {
       value: "Apple Computer, Inc.",
     })
+  if (location.search === "?android")
+    Object.defineProperty(navigator, "userAgent", {
+      value: "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36",
+    })
   const track = document.getElementById("track")
   const scroller = document.getElementById("scroller")
 
