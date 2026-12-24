@@ -28,21 +28,92 @@ framework binding. The layer reads it once, when it’s created.
 - Leave out `columns` and `cellPadding`. The layer measures where your text is.
 - Leave out `ariaHidden` and the label CSS. Screen readers read your cells.
 
-## Point it at a data grid
+## Add it to a data grid
 
-Some grids don’t keep their rows inside the element you pass as `container`. Give
-`appText` a selector for the cells.
+A data grid makes its own elements, so add an empty track to it yourself. Put the track
+in the element that holds the rows, start it below the header, and make it as tall as all
+the rows. This example uses react-data-grid.
 
-| Grid            | `appText` options                   |
-| --------------- | ----------------------------------- |
-| MUI X Data Grid | `{ cells: ".MuiDataGrid-cell" }`    |
-| react-data-grid | `{ cells: "[role=gridcell]" }`      |
-| Ant Design      | `{ cells: ".ant-table-cell" }`      |
-| AG Grid         | None, if `container` holds its rows |
+```tsx
+import { useEffect, useLayoutEffect, useRef, useState } from "react"
+import { DataGrid, type Column, type DataGridHandle } from "react-data-grid"
+import { appText } from "find-layer/app-text"
+import { useTextLayer } from "find-layer/react"
+import "react-data-grid/lib/styles.css"
 
-AG Grid also sets `user-select: none`, which stops Safari’s Find from scrolling to
-a match. Turn on the grid’s `enableCellTextSelection`, or set
-`layer.element.style.webkitUserSelect = "text"`.
+interface Order {
+  id: string
+  customer: string
+}
+
+const columns: Column<Order>[] = [
+  { key: "id", name: "ID", width: 120 },
+  { key: "customer", name: "Customer", width: 240 },
+]
+const rowHeight = 35
+const headerHeight = 35
+
+export function Orders({ rows }: { rows: Order[] }) {
+  const gridRef = useRef<DataGridHandle>(null)
+  const scrollRef = useRef<HTMLElement>(null)
+  const containerRef = useRef<HTMLElement>(null)
+  const [, setIsReady] = useState(false)
+
+  useEffect(() => {
+    const grid = gridRef.current?.element
+    if (!grid) return
+    const track = document.createElement("div")
+    track.style.cssText = `position: absolute; top: ${headerHeight}px; left: 0; width: 360px; pointer-events: none`
+    grid.append(track)
+    scrollRef.current = grid
+    containerRef.current = track
+    setIsReady(true)
+    return () => track.remove()
+  }, [])
+
+  useLayoutEffect(() => {
+    if (containerRef.current)
+      containerRef.current.style.height = `${rows.length * rowHeight}px`
+  })
+
+  useTextLayer({
+    scrollRef,
+    containerRef,
+    count: rows.length,
+    rowHeight,
+    getText: (i) => [rows[i].id, rows[i].customer],
+    visibleText: appText({ cells: "[role=gridcell]" }),
+  })
+
+  return (
+    <DataGrid
+      ref={gridRef}
+      columns={columns}
+      rows={rows}
+      rowHeight={rowHeight}
+      headerRowHeight={headerHeight}
+      style={{ height: 400 }}
+    />
+  )
+}
+```
+
+`cells` tells `appText` where your cells are. It looks inside the element that scrolls.
+
+| Grid            | Element that scrolls           | Put the track in                      | `cells`             |
+| --------------- | ------------------------------ | ------------------------------------- | ------------------- |
+| react-data-grid | The grid                       | The grid                              | `[role=gridcell]`   |
+| MUI X Pro       | `.MuiDataGrid-virtualScroller` | `.MuiDataGrid-virtualScrollerContent` | `.MuiDataGrid-cell` |
+
+- **MUI X:** the free grid shows up to 100 rows per page, and Find only reaches the
+  current page.
+- **AG Grid:** pass `.ag-center-cols-container` as the container and `.ag-body-viewport` as the element that scrolls, or `.ag-grid-scrolling-container` and `.ag-grid-viewport` in newer versions. Leave out
+  `cells`. The grid sets `user-select: none`, which stops Safari’s Find from scrolling to
+  a match. Turn on its `enableCellTextSelection`, or set
+  `layer.element.style.webkitUserSelect = "text"`.
+- **Ant Design:** use `cells: ".ant-table-cell"` with `groupSize: 1`. In `onReveal`, call
+  the table’s `scrollTo({ index: row ?? groupStart })`, or Find doesn’t scroll to the
+  match. Find can’t reach columns that are scrolled off to the side.
 
 ## What changes in your cells
 
@@ -53,7 +124,7 @@ Find counts it once. Your framework can still update the text as usual.
   don’t see the cell text.
 - The layer adds elements that count for `:nth-child` and `:last-child`. Color
   alternate rows by their index instead.
-- Inputs, SVG and `contenteditable` cells are left alone.
+- Inputs, SVG and `contenteditable` cells are left alone. A cell gets its text back when it becomes editable.
 - If React hydrates rows in a `<Suspense>` boundary after the layer is created, it
   reports a recoverable error and renders them again. To avoid it, call the hook
   inside the same boundary.
