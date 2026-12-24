@@ -1010,6 +1010,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     container,
     layer,
     pane: isWindow ? container : scroller,
+    sync,
     viewEdges,
     rowElementOf,
     rowAtY(y) {
