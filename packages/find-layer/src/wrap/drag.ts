@@ -234,7 +234,21 @@ export function followDrag(host: DragHost): () => void {
 
   function onMouseUp(event: MouseEvent) {
     pointer = event
+    const dbg = (label: string) => {
+      const sel = selectionIn(root)
+      const d = (n: any) =>
+        n && (n.nodeType === 3 ? n.data.slice(0, 11) : n.nodeName + "#" + n.id)
+      const [top, bottom] = viewEdges()
+      const y = Math.max(top, Math.min(event.clientY, bottom - 1))
+      const row = rowAtY(y)
+      const over = root.elementFromPoint(event.clientX, event.clientY)
+      ;(win as any).L?.push(
+        `${label} sel ${d(sel?.anchorNode)}:${sel?.anchorOffset}>${d(sel?.focusNode)}:${sel?.focusOffset} over ${d(over)} y ${y} row ${row?.textContent?.slice(0, 11)} hidden ${!!row?.closest("[hidden]")} pe ${row && win.getComputedStyle(row).pointerEvents} textAt ${textAt(event)?.map((v) => (typeof v === "object" ? d(v) : v))} isInChat ${press?.isInChat} text ${!!press?.text} ss ${!!selectStart}`,
+      )
+    }
+    dbg("UP before")
     correct()
+    dbg("UP after")
     stop()
   }
 
