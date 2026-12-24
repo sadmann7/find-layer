@@ -70,6 +70,37 @@ At one million fixed rows, the first visible match took 10.13–11.66 seconds
 across the four runs. The first `beforematch` event alone took a median
 of 10.08 seconds.
 
+#### Lists with `ariaHidden`
+
+Chromium finds matches faster when the layer has
+[`ariaHidden: true`](/docs/core#tune-the-layer) and all rows have one height.
+The layer then keeps each block’s text whole and places the cells with CSS.
+These are medians from four runs of each build, taking turns:
+
+| Rows | Build before | After | First before | After | Next before | After | MiB before | After |
+| ---- | -----------: | ----: | -----------: | ----: | ----------: | ----: | ---------: | ----: |
+| 10k  |           23 |    27 |          192 |   163 |          28 |    34 |        214 |   191 |
+| 100k |           63 |    82 |          974 |   427 |          56 |    71 |        559 |   255 |
+| 1M   |          401 |   349 |        9,828 | 3,063 |         586 |   570 |      3,792 |   594 |
+
+With a match in each of 100,000 rows, a jump to a distant row went from 349 to
+46 ms and a frame while scrolling from 48 to 17 ms. Some things got slower:
+
+- With no search open, a jump to a distant row lays out more text: 9 ms instead
+  of 6 with 3 columns, and 85 instead of 48 with 30.
+- When Find starts near the end of the list, counting a word found in most of
+  100,000 rows took 9.0 seconds instead of 6.6.
+- A pasted query with a tab in it doesn’t match text in two cells.
+
+These lists work as before, with the times in the first table:
+
+- Rows of different heights, or `split: "all"`
+- [`selectable`](/docs/core#let-people-select-text) or
+  [`visibleText`](/docs/app-text)
+- Right-to-left text direction, or text aligned to the center or end
+- Letter-spacing or more than 30 columns
+- A column that starts more than 500 times the font size from the first one
+
 ### Firefox
 
 | Rows       | Build | First | Next | MiB |
