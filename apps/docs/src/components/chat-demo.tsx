@@ -101,31 +101,33 @@ export function ChatDemo() {
         </>
       }
     >
-      <div
-        ref={setViewport}
-        role="feed"
-        tabIndex={0}
-        aria-label="Messages"
-        aria-busy={isStreaming}
-        onWheel={onBrowse}
-        onPointerDown={onBrowse}
-        onKeyDown={onKeyDown}
-        className="relative min-h-0 flex-1 overflow-y-scroll overscroll-contain text-[15px] leading-6 outline-none [overflow-anchor:none] [scrollbar-width:thin] focus-visible:inset-ring-2 focus-visible:inset-ring-ring"
-      >
-        {viewport && (
-          // Each side starts at the newest message, away from the match.
-          <ChatList
-            key={String(isOn)}
-            messages={messages}
-            hasLayer={isOn}
-            viewport={viewport}
-            handleRef={list}
-            onView={(next) =>
-              setView((old) => (isSameView(old, next) ? old : next))
-            }
-            onReveal={() => setHasRevealed(true)}
-          />
-        )}
+      <div className="min-h-0 flex-1 overflow-clip">
+        <div
+          ref={setViewport}
+          role="feed"
+          tabIndex={0}
+          aria-label="Messages"
+          aria-busy={isStreaming}
+          onWheel={onBrowse}
+          onPointerDown={onBrowse}
+          onKeyDown={onKeyDown}
+          className="relative h-full overflow-y-scroll overscroll-contain text-[15px] leading-6 outline-none [overflow-anchor:none] [scrollbar-width:thin] focus-visible:inset-ring-2 focus-visible:inset-ring-ring"
+        >
+          {viewport && (
+            // Each side starts at the newest message, away from the match.
+            <ChatList
+              key={String(isOn)}
+              messages={messages}
+              hasLayer={isOn}
+              viewport={viewport}
+              handleRef={list}
+              onView={(next) =>
+                setView((old) => (isSameView(old, next) ? old : next))
+              }
+              onReveal={() => setHasRevealed(true)}
+            />
+          )}
+        </div>
       </div>
     </DemoPane>
   )
