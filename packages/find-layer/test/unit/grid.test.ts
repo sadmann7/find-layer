@@ -434,6 +434,26 @@ for (const [name, type] of engines) {
     )
 
     await context.test(
+      "a selected row out of view is cut when columns stop fitting",
+      async () => {
+        await open(page)
+        const left = await page.evaluate(async () => {
+          const layer = g.make()
+          await g.frame()
+          const range = layer.select(500, 1, 0, 6)!.cloneRange()
+          await g.frame()
+          layer.setColumns([0, 130, 40000])
+          await new Promise((r) => setTimeout(r, 700))
+          return Math.round(
+            range.getBoundingClientRect().left -
+              g.track.getBoundingClientRect().left,
+          )
+        })
+        assert.equal(left, 130)
+      },
+    )
+
+    await context.test(
       "copied rows have the cells they last got, without asking the app",
       async () => {
         await open(page)

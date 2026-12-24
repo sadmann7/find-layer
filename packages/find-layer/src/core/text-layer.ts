@@ -979,10 +979,13 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       const root = node.getRootNode() as Document & { host?: Element }
       const sel = root.getSelection?.()
       if (sel && !sel.isCollapsed && sel.containsNode(node, true)) {
+        const { anchorNode, anchorOffset, focusNode, focusOffset } = sel
         isInCell =
-          sel.anchorNode === sel.focusNode &&
-          sel.anchorNode!.nodeType === 3 &&
-          !NOT_PLAIN.test(sel.toString())
+          anchorNode === focusNode &&
+          anchorNode!.nodeType === 3 &&
+          !NOT_PLAIN.test(
+            (anchorNode as Text).data.substring(anchorOffset, focusOffset),
+          )
         if (!isInCell) {
           leaveGrid(g)
           return true
@@ -1577,8 +1580,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     }
     if (completeShown) {
       for (const g of shown) {
-        if (needsSplit(g)) incomplete.add(g)
         showGroup(g)
+        if (needsSplit(g)) incomplete.add(g)
       }
     }
     measureSpacers(spacers)
