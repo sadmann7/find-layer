@@ -90,6 +90,9 @@ export function wrapText(options: TextLayerOptions): TextLayer {
   ) as HTMLElement
   const reaches = supportsUntilFound()
   const isWebKit = reaches && win.navigator.vendor === "Apple Computer, Inc."
+  // Only Firefox leaves the vendor empty. It selects the match and jumps there.
+  const isAndroid =
+    win.navigator.vendor && /Android/.test(win.navigator.userAgent)
   const hiddenValue = reaches ? "until-found" : ""
   let count = options.count
   let blocks: Block[] = []
@@ -105,8 +108,8 @@ export function wrapText(options: TextLayerOptions): TextLayer {
   let anchor: Anchor | undefined
   let topRow: HTMLElement
   let lastPlace: number[]
-  // Without setRowSize, the list moves rows as it draws them, so the block
-  // Find on iOS aims at stays put until the scroll ends.
+  // The list moves rows as it draws them, so a block that Find on iOS or
+  // Android glides to stays put until the scroll ends.
   let aimed: Block | undefined
   let landTimer: ReturnType<typeof setTimeout> | undefined
   let matchBlock: Block | undefined
@@ -272,7 +275,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
   function resize() {
     const height = count ? rowStart(count - 1) + rowSize(count - 1) : 0
     // The last block's real rows can end below the list's guessed height.
-    const last = aimed?.el.lastElementChild as HTMLElement | undefined
+    const last = aimed && placedRows(aimed).at(-1)
     const end = last ? topOf(last) + ownHeight(last) : 0
     layer.style.height = `${Math.max(height, end)}px`
   }
@@ -444,11 +447,15 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     for (const block of shown) if (block !== aimed) placeBlock(block)
   }
 
+  // Leaves out messages that arrived while the block stays put.
+  const placedRows = ({ el }: Block) =>
+    (Array.from(el.children) as HTMLElement[]).filter((row) => row.style.top)
+
   // A list without setRowSize keeps its guesses until it draws the rows, so the
   // block is stacked by real heights and no row covers the match meanwhile.
   function openBlock(block: Block) {
     showBlock(block)
-    const rows = Array.from(block.el.children) as HTMLElement[]
+    const rows = placedRows(block)
     for (const row of rows) setHidden(row, false)
     const sizes = reportSizes(block.first, rows)
     let bottom = -Infinity
@@ -490,23 +497,25 @@ export function wrapText(options: TextLayerOptions): TextLayer {
 
   function land() {
     if (!aimed || isDestroyed) return
-    const row = rowInMiddle(aimed)
+    const row = (!isWebKit && revealed?.row) || rowInMiddle(aimed)
     aimed = undefined
     // The app may have scrolled somewhere else meanwhile.
     if (!row || isOutside(row.getBoundingClientRect())) {
       revealed = undefined
-      return place()
+      place()
+    } else {
+      lastRevealAt = performance.now()
+      holdRevealed(row)
     }
-    lastRevealAt = performance.now()
-    holdRevealed(row)
+    // Shows messages that arrived meanwhile.
+    if (!isWebKit) sync()
   }
 
   function rowInMiddle(block: Block) {
     const view = viewport()
     const middle = view.top + view.height / 2
     let row: HTMLElement | undefined
-    for (const child of block.el.children) {
-      const next = child as HTMLElement
+    for (const next of placedRows(block)) {
       if (row && topOf(next) > middle) break
       row = next
     }
@@ -526,6 +535,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     held = new WeakSet([block])
     pinned = row
     anchor = aimed = undefined
+    if (!isWebKit) place()
     clearTimeout(landTimer)
     lastRevealAt = performance.now()
   }
@@ -552,6 +562,12 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     else if (!isWebKit || !row) {
       if (target === block.el) openBlock(block)
       else openRow(row!)
+      if (isAndroid && !row) {
+        aimed = block
+        resize()
+        // Nothing scrolls when the match is already in view.
+        landTimer = setTimeout(land, HOLD_MS)
+      }
     }
     finishReveal({ block, row })
   }
@@ -559,16 +575,28 @@ export function wrapText(options: TextLayerOptions): TextLayer {
   // The browser has just centered the match. Runs before the virtualizer's own
   // scroll listener, which can measure rows above the match and move it.
   function onNativeScroll() {
-    if (aimed) {
-      clearTimeout(landTimer)
-      landTimer = setTimeout(land, LAND_MS)
-      return
+    if (!aimed && revealed) {
+      const { block, row } = revealed
+      const match = selectedMatch(block)
+      if (isWebKit && !match) return
+      // A match still away means a glide, which Chrome on Android also makes in
+      // desktop site mode, where it hides the platform.
+      if (match || !isAway(block, row))
+        return holdRevealed(match?.row ?? row ?? rowInMiddle(block))
+      aimed = block
     }
-    if (!revealed) return
-    const { block } = revealed
-    const match = selectedMatch(block)
-    if (isWebKit && !match) return
-    holdRevealed(match?.row ?? revealed.row ?? rowInMiddle(block))
+    if (!aimed) return
+    clearTimeout(landTimer)
+    if (isWebKit || !("onscrollend" in win))
+      landTimer = setTimeout(land, LAND_MS)
+  }
+
+  function onScrollEnd() {
+    if (!aimed || isWebKit) return
+    if (!isAway(aimed)) return land()
+    // The end of an earlier scroll, unless nothing scrolls after it.
+    clearTimeout(landTimer)
+    landTimer = setTimeout(land, LAND_MS)
   }
 
   function hold(row: HTMLElement) {
@@ -634,9 +662,17 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     }
   }
 
-  function isOutside(box: DOMRect) {
+  function isOutside(box: { top: number; bottom: number }) {
     const [top, bottom] = viewEdges()
     return box.bottom <= top || box.top >= bottom
+  }
+
+  function isAway(block: Block, row?: HTMLElement) {
+    const rows = row ? [row] : placedRows(block)
+    if (!rows.length) return true
+    const { top } = rows[0].getBoundingClientRect()
+    const { bottom } = rows.at(-1)!.getBoundingClientRect()
+    return isOutside({ top, bottom })
   }
 
   function showRange(row: HTMLElement, range: Range) {
@@ -664,7 +700,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
       showRange(match.row, match.range)
       return
     }
-    if (isWebKit || !pinned || (revealed && !revealed.row)) return
+    if (isWebKit || aimed || !pinned || (revealed && !revealed.row)) return
     const box = pinned.getBoundingClientRect()
     if (!isOutside(box)) return
     if (options.scrollToRow) options.scrollToRow(indexOf(pinned))
@@ -828,7 +864,10 @@ export function wrapText(options: TextLayerOptions): TextLayer {
   function growBlock(k: number, index: number, n: number) {
     const block = blocks[k]
     const before = block.el.children[index - block.first] ?? null
-    block.el.insertBefore(makeRows(index, index + n), before)
+    const rows = makeRows(index, index + n)
+    if (!isWebKit && block === aimed)
+      for (const row of rows.children) setHidden(row as HTMLElement, true)
+    block.el.insertBefore(rows, before)
     block.count += n
     if (block.count > BLOCK_SIZE * 2) oversized.add(block)
     shiftBlocks(k + 1, n)
@@ -994,6 +1033,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
   function toggleListeners(method: "addEventListener" | "removeEventListener") {
     scrollTarget[method]("scroll", onNativeScroll, true)
     scrollTarget[method]("scroll", sync)
+    scrollTarget[method]("scrollend", onScrollEnd)
     for (const type of ["wheel", "pointerdown", "keydown", "touchstart"])
       scrollTarget[method](type, dropAnchor, { passive: true })
     win[method]("resize", sync)
