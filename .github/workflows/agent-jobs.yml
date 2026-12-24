@@ -2,8 +2,9 @@ name: Agent jobs
 
 # Runs the jobs listed in `.agent-jobs.json` on a pushed `agent-jobs/**`
 # branch: [{ "name": "chromium-a", "run": "bash jobs/a.sh" }]
-# Each job runs from the repo root on an X server, with the library built, and
-# uploads what it leaves in `agent-jobs-out`.
+# Each job runs from the repo root with the library built, and uploads what it
+# leaves in `agent-jobs-out`. Linux jobs get Chromium, Firefox and an X server.
+# Add `"mac": true` to run a job on macOS, for Safari.
 
 on:
   push:
@@ -39,7 +40,7 @@ jobs:
   run:
     needs: plan
     if: needs.plan.outputs.jobs != '[]'
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.job.mac && 'macos-26' || 'ubuntu-latest' }}
     name: ${{ matrix.job.name }}
     timeout-minutes: 45
     strategy:
@@ -56,6 +57,7 @@ jobs:
       - uses: ./.github/setup
 
       - name: Install browsers and X tools
+        if: runner.os == 'Linux'
         run: |
           pnpm --filter=find-layer exec playwright install --with-deps chromium firefox
           sudo apt-get install -y --no-install-recommends xvfb libxtst6 ffmpeg
@@ -65,7 +67,11 @@ jobs:
       - name: Run the job
         run: |
           mkdir -p agent-jobs-out
-          xvfb-run -a -s "-screen 0 1400x1000x24" bash -euo pipefail -c "$RUN" 2>&1 |
+          display=()
+          if [ "$RUNNER_OS" = Linux ]; then
+            display=(xvfb-run -a -s "-screen 0 1400x1000x24")
+          fi
+          "${display[@]}" bash -euo pipefail -c "$RUN" 2>&1 |
             tee agent-jobs-out/output.log
         shell: bash
         env:
