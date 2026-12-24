@@ -1,5 +1,13 @@
-import React, { StrictMode, useEffect, useRef, useState } from "react"
-import { createRoot } from "react-dom/client"
+import React, {
+  StrictMode,
+  Suspense,
+  use,
+  useEffect,
+  useRef,
+  useState,
+} from "react"
+import { createRoot, hydrateRoot } from "react-dom/client"
+import { renderToString } from "react-dom/server"
 import { useVirtualizer } from "@tanstack/react-virtual"
 import {
   List,
@@ -252,6 +260,120 @@ function OwnText() {
   )
 }
 
+const TEXTS = ["a", "b", "", "a"]
+
+function CellLayer({
+  containerRef,
+  text,
+}: {
+  containerRef: React.RefObject<HTMLDivElement | null>
+  text: string
+}) {
+  useTextLayer({
+    containerRef,
+    scrollRef: containerRef,
+    count: 1,
+    getText: () => [text, text, `${text} items`],
+    rowHeight: ROW,
+    visibleText: appText(),
+  })
+  return null
+}
+
+function ChangingCells() {
+  const containerRef = useRef<HTMLDivElement>(null)
+  const [step, setStep] = useState(0)
+  const [layerKey, setLayerKey] = useState(0)
+  const text = TEXTS[step]
+  return (
+    <StrictMode>
+      <button onClick={() => setStep(step + 1)}>Change text</button>
+      <button onClick={() => setLayerKey(layerKey + 1)}>Replace layer</button>
+      <button
+        onClick={() => {
+          setStep(step + 1)
+          setLayerKey(layerKey + 1)
+        }}
+      >
+        Change both
+      </button>
+      <button onClick={() => setLayerKey(-1)}>Remove layer</button>
+      <div
+        ref={containerRef}
+        style={{ position: "relative", height: 100, overflow: "auto" }}
+      >
+        <div className="own-row">
+          <span>{text}</span>
+          <span>{text && <b>{text}</b>}</span>
+          <span>{text} items</span>
+        </div>
+      </div>
+      {layerKey >= 0 && (
+        <CellLayer key={layerKey} containerRef={containerRef} text={text} />
+      )}
+    </StrictMode>
+  )
+}
+
+let isServer = false
+let loadRows = () => {}
+const rowsLoaded = new Promise<void>((resolve) => (loadRows = resolve))
+
+function LateRows() {
+  if (!isServer) use(rowsLoaded)
+  const [clicks, setClicks] = useState(0)
+  return Array.from({ length: 5 }, (_, i) => (
+    <div
+      key={i}
+      className="own-row"
+      style={{ position: "absolute", top: i * ROW }}
+      onClick={() => setClicks(clicks + 1)}
+    >
+      <span>{`Name ${i}`}</span>
+      <span>
+        {i} items, {clicks} clicks
+      </span>
+    </div>
+  ))
+}
+
+function RowsAndLayer({ children }: { children: React.ReactNode }) {
+  const containerRef = useRef<HTMLDivElement>(null)
+  useTextLayer({
+    containerRef,
+    scrollRef: containerRef,
+    count: 5,
+    getText: (i) => [`Name ${i}`, `${i} items, 0 clicks`],
+    rowHeight: ROW,
+    visibleText:
+      location.search === "?hydrate-late-plain" ? undefined : appText(),
+  })
+  return (
+    <div
+      ref={containerRef}
+      style={{ position: "relative", height: 100, overflow: "auto" }}
+    >
+      {children}
+    </div>
+  )
+}
+
+function LateHydration() {
+  return location.search === "?hydrate-together" ? (
+    <Suspense>
+      <RowsAndLayer>
+        <LateRows />
+      </RowsAndLayer>
+    </Suspense>
+  ) : (
+    <RowsAndLayer>
+      <Suspense>
+        <LateRows />
+      </Suspense>
+    </RowsAndLayer>
+  )
+}
+
 const host = document.getElementById("root")!
 const root =
   location.search === "?shadow" ? host.attachShadow({ mode: "open" }) : host
@@ -260,7 +382,18 @@ const Page =
     ? VariableLists
     : location.search === "?own-text"
       ? OwnText
-      : location.search && location.search !== "?grouped"
-        ? DelayedList
-        : App
-createRoot(root).render(<Page />)
+      : location.search === "?changing-cells"
+        ? ChangingCells
+        : location.search && location.search !== "?grouped"
+          ? DelayedList
+          : App
+if (location.search.startsWith("?hydrate")) {
+  isServer = true
+  host.innerHTML = renderToString(<LateHydration />)
+  isServer = false
+  const errors: string[] = []
+  window.hydration = { errors, loadRows }
+  hydrateRoot(host, <LateHydration />, {
+    onRecoverableError: (error) => errors.push(String(error)),
+  })
+} else createRoot(root).render(<Page />)

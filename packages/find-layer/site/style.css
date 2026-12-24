@@ -232,6 +232,41 @@ a.button:hover,
 #scroller .fl-layer {
   left: 24px;
 }
+.d:has(.app-cell) {
+  display: grid;
+  left: 24px;
+}
+.d:has(.app-cell)::before {
+  content: none;
+}
+.app-cell,
+#scroller .fl-app {
+  font:
+    14px system-ui,
+    sans-serif;
+}
+.app-cell {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  line-height: calc(var(--row) - 1px);
+}
+.app-cell:first-child {
+  font-weight: 700;
+}
+.app-cell:nth-child(2) {
+  padding-right: 16px;
+  text-align: right;
+}
+.app-cell:last-child {
+  color: var(--accent);
+}
+.layer-box {
+  position: absolute;
+  inset: 0 0 auto;
+  min-width: 740px;
+  pointer-events: none;
+}
 /* The harness finds Chrome's current match by this color in a screenshot. */
 ::search-text:current {
   background-color: rgb(255, 0, 255);

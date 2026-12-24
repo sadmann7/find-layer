@@ -57,6 +57,10 @@ That has a few effects on your code:
   Color alternate rows by their index instead.
 - Inputs, SVG and cells with `contenteditable` are left alone. A cell gets its
   text back when it becomes editable, once the code that changed it finishes.
+- If React hydrates server-rendered rows in a `<Suspense>` boundary after the
+  layer is created, it finds them changed, reports a recoverable hydration error
+  and renders that boundary again in the browser. Call the hook in a component
+  inside the same boundary as the rows to avoid it.
 - If you load styles yourself with `injectStyles: false`, include `appTextCss`
   from `find-layer/app-text` too.
 
