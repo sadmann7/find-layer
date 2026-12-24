@@ -1396,9 +1396,9 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     if (next.length > span.cells.length) {
       const row = index - g.first
       g.splitFrom = Math.min(g.splitFrom, row)
-      cutTextNodes(g)
-      if ((cutAll || shown.has(g)) && !deferCut(g, now()))
-        layoutRows(g, row, row, remeasure)
+      // Laying out a drawn block makes the same cuts and keeps the selection.
+      if (!cutAll && !shown.has(g)) cutTextNodes(g)
+      else if (!deferCut(g, now())) layoutRows(g, row, row, remeasure)
     }
     if (!remeasure.length) return
     if (shown.has(g)) measureSpacers(remeasure)
