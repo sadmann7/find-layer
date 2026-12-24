@@ -33,6 +33,7 @@ const useIsomorphicLayoutEffect =
 interface Handle {
   layer: TextLayer
   refresh?(count?: number): void
+  follow?(): void
   destroy(): void
 }
 
@@ -147,7 +148,7 @@ function useLayer<T extends RowOptions>(
     const current = attached.current
     if (!current) return
     const { handle, isEdited } = current
-    if (!isEdited && handle.layer.count === count) return
+    if (!isEdited && handle.layer.count === count) return handle.follow?.()
     current.isEdited = false
     if (handle.refresh) handle.refresh(count)
     else handle.layer.setCount(count)
@@ -219,12 +220,14 @@ export function useTanstackTextLayer(
     return {
       container,
       scrollElement,
-      create: (rows) =>
-        createTanstackTextLayer(virtualizer, {
+      create(rows) {
+        const handle = createTanstackTextLayer(virtualizer, {
           ...options,
           ...rows,
           container,
-        }),
+        })
+        return { ...handle, follow: handle.refresh }
+      },
     }
   })
 }
