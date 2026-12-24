@@ -93,8 +93,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.browsers == 'true'
     # The real find bar needs a headed browser on an X server with keys sent
-    # through XTEST, and its timing checks are sensitive to a busy runner.
-    continue-on-error: true
+    # through XTEST.
     runs-on: ubuntu-latest
     name: Find bar (${{ matrix.browser }}, ${{ matrix.group.name }})
     timeout-minutes: 30
@@ -152,8 +151,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.browsers == 'true'
     # Safari's find bar takes keys through System Events in the runner's
-    # logged-in session, and its timing checks are as sensitive as the X
-    # server jobs'.
+    # logged-in session, and its timing checks are sensitive to a busy runner.
     continue-on-error: true
     runs-on: macos-26
     name: Find bar (safari)
