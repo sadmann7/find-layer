@@ -4,6 +4,7 @@
     "index",
     "core",
     "chat",
+    "app-text",
     "---Adapters---",
     "tanstack-virtual",
     "virtua",

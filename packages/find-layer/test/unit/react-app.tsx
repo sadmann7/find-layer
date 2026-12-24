@@ -1,5 +1,13 @@
-import React, { useEffect, useRef, useState } from "react"
-import { createRoot } from "react-dom/client"
+import React, {
+  StrictMode,
+  Suspense,
+  use,
+  useEffect,
+  useRef,
+  useState,
+} from "react"
+import { createRoot, hydrateRoot } from "react-dom/client"
+import { renderToString } from "react-dom/server"
 import { useVirtualizer } from "@tanstack/react-virtual"
 import {
   List,
@@ -11,6 +19,7 @@ import {
   useTanstackTextLayer,
   useTextLayer,
 } from "../../src/react/index.ts"
+import { appText } from "../../src/app-text/index.ts"
 
 const ROW = 20
 
@@ -197,13 +206,194 @@ function Results({
   )
 }
 
+function OwnTextList({ step }: { step: number }) {
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const containerRef = useRef<HTMLDivElement>(null)
+  const virtualizer = useVirtualizer({
+    count: 1000,
+    getScrollElement: () => scrollRef.current,
+    estimateSize: () => ROW,
+  })
+  const cellsOf = (i: number) => [
+    `Name ${i}${step ? " edited" : ""}`,
+    `${i} items${step ? ` in ${step}` : ""}`,
+  ]
+  const layer = useTanstackTextLayer(virtualizer, {
+    containerRef,
+    getText: cellsOf,
+    rowHeight: ROW,
+    visibleText: appText(),
+  })
+  useEffect(() => {
+    if (step) for (let i = 0; i < 1000; i++) layer?.update(i)
+  }, [layer, step])
+  return (
+    <div ref={scrollRef} style={{ height: 200, overflow: "auto" }}>
+      <div
+        ref={containerRef}
+        style={{ position: "relative", height: virtualizer.getTotalSize() }}
+      >
+        {virtualizer.getVirtualItems().map(({ index, start }) => (
+          <div
+            key={index}
+            className="own-row"
+            style={{ position: "absolute", top: start }}
+          >
+            <span>{step ? <b>{cellsOf(index)[0]}</b> : cellsOf(index)[0]}</span>
+            <span>
+              {index} items{step > 0 && <> in {step}</>}
+            </span>
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+function OwnText() {
+  const [step, setStep] = useState(0)
+  return (
+    <StrictMode>
+      <button onClick={() => setStep((step + 1) % 4)}>Next</button>
+      {step < 3 && <OwnTextList step={step} />}
+    </StrictMode>
+  )
+}
+
+const TEXTS = ["a", "b", "", "a"]
+
+function CellLayer({
+  containerRef,
+  text,
+}: {
+  containerRef: React.RefObject<HTMLDivElement | null>
+  text: string
+}) {
+  useTextLayer({
+    containerRef,
+    scrollRef: containerRef,
+    count: 1,
+    getText: () => [text, text, `${text} items`],
+    rowHeight: ROW,
+    visibleText: appText(),
+  })
+  return null
+}
+
+function ChangingCells() {
+  const containerRef = useRef<HTMLDivElement>(null)
+  const [step, setStep] = useState(0)
+  const [layerKey, setLayerKey] = useState(0)
+  const text = TEXTS[step]
+  return (
+    <StrictMode>
+      <button onClick={() => setStep(step + 1)}>Change text</button>
+      <button onClick={() => setLayerKey(layerKey + 1)}>Replace layer</button>
+      <button
+        onClick={() => {
+          setStep(step + 1)
+          setLayerKey(layerKey + 1)
+        }}
+      >
+        Change both
+      </button>
+      <button onClick={() => setLayerKey(-1)}>Remove layer</button>
+      <div
+        ref={containerRef}
+        style={{ position: "relative", height: 100, overflow: "auto" }}
+      >
+        <div className="own-row">
+          <span>{text}</span>
+          <span>{text && <b>{text}</b>}</span>
+          <span>{text} items</span>
+        </div>
+      </div>
+      {layerKey >= 0 && (
+        <CellLayer key={layerKey} containerRef={containerRef} text={text} />
+      )}
+    </StrictMode>
+  )
+}
+
+let isServer = false
+let loadRows = () => {}
+const rowsLoaded = new Promise<void>((resolve) => (loadRows = resolve))
+
+function LateRows() {
+  if (!isServer) use(rowsLoaded)
+  const [clicks, setClicks] = useState(0)
+  return Array.from({ length: 5 }, (_, i) => (
+    <div
+      key={i}
+      className="own-row"
+      style={{ position: "absolute", top: i * ROW }}
+      onClick={() => setClicks(clicks + 1)}
+    >
+      <span>{`Name ${i}`}</span>
+      <span>
+        {i} items, {clicks} clicks
+      </span>
+    </div>
+  ))
+}
+
+function RowsAndLayer({ children }: { children: React.ReactNode }) {
+  const containerRef = useRef<HTMLDivElement>(null)
+  useTextLayer({
+    containerRef,
+    scrollRef: containerRef,
+    count: 5,
+    getText: (i) => [`Name ${i}`, `${i} items, 0 clicks`],
+    rowHeight: ROW,
+    visibleText:
+      location.search === "?hydrate-late-plain" ? undefined : appText(),
+  })
+  return (
+    <div
+      ref={containerRef}
+      style={{ position: "relative", height: 100, overflow: "auto" }}
+    >
+      {children}
+    </div>
+  )
+}
+
+function LateHydration() {
+  return location.search === "?hydrate-together" ? (
+    <Suspense>
+      <RowsAndLayer>
+        <LateRows />
+      </RowsAndLayer>
+    </Suspense>
+  ) : (
+    <RowsAndLayer>
+      <Suspense>
+        <LateRows />
+      </Suspense>
+    </RowsAndLayer>
+  )
+}
+
 const host = document.getElementById("root")!
 const root =
   location.search === "?shadow" ? host.attachShadow({ mode: "open" }) : host
 const Page =
   location.search === "?variable" || location.search === "?shrink"
     ? VariableLists
-    : location.search && location.search !== "?grouped"
-      ? DelayedList
-      : App
-createRoot(root).render(<Page />)
+    : location.search === "?own-text"
+      ? OwnText
+      : location.search === "?changing-cells"
+        ? ChangingCells
+        : location.search && location.search !== "?grouped"
+          ? DelayedList
+          : App
+if (location.search.startsWith("?hydrate")) {
+  isServer = true
+  host.innerHTML = renderToString(<LateHydration />)
+  isServer = false
+  const errors: string[] = []
+  window.hydration = { errors, loadRows }
+  hydrateRoot(host, <LateHydration />, {
+    onRecoverableError: (error) => errors.push(String(error)),
+  })
+} else createRoot(root).render(<Page />)

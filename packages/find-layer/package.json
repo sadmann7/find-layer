@@ -52,6 +52,10 @@
       "types": "./dist/mouse-selection/index.d.ts",
       "default": "./dist/mouse-selection/index.js"
     },
+    "./app-text": {
+      "types": "./dist/app-text/index.d.ts",
+      "default": "./dist/app-text/index.js"
+    },
     "./tanstack-virtual": {
       "types": "./dist/adapters/tanstack-virtual.d.ts",
       "default": "./dist/adapters/tanstack-virtual.js"

@@ -30,5 +30,11 @@ node test/find/safari.ts "${COLUMN_ROWS:-33000}" order,edges,deep || status=1
 node test/find/safari.ts "${CHAT_ROWS:-10000}" "${CHAT_SCENARIOS:-order,drawn,edges,mutate,scrollaway,deep,handoff}" own heights=1 || status=1
 # Safari sometimes misses a text-fragment link to a chat, so "deep" isn't judged there.
 node test/find/safari.ts "${WRAP_ROWS:-1000}" order,drawn,edges,handoff chat || status=1
+# A list that draws its own cells. The runner only captures page text that
+# Safari draws without the GPU.
+killall Safari
+defaults write com.apple.Safari WebKitPreferences.acceleratedDrawingEnabled -bool NO
+node test/find/safari.ts 1000 order,drawn app-text || status=1
+node test/find/safari.ts 1000 order app-cells || status=1
 echo "scenarios took ${SECONDS} s"
 exit "$status"

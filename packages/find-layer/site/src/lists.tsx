@@ -14,6 +14,7 @@ import {
 import { Virtualizer as VirtuaVirtualizer } from "virtua"
 import { List, type RowComponentProps } from "react-window"
 import { createTanstackTextLayer } from "../../src/adapters/tanstack-virtual.ts"
+import { appText } from "../../src/app-text/index.ts"
 import {
   useReactWindowTextLayer,
   useVirtuaTextLayer,
@@ -39,13 +40,25 @@ function decoStyle(i: number, row: number) {
   return { height: row, "--dot": DOTS[i % DOTS.length] }
 }
 
-function mountTanstack(host: HTMLElement, o: ListOptions): MountedList {
+// The "app-text" list draws its own cells. In "app-cells" the layer's container
+// is also beside the rows, as in a data grid.
+function mountTanstack(
+  kind: string,
+  host: HTMLElement,
+  o: ListOptions,
+): MountedList {
+  const isApp = kind.startsWith("app-")
   const track = document.createElement("div")
   track.id = "track"
   const deco = document.createElement("div")
   deco.id = "deco"
   track.append(deco)
   host.append(track)
+  const container =
+    kind === "app-cells"
+      ? host.appendChild(document.createElement("div"))
+      : track
+  if (container !== track) container.className = "layer-box"
   const els = new Map<number, HTMLDivElement>()
   const v = new Virtualizer({
     count: o.count,
@@ -58,7 +71,7 @@ function mountTanstack(host: HTMLElement, o: ListOptions): MountedList {
     onChange: () => render(),
   })
   function render() {
-    track.style.height = v.getTotalSize() + "px"
+    track.style.height = container.style.height = v.getTotalSize() + "px"
     const keep = new Set<number>()
     for (const item of v.getVirtualItems()) {
       keep.add(item.index)
@@ -66,6 +79,14 @@ function mountTanstack(host: HTMLElement, o: ListOptions): MountedList {
       if (!el) {
         el = deco.appendChild(document.createElement("div"))
         el.className = "d"
+        if (isApp) {
+          el.style.gridTemplateColumns = String(o.columns)
+          for (const text of o.getText(item.index) as string[]) {
+            const cell = el.appendChild(document.createElement("span"))
+            cell.className = "app-cell"
+            cell.textContent = text
+          }
+        }
         els.set(item.index, el)
       }
       el.style.top = item.start + "px"
@@ -83,9 +104,16 @@ function mountTanstack(host: HTMLElement, o: ListOptions): MountedList {
   v._willUpdate()
   render()
   const { layer } = createTanstackTextLayer(v, {
-    container: track,
+    container,
     getText: o.getText,
-    columns: o.columns,
+    ...(isApp
+      ? {
+          rowHeight: o.ROW,
+          visibleText: appText(
+            kind === "app-cells" ? { cells: ".app-cell" } : {},
+          ),
+        }
+      : { columns: o.columns }),
     onReveal: o.onReveal,
     scrollToRow: o.scrollToRow,
     split: o.split,
@@ -230,6 +258,7 @@ export function mountList(
   host: HTMLElement,
   options: ListOptions,
 ) {
-  if (kind === "tanstack") return Promise.resolve(mountTanstack(host, options))
+  if (kind === "tanstack" || kind.startsWith("app-"))
+    return Promise.resolve(mountTanstack(kind, host, options))
   return mountReact(kind, host, options)
 }
