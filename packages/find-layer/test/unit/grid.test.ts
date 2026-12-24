@@ -14,19 +14,20 @@ let server: import("node:http").Server, base: string
 before(async () => ({ server, base } = await serve(root)))
 after(() => server.close())
 
+interface Grid {
+  rows: string[][]
+  scroller: HTMLElement
+  track: HTMLElement
+  make(options?: Partial<TextLayerOptions>): TextLayer
+  frame(): Promise<number>
+  /** The left edges of a row's cells, or NaN and their rows when one is off its row. */
+  place(layer: TextLayer, row: number): number[]
+  grids(layer: TextLayer): number
+}
+
 declare global {
-  interface Window {
-    g: {
-      rows: string[][]
-      scroller: HTMLElement
-      track: HTMLElement
-      make(options?: Partial<TextLayerOptions>): TextLayer
-      frame(): Promise<number>
-      /** The left edges of a row's cells, and how far its top is off. */
-      place(layer: TextLayer, row: number): number[]
-      grids(layer: TextLayer): number
-    }
-  }
+  // oxlint-disable-next-line no-var
+  var g: Grid
 }
 
 async function open(page: Page) {
@@ -93,7 +94,7 @@ for (const [name, type] of engines) {
         await g.frame()
         return {
           grids: g.grids(layer),
-          isCut: !!layer.element.querySelector(".fl-sp"),
+          isCut: !!blocksOf(layer.element)[0].querySelector(".fl-sp"),
           place: g.place(layer, 5),
           fonts: Array.from(document.fonts).length,
         }
@@ -293,6 +294,26 @@ for (const [name, type] of engines) {
         },
       )
 
+    await context.test("the widest cells stay on their row", async () => {
+      await open(page)
+      const out = await page.evaluate(async () => {
+        g.rows[3] = ["漢".repeat(600), "字".repeat(600), "漢".repeat(600)]
+        const layer = g.make({ columns: [0, 120, 6000] })
+        await g.frame()
+        return {
+          grids: g.grids(layer),
+          place: [3, 4].map((i) => g.place(layer, i)),
+        }
+      })
+      assert.deepEqual(out, {
+        grids: 10,
+        place: [
+          [0, 120, 6000],
+          [0, 120, 6000],
+        ],
+      })
+    })
+
     await context.test("empty cells keep the others in place", async () => {
       await open(page)
       const places = await page.evaluate(async () => {
@@ -354,7 +375,7 @@ for (const [name, type] of engines) {
         assert.deepEqual(out, {
           isGrid: false,
           match: "name 4",
-          place: Array(3).fill([0, 120, 240]),
+          place: Array.from({ length: 3 }, () => [0, 120, 240]),
         })
       },
     )

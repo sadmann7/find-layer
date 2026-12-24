@@ -227,7 +227,9 @@ const NEWLINE = 10
 const GRID_BREAK = 0x85
 const GRID_ROW = "\x85\x80\x1f"
 const MAX_GRID_CELLS = 30
-const MAX_GRID_CELL_LENGTH = 1000
+const MAX_GRID_CELL_LENGTH = 600
+// Chromium drops wider glyphs, in device pixels.
+const MAX_GLYPH = 32000
 // Chromium goes over a whole text node for each line it draws, and draws all of
 // a grid block when any of it changes.
 const GRID_NODE_CELLS = 100
@@ -879,12 +881,11 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     const ems = columnEdges
       .slice(0, MAX_GRID_CELLS)
       .map((x, c) => (x - c + back + nudge) / size)
-    if (wide < size * MAX_GRID_CELL_LENGTH) canUseGrid = false
-    if (
-      !canUseGrid ||
-      !hasGridStyle(style) ||
-      Math.max(...ems) * size * win.devicePixelRatio > 32000
-    ) {
+    // A line has room for one wide glyph, a step and a cell.
+    const limit = Math.min(0.4 * wide, MAX_GLYPH / win.devicePixelRatio)
+    if (wide < 1000 * size || Math.max(...ems) * size > limit)
+      canUseGrid = false
+    if (!canUseGrid || !hasGridStyle(style)) {
       isGridStale = true
       return
     }

@@ -76,7 +76,8 @@ function font(advances: number[], map: number[], lookups: number[][]) {
   for (const name of names) {
     const table = tables[name]
     directory.push(...tag(name), ...u32(0, start + body.length, table.length))
-    body.push(...table, ...fill(-table.length & 3, 0))
+    // Tables start on whole groups of base64, so gzip sees the ones both share.
+    body.push(...table, ...fill(11 - ((table.length + 11) % 12), 0))
   }
   return Buffer.from([...directory, ...body]).toString("base64")
 }
