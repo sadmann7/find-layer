@@ -19,6 +19,7 @@ export async function buildPages(worker: string) {
         "find-layer": "src/core/index.ts",
         "find-layer-wrap": "src/wrap/index.ts",
         "find-layer-search": "src/search/index.ts",
+        "find-layer-app-text": "src/app-text/index.ts",
         "find-layer-mouse-selection": "src/mouse-selection/index.ts",
       },
       outdir,
