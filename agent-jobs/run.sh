@@ -38,7 +38,7 @@ N1) find goto "tanchat&phone@bare"; NARROW=1 find order,goto "tanchat&phone" "ta
 K1) find $ops,right "tan@app" "tan&pin@app" ;;
 K2) find $ops,right "ag@app" "mui@app" ;;
 K3) find $ops,right "rdg@app" "antd&fix@app" ;;
-K4) find order,right,amount "tan&rtl@app" "ag&rtl@app" "mui&pin@app" "rdg&pin@app" "tan&var@app" "tan@app@2" "tan@app@-3" "tan&dark@app" ;;
+K4) find right,amount "tan&rtl@app" "ag&rtl@app"; find order,right,amount "mui&pin@app" "rdg&pin@app" "tan&var@app" "tan@app@2" "tan@app@-3" "tan&dark@app" ;;
 K5) MODES=bare,layer,app looks tan "tan&pin" ag "ag&pin" mui "mui&pin" rdg "rdg&pin" antd "antd&pin" ;;
 K6) MODES=bare,app looks "tan&dark" "tan&rtl" "tan&var" "tan&group" "ag&dark" "ag&rtl" "mui&dark" "mui&rtl" "rdg&rtl" "antd&dark" "antd&rtl" ;;
 T1) find order,right,sort,amount tan ag tanchat virtuoso ;;

@@ -26,7 +26,7 @@ export async function current(s, query) {
   let l = 1e9, t = 1e9, r = -1, b = -1, n = 0
   for (let y = 0; y < png.height; y++) for (let i = 0; i < png.width; i++) { const k = (y * png.width + i) * 4; if (isCur[s.name](png.data[k], png.data[k + 1], png.data[k + 2])) { n++; if (i < l) l = i; if (i > r) r = i; if (y < t) t = y; if (y > b) b = y } }
   return s.page.evaluate(({ box, query, W }) => {
-    const z = devicePixelRatio; const T = window.__t; if (box) for (const k in box) box[k] /= z
+    const z = W / innerWidth; const T = window.__t; if (box) for (const k in box) box[k] /= z
     const vis = [], out = { box, hits: [] }
     const idOf = (e) => T.idFor?.(e) ?? e.getAttribute(T.idOf)
     const w = document.createTreeWalker(document.getElementById("app"), NodeFilter.SHOW_TEXT), range = document.createRange()
