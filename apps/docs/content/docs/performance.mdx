@@ -79,18 +79,34 @@ These are medians from four runs of each build, taking turns:
 
 | Rows | Build before | After | First before | After | Next before | After | MiB before | After |
 | ---- | -----------: | ----: | -----------: | ----: | ----------: | ----: | ---------: | ----: |
-| 10k  |           23 |    27 |          192 |   163 |          28 |    34 |        214 |   191 |
-| 100k |           63 |    82 |          974 |   427 |          56 |    71 |        559 |   255 |
-| 1M   |          401 |   349 |        9,828 | 3,063 |         586 |   570 |      3,792 |   594 |
+| 10k  |           25 |    32 |          200 |   163 |          33 |    34 |        214 |   191 |
+| 100k |           83 |    84 |        1,147 |   445 |          68 |    72 |        558 |   257 |
+| 1M   |          468 |   446 |       10,180 | 3,421 |         695 |   660 |      3,794 |   606 |
 
-With a match in each of 100,000 rows, a jump to a distant row went from 349 to
-46 ms and a frame while scrolling from 48 to 17 ms. Some things got slower:
+With a match in each of 100,000 rows, a jump to a distant row went from 333 to
+49 ms and a frame while scrolling from 53 to 17 ms. Selecting all of a
+100,000-row list went from a 2.4-second frame to 0.36 seconds.
 
-- With no search open, a jump to a distant row lays out more text: 9 ms instead
-  of 6 with 3 columns, and 85 instead of 48 with 30.
+Some things got slower:
+
+- With no search open, a jump to a distant row lays out more text: 8 ms instead
+  of 7 with 3 columns, and 60 instead of 53 with 30.
 - When Find starts near the end of the list, counting a word found in most of
-  100,000 rows took 9.0 seconds instead of 6.6.
+  100,000 rows took 9.0 seconds instead of 8.0. Counting a second common word
+  took 2.7 instead of 2.1.
+- Moving a column took about 5 ms instead of 2.
+
+Some things work differently:
+
 - A pasted query with a tab in it doesn’t match text in two cells.
+- Selecting text in more than one cell puts the usual tabs and line breaks back
+  in the blocks on screen. If Find is open, its highlights in those blocks
+  return at the next match. The same happens in a block that gets a cell over
+  1,000 characters.
+- Until then, `textContent` and a selection your code makes include the layer’s
+  own control characters. Text that people copy or drag doesn’t.
+- `window.find()` selects a match in a hidden row but doesn’t scroll to it.
+  The browser’s own Find does.
 
 These lists work as before, with the times in the first table:
 
