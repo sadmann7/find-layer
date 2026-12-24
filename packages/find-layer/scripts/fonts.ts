@@ -87,7 +87,8 @@ const join = u16(4, 0, 1, 8, 1, 8, 1, 14, 1, 1, 1, 1, 4, 1, RUN, ...fill(63, 1))
 // Turns glyph 1 into 16 of glyph 2.
 const spread = u16(2, 0, 1, 8, 1, 8, 1, 14, 1, 1, 1, PARTS, ...fill(PARTS, 2))
 
-const blank = font([0, 0], [0, 0xd7ff, 1, 0xe000, 0x10ffff, 1], [join, join])
+// Chromium lists every character on first use, which takes 40 ms for all of Unicode.
+const blank = font([0, 0], [0, 0xd7ff, 1, 0xe000, 0x1ffff, 1], [join, join])
 // Glyph 2 is 50 ems, and glyph 3, a step, is 4. Font sizes are rounded to a 64th
 // of a pixel, which a wider step would magnify.
 const wide = font(

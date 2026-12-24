@@ -232,8 +232,7 @@ const MAX_GRID_CELL_LENGTH = 600
 const MAX_GLYPH = 32000
 // Chromium goes over a whole text node for each line it draws, and draws all of
 // a grid block when any of it changes.
-const GRID_NODE_CELLS = 100
-const GRID_BLOCK_CELLS = 300
+const GRID_CELLS = 300
 // oxlint-disable-next-line no-control-regex
 const NOT_PLAIN = /[\t\n\r\x1f\x80-\x9f]/
 const gridTab = (cell: number) => "\x85" + codeOf(cell) + "\x1f"
@@ -274,7 +273,7 @@ flgrid,flrows{display:block}
 .fl-grid[hidden]{font-family:fl-blank!important}
 .fl-grid:not([hidden])>flgrid{width:calc(var(--fl-n)*1px);columns:var(--fl-n);gap:0;column-fill:auto;column-height:var(--fl-row);column-wrap:wrap}
 .fl-grid:not([hidden]) flrows{width:calc(1.9*var(--fl-back));margin-inline-start:calc(-1*var(--fl-back));text-indent:0;font-family:var(--fl-font)!important;text-align:start;white-space:pre-wrap;text-wrap-style:auto;line-break:auto;overflow-wrap:normal;word-break:normal;orphans:1;widows:1}
-flfont>flfont{white-space:pre;font-family:var(--fl-font)}flfont>flfont::before{content:"\\1f"}
+flfont>flfont{white-space:pre;font-family:fl-wide}flfont>flfont::before{content:"\\1f"}
 `
 
 function cleanCell(text: string): string {
@@ -664,7 +663,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     ) as HTMLElement
     const body = inGrid ? (el.firstChild!.firstChild as HTMLElement) : el
     if (inGrid) {
-      const n = Math.ceil(GRID_NODE_CELLS / cells)
+      const n = Math.ceil(GRID_CELLS / cells)
       for (let k = 0; k < lines.length; k += n)
         body.append(lines.slice(k, k + n).join(""))
     } else {
@@ -744,7 +743,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     )
     cellCount = kept.length
     if (cellCount > MAX_GRID_CELLS) isGrid = false
-    const blockCells = isGrid ? GRID_BLOCK_CELLS : 2000
+    const blockCells = isGrid ? GRID_CELLS : 2000
     // Showing a row lays out its whole block, so wide rows go in smaller blocks.
     groupSize = Math.max(
       1,
@@ -1915,7 +1914,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     if (isEnd) {
       const added = rowBreak + lines.join(rowBreak)
       const nodes = textNodes(g.body)
-      if (g.isGrid && g.count * g.cells >= nodes.length * GRID_NODE_CELLS)
+      if (g.isGrid && g.count * g.cells >= nodes.length * GRID_CELLS)
         g.body.append(added)
       else if (grown) nodes.at(-1)!.appendData(added)
       if (grown < n) addGroups(index + grown, rows, k + 1, count + n)
