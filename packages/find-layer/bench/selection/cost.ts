@@ -1,16 +1,12 @@
 // Times find and scrolling with and without mouseSelection, in fresh headed
 // browsers under Xvfb. Usage: node bench/selection/cost.ts <out.jsonl> <rounds>
-// <chromium|firefox> <rows> <build=path to find-layer.js,…>
+// <chromium|firefox> <rows> <build=path to find-layer.js,…>.
 import { appendFileSync, readFileSync } from "node:fs"
 import { launch, serve, sleep, x } from "../lib.ts"
 
 const [out, rounds, name, rowsArg, buildsArg] = process.argv.slice(2)
 const rows = +rowsArg
 const builds = buildsArg.split(",").map((b) => b.split("="))
-const selection = readFileSync(
-  new URL("../fixtures/lib/find-layer-mouse-selection.js", import.meta.url),
-  "utf8",
-)
 const { server, base } = await serve()
 
 async function trial(file: string, selectable: boolean) {
