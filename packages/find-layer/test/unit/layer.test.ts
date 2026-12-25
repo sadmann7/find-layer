@@ -2555,6 +2555,82 @@ for (const [name, type] of engines) {
     )
 
     await context.test(
+      "react-window rows wider than the list aren't clipped",
+      async () => {
+        await open(page)
+        const out = await page.evaluate(async () => {
+          t.layer.destroy()
+          const url = "/dist/adapters/react-window.js"
+          const {
+            createReactWindowTextLayer,
+          }: typeof import("find-layer/react-window") = await import(url)
+          const list = t.scroller as HTMLDivElement
+          const { layer, refresh, destroy } = createReactWindowTextLayer(
+            { element: list, scrollToRow() {} },
+            {
+              count: 1,
+              rowHeight: 20,
+              getText: (i) => [`near${i}`, `far${i}`],
+              columns: "1300px 150px",
+            },
+          )
+          const row = document.createElement("div")
+          row.style.cssText = "position:absolute;top:0;height:20px;width:1450px"
+          list.append(row)
+          refresh(300)
+          const fitted = layer.element.offsetWidth
+          function farText() {
+            const cell = textNodesOf(layer.element).find((node) =>
+              node.data.includes("far0"),
+            )
+            if (!cell) return
+            const range = document.createRange()
+            range.setStart(cell, cell.data.indexOf("far0"))
+            range.setEnd(cell, cell.data.indexOf("far0") + 4)
+            return range.getBoundingClientRect()
+          }
+          let text = farText()
+          for (let i = 0; i < 10 && !text?.width; i++) {
+            await t.frame()
+            text = farText()
+          }
+          const box = layer.element.getBoundingClientRect()
+          const wide = [
+            fitted,
+            text && Math.round(text.left - box.left),
+            text && text.right <= box.right,
+          ]
+          row.style.width = "100px"
+          layer.setColumns("50px 50px")
+          const narrow = [
+            layer.element.offsetWidth - list.clientWidth,
+            list.scrollWidth - list.clientWidth,
+          ]
+          row.style.width = "1450px"
+          refresh()
+          const measured = layer.element.offsetWidth
+          await t.frame()
+          row.style.width = "200%"
+          list.style.width = "300px"
+          const isFitted = () =>
+            layer.element.offsetWidth === 2 * list.clientWidth
+          for (let i = 0; i < 10 && !isFitted(); i++) await t.frame()
+          const resized = isFitted()
+          list.style.width = ""
+          destroy()
+          row.remove()
+          return { wide, narrow, measured, resized }
+        })
+        assert.deepEqual(out, {
+          wide: [1450, 1300, true],
+          narrow: [0, 0],
+          measured: 1450,
+          resized: true,
+        })
+      },
+    )
+
+    await context.test(
       "a row that brings back the list's old height in the same frame is measured",
       async () => {
         await open(page)
