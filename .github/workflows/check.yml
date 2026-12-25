@@ -23,6 +23,7 @@ jobs:
     outputs:
       browsers: ${{ steps.changes.outputs.browsers }}
       docs-only: ${{ steps.changes.outputs.docs-only }}
+      safari-groups: ${{ steps.safari.outputs.groups }}
     steps:
       - name: Checkout repo
         uses: actions/checkout@v7
@@ -48,6 +49,13 @@ jobs:
           fi
           echo "browsers=$browsers" | tee -a "$GITHUB_OUTPUT"
           echo "docs-only=$docs_only" | tee -a "$GITHUB_OUTPUT"
+
+      - name: List the Safari groups
+        id: safari
+        run: |
+          groups=$(bash packages/find-layer/test/find/safari-ci.sh --groups | jq -Rnce '[inputs] | select(length > 0)')
+          echo "groups=$groups" | tee -a "$GITHUB_OUTPUT"
+        shell: bash
 
   typecheck:
     runs-on: ubuntu-latest
@@ -165,8 +173,12 @@ jobs:
     # logged-in session, and its timing checks are sensitive to a busy runner.
     continue-on-error: true
     runs-on: macos-26
-    name: Find bar (safari)
+    name: Find bar (safari, ${{ matrix.group }})
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        group: ${{ fromJSON(needs.changes.outputs.safari-groups) }}
     steps:
       - name: Checkout repo
         uses: actions/checkout@v7
@@ -175,13 +187,15 @@ jobs:
       - run: pnpm turbo build --filter=find-layer
 
       - name: Run the find bar scenarios
-        run: bash packages/find-layer/test/find/safari-ci.sh
+        run: bash packages/find-layer/test/find/safari-ci.sh "$GROUP"
+        env:
+          GROUP: ${{ matrix.group }}
 
       - name: Upload captures
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: find-bar-safari
+          name: find-bar-safari-${{ matrix.group }}
           path: packages/find-layer/results/find
           retention-days: 7
 
