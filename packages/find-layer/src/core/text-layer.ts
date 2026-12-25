@@ -1575,10 +1575,14 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     lastTop = view.top
   }
 
-  function rowOf(node: Node, offset = 0): number | undefined {
-    const g = groupOfElement(
+  function groupOfNode(node: Node) {
+    return groupOfElement(
       node.nodeType === 1 ? (node as Element) : node.parentElement,
     )
+  }
+
+  function rowOf(node: Node, offset = 0): number | undefined {
+    const g = groupOfNode(node)
     if (!g) return undefined
     if (node !== g.el && node.contains(g.body)) return g.first
     let row = 0
@@ -1615,6 +1619,62 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       return undefined
     const range = composed ?? sel.getRangeAt(0)
     return rowOf(range.startContainer, range.startOffset)
+  }
+
+  // Added last on every copy, so the app's own handlers run first.
+  function queueCopy() {
+    win.removeEventListener("copy", onCopy)
+    win.addEventListener("copy", onCopy)
+  }
+
+  function onCopy(event: ClipboardEvent) {
+    const sel = doc.getSelection()
+    const { clipboardData } = event
+    const target = event.composedPath()[0] as Element
+    if (event.defaultPrevented || !clipboardData || sel?.rangeCount !== 1)
+      return
+    if (target.matches?.("input,textarea")) return
+    const shadowRoots = [
+      layer.getRootNode(),
+      ...Array.from(layer.children, (el) => el.shadowRoot),
+    ].filter((root) => root instanceof win.ShadowRoot)
+    const range =
+      sel.getComposedRanges?.({ shadowRoots })[0] ?? sel.getRangeAt(0)
+    const first = groupOfNode(range.startContainer)
+    const last = groupOfNode(range.endContainer)
+    if (!first || !last) return
+    const crossesRoots = isRooted && first.el.parentNode !== last.el.parentNode
+    const text = crossesRoots
+      ? textBetween(range, first, last)
+      : selectedText(sel)
+    if (!/[\t\n]/.test(text)) return
+    clipboardData.setData("text/plain", text.replace(/\xa0/g, " "))
+    event.preventDefault()
+  }
+
+  function selectedText(sel: Selection) {
+    const { textTransform } = layer.style
+    // Chromium's toString() applies text-transform, but its own copy doesn't.
+    if (!isWebKit && win.getComputedStyle(layer).textTransform !== "none")
+      layer.style.textTransform = "none"
+    const text = sel.toString()
+    layer.style.textTransform = textTransform
+    return text
+  }
+
+  // Firefox's toString() is empty for a selection across shadow roots.
+  function textBetween(range: AbstractRange, first: Group, last: Group) {
+    return groups
+      .slice(groups.indexOf(first), groups.indexOf(last) + 1)
+      .filter((g) => shown.has(g))
+      .map((g) => {
+        const part = doc.createRange()
+        part.selectNodeContents(g.el)
+        if (g === first) part.setStart(range.startContainer, range.startOffset)
+        if (g === last) part.setEnd(range.endContainer, range.endOffset)
+        return part.toString()
+      })
+      .join("\n")
   }
 
   function rowInView(i: number): boolean {
@@ -2209,6 +2269,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     resizeObserver?.observe(wideSample)
   }
   doc.addEventListener("selectionchange", onSelectionChange)
+  if (!options.selectable) win.addEventListener("copy", queueCopy, true)
   resizeObserver?.observe(layer)
   resizeObserver?.observe(fontSample)
   if (!isWindow && resizeObserver) {
@@ -2264,6 +2325,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       if (completeShown) doc.removeEventListener("keydown", onFindKey, true)
       doc.removeEventListener("copy", onSelect, true)
       doc.removeEventListener("selectionchange", onSelectionChange)
+      win.removeEventListener("copy", queueCopy, true)
+      win.removeEventListener("copy", onCopy)
       resizeObserver?.disconnect()
       doc.fonts?.removeEventListener?.("loadingdone", onFonts)
       layer.remove()
