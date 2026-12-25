@@ -197,6 +197,44 @@ for (const [name, type] of engines) {
     )
 
     await context.test(
+      "WebKit's find scrolls to a match in a list that turns text selection off",
+      { skip: name !== "webkit" },
+      async () => {
+        await open(page)
+        const result = await page.evaluate(async () => {
+          t.layer.destroy()
+          t.scroller.style.webkitUserSelect = "none"
+          const layer = window.lib.createTextLayer(t.options)
+          await t.frame()
+          const isFound = window.find("word1520")
+          let top = -1
+          for (
+            let i = 0;
+            i < 60 && (!top || top !== t.scroller.scrollTop);
+            i++
+          ) {
+            top = t.scroller.scrollTop
+            await t.frame()
+          }
+          const out = {
+            isFound,
+            selected: String(getSelection()),
+            row: layer.rowOfSelection(),
+            isInView: top <= 30400 && top + t.scroller.clientHeight >= 30420,
+          }
+          layer.destroy()
+          return out
+        })
+        assert.deepEqual(result, {
+          isFound: true,
+          selected: "word1520",
+          row: 1520,
+          isInView: true,
+        })
+      },
+    )
+
+    await context.test(
       "fixed-height groups keep their offsets until the host unmounts",
       async () => {
         await open(page, "", { groupSize: 1 })
