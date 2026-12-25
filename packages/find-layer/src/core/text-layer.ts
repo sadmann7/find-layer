@@ -308,6 +308,27 @@ function commonEnds(a: string, b: string): [number, number] {
   return [p, s]
 }
 
+function warnOnDrag(container: HTMLElement) {
+  const doc = container.ownerDocument
+  let start: MouseEvent | undefined
+  container.addEventListener("mousedown", (event) => {
+    start = event.button || event.defaultPrevented ? undefined : event
+  })
+  container.addEventListener("mouseup", (event) => {
+    // A drag over empty rows can select them without any text.
+    if (!start || hasWarnedOnDrag || String(doc.getSelection()).trim()) return
+    const { clientX, clientY } = event
+    if (getComputedStyle(container).userSelect === "none") return
+    if (Math.hypot(clientX - start.clientX, clientY - start.clientY) < 20)
+      return
+    hasWarnedOnDrag = true
+    console.warn(
+      "find-layer: a drag over this list selected nothing, because the layer's text can't be selected with the mouse. " +
+        'Pass `selectable: mouseSelection` from "find-layer/mouse-selection" so people can select and copy it, or `selectable: false` to hide this warning.',
+    )
+  })
+}
+
 export function createTextLayer(options: TextLayerOptions): TextLayer {
   if (options.wrap) return options.wrap(options)
   const {
@@ -1894,25 +1915,6 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     measureSpacers(spacers)
   }
 
-  function warnOnDrag() {
-    let start: MouseEvent | undefined
-    container.addEventListener("mousedown", (event) => {
-      start = event.button || event.defaultPrevented ? undefined : event
-    })
-    container.addEventListener("mouseup", (event) => {
-      if (!start || hasWarnedOnDrag || !doc.getSelection()?.isCollapsed) return
-      const { clientX, clientY } = event
-      if (win.getComputedStyle(container).userSelect === "none") return
-      if (Math.hypot(clientX - start.clientX, clientY - start.clientY) < 20)
-        return
-      hasWarnedOnDrag = true
-      console.warn(
-        "find-layer: a drag over this list selected nothing, because the layer's text can't be selected with the mouse. " +
-          'Pass `selectable: mouseSelection` from "find-layer/mouse-selection" so people can select and copy it, or `selectable: false` to hide this warning.',
-      )
-    })
-  }
-
   const host: VisibleTextHost = {
     container,
     scrollElement,
@@ -1950,8 +1952,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   }
   doc.fonts?.addEventListener?.("loadingdone", onFonts)
   const removeSelection = selectable ? selectable(host) : undefined
-  if (selectable === undefined && process.env.NODE_ENV !== "production")
-    warnOnDrag()
+  if (process.env.NODE_ENV !== "production" && selectable === undefined)
+    warnOnDrag(container)
   sync()
 
   return {
