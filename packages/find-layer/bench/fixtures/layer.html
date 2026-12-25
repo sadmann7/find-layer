@@ -92,6 +92,7 @@
       import { createTextLayer } from "./lib/find-layer.js"
       import { makeRows } from "./lib/data.js"
       import { installProbe } from "./lib/probe.js"
+      import { mouseSelection } from "./lib/find-layer-mouse-selection.js"
 
       const params = new URLSearchParams(location.search)
       const N0 = +(params.get("n") || 100000)
@@ -143,6 +144,8 @@
           : { rowHeight: ROW }),
         columns: "130px 90px minmax(0, 1fr)",
         groupSize: G,
+        ariaHidden: params.get("ariahidden") === "1",
+        selectable: params.has("selectable") ? mouseSelection : undefined,
         merge: MERGE,
         split: params.get("split") || "view",
         maxSplitRows: +(params.get("cap") || 1500),

@@ -22,6 +22,8 @@ jobs:
     name: Changes
     outputs:
       browsers: ${{ steps.changes.outputs.browsers }}
+      docs-only: ${{ steps.changes.outputs.docs-only }}
+      safari-groups: ${{ steps.safari.outputs.groups }}
     steps:
       - name: Checkout repo
         uses: actions/checkout@v7
@@ -34,6 +36,7 @@ jobs:
         id: changes
         run: |
           browsers=true
+          docs_only=false
           if [ "$GITHUB_HEAD_REF" = changeset-release/main ]; then
             browsers=false
           elif [ "$GITHUB_EVENT_NAME" = pull_request ]; then
@@ -41,9 +44,18 @@ jobs:
             echo "$files"
             if [ -n "$files" ] && ! grep -qvE '^apps/docs/|\.md$' <<< "$files"; then
               browsers=false
+              docs_only=true
             fi
           fi
           echo "browsers=$browsers" | tee -a "$GITHUB_OUTPUT"
+          echo "docs-only=$docs_only" | tee -a "$GITHUB_OUTPUT"
+
+      - name: List the Safari groups
+        id: safari
+        run: |
+          groups=$(bash packages/find-layer/test/find/safari-ci.sh --groups | jq -Rnce '[inputs] | select(length > 0)')
+          echo "groups=$groups" | tee -a "$GITHUB_OUTPUT"
+        shell: bash
 
   typecheck:
     runs-on: ubuntu-latest
@@ -63,6 +75,7 @@ jobs:
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
 
   test:
+    needs: changes
     runs-on: ubuntu-latest
     name: Test
     timeout-minutes: 20
@@ -72,12 +85,18 @@ jobs:
       - uses: ./.github/setup
 
       - name: Install browsers
+        if: needs.changes.outputs.docs-only != 'true'
         run: pnpm --filter=find-layer exec playwright install --with-deps chromium firefox
 
       - name: Build
         run: pnpm turbo build --filter=find-layer
 
       - run: pnpm test
+        if: needs.changes.outputs.docs-only != 'true'
+
+      - name: Run the docs tests
+        if: needs.changes.outputs.docs-only == 'true'
+        run: pnpm --filter=find-layer exec node --test test/unit/docs.test.ts
 
   build:
     runs-on: ubuntu-latest
@@ -154,8 +173,12 @@ jobs:
     # logged-in session, and its timing checks are sensitive to a busy runner.
     continue-on-error: true
     runs-on: macos-26
-    name: Find bar (safari)
+    name: Find bar (safari, ${{ matrix.group }})
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        group: ${{ fromJSON(needs.changes.outputs.safari-groups) }}
     steps:
       - name: Checkout repo
         uses: actions/checkout@v7
@@ -164,13 +187,15 @@ jobs:
       - run: pnpm turbo build --filter=find-layer
 
       - name: Run the find bar scenarios
-        run: bash packages/find-layer/test/find/safari-ci.sh
+        run: bash packages/find-layer/test/find/safari-ci.sh "$GROUP"
+        env:
+          GROUP: ${{ matrix.group }}
 
       - name: Upload captures
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: find-bar-safari
+          name: find-bar-safari-${{ matrix.group }}
           path: packages/find-layer/results/find
           retention-days: 7
 

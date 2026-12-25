@@ -5,7 +5,7 @@ import path from "node:path"
 import { after, before, test } from "node:test"
 import { build } from "esbuild"
 import type { Page } from "playwright"
-import { engines } from "./engines.ts"
+import { engines, knownIssue } from "./engines.ts"
 import { serve } from "../../bench/lib.ts"
 
 const root = path.resolve(import.meta.dirname, "../..")
@@ -16,6 +16,46 @@ after(() => server.close())
 async function open(page: Page, suffix = "") {
   await page.goto(`${base}test/unit/wrap.html${suffix}`)
   await page.waitForFunction(() => window.ready)
+}
+
+async function copied(page: Page) {
+  await page.keyboard.press("ControlOrMeta+c")
+  await page.evaluate(() => {
+    const field = document.createElement("textarea")
+    document.body.append(field)
+    field.focus({ preventScroll: true })
+  })
+  await page.keyboard.press("ControlOrMeta+v")
+  return page.evaluate(() => document.querySelector("textarea")!.value)
+}
+
+async function copyAll(
+  page: Page,
+  count: number,
+  around: "" | "prepend" | "append",
+  at: number,
+) {
+  await open(page)
+  await page.evaluate(
+    async ({ count, around, at }) => {
+      const isBlank = (i: number) => count < 100 && (i === 0 || i === count - 1)
+      w.track.style.height = `${count * 20}px`
+      w.createTextLayer({
+        container: w.track,
+        scrollElement: w.scroller,
+        count,
+        wrap: w.wrapText,
+        getText: (i) => (isBlank(i) ? "" : `row ${i}.`),
+        rowHeight: 20,
+      })
+      if (around) document.body[around]("around")
+      w.scroller.scrollTop = at * count * 20
+      await w.frame()
+    },
+    { count, around, at },
+  )
+  await page.keyboard.press("ControlOrMeta+a")
+  return (await copied(page)).match(/row \d+\./g) ?? []
 }
 
 async function bundle(entry: string, mode: string) {
@@ -811,6 +851,38 @@ for (const [name, type] of engines) {
     )
 
     await t.test(
+      "Select All copies every message when the chat starts or ends the page",
+      async () => {
+        for (const around of ["", "prepend", "append"] as const)
+          for (const at of [0, 0.5, 1]) {
+            const rows = await copyAll(page, 2000, around, at)
+            const label = `${around} scrolled ${at}`
+            assert.equal(rows.length, 2000, label)
+            assert.ok(
+              rows.every((row, i) => row === `row ${i}.`),
+              label,
+            )
+          }
+      },
+    )
+
+    await t.test(
+      "Select All copies every message when the first and last are blank",
+      knownIssue(
+        name,
+        "webkit",
+        "WebKit selects only the rows in view when a blank row ends the chat",
+      ),
+      async () => {
+        // One block, so a hidden row is all that's left of each end.
+        for (const at of [0, 1]) {
+          const rows = await copyAll(page, 60, "", at)
+          assert.equal(rows.length, 58, `scrolled ${at}`)
+        }
+      },
+    )
+
+    await t.test(
       "native copy can cross the layer and respects app handlers",
       async () => {
         await open(page)
@@ -1197,6 +1269,7 @@ for (const [name, type] of engines) {
       "rows that grow when drawn",
       "a list that scrolls when a row grows",
       "a list without setRowSize",
+      "a list without setRowSize on a page that stalls",
     ])
       await t.test(`iOS Find ends on each match in ${kind}`, async () => {
         for (const scaled of ["", "page", "list"]) {
@@ -1216,7 +1289,7 @@ for (const [name, type] of engines) {
               )
               const list = w.makeList(
                 rows,
-                kind === "a list without setRowSize"
+                kind.includes("without setRowSize")
                   ? { setRowSize: undefined }
                   : {},
               )
@@ -1239,17 +1312,23 @@ for (const [name, type] of engines) {
                 const range = w.rangeOn(list.layer.element, `mango${index}`)
                 const text = range.startContainer.parentElement!
                 const hidden = text.closest<HTMLElement>("[hidden]")
-                if (hidden) w.reveal(hidden)
-                const from = w.scroller.scrollTop
-                const distance =
-                  middleOf(range.getBoundingClientRect()) -
-                  middleOf(w.scroller.getBoundingClientRect())
-                for (let step = 1; step <= 12; step++) {
-                  w.scroller.scrollTop = from + (distance * step) / 12 / scale
-                  const aimed = w.scroller.scrollTop
-                  await new Promise(requestAnimationFrame)
-                  if (Math.abs(w.scroller.scrollTop - aimed) > 0.5) break
-                }
+                let distance = 0
+                await w.glide(async () => {
+                  if (hidden) w.reveal(hidden)
+                  const from = w.scroller.scrollTop
+                  distance =
+                    middleOf(range.getBoundingClientRect()) -
+                    middleOf(w.scroller.getBoundingClientRect())
+                  for (let step = 1; step <= 12; step++) {
+                    w.scroller.scrollTop = from + (distance * step) / 12 / scale
+                    const aimed = w.scroller.scrollTop
+                    await new Promise(requestAnimationFrame)
+                    if (Math.abs(w.scroller.scrollTop - aimed) > 0.5) break
+                    // Longer than the wait that ends a glide without scrollend.
+                    if (step === 6 && kind.endsWith("stalls"))
+                      await new Promise((done) => setTimeout(done, 200))
+                  }
+                })
                 await new Promise((done) => setTimeout(done, 300))
                 seen.push(w.isInView(range) && Math.abs(distance) < 10000)
               }
