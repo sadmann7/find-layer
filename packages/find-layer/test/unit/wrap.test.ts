@@ -1269,6 +1269,7 @@ for (const [name, type] of engines) {
       "rows that grow when drawn",
       "a list that scrolls when a row grows",
       "a list without setRowSize",
+      "a list without setRowSize on a page that stalls",
     ])
       await t.test(`iOS Find ends on each match in ${kind}`, async () => {
         for (const scaled of ["", "page", "list"]) {
@@ -1288,7 +1289,7 @@ for (const [name, type] of engines) {
               )
               const list = w.makeList(
                 rows,
-                kind === "a list without setRowSize"
+                kind.includes("without setRowSize")
                   ? { setRowSize: undefined }
                   : {},
               )
@@ -1311,17 +1312,23 @@ for (const [name, type] of engines) {
                 const range = w.rangeOn(list.layer.element, `mango${index}`)
                 const text = range.startContainer.parentElement!
                 const hidden = text.closest<HTMLElement>("[hidden]")
-                if (hidden) w.reveal(hidden)
-                const from = w.scroller.scrollTop
-                const distance =
-                  middleOf(range.getBoundingClientRect()) -
-                  middleOf(w.scroller.getBoundingClientRect())
-                for (let step = 1; step <= 12; step++) {
-                  w.scroller.scrollTop = from + (distance * step) / 12 / scale
-                  const aimed = w.scroller.scrollTop
-                  await new Promise(requestAnimationFrame)
-                  if (Math.abs(w.scroller.scrollTop - aimed) > 0.5) break
-                }
+                let distance = 0
+                await w.glide(async () => {
+                  if (hidden) w.reveal(hidden)
+                  const from = w.scroller.scrollTop
+                  distance =
+                    middleOf(range.getBoundingClientRect()) -
+                    middleOf(w.scroller.getBoundingClientRect())
+                  for (let step = 1; step <= 12; step++) {
+                    w.scroller.scrollTop = from + (distance * step) / 12 / scale
+                    const aimed = w.scroller.scrollTop
+                    await new Promise(requestAnimationFrame)
+                    if (Math.abs(w.scroller.scrollTop - aimed) > 0.5) break
+                    // Longer than the wait that ends a glide without scrollend.
+                    if (step === 6 && kind.endsWith("stalls"))
+                      await new Promise((done) => setTimeout(done, 200))
+                  }
+                })
                 await new Promise((done) => setTimeout(done, 300))
                 seen.push(w.isInView(range) && Math.abs(distance) < 10000)
               }
