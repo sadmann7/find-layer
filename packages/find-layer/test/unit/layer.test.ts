@@ -2556,6 +2556,7 @@ for (const [name, type] of engines) {
           row.style.cssText = "position:absolute;top:0;height:20px;width:1450px"
           list.append(row)
           refresh(300)
+          const fitted = layer.element.offsetWidth
           function farText() {
             const cell = textNodesOf(layer.element).find((node) =>
               node.data.includes("far0"),
@@ -2573,7 +2574,7 @@ for (const [name, type] of engines) {
           }
           const box = layer.element.getBoundingClientRect()
           const wide = [
-            box.width,
+            fitted,
             text && Math.round(text.left - box.left),
             text && text.right <= box.right,
           ]
@@ -2583,6 +2584,10 @@ for (const [name, type] of engines) {
             layer.element.offsetWidth - list.clientWidth,
             list.scrollWidth - list.clientWidth,
           ]
+          row.style.width = "1450px"
+          refresh()
+          const measured = layer.element.offsetWidth
+          await t.frame()
           row.style.width = "200%"
           list.style.width = "300px"
           const isFitted = () =>
@@ -2592,11 +2597,12 @@ for (const [name, type] of engines) {
           list.style.width = ""
           destroy()
           row.remove()
-          return { wide, narrow, resized }
+          return { wide, narrow, measured, resized }
         })
         assert.deepEqual(out, {
           wide: [1450, 1300, true],
           narrow: [0, 0],
+          measured: 1450,
           resized: true,
         })
       },
