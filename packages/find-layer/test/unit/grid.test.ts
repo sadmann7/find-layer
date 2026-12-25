@@ -435,6 +435,27 @@ for (const [name, type] of engines) {
         assert.ok(out.endsWith(text), JSON.stringify(out))
       })
 
+    await context.test(
+      "Shift+ArrowDown right after a selection goes by row",
+      async () => {
+        await open(page)
+        await page.evaluate(async () => {
+          const layer = g.make()
+          await g.frame()
+          window.addEventListener(
+            "keydown",
+            (event) => {
+              if (event.key === "ArrowDown") layer.select(4, 0, 0, 4)
+            },
+            true,
+          )
+        })
+        await page.keyboard.press("Shift+ArrowDown")
+        const out = await page.evaluate(() => getSelection()!.toString())
+        assert.equal(out, "ID-4\tname 4\tnote 4\nID-5")
+      },
+    )
+
     for (const [key, row, text] of [
       ["ArrowDown", 99, "name 99\tnote 99\nID-100\tname"],
       ["ArrowUp", 100, " 99\tnote 99\nID-100\t"],

@@ -1481,8 +1481,10 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     return lo
   }
 
-  // Blink keeps its match private and skips beforematch for visible text.
-  function onFindKey(e: KeyboardEvent) {
+  function onKeyDown(e: KeyboardEvent) {
+    // Chromium can deliver a key before the selectionchange that precedes it.
+    onSelect()
+    // Blink keeps its match private and skips beforematch for visible text.
     if (
       e.key === "F3" ||
       ((e.ctrlKey || e.metaKey) && !e.altKey && /^[fg]$/i.test(e.key))
@@ -2266,7 +2268,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   scrollTarget.addEventListener("scroll", onScroll, { passive: true })
   win.addEventListener("resize", sync)
   layer.addEventListener("beforematch", onBeforeMatch)
-  if (completeShown) doc.addEventListener("keydown", onFindKey, true)
+  if (completeShown) doc.addEventListener("keydown", onKeyDown, true)
   if (canUseGrid) {
     doc.addEventListener("copy", onSelect, true)
     resizeObserver?.observe(wideSample)
@@ -2325,7 +2327,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       scrollTarget.removeEventListener("scroll", onScroll)
       win.removeEventListener("resize", sync)
       layer.removeEventListener("beforematch", onBeforeMatch)
-      if (completeShown) doc.removeEventListener("keydown", onFindKey, true)
+      if (completeShown) doc.removeEventListener("keydown", onKeyDown, true)
       doc.removeEventListener("copy", onSelect, true)
       doc.removeEventListener("selectionchange", onSelectionChange)
       win.removeEventListener("copy", queueCopy, true)
