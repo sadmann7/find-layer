@@ -14,6 +14,21 @@ const INTERACTIVE =
 const RTL_LETTER =
   /(?=\p{L})[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufeff\u{10800}-\u{10fff}\u{1e800}-\u{1efff}]/u
 
+const bodyOf = (group: HTMLElement) => group.querySelector("flrows") ?? group
+
+// Uncut blocks have separators of their own between cells and rows.
+function plainText(group: HTMLElement, text: string) {
+  if (!group.classList.contains("fl-grid")) return text
+  return (
+    text
+      // oxlint-disable-next-line no-control-regex
+      .replace(/[\n\x85]([\x80-\x9f])\x1f/g, (_, code) =>
+        code === "\x80" ? "\n" : code === "\x9f" ? "" : "\t",
+      )
+      .slice(1)
+  )
+}
+
 /** Lets people select a list's text with the mouse and copy it, as the `selectable` option of a text layer. */
 export function mouseSelection(host: SelectionHost): () => void {
   // Clicks pass through the layer to the rows, so the browser never starts a
@@ -27,6 +42,8 @@ export function mouseSelection(host: SelectionHost): () => void {
     rowOf,
     sync,
     onStart,
+    onSelect,
+    leaveGrid,
   } = host
   const doc = container.ownerDocument
   const win = doc.defaultView!
@@ -171,7 +188,7 @@ export function mouseSelection(host: SelectionHost): () => void {
           part.setStart(range.startContainer, range.startOffset)
         if (group.contains(range.endContainer))
           part.setEnd(range.endContainer, range.endOffset)
-        return part.toString()
+        return plainText(group, part.toString())
       })
       .join("\n")
   }
@@ -182,6 +199,7 @@ export function mouseSelection(host: SelectionHost): () => void {
   // them. Blink puts no line break between absolutely positioned blocks, and
   // WebKit skips text clipped by a group that has no height yet.
   function draw(group: HTMLElement) {
+    leaveGrid(group)
     drawFrame ||= win.requestAnimationFrame(restore)
     group.style.position = "relative"
     group.style.contain = "none"
@@ -239,7 +257,7 @@ export function mouseSelection(host: SelectionHost): () => void {
         box = makeBox()
         hidden.before(box)
       }
-      const text = group.textContent!
+      const text = plainText(group, group.textContent!)
       lines.push(text)
       size += text.length
       if (size >= STAND_IN_SIZE) flush()
@@ -299,6 +317,7 @@ export function mouseSelection(host: SelectionHost): () => void {
         to.node,
         to.offset,
       )
+    onSelect()
   }
 
   function autoScroll() {
@@ -455,6 +474,11 @@ export function mouseSelection(host: SelectionHost): () => void {
     if (root === doc) {
       const first = groups[0]
       const last = groups[groups.length - 1]
+      // Blink takes an end in a hidden uncut block for one in the block after it.
+      for (const end of [range.startContainer, range.endContainer]) {
+        const group = groups.find((el) => el.contains(end))
+        if (group && bodyOf(group) !== group) draw(group)
+      }
       draw(first)
       draw(last)
       // Blink clips a page-wide selection to the drawn text and caches that
@@ -463,8 +487,9 @@ export function mouseSelection(host: SelectionHost): () => void {
         !!text &&
         selection.containsNode(text, true) &&
         !range.intersectsNode(text)
-      if (isClipped(first.firstChild)) range.setStart(first, 0)
-      if (isClipped(last.lastChild)) range.setEnd(last, last.childNodes.length)
+      if (isClipped(bodyOf(first).firstChild)) range.setStart(first, 0)
+      if (isClipped(bodyOf(last).lastChild))
+        range.setEnd(last, last.childNodes.length)
     }
     const ends = [range.startContainer, range.endContainer].filter((node) =>
       layer.contains(node),

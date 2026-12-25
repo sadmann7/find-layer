@@ -113,6 +113,8 @@ export interface SelectionHost {
   rowOf(node: Node, offset: number): number | undefined
   sync(): void
   onStart(): void
+  onSelect(): void
+  leaveGrid(group: Element): void
 }
 
 /** What a layer hands `appText`. It's internal and can change in any release. */
@@ -413,7 +415,6 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     fixed &&
     !cutAll &&
     !placesAll &&
-    !options.selectable &&
     !!doc.fonts &&
     win.CSS.supports("column-wrap", "wrap")
   let isGrid = false
@@ -2261,6 +2262,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     rowOf,
     sync,
     onStart: () => (pendingMatch = undefined),
+    onSelect,
+    leaveGrid: (el) => leaveGrid(groupOfElement(el)!),
   }
   build()
   const visibleText = options.visibleText?.(host)
