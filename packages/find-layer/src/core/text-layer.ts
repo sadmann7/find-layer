@@ -942,11 +942,14 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       addMissingCells(g)
   }
 
-  function isSelected(node: Node | null | undefined) {
+  // Chromium calls a selection that ends in a shadow root collapsed outside it.
+  function isSelected(inner: Node | null | undefined) {
+    let node = inner
     while (node) {
       const root = node.getRootNode() as Document & { host?: Element }
       const sel = root.getSelection?.()
-      if (sel && !sel.isCollapsed && sel.containsNode(node, true)) return true
+      if (sel?.containsNode(node, true) && (node !== inner || !sel.isCollapsed))
+        return true
       node = root.host
     }
   }
