@@ -287,6 +287,7 @@ for (const [name, type] of engines) {
       ["one of the separators", "a\x85\x80\x1fb"],
       ["an open text direction", "\u2067ab"],
       ["a combining mark first", "\u0301ab"],
+      ["a skin tone first", "\u{1f3fd}ab"],
       ["a byte order mark first", "\ufeffab"],
       ["too much text", "long ".repeat(300)],
     ])
@@ -513,6 +514,21 @@ for (const [name, type] of engines) {
         assert.deepEqual(out, [false, true])
       },
     )
+
+    await context.test("a selection cuts no blocks far from it", async () => {
+      await open(page)
+      const out = await page.evaluate(async () => {
+        const layer = g.make()
+        await g.frame()
+        layer.select(5, 1, 0, 1)
+        await g.frame()
+        const before = g.grids(layer)
+        g.scroller.scrollTop = 10000
+        await g.frame()
+        return [before, g.grids(layer)]
+      })
+      assert.deepEqual(out, [9, 9])
+    })
 
     await context.test(
       "a selected row out of view keeps its place",

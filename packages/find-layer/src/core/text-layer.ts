@@ -239,7 +239,7 @@ const MAX_GLYPH = 32000
 const GRID_CELLS = 300
 const NOT_PLAIN =
   // oxlint-disable-next-line no-control-regex
-  /[\t-\r\x1f\x80-\x9f\u202a-\u202e\u2066-\u2069]|^[\p{M}\p{Cf}]/u
+  /[\t-\r\x1f\x80-\x9f\u202a-\u202e\u2066-\u2069]|^[\p{M}\p{Cf}\p{EMod}\u0eb3\uff9e\uff9f]/u
 const gridTab = (code: string) => "\x85" + code + "\x1f"
 const MISSING_CELL = "\x9f"
 const SPACER = "fl-sp"
@@ -949,8 +949,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       addMissingCells(g)
   }
 
-  function isSelected(g: Group) {
-    for (let node: Node | undefined = g.el; node;) {
+  function isSelected(node: Node | null | undefined) {
+    while (node) {
       const root = node.getRootNode() as Document & { host?: Element }
       const sel = root.getSelection?.()
       if (sel && !sel.isCollapsed && sel.containsNode(node, true)) return true
@@ -961,7 +961,11 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   // Selected cells would show the wide glyphs and copy the separators, and
   // Shift with an arrow key would go to the next cell instead of the next row.
   function leaveIfSelected(g: Group) {
-    if (!isGrid || [...shown, g].some(isSelected)) return leaveGrid(g)
+    if (
+      !isGrid ||
+      [g.el.previousSibling, g.el, g.el.nextSibling].some(isSelected)
+    )
+      return leaveGrid(g)
   }
 
   function onSelect() {
@@ -1528,18 +1532,17 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       count - 1,
       rowAt(Math.max(0, view.top + view.height)) + overscan,
     )
-    const ga = groupIndexOfRow(a)
-    const gb = groupIndexOfRow(b)
     if (pinned && pinned.first + pinned.count > a && pinned.first <= b)
       pinned = undefined
     const t = now()
     const spacers: Spacer[] = []
-    const inWindow = new Set(groups.slice(ga, gb + 1))
+    const inWindow = new Set(
+      groups.slice(groupIndexOfRow(a), groupIndexOfRow(b) + 1),
+    )
     // Setting the attribute on a focused block would blur it.
     const focused = (layer.getRootNode() as Document | ShadowRoot).activeElement
     if (completeShown)
       for (const g of shown) if (g.el === focused) splitAll(g, spacers)
-    for (const g of inWindow) showGroup(g)
     for (const g of inWindow) {
       showGroup(g)
       g.lastShown = t
@@ -1904,11 +1907,10 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     const g = groups[k]
     const j = index - g.first
     const isEnd = index === count
-    const isFull = g.count + n > groupSize * 2
     let grown = n
     if (isEnd) grown = Math.min(n, Math.max(0, groupSize - g.count))
-    else if (j === 0 && (nestGroups || isFull)) grown = 0
-    else if (isFull && shown.has(g)) leaveGrid(g)
+    else if (j === 0 && (nestGroups || g.count + n > groupSize * 2)) grown = 0
+    else if (g.count + n > groupSize * 2 && shown.has(g)) leaveGrid(g)
     const texts = Array.from({ length: grown }, (_, i) =>
       [textOf(index + i)].flat().map(cleanCell),
     )
@@ -1946,7 +1948,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
         )
       }
       shiftGroups(k + 1, n)
-      if (isFull && hiddenAttribute === "hidden") oversized.add(g)
+      if (g.count + n > groupSize * 2 && hiddenAttribute === "hidden")
+        oversized.add(g)
     }
     if (grown) {
       g.count += grown
