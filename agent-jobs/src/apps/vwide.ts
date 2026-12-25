@@ -1,0 +1,11 @@
+// The vue-virtual-scroller wide table recipe as the docs print it, in src/docs/VvsOrders.vue.
+import { createApp, h } from "vue"
+import Orders from "../docs/VvsOrders.vue"
+import { store, t } from "../ctx"
+t.cells = (r: any) => [r.id, r.customer, r.note, r.tag]
+export const mount = (el: HTMLElement) => {
+  el.setAttribute("data-root", ""); el.style.width = "900px"
+  createApp({ render: () => h(Orders, { rows: store.rows }) }).mount(el)
+  // The docs' rows carry labels, not ids, so the harness reads each row's place from its label.
+  t.rowSel = "[role=row]"; t.idFor = (e: Element) => e.getAttribute("aria-label")!.split(",")[0]
+}

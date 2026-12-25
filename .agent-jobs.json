@@ -1,0 +1,4 @@
+[
+  { "name": "chromium-wide-main", "run": "git fetch -q --depth=1 origin main && git checkout FETCH_HEAD -- packages/find-layer/src/adapters/react-window.ts && pnpm turbo build --filter=find-layer --force && bash agent-jobs/run.sh chromium B" },
+  { "name": "chromium-wide-branch", "run": "bash agent-jobs/run.sh chromium B" }
+]
