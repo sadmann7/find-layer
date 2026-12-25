@@ -276,6 +276,234 @@ for (const [name, type] of engines) {
         },
       )
 
+    // Find keeps a live range for each match, and every edit checks them all.
+    const holdMatches = () =>
+      page.evaluate(() => {
+        const text = document.createTextNode("match")
+        const ranges = Array.from({ length: 100_000 }, () => {
+          const range = document.createRange()
+          range.setEnd(text, 5)
+          return range
+        })
+        Object.assign(window, { ranges })
+      })
+    const gridCount = () =>
+      page.evaluate(() => document.querySelectorAll(".fl-grid").length)
+    const dragRows = async (from: [number, number], to: [number, number]) => {
+      await page.mouse.move(...from)
+      await page.mouse.down()
+      await page.mouse.move(...to, { steps: 5 })
+      await page.mouse.up()
+    }
+    const copied = () =>
+      page.evaluate(() => {
+        const event = new ClipboardEvent("copy", {
+          bubbles: true,
+          cancelable: true,
+          clipboardData: new DataTransfer(),
+        })
+        document.dispatchEvent(event)
+        return event.clipboardData!.getData("text/plain")
+      })
+
+    for (const [direction, from, to] of [
+      ["forwards", [1, 10], [380, 210]],
+      ["backwards", [380, 210], [1, 10]],
+    ] as [string, [number, number], [number, number]][])
+      await context.test(
+        `a drag ${direction} across blocks cuts none while Find holds many matches`,
+        async () => {
+          await openSelectable()
+          await holdMatches()
+          await scrollTo(95)
+          await dragRows(from, to)
+          assert.equal(await gridCount(), 10)
+          const painted = await page.evaluate(() =>
+            Array.from(CSS.highlights.get("fl-selected")!, (range) =>
+              range
+                .startContainer!.textContent!.slice(
+                  range.startOffset,
+                  range.endOffset,
+                )
+                .toString(),
+            ),
+          )
+          assert.deepEqual(painted, rowsOf(95, 105).split(/[\t\n]/))
+          assert.equal(await copyRows(), rowsOf(95, 105))
+          assert.equal(await gridCount(), 10)
+        },
+      )
+
+    await context.test(
+      "keys move a selection the same way while Find holds many matches",
+      async () => {
+        const keys =
+          "Down Right Right Left Left Left Up Up Control+Right Control+Right Control+Right Control+Right Control+Left Control+Left Control+Left Home Home Left Left End End Right Right Down Down Down Down Down Down End Control+Down Control+Up Up Up Up Up Up Up Up Up Up Up Up Up Up Up Up Up Up Home".split(
+            " ",
+          )
+        const run = async (isCrowded: boolean) => {
+          await open(page)
+          await page.evaluate(async () => {
+            g.rows[98] = ["ID-98"]
+            g.rows[99] = ["", "", "note 99"]
+            g.rows[101] = ["ID-101", "", "a long note about row 101"]
+            g.make({ selectable: window.mouseSelection })
+            await g.frame()
+          })
+          if (isCrowded) await holdMatches()
+          await scrollTo(88)
+          await dragRows([130, 130], [160, 150])
+          const out = [["drag", await copied()]]
+          for (const key of keys) {
+            await page.keyboard.press(
+              `Shift+${key.replace(/(Up|Down|Left|Right)$/, "Arrow$1")}`,
+            )
+            await page.evaluate(() => g.frame())
+            out.push([key, await copied()])
+          }
+          return { out, grids: await gridCount() }
+        }
+        const cut = await run(false)
+        const whole = await run(true)
+        assert.deepEqual(whole.out, cut.out)
+        assert.deepEqual([cut.grids, whole.grids], [8, 10])
+      },
+    )
+
+    for (const isSelectable of [true, false])
+      await context.test(
+        `Select All copies the same ${isSelectable ? "" : "without mouse selection "}while Find holds many matches`,
+        async () => {
+          const run = async (isCrowded: boolean) => {
+            await open(page)
+            await page.evaluate(async (isSelectable) => {
+              document.body.prepend("before")
+              document.body.append("after")
+              g.make({
+                selectable: isSelectable ? window.mouseSelection : undefined,
+              })
+              await g.frame()
+            }, isSelectable)
+            if (isCrowded) await holdMatches()
+            await page.keyboard.press("ControlOrMeta+A")
+            await page.evaluate(() => g.frame())
+            return { grids: await gridCount(), text: await copyRows() }
+          }
+          const cut = await run(false)
+          const whole = await run(true)
+          assert.deepEqual([cut.grids, whole.grids], [9, 10])
+          assert.match(whole.text, /^before\s+ID-0\tname 0\tnote 0\nID-1\t/)
+          assert.equal(whole.text, cut.text)
+        },
+      )
+
+    await context.test(
+      "a selection within the list copies plain rows without mouse selection",
+      async () => {
+        await open(page)
+        await page.evaluate(async () => {
+          const layer = g.make()
+          await g.frame()
+          g.scroller.scrollTop = 95 * 20
+          await g.frame()
+          Object.assign(window, { layer })
+        })
+        await holdMatches()
+        await page.evaluate(async () => {
+          const { layer } = window as unknown as { layer: TextLayer }
+          const from = layer.select(98, 1, 0, 1)!.cloneRange()
+          const to = layer.select(101, 1, 0, 4)!.cloneRange()
+          getSelection()!.setBaseAndExtent(
+            to.endContainer,
+            to.endOffset,
+            from.startContainer,
+            from.startOffset,
+          )
+          await g.frame()
+        })
+        assert.equal(await gridCount(), 10)
+        assert.equal(await copyRows(), rowsOf(98, 101).slice(6, -13))
+      },
+    )
+
+    await context.test(
+      "a selected block is cut once Find lets go of its matches",
+      async () => {
+        await openSelectable()
+        await holdMatches()
+        await dragRows([1, 10], [380, 50])
+        assert.equal(await gridCount(), 10)
+        await page.evaluate(() => {
+          for (const range of (window as unknown as { ranges: Range[] }).ranges)
+            range.detach()
+          Object.assign(window, { ranges: [] })
+        })
+        await page.requestGC()
+        await page.waitForTimeout(600)
+        await page.keyboard.press("Shift+ArrowDown")
+        await page.evaluate(() => g.frame())
+        const out = await page.evaluate(() => [
+          document.querySelectorAll(".fl-grid").length,
+          CSS.highlights.get("fl-selected")!.size,
+          getSelection()!.toString(),
+        ])
+        assert.deepEqual(out, [9, 0, rowsOf(0, 3)])
+      },
+    )
+
+    await context.test(
+      "a page's selection colors are kept while Find holds many matches",
+      async () => {
+        await openSelectable()
+        await holdMatches()
+        await page.addStyleTag({
+          content: "::selection { background: rgb(1, 2, 3); color: red }",
+        })
+        await dragRows([1, 10], [380, 50])
+        const colors = await page.evaluate(() => {
+          const style = getComputedStyle(
+            document.querySelector("flrows")!,
+            "::highlight(fl-selected)",
+          )
+          return [style.backgroundColor, style.color]
+        })
+        assert.deepEqual(colors, ["rgb(1, 2, 3)", "rgb(255, 0, 0)"])
+      },
+    )
+
+    await context.test(
+      "rows edited in a selection copy right while Find holds many matches",
+      async () => {
+        await open(page)
+        await page.evaluate(async () => {
+          const layer = g.make({ selectable: window.mouseSelection })
+          await g.frame()
+          Object.assign(window, { layer })
+        })
+        await holdMatches()
+        await dragRows([1, 10], [380, 90])
+        const painted = await page.evaluate(async () => {
+          const { layer } = window as unknown as { layer: TextLayer }
+          g.rows[2] = ["ID-2", "a longer name", "note 2"]
+          layer.update(2)
+          g.rows.splice(1, 1)
+          layer.remove(1)
+          await g.frame()
+          return Array.from(CSS.highlights.get("fl-selected")!, (range) =>
+            range.startContainer!.textContent!.slice(
+              range.startOffset,
+              range.endOffset,
+            ),
+          )
+        })
+        const text =
+          "ID-0\tname 0\tnote 0\nID-2\ta longer name\tnote 2\nID-3\tname 3\tnote 3\nID-4\tname 4\tnote 4"
+        assert.equal(await copied(), text)
+        assert.deepEqual(painted, text.split(/[\t\n]/))
+        assert.equal(await gridCount(), 10)
+      },
+    )
+
     await context.test("a click cuts nothing", async () => {
       await openSelectable()
       await page.mouse.click(125, 30)
