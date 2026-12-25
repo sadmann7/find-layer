@@ -237,8 +237,9 @@ const MAX_GRID_CELL_LENGTH = 1000
 const MAX_GLYPH = 32000
 // Chromium reads a whole text node for each line it draws.
 const GRID_CELLS = 300
-// oxlint-disable-next-line no-control-regex
-const NOT_PLAIN = /[\t-\r\x1f\x80-\x9f\u202a-\u202e\u2066-\u2069]/
+const NOT_PLAIN =
+  // oxlint-disable-next-line no-control-regex
+  /[\t-\r\x1f\x80-\x9f\u202a-\u202e\u2066-\u2069]|^[\p{M}\p{Cf}\p{EMod}\u0eb3\uff9e\uff9f]/u
 const gridTab = (code: string) => "\x85" + code + "\x1f"
 const MISSING_CELL = "\x9f"
 const SPACER = "fl-sp"
@@ -274,7 +275,7 @@ flfont{position:absolute!important;max-width:none}flfont::before{content:"Aimw 0
 flbreak{display:block}
 .fl-group:focus{outline:none}
 flgrid,flrows{display:block;max-width:none}
-.fl-grid:not(.fl-in-cell) ::selection{color:currentcolor;background:none}
+.fl-grid ::selection{color:currentcolor;background:none}
 .fl-grid[hidden]{font-family:fl-blank!important}
 .fl-grid:not([hidden])>flgrid{width:calc(var(--fl-n)*1px);columns:var(--fl-n);gap:0;column-fill:auto;column-height:var(--fl-row);column-wrap:wrap}
 .fl-grid:not([hidden]) flrows{width:calc(1.9*var(--fl-back));font-variation-settings:var(--fl-steps);margin-inline-start:calc(-1*var(--fl-back));text-indent:0;font-family:var(--fl-font)!important;text-align:start;white-space:pre-wrap;text-wrap-style:auto;line-break:auto;overflow-wrap:normal;word-break:normal;orphans:1;widows:1}
@@ -950,31 +951,35 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       addMissingCells(g)
   }
 
-  // Several selected cells would show the wide glyphs and copy the separators.
-  function leaveIfSelected(g: Group) {
-    if (!g.isGrid) return
-    if (!isGrid) return leaveGrid(g)
-    let isInCell = false
-    for (let node: Node | undefined = g.el; node;) {
+  function isSelected(node: Node | null | undefined) {
+    while (node) {
       const root = node.getRootNode() as Document & { host?: Element }
       const sel = root.getSelection?.()
-      if (sel && !sel.isCollapsed && sel.containsNode(node, true)) {
-        const { anchorNode, anchorOffset, focusNode, focusOffset } = sel
-        isInCell =
-          anchorNode === focusNode &&
-          anchorNode!.nodeType === 3 &&
-          !NOT_PLAIN.test(
-            (anchorNode as Text).data.substring(anchorOffset, focusOffset),
-          )
-        if (!isInCell) return leaveGrid(g)
-      }
+      if (sel && !sel.isCollapsed && sel.containsNode(node, true)) return true
       node = root.host
     }
-    g.el.classList.toggle("fl-in-cell", isInCell)
+  }
+
+  // Selected cells would show the wide glyphs and copy the separators, and
+  // Shift with an arrow key would go to the next cell instead of the next row.
+  function leaveIfSelected(g: Group) {
+    if (
+      !isGrid ||
+      [g.el.previousSibling, g.el, g.el.nextSibling].some(isSelected)
+    )
+      return leaveGrid(g)
   }
 
   function onSelect() {
-    if ([...shown].filter(leaveIfSelected).length) sync()
+    if (![...shown].filter(leaveIfSelected).length) return
+    const row = rowOfSelection()
+    if (row !== undefined) {
+      const g = groups[groupIndexOfRow(row)]
+      const spacers: Spacer[] = []
+      layoutRows(g, row - g.first, row - g.first, spacers)
+      measureSpacers(spacers)
+    }
+    sync()
   }
 
   function alignColumns() {
@@ -1529,20 +1534,18 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       count - 1,
       rowAt(Math.max(0, view.top + view.height)) + overscan,
     )
-    const ga = groupIndexOfRow(a)
-    const gb = groupIndexOfRow(b)
     if (pinned && pinned.first + pinned.count > a && pinned.first <= b)
       pinned = undefined
     const t = now()
     const spacers: Spacer[] = []
-    const inWindow = new Set<Group>()
+    const inWindow = new Set(
+      groups.slice(groupIndexOfRow(a), groupIndexOfRow(b) + 1),
+    )
     // Setting the attribute on a focused block would blur it.
     const focused = (layer.getRootNode() as Document | ShadowRoot).activeElement
     if (completeShown)
       for (const g of shown) if (g.el === focused) splitAll(g, spacers)
-    for (let k = ga; k <= gb; k++) {
-      const g = groups[k]
-      inWindow.add(g)
+    for (const g of inWindow) {
       showGroup(g)
       g.lastShown = t
       ensureMeasured(g, spacers)
@@ -1909,10 +1912,10 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     let grown = n
     if (isEnd) grown = Math.min(n, Math.max(0, groupSize - g.count))
     else if (j === 0 && (nestGroups || g.count + n > groupSize * 2)) grown = 0
+    else if (g.count + n > groupSize * 2 && shown.has(g)) leaveGrid(g)
     const texts = Array.from({ length: grown }, (_, i) =>
       [textOf(index + i)].flat().map(cleanCell),
     )
-    if (!isEnd && shown.has(g) && g.count + n > groupSize * 2) leaveGrid(g)
     if (!isEnd || canFitGrid(g, texts)) fitGrid(g, texts)
     else grown = 0
     const rows = readGroups(index + grown, n - grown)
@@ -2106,7 +2109,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     layoutRows(g, index - g.first, index - g.first, spacers)
     measureSpacers(spacers)
     const target = rowSpan(g, index - g.first)?.cells[kept.indexOf(cell)]
-    if (!target) return undefined
+    if (!target || target.node.data[target.start - 2] === MISSING_CELL)
+      return undefined
     const range = doc.createRange()
     range.setStart(target.node, Math.min(target.end, target.start + start))
     range.setEnd(target.node, Math.min(target.end, target.start + end))

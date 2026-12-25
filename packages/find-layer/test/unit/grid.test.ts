@@ -20,6 +20,8 @@ interface Grid {
   frame(): Promise<number>
   place(layer: TextLayer, row: number): number[]
   grids(layer: TextLayer): number
+  /** A range like Find's match, which selects nothing. */
+  match(layer: TextLayer, ...at: Parameters<TextLayer["select"]>): Range
 }
 
 declare global {
@@ -68,6 +70,11 @@ async function open(page: Page) {
         return tops.every((top) => top === row) ? lefts : [NaN, ...tops]
       },
       grids: (layer) => layer.element.querySelectorAll(".fl-grid").length,
+      match(layer, ...at) {
+        const range = layer.select(...at)!.cloneRange()
+        getSelection()!.removeAllRanges()
+        return range
+      },
     }
   })
 }
@@ -253,12 +260,12 @@ for (const [name, type] of engines) {
         const out = await page.evaluate(async () => {
           const layer = g.make({ columns: undefined })
           await g.frame()
-          const match = layer.select(6, 1, 0, 6)!.cloneRange()
+          const match = g.match(layer, 6, 1, 0, 6)
           const read = (row: number) => ({
             match: match.toString(),
             row: layer.rowOf(match.startContainer, match.startOffset),
             isGrid: !!match.startContainer.parentElement!.closest(".fl-grid"),
-            last: layer.select(row, g.rows[row].length - 1, 0, 9)?.toString(),
+            last: String(g.match(layer, row, g.rows[row].length - 1, 0, 9)),
           })
           const out = []
           for (const cells of [5, 31]) {
@@ -279,6 +286,9 @@ for (const [name, type] of engines) {
     for (const [kind, text] of [
       ["one of the separators", "a\x85\x80\x1fb"],
       ["an open text direction", "\u2067ab"],
+      ["a combining mark first", "\u0301ab"],
+      ["a skin tone first", "\u{1f3fd}ab"],
+      ["a byte order mark first", "\ufeffab"],
       ["too much text", "long ".repeat(300)],
     ])
       await context.test(
@@ -291,7 +301,7 @@ for (const [name, type] of engines) {
             const layer = g.make()
             await g.frame()
             const built = g.grids(layer)
-            const match = layer.select(250, 2, 0, 8)!.cloneRange()
+            const match = g.match(layer, 250, 2, 0, 8)
             rows[251] = ["ID-251", text, "note 251"]
             layer.update(251)
             await g.frame()
@@ -359,7 +369,7 @@ for (const [name, type] of engines) {
       ["a shadow root", true],
     ] as const)
       await context.test(
-        `only a selection of several cells in ${kind} cuts blocks`,
+        `a selection in ${kind} cuts only its blocks`,
         async () => {
           await open(page)
           const out = await page.evaluate(async (isShadow) => {
@@ -385,15 +395,9 @@ for (const [name, type] of engines) {
               return [g.grids(layer), style.backgroundColor]
             }
             const none = read()
-            const range = layer.select(4, 1, 0, 6)!
-            selection.setBaseAndExtent(
-              range.startContainer,
-              range.startOffset,
-              range.endContainer,
-              range.endOffset,
-            )
+            layer.select(4, 1, 0, 6)
             await g.frame()
-            const cell = read()
+            const cell = [g.grids(layer), selection.toString()]
             selection.selectAllChildren(g.scroller)
             await g.frame()
             return {
@@ -404,13 +408,147 @@ for (const [name, type] of engines) {
             }
           }, isShadow)
           assert.deepEqual(out.none, [10, "rgba(0, 0, 0, 0)"])
-          assert.deepEqual(out.cell, [10, "rgb(1, 2, 3)"])
+          assert.deepEqual(out.cell, [9, "name 4"])
           assert.equal(out.all, 9)
           assert.match(out.text, /^ID-0\tname 0\tnote 0\nID-1\t/)
           // oxlint-disable-next-line no-control-regex
           assert.doesNotMatch(out.text, /[\x1f\x80-\x9f]/)
         },
       )
+
+    for (const [key, cell, text] of [
+      ["ArrowDown", 0, "ID-4\tname 4\tnote 4\nID-5"],
+      ["ArrowUp", 2, "\nID-4\tname 4\t"],
+      ["End", 0, "ID-4\tname 4\tnote 4"],
+      ["Home", 2, "ID-4\tname 4\t"],
+    ] as const)
+      await context.test(`Shift+${key} from a match goes by row`, async () => {
+        await open(page)
+        await page.evaluate(async (cell) => {
+          const layer = g.make()
+          await g.frame()
+          layer.select(4, cell, 0, 4)
+          await g.frame()
+        }, cell)
+        await page.keyboard.press(`Shift+${key}`)
+        const out = await page.evaluate(() => getSelection()!.toString())
+        assert.ok(out.endsWith(text), JSON.stringify(out))
+      })
+
+    for (const [key, row, text] of [
+      ["ArrowDown", 99, "name 99\tnote 99\nID-100\tname"],
+      ["ArrowUp", 100, " 99\tnote 99\nID-100\t"],
+    ] as const)
+      await context.test(`Shift+${key} goes on in the next block`, async () => {
+        await open(page)
+        await page.evaluate(async (row) => {
+          const layer = g.make()
+          g.scroller.scrollTop = 1900
+          await g.frame()
+          layer.select(row, 1, 0, 4)
+          await g.frame()
+        }, row)
+        await page.keyboard.press(`Shift+${key}`)
+        const out = await page.evaluate(() => getSelection()!.toString())
+        assert.equal(out.trimEnd(), text.trimEnd())
+      })
+
+    await context.test("a cell the row lacks can't be selected", async () => {
+      await open(page)
+      const out = await page.evaluate(async () => {
+        g.rows[5].length = 1
+        const layer = g.make()
+        await g.frame()
+        return [layer.select(5, 2, 0, 1), layer.select(6, 2, 0, 4)?.toString()]
+      })
+      assert.deepEqual(out, [undefined, "note"])
+    })
+
+    await context.test("rows inserted between blocks cut none", async () => {
+      await open(page)
+      const out = await page.evaluate(async () => {
+        const layer = g.make()
+        g.scroller.scrollTop = 2000
+        await g.frame()
+        g.rows.splice(
+          100,
+          0,
+          ...Array.from({ length: 150 }, (_, i) => [`new ${i}`, "b", "c"]),
+        )
+        layer.insert(100, 150)
+        await g.frame()
+        const grids = g.grids(layer)
+        return {
+          grids,
+          place: [99, 100, 250].map((i) => g.place(layer, i)),
+        }
+      })
+      assert.deepEqual(out, {
+        grids: 12,
+        place: Array.from({ length: 3 }, () => [0, 120, 240]),
+      })
+    })
+
+    await context.test(
+      "a block next to a selected one is placed as soon as it shows",
+      async () => {
+        await open(page)
+        const out = await page.evaluate(async () => {
+          const layer = g.make()
+          await g.frame()
+          const [, block, next] = blocksOf(layer.element)
+          getSelection()!.setBaseAndExtent(
+            document.body,
+            document.body.childNodes.length,
+            next,
+            0,
+          )
+          await g.frame()
+          g.scroller.scrollTop = 3900
+          layer.sync()
+          return [
+            block.classList.contains("fl-grid"),
+            block.querySelectorAll(".fl-sp").length > 0,
+          ]
+        })
+        assert.deepEqual(out, [false, true])
+      },
+    )
+
+    await context.test("a selection cuts no blocks far from it", async () => {
+      await open(page)
+      const out = await page.evaluate(async () => {
+        const layer = g.make()
+        await g.frame()
+        layer.select(5, 1, 0, 1)
+        await g.frame()
+        const before = g.grids(layer)
+        g.scroller.scrollTop = 10000
+        await g.frame()
+        return [before, g.grids(layer)]
+      })
+      assert.deepEqual(out, [9, 9])
+    })
+
+    await context.test(
+      "a selected row out of view keeps its place",
+      async () => {
+        await open(page)
+        const lefts = await page.evaluate(async () => {
+          const layer = g.make()
+          await g.frame()
+          const range = layer.select(150, 2, 0, 4)!
+          const from = g.track.getBoundingClientRect().left
+          const lefts = []
+          for (let i = 0; i < 4; i++) {
+            lefts.push(Math.round(range.getBoundingClientRect().left - from))
+            await new Promise(requestAnimationFrame)
+          }
+          return lefts
+        })
+        assert.deepEqual(lefts, [240, 240, 240, 240])
+      },
+    )
 
     await context.test(
       "a cell's selection grown by one character is copied without separators",
@@ -503,7 +641,7 @@ for (const [name, type] of engines) {
         const out = await page.evaluate(async () => {
           const layer = g.make()
           await g.frame()
-          const match = layer.select(4, 1, 0, 6)!.cloneRange()
+          const match = g.match(layer, 4, 1, 0, 6)
           g.rows.splice(
             5,
             0,
@@ -557,10 +695,7 @@ for (const [name, type] of engines) {
         const out = await page.evaluate(async (css) => {
           const layer = g.make()
           await g.frame()
-          // Selecting a cell places its row, so the ranges come first.
-          const ranges = [0, 1, 2].map((c) =>
-            layer.select(5, c, 0, 2)!.cloneRange(),
-          )
+          const ranges = [0, 1, 2].map((c) => g.match(layer, 5, c, 0, 2))
           const lefts = () =>
             ranges.map((range) => range.getBoundingClientRect().left)
           const before = lefts()
@@ -681,9 +816,8 @@ for (const [name, type] of engines) {
               for (const row of g.rows) row.length = 2
               const layer = g.make({ columns })
               await g.frame()
-              // Selecting a cell places its row, so the ranges come first.
               const ranges = [2, 9].flatMap((i) =>
-                [0, 1].map((c) => layer.select(i, c, 0, 2)!.cloneRange()),
+                [0, 1].map((c) => g.match(layer, i, c, 0, 2)),
               )
               const lefts = () =>
                 ranges.map((range) =>
