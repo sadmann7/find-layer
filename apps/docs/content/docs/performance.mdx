@@ -104,6 +104,8 @@ Some things work differently:
   match. The same happens in a block that gets a cell over 1,000 characters.
 - Until then, `textContent` and a selection your code makes include the layer’s
   own control characters. Text that people copy or drag doesn’t.
+- A character that none of the fonts can draw takes no space instead of showing
+  an empty box.
 - `window.find()` selects a match in a hidden row but doesn’t scroll to it.
   The browser’s own Find does.
 
