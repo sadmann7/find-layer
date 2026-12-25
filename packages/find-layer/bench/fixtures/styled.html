@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>styled grid bench</title>
+    <style>
+      body {
+        margin: 0;
+        padding: 12px 16px;
+        font: 14px/1.4 "Liberation Sans", sans-serif;
+        color: #111;
+      }
+      #scroller {
+        position: relative;
+        height: 760px;
+        width: 860px;
+        overflow: auto;
+        border: 1px solid #bbb;
+        overflow-anchor: none;
+        font-size: var(--font);
+        font-variant-numeric: tabular-nums;
+        line-height: var(--row);
+      }
+      #track {
+        position: relative;
+      }
+      .line {
+        position: absolute;
+        inset-inline: 0;
+        height: var(--row);
+        box-sizing: border-box;
+        display: grid;
+        grid-template-columns: var(--columns);
+        align-items: center;
+        padding-inline: 24px;
+        border-bottom: 1px solid #eee;
+      }
+      .invoices {
+        --columns: 1.1fr 1.5fr 1.1fr 1fr 1fr;
+      }
+      .bench {
+        --columns: 130px 90px minmax(0, 1fr);
+      }
+      .fl-group {
+        padding-inline: 24px;
+      }
+      .fl-app .fl-group {
+        padding-inline: 0;
+      }
+      .line > span {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .invoices .line > :is(:nth-child(1), :nth-child(3)) {
+        color: #666;
+      }
+      .invoices .line > :nth-child(5) {
+        text-align: end;
+      }
+      .invoices .line > :nth-child(4) {
+        justify-self: start;
+        padding-inline: 8px;
+        border-radius: 6px;
+        background: color-mix(in srgb, var(--tone, #666) 11%, #fff);
+        color: var(--tone, #666);
+        font-size: 12px;
+        font-weight: 500;
+        line-height: min(22px, var(--row));
+      }
+      [data-status="Paid"] {
+        --tone: #17683d;
+      }
+      [data-status="Overdue"] {
+        --tone: #b3261e;
+      }
+      .marks .fl-group::search-text {
+        color: transparent;
+        background: #0ff;
+      }
+      .marks .fl-group::search-text:current {
+        color: transparent;
+        background: #f0f;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="scroller">
+      <div id="track"><div id="rows"></div></div>
+    </div>
+    <script type="module">
+      const params = new URLSearchParams(location.search)
+      const lib = params.get("lib") ?? "lib"
+      const shape = params.get("shape") ?? "invoices"
+      const ROW = +(params.get("row") ?? 38)
+      const has = (name) => params.get(name) === "1"
+      const [core, text, mouse, { styledRows }] = await Promise.all([
+        import(`./${lib}/find-layer.js`),
+        import(`./${lib}/find-layer-app-text.js`),
+        import(`./${lib}/find-layer-mouse-selection.js`),
+        import(`./lib-page/styled-data.js`),
+      ])
+      const rows = styledRows(shape, +(params.get("n") ?? 100000))
+      const root = document.documentElement.style
+      root.setProperty("--row", ROW + "px")
+      for (const rule of params.getAll("css"))
+        document.head.append(
+          Object.assign(document.createElement("style"), { textContent: rule }),
+        )
+      root.setProperty("--font", (ROW < 20 ? 11 : 14) + "px")
+      const scroller = document.getElementById("scroller")
+      const track = document.getElementById("track")
+      const rowsEl = document.getElementById("rows")
+      track.classList.toggle("marks", has("marks"))
+      if (has("sr")) scroller.setAttribute("role", "list")
+      track.classList.add(shape)
+      track.style.height = rows.length * ROW + "px"
+      const drawsText = has("text") || params.has("bare")
+      const drawn = new Map()
+      const revealed = []
+
+      function draw(first, end) {
+        for (let i = first; i < end; i++) {
+          if (drawn.has(i)) continue
+          const line = document.createElement("div")
+          line.className = "line"
+          line.style.top = i * ROW + "px"
+          if (drawsText)
+            for (const [c, value] of rows[i].entries()) {
+              const cell = document.createElement("span")
+              cell.textContent = value
+              if (shape === "invoices" && c === 3) cell.dataset.status = value
+              line.append(cell)
+            }
+          rowsEl.append(line)
+          drawn.set(i, line)
+        }
+      }
+      function render() {
+        const top = scroller.scrollTop
+        const first = Math.max(0, Math.floor(top / ROW) - 2)
+        const end = Math.min(
+          rows.length,
+          Math.ceil((top + scroller.clientHeight) / ROW) + 2,
+        )
+        for (const [i, line] of drawn)
+          if (i < first || i >= end) {
+            line.remove()
+            drawn.delete(i)
+          }
+        draw(first, end)
+      }
+      const t = performance.now()
+      const layer = params.has("bare")
+        ? undefined
+        : core.createTextLayer({
+            container: track,
+            scrollElement: scroller,
+            count: rows.length,
+            getText: (i) => rows[i],
+            rowHeight: ROW,
+            groupSize: params.has("group") ? +params.get("group") : undefined,
+            columns: has("text") ? undefined : "var(--columns)",
+            ariaHidden: has("aria"),
+            visibleText: has("text") ? text.appText() : undefined,
+            grid: params.get("grid") ?? undefined,
+            selectable: has("select") ? mouse.mouseSelection : undefined,
+            onReveal: ({ groupStart, groupCount }) => {
+              revealed.push(groupStart)
+              if (has("text"))
+                draw(
+                  Math.max(0, groupStart - 20),
+                  Math.min(rows.length, groupStart + groupCount + 20),
+                )
+            },
+          })
+      const buildMs = performance.now() - t
+      render()
+      scroller.addEventListener("scroll", render, { passive: true })
+      window.b = { rows, layer, scroller, drawn, revealed, buildMs, ROW }
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => (root.setProperty("--ready", 1), (window.b.ready = true))),
+      )
+    </script>
+  </body>
+</html>

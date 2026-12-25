@@ -1,6 +1,7 @@
 import { scaleOf } from "../core/scale"
 import { injectStyles } from "../core/styles"
 import type {
+  CellMove,
   Spacer,
   VisibleText,
   VisibleTextHost,
@@ -30,7 +31,9 @@ interface DrawnText {
 }
 
 interface Cell {
-  spacer: Spacer
+  index: number
+  /** Only in blocks the layer has cut. */
+  spacer?: Spacer
   node: Text
   from: number
   data: string
@@ -350,14 +353,21 @@ function keepAppText(
 
   function layerCells(row: number): Cell[] {
     const cells: Cell[] = []
-    for (const { node, start, end } of host.cellsOf(row) ?? []) {
+    const inGrid = host.isInGrid(row)
+    for (const [index, span] of (host.cellsOf(row) ?? []).entries()) {
+      const { node, start, end } = span
+      const data = node.data.slice(start, end)
+      const cell = { node, from: start, data, text: plain(data) }
+      if (inGrid) {
+        cells.push({ index, ...cell })
+        continue
+      }
       let before = node.previousSibling
       while (before?.nodeType === 3 && !(before as Text).data)
         before = before.previousSibling
       const spacer = before as Spacer | null
       if (spacer?._cell === undefined) continue
-      const data = node.data.slice(start, end)
-      cells.push({ spacer, node, from: start, data, text: plain(data) })
+      cells.push({ index: spacer._cell, spacer, ...cell })
     }
     return cells
   }
@@ -374,9 +384,9 @@ function keepAppText(
       for (const cell of left) {
         const at = cell.text.indexOf(drawn.text)
         if (at < 0 && !drawn.text.includes(cell.text)) continue
-        const { _cell } = cell.spacer
-        const column = columns[_cell]
-        let distance = _cell > last ? _cell - last : 1000 + _cell
+        const { index } = cell
+        const column = columns[index]
+        let distance = index > last ? index - last : 1000 + index
         if (column)
           distance = Math.abs(
             column.anchor - drawn.start - column.align * drawn.width,
@@ -387,7 +397,7 @@ function keepAppText(
         found = { cell, drawn, at }
       }
       if (!found) continue
-      last = found.cell.spacer._cell
+      last = found.cell.index
       left.splice(left.indexOf(found.cell), 1)
       matches.push(found)
     }
@@ -398,10 +408,9 @@ function keepAppText(
     const samples = new Map<number, DrawnText[]>()
     for (const { cell, drawn } of matches) {
       if (cell.text !== drawn.text) continue
-      const { _cell } = cell.spacer
-      const items = samples.get(_cell)
+      const items = samples.get(cell.index)
       if (items) items.push(drawn)
-      else samples.set(_cell, [drawn])
+      else samples.set(cell.index, [drawn])
     }
     let hasMoved = false
     for (const [i, items] of samples) {
@@ -427,17 +436,31 @@ function keepAppText(
     timer = 0
     if (!layer.isConnected) return
     const matches = Array.from(drawnRows(), ([row, texts]) =>
-      matchRow(row, texts),
+      matchRow(row, texts).map((match) => ({ row, ...match })),
     ).flat()
     const hasMoved = learnColumns(matches)
+    if (hasMoved) host.moveColumns()
     const starts = new Map<Spacer, number>()
+    const moves: CellMove[] = []
     const shifts: number[] = []
     const scale = scaleOf(layer, "width")
     const scaleY = scaleOf(layer)
     const { top } = layer.getBoundingClientRect()
-    for (const { cell, drawn, at } of matches) {
-      const { spacer, node, from, data } = cell
-      let width = widths.get(spacer) ?? 0
+    for (const match of matches) {
+      const { row, drawn, at } = match
+      // Moving the columns can have moved the text along its node.
+      const cell = match.cell.spacer
+        ? match.cell
+        : layerCells(row).find(({ index }) => index === match.cell.index)!
+      const { index, spacer, node, from, data } = cell
+      const side = columns[index]?.align ?? 0
+      let width = 0
+      if (spacer) width = widths.get(spacer) ?? 0
+      else if (side) {
+        range.setStart(node, from)
+        range.setEnd(node, from + data.length)
+        width = range.getBoundingClientRect().width / scale
+      }
       // WebKit rounds the box of part of a text node out to whole pixels.
       if (
         isWebKit &&
@@ -445,7 +468,6 @@ function keepAppText(
         cell.text === drawn.text
       )
         width = drawn.width
-      const side = columns[spacer._cell]?.align ?? 0
       let start = drawn.start + side * (drawn.width - width)
       if (at > 0) {
         // The app draws this cell in parts, and this one starts further in.
@@ -462,8 +484,10 @@ function keepAppText(
         const middle = ((rect.top + rect.bottom) / 2 - top) / scaleY
         if (rect.height) shifts.push(drawn.middle - middle)
       }
-      starts.set(spacer, start)
+      if (spacer) starts.set(spacer, start)
+      else moves.push({ row, cell: index, start })
     }
+    if (moves.length) host.moveCells(moves)
     const rows = rowsOf(starts.keys())
     if (hasMoved)
       for (const row of rowsOf(host.shownSpacers()))
@@ -484,8 +508,9 @@ function keepAppText(
     const matches = Array.from(drawnRows(3), ([row, texts]) =>
       matchRow(row, texts),
     ).flat()
-    if (learnColumns(matches))
-      for (const row of rowsOf(host.shownSpacers())) placeRow(row)
+    if (!learnColumns(matches)) return
+    host.moveColumns()
+    for (const row of rowsOf(host.shownSpacers())) placeRow(row)
   }
 
   function onScroll() {
@@ -512,6 +537,9 @@ function keepAppText(
 
   return {
     place,
+    edgeOf: (cell) => (columns[cell]?.align ? undefined : columns[cell]?.anchor),
+    startOf: (cell, getWidth) =>
+      expectedStart(cell, columns[cell]?.align ? getWidth() : 0),
     destroy() {
       onMutations(observer.takeRecords())
       win.clearTimeout(timer)

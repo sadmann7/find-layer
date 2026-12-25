@@ -47,7 +47,7 @@ if not dpy:
 MODS = {"ctrl": "Control_L", "shift": "Shift_L", "alt": "Alt_L", "super": "Super_L"}
 CHARS = {
     " ": "space", "-": "minus", ".": "period", ",": "comma", "/": "slash",
-    ":": ("colon", True), "_": ("underscore", True), "'": "apostrophe",
+    ":": ("colon", True), "$": ("dollar", True), "_": ("underscore", True), "'": "apostrophe",
 }
 
 

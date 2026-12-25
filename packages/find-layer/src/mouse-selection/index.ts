@@ -47,8 +47,26 @@ export function mouseSelection(host: SelectionHost): () => void {
   let frame = 0
   let drawFrame = 0
   let boxes: HTMLElement[] = []
+  let hosts: HTMLElement[] = []
   const positioned = new Set<HTMLElement>()
   const drawn = new Set<HTMLElement>()
+
+  // Firefox's blocks sit in shadow roots, where a DOM Range can't span two.
+  const rootsOf = () =>
+    Array.from(layer.children).flatMap((el) => el.shadowRoot ?? [])
+  const hostOf = (node: Node) => {
+    const own = node.getRootNode()
+    return own !== root && own instanceof win.ShadowRoot ? own.host : undefined
+  }
+
+  function isBefore(a: TextPoint, b: TextPoint) {
+    const [from, to] = [hostOf(a.node), hostOf(b.node)]
+    if (from !== to && from && to)
+      return !!(from.compareDocumentPosition(to) & 4)
+    const range = doc.createRange()
+    range.setStart(b.node, b.offset)
+    return range.comparePoint(a.node, a.offset) < 0
+  }
 
   const viewEdges = () =>
     viewEdgesOf(isWindow ? undefined : (scrollElement as HTMLElement), win)
@@ -161,17 +179,21 @@ export function mouseSelection(host: SelectionHost): () => void {
   }
 
   // Hidden groups don't render, so the browser would leave them out of a copy.
-  function textOf(range: Range): string {
-    return groupsOf()
-      .filter((group) => range.intersectsNode(group))
+  function textOf(range: AbstractRange): string {
+    const { startContainer, startOffset, endContainer, endOffset } = range
+    const groups = groupsOf()
+    const holds = (node: Node) => (group: Node) => group.contains(node)
+    const first = groups.findIndex(holds(startContainer))
+    const last = groups.findLastIndex(holds(endContainer))
+    return groups
+      .slice(first, last + 1)
       .map((group) => {
         const part = doc.createRange()
         part.selectNodeContents(group)
-        if (group.contains(range.startContainer))
-          part.setStart(range.startContainer, range.startOffset)
-        if (group.contains(range.endContainer))
-          part.setEnd(range.endContainer, range.endOffset)
-        return part.toString()
+        if (group.contains(startContainer))
+          part.setStart(startContainer, startOffset)
+        if (group.contains(endContainer)) part.setEnd(endContainer, endOffset)
+        return host.textOf(part.toString())
       })
       .join("\n")
   }
@@ -239,7 +261,7 @@ export function mouseSelection(host: SelectionHost): () => void {
         box = makeBox()
         hidden.before(box)
       }
-      const text = group.textContent!
+      const text = host.textOf(group.textContent!)
       lines.push(text)
       size += text.length
       if (size >= STAND_IN_SIZE) flush()
@@ -247,10 +269,30 @@ export function mouseSelection(host: SelectionHost): () => void {
     flush()
   }
 
+  function standInRoots(range: Range) {
+    drawFrame ||= win.requestAnimationFrame(restore)
+    for (const own of rootsOf()) {
+      const host = own.host as HTMLElement
+      if (!range.intersectsNode(host)) continue
+      const box = doc.createElement("div")
+      box.style.cssText = "position:relative;height:0;white-space:pre"
+      box.textContent = Array.from(
+        own.querySelectorAll(".fl-group"),
+        (group) => group.textContent,
+      ).join("\n")
+      host.before(box)
+      host.style.display = "none"
+      boxes.push(box)
+      hosts.push(host)
+    }
+  }
+
   function restore() {
     win.cancelAnimationFrame(drawFrame)
     drawFrame = 0
     for (const box of boxes) box.remove()
+    for (const host of hosts) host.style.display = "contents"
+    hosts = []
     for (const el of positioned) el.style.position = el.style.contain = ""
     for (const el of drawn) el.style.contentVisibility = el.style.display = ""
     boxes = []
@@ -260,12 +302,35 @@ export function mouseSelection(host: SelectionHost): () => void {
   }
 
   const groupsOf = () =>
-    Array.from(layer.querySelectorAll<HTMLElement>(".fl-group:not(.fl-ruler)"))
+    [layer, ...rootsOf()].flatMap((parent) =>
+      Array.from(
+        parent.querySelectorAll<HTMLElement>(".fl-group:not(.fl-ruler)"),
+      ).filter((el) => !el.shadowRoot),
+    )
 
-  const selected = () => {
+  // Firefox reports a selection across two roots as a caret, except here.
+  function composedEnds(selection: Selection) {
+    const shadowRoots = rootsOf()
+    if (!shadowRoots.length || !selection.rangeCount) return
+    const ends = selection.getComposedRanges({ shadowRoots })[0]
+    return hostOf(ends.startContainer) && hostOf(ends.endContainer)
+      ? ends
+      : undefined
+  }
+
+  // Where the selection started, to extend it from there.
+  function selectedAnchor(): TextPoint | undefined {
     const selection = doc.getSelection()
-    return selection?.rangeCount && layer.contains(selection.anchorNode)
-      ? selection
+    if (!selection?.rangeCount) return
+    const ends = composedEnds(selection)
+    if (ends)
+      return selection.direction === "backward"
+        ? { node: ends.endContainer as Text, offset: ends.endOffset }
+        : { node: ends.startContainer as Text, offset: ends.startOffset }
+    const { anchorNode, anchorOffset } = selection
+    // A reset leaves the old selection on the layer itself.
+    return anchorNode !== layer && layer.contains(anchorNode)
+      ? { node: anchorNode as Text, offset: anchorOffset }
       : undefined
   }
 
@@ -280,12 +345,14 @@ export function mouseSelection(host: SelectionHost): () => void {
 
   function extend() {
     // A reset removes the text the drag started in.
-    if (anchor?.startContainer === layer) return stop()
+    if (anchor?.startContainer === layer || !anchor?.startContainer.isConnected)
+      return stop()
     const point = anchor && pointAt(last.x, last.y, unit === "word")
     if (!anchor || !point) return
     const [from, to] = (unit && spanAt(point, unit)) ?? [point, point]
     const selection = doc.getSelection()
-    if (anchor.comparePoint(from.node, from.offset) < 0)
+    const { startContainer, startOffset } = anchor
+    if (isBefore(from, { node: startContainer as Text, offset: startOffset }))
       selection?.setBaseAndExtent(
         anchor.endContainer,
         anchor.endOffset,
@@ -355,12 +422,10 @@ export function mouseSelection(host: SelectionHost): () => void {
     const point = press()
     if (!point) return
     onStart()
-    const selection = event.shiftKey ? selected() : undefined
-    // A reset leaves the old selection on the layer itself.
-    const extended = selection?.anchorNode === layer ? undefined : selection
+    const extended = event.shiftKey ? selectedAnchor() : undefined
     unit = undefined
     anchor = doc.createRange()
-    if (extended) anchor.setStart(extended.anchorNode!, extended.anchorOffset)
+    if (extended) anchor.setStart(extended.node, extended.offset)
     else anchor.setStart(point.node, point.offset)
     anchor.collapse(true)
     start = last = { x: event.clientX, y: event.clientY }
@@ -450,8 +515,16 @@ export function mouseSelection(host: SelectionHost): () => void {
     if (drawFrame) restore()
     const groups = groupsOf()
     if (!groups.length) return
+    const composed = composedEnds(selection)
+    if (composed) {
+      event.clipboardData.setData("text/plain", textOf(composed))
+      event.preventDefault()
+      return
+    }
     const range = selectedRange(selection)
     if (!range || range.collapsed || !range.intersectsNode(layer)) return
+    // Plain blocks beside the roots hold their text for a frame.
+    if (rootsOf().length) return standInRoots(range)
     if (root === doc) {
       const first = groups[0]
       const last = groups[groups.length - 1]
@@ -476,6 +549,11 @@ export function mouseSelection(host: SelectionHost): () => void {
     }
     // The browser copies the rest, so the page around the list keeps its format.
     const covered = groups.filter((group) => range.intersectsNode(group))
+    host.leaveGrids(
+      covered.filter(
+        (group) => !isHidden(group) || ends.some((n) => group.contains(n)),
+      ),
+    )
     for (const group of covered)
       if (ends.some((node) => group.contains(node))) draw(group)
     standIn(covered)

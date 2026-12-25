@@ -13,5 +13,5 @@ next-env.d.ts
 packages/find-layer/README.md
 packages/find-layer/docs/
 packages/find-layer/LICENSE
-**/bench/fixtures/lib-base
+**/bench/fixtures/lib-*
 **/bench/fixtures/layer-base.html
