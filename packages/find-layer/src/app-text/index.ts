@@ -125,7 +125,7 @@ function takeWords(text: string, cell: string, words: string[]) {
 
 // The texts of a row that show its `getText` cells. Each cell is used up once,
 // so a button that repeats a cell's word keeps its own text.
-function ownTexts(nodes: Text[], line: string[]) {
+function ownTexts(nodes: Text[], line: string[]): Set<Text> {
   const own = new Set<Text>()
   const cells = [...line]
   const left: string[][] = []
@@ -182,7 +182,7 @@ function ownTexts(nodes: Text[], line: string[]) {
       +a.isButton - +b.isButton || +copies.has(b.node) - +copies.has(a.node),
   )
   claim(inOrder, takeExact)
-  if (!cells.some(Boolean)) return { own, isInPlace: true }
+  if (!cells.some(Boolean)) return own
   const byLength = inOrder.sort((a, b) => b.text.length - a.text.length)
   claim(
     byLength.filter(({ isButton }) => !isButton),
@@ -192,9 +192,7 @@ function ownTexts(nodes: Text[], line: string[]) {
     byLength.filter(({ isButton }) => isButton),
     takePart,
   )
-  // Rows on the move can be over another row's text.
-  const shown = cells.filter((cell, c) => cell !== line[c]).length
-  return { own, isInPlace: shown * 2 >= line.length }
+  return own
 }
 
 const isNear = (a: number, b: number) => Math.abs(a - b) < 0.75
@@ -240,6 +238,7 @@ function keepAppText(
   // share a structure, so new ones are read without the page's layout.
   const lists = new WeakSet<Element>()
   const places = new Map<string, boolean>()
+  const tops = new WeakMap<Text, number>()
   let timer = 0
   let frame = 0
   let waitFrame = 0
@@ -323,19 +322,23 @@ function keepAppText(
     return range.getBoundingClientRect()
   }
 
-  // The row at each height in the window, or -1 outside the list.
-  function rowFinder() {
+  // Turns a height in the window into one in the list, and that into a row, or
+  // -1 outside the list.
+  function listReader() {
     const box = layer.getBoundingClientRect()
     const scale = scaleOf(layer)
-    return (y: number) => {
-      const top = (y - box.top) / scale + shift
+    const topOf = (y: number) => (y - box.top) / scale + shift
+    const rowAt = (y: number) => {
+      const top = topOf(y)
       return top <= 0 || top * scale >= box.height ? -1 : host.rowAt(top)
     }
+    return { topOf, rowAt }
   }
 
-  function groupByRow(nodes: Iterable<Text>): Map<number, Text[]> {
+  function groupByRow(nodes: Iterable<Text>) {
     const rows = new Map<number, Text[]>()
-    const rowAt = rowFinder()
+    const moving = new Set<number>()
+    const { topOf, rowAt } = listReader()
     for (const node of nodes) {
       if (!textOf(node).trim()) continue
       const rect = rectOf(node)
@@ -344,14 +347,17 @@ function keepAppText(
       const texts = rows.get(row)
       if (texts) texts.push(node)
       else rows.set(row, [node])
+      const top = topOf(rect.top)
+      if (Math.abs((tops.get(node) ?? top) - top) > 0.5) moving.add(row)
+      tops.set(node, top)
     }
-    return rows
+    return { rows, moving }
   }
 
   // A cell can only be told from a button next to the rest of its row.
   function withRows(nodes: Iterable<Text>): Set<Text> {
     const all = new Set<Text>()
-    const rowAt = rowFinder()
+    const { rowAt } = listReader()
     for (const node of nodes) {
       if (all.has(node)) continue
       const { top, bottom } = rectOf(node)
@@ -365,11 +371,18 @@ function keepAppText(
         if (rowAt(top + (height * 3) / 4) !== row) break
         rowEl = el
       }
-      if (rowEl) {
-        lists.add(rowEl.parentElement!)
-        for (const text of textsIn(rowEl)) all.add(text)
-      } else all.add(node)
+      if (!rowEl) {
+        all.add(node)
+        continue
+      }
+      lists.add(rowEl.parentElement!)
+      for (const text of textsIn(rowEl)) all.add(text)
     }
+    // A list inside a row can have a layer of its own.
+    for (const { parentElement } of root.querySelectorAll(".fl-layer"))
+      if (parentElement !== container)
+        for (const node of all)
+          if (parentElement!.contains(node)) all.delete(node)
     return all
   }
 
@@ -424,23 +437,25 @@ function keepAppText(
     return isOwn !== wasOwn
   }
 
-  // Whether any text changed hands.
+  // Whether to look again: a text changed hands, or a row is on the move, when
+  // it can be over another row's text.
   function claim(nodes: Iterable<Text>, onUnknown?: (node: Text) => void) {
     const lineAt = lineReader()
-    const rows = new Map<Element, string>()
-    let hasChanged = false
-    for (const [row, texts] of groupByRow(withRows(nodes))) {
+    const rowNames = new Map<Element, string>()
+    const { rows, moving } = groupByRow(withRows(nodes))
+    let hasChanged = moving.size > 0
+    for (const [row, texts] of rows) {
       const line = lineAt(row)
       if (!line) {
         if (onUnknown) texts.forEach(onUnknown)
         continue
       }
-      const { own, isInPlace } = ownTexts(texts, line)
-      if (!isInPlace && texts.some((node) => copies.has(node))) continue
+      if (!onUnknown && moving.has(row)) continue
+      const own = ownTexts(texts, line)
       if (places.size > MAX_PLACES) places.clear()
       for (const node of texts) {
         const isOwn = own.has(node)
-        const place = placeOf(node, rows)
+        const place = placeOf(node, rowNames)
         if (place) places.set(place, isOwn)
         if (setOwn(node, isOwn)) hasChanged = true
       }
@@ -730,7 +745,6 @@ function keepAppText(
     win.clearTimeout(timer)
     timer = 0
     if (!layer.isConnected) return
-    // Rows that moved during one pass are in place by a later one.
     if (!selector && claim(textsIn(root))) {
       observer.takeRecords()
       requestAlign()

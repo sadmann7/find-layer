@@ -886,7 +886,7 @@ for (const [name, type] of engines) {
         })
         const rows = names.map((name, i) => {
           const row = document.createElement("div")
-          row.style.cssText = `position:absolute;top:${i * 20}px;line-height:20px;transition:top .3s`
+          row.style.cssText = `position:absolute;top:${i * 20}px;line-height:20px;transition:top .7s linear`
           row.append(name)
           track.append(row)
           return row
@@ -910,7 +910,7 @@ for (const [name, type] of engines) {
         for (const [i, row] of rows.entries())
           row.style.top = (names.length - 1 - i) * 20 + "px"
         layer.reset()
-        await wait(700)
+        await wait(1200)
         out.push(read())
         // Moved from script, as a spring does, so nothing tells when it ends.
         names.reverse()
@@ -934,6 +934,109 @@ for (const [name, type] of engines) {
         "first,two,three,four,five",
         "first,two,three,four,five",
       ])
+    })
+
+    await t.test("a list inside a row keeps its own layer", async () => {
+      await page.goto(`${base}test/unit/fixture.html`)
+      await page.waitForFunction(() => window.ready)
+      const seen = await page.evaluate(async () => {
+        const track = document.getElementById("track")!
+        const add = (
+          container: HTMLElement,
+          scrollElement: HTMLElement,
+          rowHeight: number,
+          names: string[],
+        ) => {
+          const rows = names.map((name, i) => {
+            const row = document.createElement("div")
+            row.style.cssText = `position:absolute;top:${i * rowHeight}px;height:${rowHeight}px;line-height:20px`
+            row.innerHTML = `<span>${name}</span>`
+            container.append(row)
+            return row
+          })
+          window.lib.createTextLayer({
+            container,
+            scrollElement,
+            count: names.length,
+            rowHeight,
+            getText: (i) => names[i],
+            visibleText: window.appText(),
+          })
+          return rows
+        }
+        const [outer] = add(track, document.getElementById("scroller")!, 100, [
+          "Orders",
+          "Returns",
+        ])
+        const inner = document.createElement("div")
+        inner.style.cssText = "position:relative;height:60px;width:200px"
+        outer.append(inner)
+        add(inner, inner, 20, ["one", "two", "three"])
+        await new Promise((resolve) => setTimeout(resolve, 600))
+        let writes = 0
+        new MutationObserver((records) => (writes += records.length)).observe(
+          inner,
+          { subtree: true, childList: true, characterData: true },
+        )
+        await new Promise((resolve) => setTimeout(resolve, 500))
+        const copies = track.querySelectorAll("fl-text:not([inert])")
+        return [
+          writes,
+          Array.from(copies, (el) => el.getAttribute("data-text")).join(),
+        ]
+      })
+      assert.deepEqual(seen, [0, "Orders,one,two,three,Returns"])
+    })
+
+    await t.test("text in a cell's place that isn't the cell's", async () => {
+      await page.goto(`${base}test/unit/fixture.html`)
+      await page.waitForFunction(() => window.ready)
+      const wrong = await page.evaluate(async () => {
+        const track = document.getElementById("track")!
+        const scroller = document.getElementById("scroller")!
+        track.style.height = "8000px"
+        const nameOf = (i: number) => (i % 3 ? `Name ${i}` : "Untitled")
+        // Rows are drawn far out of view, and show little of what's found.
+        const drawRows = (first: number) => {
+          for (let i = first; i < first + 150; i++) {
+            const row = document.createElement("div")
+            row.style.cssText = `position:absolute;top:${i * 20}px;height:20px;font:12px/20px sans-serif`
+            row.innerHTML = `<span>${nameOf(i)}</span><button>Refund</button>`
+            track.append(row)
+          }
+        }
+        drawRows(0)
+        window.lib.createTextLayer({
+          container: track,
+          scrollElement: scroller,
+          count: 400,
+          rowHeight: 20,
+          getText: (i) => [
+            i % 3 ? `Name ${i}` : `#${i}`,
+            `user${i}@example.com`,
+            "12 Elm Street",
+            "Springfield",
+            "Leave at the door",
+          ],
+          visibleText: window.appText(),
+        })
+        const wait = () => new Promise((resolve) => setTimeout(resolve, 500))
+        await wait()
+        drawRows(150)
+        const wrong: string[] = []
+        for (const first of [130, 260, 0]) {
+          scroller.scrollTop = first * 20
+          await wait()
+          for (let i = first; i < first + 14; i++) {
+            const text = track.querySelectorAll("button")[i].parentElement!
+            const expected = (i % 3 ? "" : "Untitled") + "Refund"
+            if (text.textContent !== expected)
+              wrong.push(`${i}: ${text.textContent}`)
+          }
+        }
+        return wrong
+      })
+      assert.deepEqual(wrong, [])
     })
 
     await t.test("an empty state is found after filtering", async () => {
