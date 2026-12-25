@@ -46,8 +46,9 @@ export function mountList(
       rowHeight,
       groupSize: 250,
       getText: getCells,
+      selectable: mouseSelection,
       ...(fields
-        ? { visibleText: appText(), selectable: mouseSelection }
+        ? { visibleText: appText() }
         : { columns: "var(--columns)", ariaHidden: true }),
       onReveal({ row, groupStart, groupCount }) {
         // Chromium paints the jump before the scroll event that draws the rows.
