@@ -22,6 +22,7 @@ jobs:
     name: Changes
     outputs:
       browsers: ${{ steps.changes.outputs.browsers }}
+      docs-only: ${{ steps.changes.outputs.docs-only }}
     steps:
       - name: Checkout repo
         uses: actions/checkout@v7
@@ -34,6 +35,7 @@ jobs:
         id: changes
         run: |
           browsers=true
+          docs_only=false
           if [ "$GITHUB_HEAD_REF" = changeset-release/main ]; then
             browsers=false
           elif [ "$GITHUB_EVENT_NAME" = pull_request ]; then
@@ -41,9 +43,11 @@ jobs:
             echo "$files"
             if [ -n "$files" ] && ! grep -qvE '^apps/docs/|\.md$' <<< "$files"; then
               browsers=false
+              docs_only=true
             fi
           fi
           echo "browsers=$browsers" | tee -a "$GITHUB_OUTPUT"
+          echo "docs-only=$docs_only" | tee -a "$GITHUB_OUTPUT"
 
   typecheck:
     runs-on: ubuntu-latest
@@ -63,6 +67,7 @@ jobs:
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
 
   test:
+    needs: changes
     runs-on: ubuntu-latest
     name: Test
     timeout-minutes: 20
@@ -72,12 +77,18 @@ jobs:
       - uses: ./.github/setup
 
       - name: Install browsers
+        if: needs.changes.outputs.docs-only != 'true'
         run: pnpm --filter=find-layer exec playwright install --with-deps chromium firefox
 
       - name: Build
         run: pnpm turbo build --filter=find-layer
 
       - run: pnpm test
+        if: needs.changes.outputs.docs-only != 'true'
+
+      - name: Run the docs tests
+        if: needs.changes.outputs.docs-only == 'true'
+        run: pnpm --filter=find-layer exec node --test test/unit/docs.test.ts
 
   build:
     runs-on: ubuntu-latest
