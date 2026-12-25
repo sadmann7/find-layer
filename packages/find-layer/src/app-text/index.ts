@@ -97,9 +97,7 @@ const isInButton = (node: Text) => !!node.parentElement?.closest(BUTTON)
 const cutsWord = (text: string, at: number) =>
   CASED.test(text.charAt(at - 1)) && CASED.test(text.charAt(at))
 
-// The words of a cell that are left once a text shows some of them in another
-// form, or undefined when the text doesn't show this cell.
-function takeWords(text: string, cell: string, words: string[]) {
+function wordsLeftAfter(text: string, cell: string, words: string[]) {
   const at = text.indexOf(cell)
   if (
     cell.length > 1 &&
@@ -123,9 +121,7 @@ function takeWords(text: string, cell: string, words: string[]) {
   return words.filter((word) => !shown.includes(word))
 }
 
-// The texts of a row that show its `getText` cells. Each cell is used up once,
-// so a button that repeats a cell's word keeps its own text.
-function ownTexts(nodes: Text[], line: string[]): Set<Text> {
+function textsShowingCells(nodes: Text[], line: string[]): Set<Text> {
   const own = new Set<Text>()
   const cells = [...line]
   const left: string[][] = []
@@ -144,7 +140,6 @@ function ownTexts(nodes: Text[], line: string[]): Set<Text> {
     return true
   }
 
-  // Part of a word only counts when the text beside it goes on with the word.
   function takePart({ text, i }: Item) {
     for (const [c, cell] of cells.entries()) {
       const at = cell.indexOf(text)
@@ -164,7 +159,7 @@ function ownTexts(nodes: Text[], line: string[]): Set<Text> {
   function takeOtherForm({ text }: Item) {
     let isShown = false
     for (const [c, cell] of cells.entries()) {
-      const rest = takeWords(text, cell, left[c] ?? wordsOf(cell, true))
+      const rest = wordsLeftAfter(text, cell, left[c] ?? wordsOf(cell, true))
       if (!rest) continue
       cells[c] = ""
       left[c] = rest
@@ -234,9 +229,8 @@ function keepAppText(
   const range = doc.createRange()
   const columns: (Column | undefined)[] = []
   const waiting = new Set<Text>()
-  // The elements around the rows, and which places in a row hold its cells. Rows
-  // share a structure, so new ones are read without the page's layout.
   const lists = new WeakSet<Element>()
+  // Rows share a structure, so new ones go by it without a layout read.
   const places = new Map<string, boolean>()
   const tops = new WeakMap<Text, number>()
   let timer = 0
@@ -322,8 +316,6 @@ function keepAppText(
     return range.getBoundingClientRect()
   }
 
-  // Turns a height in the window into one in the list, and that into a row, or
-  // -1 outside the list.
   function listReader() {
     const box = layer.getBoundingClientRect()
     const scale = scaleOf(layer)
@@ -354,8 +346,7 @@ function keepAppText(
     return { rows, moving }
   }
 
-  // A cell can only be told from a button next to the rest of its row.
-  function withRows(nodes: Iterable<Text>): Set<Text> {
+  function withRestOfRows(nodes: Iterable<Text>): Set<Text> {
     const all = new Set<Text>()
     const { rowAt } = listReader()
     for (const node of nodes) {
@@ -378,11 +369,9 @@ function keepAppText(
       lists.add(rowEl.parentElement!)
       for (const text of textsIn(rowEl)) all.add(text)
     }
-    // A list inside a row can have a layer of its own.
-    for (const { parentElement } of root.querySelectorAll(".fl-layer"))
-      if (parentElement !== container)
-        for (const node of all)
-          if (parentElement!.contains(node)) all.delete(node)
+    for (const { parentElement: owner } of root.querySelectorAll(".fl-layer"))
+      if (owner !== container)
+        for (const node of all) if (owner!.contains(node)) all.delete(node)
     return all
   }
 
@@ -409,7 +398,7 @@ function keepAppText(
     }
   }
 
-  function lineReader() {
+  function cellTextReader() {
     const blocks: { first: number; lines: string[] }[] = []
     return (row: number): string[] | undefined => {
       if (row < 0) return []
@@ -437,30 +426,29 @@ function keepAppText(
     return isOwn !== wasOwn
   }
 
-  // Whether to look again: a text changed hands, or a row is on the move, when
-  // it can be over another row's text.
   function claim(nodes: Iterable<Text>, onUnknown?: (node: Text) => void) {
-    const lineAt = lineReader()
+    const lineAt = cellTextReader()
     const rowNames = new Map<Element, string>()
-    const { rows, moving } = groupByRow(withRows(nodes))
-    let hasChanged = moving.size > 0
+    const { rows, moving } = groupByRow(withRestOfRows(nodes))
+    let shouldLookAgain = moving.size > 0
     for (const [row, texts] of rows) {
       const line = lineAt(row)
       if (!line) {
         if (onUnknown) texts.forEach(onUnknown)
         continue
       }
+      // A row on the move can be over another row's text.
       if (!onUnknown && moving.has(row)) continue
-      const own = ownTexts(texts, line)
+      const own = textsShowingCells(texts, line)
       if (places.size > MAX_PLACES) places.clear()
       for (const node of texts) {
         const isOwn = own.has(node)
         const place = placeOf(node, rowNames)
         if (place) places.set(place, isOwn)
-        if (setOwn(node, isOwn)) hasChanged = true
+        if (setOwn(node, isOwn)) shouldLookAgain = true
       }
     }
-    return hasChanged
+    return shouldLookAgain
   }
 
   function claimByPlace(node: Text, rows: Map<Element, string>) {
@@ -470,19 +458,18 @@ function keepAppText(
       setOwn(node, isOwn)
       return
     }
-    // The app may have written over the text of this copy.
-    if (node.data) copies.get(node)?.remove()
+    const isRewritten = !!node.data
+    if (isRewritten) copies.get(node)?.remove()
     waiting.add(node)
     waitFrame ||= win.requestAnimationFrame(claimWaiting)
   }
 
-  // The layer reaches new rows by the next frame, except for rows drawn far out
-  // of view, whose text goes as a whole.
   function claimWaiting() {
     waitFrame = 0
     if (!layer.isConnected) return
     const nodes = [...waiting].filter((node) => node.isConnected)
     waiting.clear()
+    // The layer has no line yet for rows drawn far out of view.
     claim(nodes, (node) => convert(node, true))
     observer.takeRecords()
   }

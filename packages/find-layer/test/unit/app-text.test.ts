@@ -217,9 +217,7 @@ declare global {
   var orders: Orders
 }
 
-// Rows with a badge, a link and buttons that `getText` leaves out, a heading
-// between two rows and a sticky header.
-async function openOrders(page: Page, count = 1000) {
+async function openOrdersWithButtons(page: Page, count = 1000) {
   await page.goto(`${base}test/unit/fixture.html`)
   await page.waitForFunction(() => window.ready)
   await page.evaluate(async (count) => {
@@ -230,7 +228,6 @@ async function openOrders(page: Page, count = 1000) {
       "1200",
       i % 2 ? "Due" : "Paid",
     ])
-    // The heading takes the place of a row after the fifth one.
     const startOf = (i: number) => (i + +(i > 4)) * 31
     track.style.height = startOf(count) + "px"
     const heading = document.createElement("h3")
@@ -730,7 +727,7 @@ for (const [name, type] of engines) {
     })
 
     await t.test("text outside getText stays the app's own", async () => {
-      await openOrders(page)
+      await openOrdersWithButtons(page)
       const read = () =>
         page.evaluate(() => {
           const row = window.orders.rowOf(1)
@@ -746,7 +743,6 @@ for (const [name, type] of engines) {
           }
         })
       const expected = {
-        // The cells are empty, since the layer holds their text.
         row: ["", "VIP", "", "", "Open", "Refund", "Paid"],
         headings: ["Paid in March"],
         sticky: ["Orders to check"],
@@ -773,7 +769,7 @@ for (const [name, type] of engines) {
     })
 
     await t.test("Find counts each word on screen once", async () => {
-      await openOrders(page, 8)
+      await openOrdersWithButtons(page, 8)
       const counts: Record<string, number> = {}
       for (const word of ["Refund", "VIP", "Open", "Paid", "Due", "200", "Ada"])
         counts[word] = await countOf(page, word)
@@ -781,10 +777,8 @@ for (const [name, type] of engines) {
         Refund: 8,
         VIP: 8,
         Open: 8,
-        // Four status cells, eight buttons and the heading.
         Paid: 13,
         Due: 4,
-        // Shown as "$1,200.00" for a cell that is "1200".
         "200": 8,
         Ada: 8,
       })
@@ -793,7 +787,7 @@ for (const [name, type] of engines) {
     await t.test(
       "buttons in rows drawn after a jump are the app's",
       async () => {
-        await openOrders(page)
+        await openOrdersWithButtons(page)
         const wrong = await page.evaluate(async () => {
           const { scroller, frame, shown } = window.orders
           const wrong: string[] = []
@@ -814,7 +808,7 @@ for (const [name, type] of engines) {
     )
 
     await t.test("rows reused for other rows, and cells edited", async () => {
-      await openOrders(page)
+      await openOrdersWithButtons(page)
       const seen = await page.evaluate(async () => {
         const { layer, rows, rowOf, frame } = window.orders
         const look = (row: Element) =>
@@ -833,7 +827,6 @@ for (const [name, type] of engines) {
         layer.update(2)
         await frame()
         out.push(look(rowOf(2)))
-        // The layer hears about these only later, as from a React effect.
         write(name, "Grace 2")
         write(refund, "Shipped")
         await frame()
@@ -912,7 +905,6 @@ for (const [name, type] of engines) {
         layer.reset()
         await wait(1200)
         out.push(read())
-        // Moved from script, as a spring does, so nothing tells when it ends.
         names.reverse()
         layer.reset()
         for (const row of rows) row.style.transition = "none"
@@ -996,8 +988,7 @@ for (const [name, type] of engines) {
         const scroller = document.getElementById("scroller")!
         track.style.height = "8000px"
         const nameOf = (i: number) => (i % 3 ? `Name ${i}` : "Untitled")
-        // Rows are drawn far out of view, and show little of what's found.
-        const drawRows = (first: number) => {
+        const drawRowsAhead = (first: number) => {
           for (let i = first; i < first + 150; i++) {
             const row = document.createElement("div")
             row.style.cssText = `position:absolute;top:${i * 20}px;height:20px;font:12px/20px sans-serif`
@@ -1005,7 +996,7 @@ for (const [name, type] of engines) {
             track.append(row)
           }
         }
-        drawRows(0)
+        drawRowsAhead(0)
         window.lib.createTextLayer({
           container: track,
           scrollElement: scroller,
@@ -1022,7 +1013,7 @@ for (const [name, type] of engines) {
         })
         const wait = () => new Promise((resolve) => setTimeout(resolve, 500))
         await wait()
-        drawRows(150)
+        drawRowsAhead(150)
         const wrong: string[] = []
         for (const first of [130, 260, 0]) {
           scroller.scrollTop = first * 20
@@ -1040,7 +1031,7 @@ for (const [name, type] of engines) {
     })
 
     await t.test("an empty state is found after filtering", async () => {
-      await openOrders(page)
+      await openOrdersWithButtons(page)
       for (const isLayerFirst of [true, false]) {
         const text = await page.evaluate(async (isLayerFirst) => {
           const { layer, track, frame, clear } = window.orders
@@ -1057,7 +1048,7 @@ for (const [name, type] of engines) {
         }, isLayerFirst)
         assert.equal(text, "No orders match")
         assert.equal(await countOf(page, "No orders match"), 1)
-        await openOrders(page)
+        await openOrdersWithButtons(page)
       }
     })
 
