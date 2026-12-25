@@ -215,6 +215,25 @@ async function exercise({ bundle, kind, mode, isEstimated }: Input) {
     await check("two rows resized to the same total")
   }
 
+  if (mode !== "fixed") {
+    const tall = mode === "wrap" ? 48 : 40
+    const at = lines.findLastIndex(
+      (line, i) => line.size === tall && i < lines.length - 2,
+    )
+    let line = makeLine()
+    while (line.size !== tall) line = makeLine()
+    lines = lines.with(at, line)
+    log.change(
+      lines,
+      (layer) => {
+        layer.remove(at)
+        layer.insert(at)
+      },
+      "rows",
+    )
+    await check("a row swapped for one of the same height")
+  }
+
   const edits: [string, Edit][] = [
     [
       "insert",
