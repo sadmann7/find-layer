@@ -263,6 +263,49 @@ for (const [name, type] of engines) {
         }
       })
 
+    await context.test(
+      "a drag that selects no text keeps the clipboard",
+      async () => {
+        await open(page)
+        await select(page, [1, 0], [2, 2])
+        const before = await clipboard(page)
+        await page.evaluate(() => {
+          const track = document.getElementById("track")!
+          for (let i = 0; i < 6; i++) {
+            const row = document.createElement("div")
+            row.className = "row"
+            row.style.cssText = `position:absolute;top:${i * 20}px;height:20px;width:100%`
+            row.append(document.createTextNode(""), document.createElement("i"))
+            track.append(row)
+          }
+          const rows = document.querySelectorAll(".row")
+          getSelection()!.setBaseAndExtent(rows[1], 0, rows[4], 2)
+        })
+        assert.deepEqual(await clipboard(page), before)
+        await page.evaluate(() => {
+          const image = document.createElement("img")
+          image.src =
+            "data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw=="
+          document.querySelectorAll(".row")[2].append(image)
+          const rows = document.querySelectorAll(".row")
+          getSelection()!.setBaseAndExtent(rows[1], 0, rows[4], 2)
+        })
+        assert.match((await clipboard(page)).html, /<img/)
+        const isCopied = await page.evaluate(() => {
+          const cell = document.createElement("x-cell")
+          cell.attachShadow({ mode: "closed" }).append("text")
+          document.querySelector(".row img")!.replaceWith(cell)
+          const event = new ClipboardEvent("copy", {
+            bubbles: true,
+            cancelable: true,
+            clipboardData: new DataTransfer(),
+          })
+          return document.dispatchEvent(event)
+        })
+        assert.ok(isCopied)
+      },
+    )
+
     await context.test("cut leaves it alone", async () => {
       await open(page)
       await select(page, [1, 0], [1, 1])

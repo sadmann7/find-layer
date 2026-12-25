@@ -322,6 +322,8 @@ function breakAt(g: Group, text: string, at: number) {
   return c === TAB || c === NEWLINE ? c : 0
 }
 
+const HAS_CONTENT = /^(img|video|canvas|svg|(?!fl-).+-.+)$/
+
 const now = () => performance.now()
 
 const isSame = (a: StaticRangeInit, b: StaticRangeInit) =>
@@ -1786,6 +1788,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     const range = selectedRange(sel)
     const first = groupOfNode(range.startContainer)
     const last = groupOfNode(range.endContainer)
+    if (!first && !last && isBlank(sel)) return event.preventDefault()
     if (!first || !last) return
     const crossesRoots = isRooted && first.el.parentNode !== last.el.parentNode
     const hasGrid = selectedGrids().length > 0
@@ -1796,6 +1799,20 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     if (!hasGrid && !/[\t\n]/.test(text)) return
     clipboardData.setData("text/plain", text.replace(/\xa0/g, " "))
     event.preventDefault()
+  }
+
+  // The browser's text leaves out what custom elements draw in their roots.
+  function isBlank(sel: Selection) {
+    if (sel.isCollapsed) return false
+    const range = sel.getRangeAt(0)
+    return (
+      range.intersectsNode(container) &&
+      !range.intersectsNode(layer) &&
+      !range.toString().trim() &&
+      !Array.from(
+        (container.getRootNode() as ParentNode).querySelectorAll("*"),
+      ).some((el) => HAS_CONTENT.test(el.localName) && range.intersectsNode(el))
+    )
   }
 
   function selectedText(sel: Selection) {
