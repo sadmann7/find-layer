@@ -23,6 +23,7 @@ jobs:
     outputs:
       browsers: ${{ steps.changes.outputs.browsers }}
       docs-only: ${{ steps.changes.outputs.docs-only }}
+      docs-site: ${{ steps.changes.outputs.docs-site }}
       safari-groups: ${{ steps.safari.outputs.groups }}
     steps:
       - name: Checkout repo
@@ -37,8 +38,10 @@ jobs:
         run: |
           browsers=true
           docs_only=false
+          docs_site=true
           if [ "$GITHUB_HEAD_REF" = changeset-release/main ]; then
             browsers=false
+            docs_site=false
           elif [ "$GITHUB_EVENT_NAME" = pull_request ]; then
             files=$(git diff --name-only --no-renames HEAD^1 HEAD)
             echo "$files"
@@ -46,9 +49,13 @@ jobs:
               browsers=false
               docs_only=true
             fi
+            if ! grep -vE '^apps/docs/content/|\.md$' <<< "$files" | grep -qE '^(apps/docs|packages/find-layer/src)/|^(pnpm-lock\.yaml|\.github/workflows/check\.yml)$'; then
+              docs_site=false
+            fi
           fi
           echo "browsers=$browsers" | tee -a "$GITHUB_OUTPUT"
           echo "docs-only=$docs_only" | tee -a "$GITHUB_OUTPUT"
+          echo "docs-site=$docs_site" | tee -a "$GITHUB_OUTPUT"
 
       - name: List the Safari groups
         id: safari
@@ -99,6 +106,7 @@ jobs:
         run: pnpm --filter=find-layer exec node --test test/unit/docs.test.ts
 
   build:
+    needs: changes
     runs-on: ubuntu-latest
     name: Build
     steps:
@@ -107,6 +115,12 @@ jobs:
       - uses: ./.github/setup
 
       - run: pnpm build
+
+      - name: Check that the home page stays still on reload
+        if: needs.changes.outputs.docs-site == 'true'
+        run: |
+          pnpm exec playwright install --with-deps chromium
+          pnpm --filter=docs test:reload
 
   find-bar:
     needs: changes
