@@ -1349,6 +1349,30 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     return rowOf(range.startContainer, range.startOffset)
   }
 
+  function onCopy(event: ClipboardEvent) {
+    const sel = doc.getSelection()
+    const { clipboardData } = event
+    const target = event.composedPath()[0] as Element
+    if (event.defaultPrevented || !clipboardData || !sel?.rangeCount) return
+    if (target.matches?.("input,textarea")) return
+    const root = layer.getRootNode() as ShadowRoot
+    const shadowRoots = root.host ? [root] : []
+    const range =
+      sel.getComposedRanges?.({ shadowRoots })[0] ?? sel.getRangeAt(0)
+    if (
+      !layer.contains(range.startContainer) ||
+      !layer.contains(range.endContainer)
+    )
+      return
+    const { textTransform } = layer.style
+    layer.style.textTransform = "none"
+    const text = sel.toString()
+    layer.style.textTransform = textTransform
+    if (!/[\t\n]/.test(text)) return
+    clipboardData.setData("text/plain", text.replace(/\xa0/g, " "))
+    event.preventDefault()
+  }
+
   function rowInView(i: number): boolean {
     const view = viewport()
     const top = rowStart(i)
@@ -1910,6 +1934,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   layer.addEventListener("beforematch", onBeforeMatch)
   if (completeShown) doc.addEventListener("keydown", onFindKey, true)
   doc.addEventListener("selectionchange", onSelectionChange)
+  win.addEventListener("copy", onCopy)
   resizeObserver?.observe(layer)
   resizeObserver?.observe(fontSample)
   if (!isWindow && resizeObserver) {
@@ -1964,6 +1989,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       layer.removeEventListener("beforematch", onBeforeMatch)
       if (completeShown) doc.removeEventListener("keydown", onFindKey, true)
       doc.removeEventListener("selectionchange", onSelectionChange)
+      win.removeEventListener("copy", onCopy)
       resizeObserver?.disconnect()
       doc.fonts?.removeEventListener?.("loadingdone", onFonts)
       layer.remove()

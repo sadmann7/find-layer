@@ -1,0 +1,250 @@
+import assert from "node:assert/strict"
+import path from "node:path"
+import { after, before, test } from "node:test"
+import type { Page } from "playwright"
+import { serve } from "../../bench/lib.ts"
+import type { TextLayer } from "../../src/core/text-layer.ts"
+import { engines } from "./engines.ts"
+
+declare global {
+  interface Window {
+    copyLayer: TextLayer
+    pasted?: { text: string; html: string }
+  }
+}
+
+type Point = [row: number, cell: number] | string
+
+const root = path.resolve(import.meta.dirname, "../..")
+let server: import("node:http").Server, base: string
+before(async () => ({ server, base } = await serve(root)))
+after(() => server.close())
+
+async function open(page: Page, setup: { isShadow?: boolean } = {}) {
+  await page.goto(`${base}test/unit/fixture.html`)
+  await page.waitForFunction(() => window.ready)
+  await page.evaluate(({ isShadow }) => {
+    const scroller = document.getElementById("scroller")!
+    if (isShadow) {
+      const host = document.createElement("div")
+      scroller.before(host)
+      const style = document.querySelector("style")!.cloneNode(true)
+      host.attachShadow({ mode: "open" }).append(style, scroller)
+    }
+    const track = scroller.firstElementChild as HTMLElement
+    track.style.height = "6000px"
+    document.body.insertAdjacentHTML("afterbegin", "<p id=above>above</p>")
+    document.body.insertAdjacentHTML("beforeend", "<p id=below>below</p>")
+    window.copyLayer = window.lib.createTextLayer({
+      container: track,
+      scrollElement: scroller,
+      count: 300,
+      getText: (i) => [`ID-${i}`, `a\u00a0name ${i}`, `note ${i}`],
+      rowHeight: 20,
+      columns: [0, 120, 240],
+      groupSize: 5,
+    })
+  }, setup)
+}
+
+async function select(page: Page, from: Point, to: Point) {
+  await page.evaluate(
+    (points) => {
+      const [start, end] = points.map((point, i) => {
+        if (typeof point === "string")
+          return [document.getElementById(point)!.firstChild!, 2] as const
+        const at = i ? 99 : 0
+        const range = window.copyLayer.select(...point, at, at)!
+        return range.cloneRange()
+      })
+      const ends = [start, end].map((end) =>
+        end instanceof Range
+          ? ([end.startContainer, end.startOffset] as const)
+          : end,
+      )
+      getSelection()!.setBaseAndExtent(...ends[0], ...ends[1])
+    },
+    [from, to],
+  )
+}
+
+async function clipboard(page: Page, key = "C") {
+  await page.keyboard.press(`ControlOrMeta+${key}`)
+  await page.evaluate(() => {
+    const field = document.createElement("textarea")
+    field.style.cssText = "position:fixed;top:0"
+    document.body.append(field)
+    field.focus({ preventScroll: true })
+    window.pasted = undefined
+    field.addEventListener("paste", (event) => {
+      window.pasted = {
+        text: event.clipboardData!.getData("text/plain"),
+        html: event.clipboardData!.getData("text/html"),
+      }
+      field.remove()
+    })
+  })
+  await page.keyboard.press("ControlOrMeta+V")
+  await page.waitForFunction(() => window.pasted)
+  return page.evaluate(() => window.pasted!)
+}
+
+const line = (i: number) => `ID-${i}\ta name ${i}\tnote ${i}`
+
+for (const [name, type] of engines) {
+  test(name, async (context) => {
+    const browser = await type.launch()
+    const page = await browser.newPage()
+    const errors: string[] = []
+    page.on("pageerror", (e) => errors.push(e.message))
+    context.after(() => browser.close())
+
+    const plain: [string, Point, Point, string][] = [
+      ["rows", [1, 0], [3, 2], [1, 2, 3].map(line).join("\n")],
+      ["rows in two blocks", [4, 0], [5, 2], [4, 5].map(line).join("\n")],
+      ["cells of one row", [2, 1], [2, 2], "a name 2\tnote 2"],
+      ["parts of rows", [2, 2], [3, 0], "note 2\nID-3"],
+    ]
+    for (const [what, from, to, text] of plain)
+      await context.test(`${what} copy as plain text only`, async () => {
+        await open(page)
+        await select(page, from, to)
+        assert.deepEqual(await clipboard(page), { text, html: "" })
+      })
+
+    if (name !== "webkit")
+      await context.test("rows in a shadow root do too", async () => {
+        await open(page, { isShadow: true })
+        await select(page, [1, 0], [2, 2])
+        const text = [1, 2].map(line).join("\n")
+        assert.deepEqual(await clipboard(page), { text, html: "" })
+      })
+
+    await context.test("text styled as capitals keeps its case", async () => {
+      await open(page)
+      await page.addStyleTag({
+        content: "#scroller { text-transform: uppercase }",
+      })
+      await select(page, [1, 0], [2, 2])
+      const text = [1, 2].map(line).join("\n")
+      assert.deepEqual(await clipboard(page), { text, html: "" })
+    })
+
+    const native: [string, Point, Point, RegExp, RegExp][] = [
+      ["text in one cell", [2, 1], [2, 1], /^a name 2$/, /name 2/],
+      [
+        "a selection that starts above",
+        "above",
+        [1, 2],
+        /^ove\s+ID-0\t/,
+        /class="fl-layer/,
+      ],
+      [
+        "a selection that ends below",
+        [1, 0],
+        "below",
+        /^ID-1\t[^]*\sbe$/,
+        /class="fl-layer/,
+      ],
+    ]
+    for (const [what, from, to, text, html] of native)
+      await context.test(`${what} keeps its HTML`, async () => {
+        await open(page)
+        await select(page, from, to)
+        const copy = await clipboard(page)
+        assert.match(copy.text, text)
+        assert.match(copy.html, html)
+      })
+
+    await context.test("select all keeps its HTML", async () => {
+      await open(page)
+      await page.keyboard.press("ControlOrMeta+A")
+      const { text, html } = await clipboard(page)
+      assert.match(text, /^above\s+ID-0\t[^]*\sbelow\s*$/)
+      assert.match(html, /<p[^>]*>below/)
+    })
+
+    for (const kind of ["input", "editor"])
+      await context.test(`text in a row's ${kind} copies itself`, async () => {
+        await open(page)
+        await select(page, [1, 0], [2, 2])
+        await page.evaluate((kind) => {
+          const field = document.createElement(
+            kind === "input" ? "input" : "div",
+          )
+          field.style.cssText = "position:absolute;top:60px"
+          document.getElementById("track")!.append(field)
+          if (field instanceof HTMLInputElement) {
+            field.value = "typed"
+            field.select()
+          } else {
+            field.contentEditable = "true"
+            field.innerHTML = "<b>typed</b>"
+            field.focus()
+            getSelection()!.selectAllChildren(field)
+          }
+        }, kind)
+        const { text, html } = await clipboard(page)
+        assert.equal(text, "typed")
+        assert.equal(html.includes("<b"), kind === "editor")
+      })
+
+    await context.test("the app's copy handler wins", async () => {
+      await open(page)
+      await select(page, [1, 0], [2, 2])
+      await page.evaluate(() =>
+        document.addEventListener("copy", (event) => {
+          if (event.defaultPrevented) return
+          event.clipboardData!.setData("text/plain", "from the app")
+          event.clipboardData!.setData("text/html", "<table></table>")
+          event.preventDefault()
+        }),
+      )
+      const { text, html } = await clipboard(page)
+      assert.equal(text, "from the app")
+      assert.match(html, /<table>/)
+    })
+
+    await context.test("cut and a destroyed layer leave it alone", async () => {
+      await open(page)
+      await select(page, [1, 0], [1, 1])
+      const before = await clipboard(page)
+      await select(page, [2, 0], [3, 2])
+      assert.deepEqual(await clipboard(page, "X"), before)
+      const isPrevented = await page.evaluate(() => {
+        window.copyLayer.destroy()
+        return !document.dispatchEvent(
+          new ClipboardEvent("copy", {
+            bubbles: true,
+            cancelable: true,
+            clipboardData: new DataTransfer(),
+          }),
+        )
+      })
+      assert.equal(isPrevented, false)
+    })
+
+    await context.test("messages in a chat keep their markup", async () => {
+      await page.goto(`${base}test/unit/wrap.html`)
+      await page.waitForFunction(() => window.ready)
+      await page.evaluate(async () => {
+        const rows = ["<b>one</b>", '<a href="/two">two</a>', "<p>three</p>"]
+        const { layer } = w.makeList(rows.map((row) => w.html(row)))
+        await w.frame()
+        const from = w.rangeOn(layer.element, "one")
+        const to = w.rangeOn(layer.element, "three")
+        getSelection()!.setBaseAndExtent(
+          from.startContainer,
+          from.startOffset,
+          to.endContainer,
+          to.endOffset,
+        )
+      })
+      const { text, html } = await clipboard(page)
+      assert.match(text, /one\s+two\s+three/)
+      assert.match(html, /<b[^>]*>one<\/b>[^]*<a[^>]*>two<\/a>[^]*<p/)
+    })
+
+    assert.deepEqual(errors, [])
+  })
+}
