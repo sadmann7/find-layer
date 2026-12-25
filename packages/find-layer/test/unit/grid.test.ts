@@ -472,21 +472,25 @@ for (const [name, type] of engines) {
         async () => {
           await openSelectable()
           await holdMatches()
+          await page.evaluate(() => {
+            g.scroller.tabIndex = 0
+          })
           await scrollTo(95)
           await dragRows([1, 10], [380, 210])
           const isOnSelection = page.evaluate(
             () =>
               new Promise<boolean>((resolve) =>
                 window.addEventListener("contextmenu", (event) => {
-                  const { offsetNode, offset } =
-                    document.caretPositionFromPoint(
-                      event.clientX,
-                      event.clientY,
-                    )!
+                  const { clientX, clientY } = event
+                  const caret = document.caretPositionFromPoint(
+                    clientX,
+                    clientY,
+                  )
                   resolve(
-                    getSelection()!
-                      .getRangeAt(0)
-                      .isPointInRange(offsetNode, offset),
+                    !!caret &&
+                      getSelection()!
+                        .getRangeAt(0)
+                        .isPointInRange(caret.offsetNode, caret.offset),
                   )
                 }),
               ),
