@@ -256,14 +256,11 @@ for (const [name, type] of engines) {
       const counts = await page.evaluate(() => {
         const listeners = new Set<unknown>()
         const { addEventListener, removeEventListener } = window
-        window.addEventListener = (type: string, ...rest: [never, never]) => {
+        window.addEventListener = (type: string, ...rest: [any, any?]) => {
           if (type === "copy") listeners.add(rest[0])
           addEventListener.call(window, type, ...rest)
         }
-        window.removeEventListener = (
-          type: string,
-          ...rest: [never, never]
-        ) => {
+        window.removeEventListener = (type: string, ...rest: [any, any?]) => {
           if (type === "copy") listeners.delete(rest[0])
           removeEventListener.call(window, type, ...rest)
         }
