@@ -170,12 +170,134 @@ for (const [name, type] of engines) {
         })
       })
 
-    await context.test("a selectable list is cut", async () => {
+    const openSelectable = async () => {
       await open(page)
-      const grids = await page.evaluate(() =>
-        g.grids(g.make({ selectable: window.mouseSelection })),
+      return page.evaluate(async () => {
+        const layer = g.make({ selectable: window.mouseSelection })
+        await g.frame()
+        return g.grids(layer)
+      })
+    }
+    const scrollTo = (row: number) =>
+      page.evaluate(async (row) => {
+        g.scroller.scrollTop = row * 20
+        await g.frame()
+      }, row)
+    const copyRows = async () => {
+      await page.keyboard.press("ControlOrMeta+C")
+      await page.evaluate(() => {
+        const field = document.createElement("textarea")
+        field.style.cssText = "position:fixed;top:0"
+        document.body.append(field)
+        field.focus({ preventScroll: true })
+      })
+      await page.keyboard.press("ControlOrMeta+V")
+      return page.inputValue("textarea")
+    }
+    const rowsOf = (from: number, to: number) =>
+      Array.from({ length: to - from + 1 }, (_, i) => from + i)
+        .map((i) => `ID-${i}\tname ${i}\tnote ${i}`)
+        .join("\n")
+
+    await context.test("a mouse drag cuts only its blocks", async () => {
+      assert.equal(await openSelectable(), 10)
+      await page.mouse.move(1, 10)
+      await page.mouse.down()
+      await page.mouse.move(380, 50, { steps: 5 })
+      await page.mouse.up()
+      const { text, grids } = await page.evaluate(() => ({
+        text: getSelection()!.toString(),
+        grids: document.querySelectorAll(".fl-grid").length,
+      }))
+      assert.equal(text, rowsOf(0, 2))
+      assert.equal(await copyRows(), rowsOf(0, 2))
+      assert.equal(grids, 9)
+    })
+
+    for (const [direction, from, to, away] of [
+      ["down", 0, 485, 0],
+      ["up", 985, 510, 0],
+      ["down to the next to last block", 510, 860, 200],
+    ] as const)
+      await context.test(
+        `a drag ${direction} copies the hidden rows between`,
+        async () => {
+          assert.equal(await openSelectable(), 10)
+          await scrollTo(from)
+          const y = (row: number) =>
+            page.evaluate(
+              (row) =>
+                row * 20 -
+                g.scroller.scrollTop +
+                g.scroller.getBoundingClientRect().top +
+                10,
+              row,
+            )
+          const isDown = from < to
+          const [start, end] = [isDown ? from : from + 9, isDown ? to + 9 : to]
+          await page.mouse.move(isDown ? 1 : 380, await y(start))
+          await page.mouse.down()
+          await page.mouse.move(200, 100, { steps: 3 })
+          await scrollTo(to)
+          await page.mouse.move(isDown ? 380 : 1, await y(end), { steps: 3 })
+          await page.mouse.up()
+          await scrollTo(away)
+          assert.equal(
+            await copyRows(),
+            rowsOf(Math.min(start, end), Math.max(start, end)),
+          )
+        },
       )
-      assert.equal(grids, 0)
+
+    for (const isShadow of [false, true])
+      await context.test(
+        `a selection between hidden blocks copies whole${isShadow ? " in a shadow root" : ""}`,
+        async () => {
+          await open(page)
+          await page.evaluate(async (isShadow) => {
+            if (isShadow) {
+              const host = document.body.appendChild(
+                document.createElement("div"),
+              )
+              g.scroller.style.cssText = "height: 300px; overflow: auto"
+              host.attachShadow({ mode: "open" }).append(g.scroller)
+            }
+            const layer = g.make({ selectable: window.mouseSelection })
+            await g.frame()
+            const [from, to] = [255, 455].map((row) => {
+              const text = blocksOf(layer.element)[
+                Math.floor(row / 100)
+              ].querySelector("flrows")!.firstChild as Text
+              return [text, text.data.indexOf(`ID-${row}`) + 1] as const
+            })
+            getSelection()!.setBaseAndExtent(...from, ...to)
+          }, isShadow)
+          assert.equal(await copyRows(), rowsOf(255, 455).slice(1, -23))
+        },
+      )
+
+    await context.test("a click cuts nothing", async () => {
+      await openSelectable()
+      await page.mouse.click(125, 30)
+      await page.evaluate(() => g.frame())
+      const grids = await page.evaluate(
+        () => document.querySelectorAll(".fl-grid").length,
+      )
+      assert.equal(grids, 10)
+    })
+
+    await context.test("the page never sees a separator", async () => {
+      await openSelectable()
+      await page.evaluate(() =>
+        window.addEventListener("mousedown", () =>
+          Object.assign(window, { seen: getSelection()!.toString() }),
+        ),
+      )
+      await page.mouse.click(125, 30, { clickCount: 3 })
+      const seen = await page.evaluate(
+        () => (window as unknown as { seen: string }).seen,
+      )
+      assert.equal(seen, rowsOf(1, 1))
     })
 
     for (const [kind, css] of [
