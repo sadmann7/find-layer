@@ -106,7 +106,7 @@ export function extendSelection({
   function caretAt({ node, offset }: TextPoint) {
     const row = rowOf(node, offset) ?? -1
     const cells = textCellsOf(row)
-    const own = cells.findLastIndex((c) => c.node === node)
+    const own = cells.map((c) => c.node).lastIndexOf(node)
     if (own < 0) return
     const isIn = (c: CellSpan) => c.node === node && offset <= c.end
     const at = (cells.findIndex(isIn) + own + 1) % (own + 1)
