@@ -1,4 +1,4 @@
-import { viewEdgesOf } from "./scale"
+import { scaleOf, scrollerScale, viewEdgesOf } from "./scale"
 import type { CellSpan } from "./text-layer"
 
 export interface TextPoint {
@@ -7,6 +7,7 @@ export interface TextPoint {
 }
 
 interface ExtendHost {
+  layer: HTMLElement
   win: Window & typeof globalThis
   scroller: HTMLElement | undefined
   rowOf(node: Node, offset: number): number | undefined
@@ -16,7 +17,23 @@ interface ExtendHost {
 const RTL_LETTER =
   /(?=\p{L})[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufeff\u{10800}-\u{10fff}\u{1e800}-\u{1efff}]/u
 
-export function extendSelection({ win, scroller, rowOf, cellsOf }: ExtendHost) {
+// Select All can end the selection at an element.
+function textAt(node: Node, offset: number): TextPoint | undefined {
+  if (node.nodeType === 3) return { node: node as Text, offset }
+  const next = node.childNodes[offset]
+  let text = next ?? node.lastChild
+  while (text?.firstChild) text = next ? text.firstChild : text.lastChild!
+  if (text?.nodeType !== 3) return
+  return { node: text as Text, offset: next ? 0 : (text as Text).length }
+}
+
+export function extendSelection({
+  layer,
+  win,
+  scroller,
+  rowOf,
+  cellsOf,
+}: ExtendHost) {
   const range = win.document.createRange()
   const isMac = win.navigator.platform.startsWith("Mac")
   let goal: (TextPoint & { x: number }) | undefined
@@ -87,7 +104,7 @@ export function extendSelection({ win, scroller, rowOf, cellsOf }: ExtendHost) {
     (cellsOf(row) ?? []).filter((c) => c.node.data[c.start - 2] !== "\x9f")
 
   function caretAt({ node, offset }: TextPoint) {
-    const row = rowOf(node, offset)!
+    const row = rowOf(node, offset) ?? -1
     const cells = textCellsOf(row)
     if (!cells.length) return
     const isIn = (c: CellSpan) => c.node === node && offset <= c.end
@@ -118,8 +135,11 @@ export function extendSelection({ win, scroller, rowOf, cellsOf }: ExtendHost) {
     const past = (from: number, to: number, start: number, end: number) =>
       Math.min(0, from - start) || Math.max(0, to - end)
     ;(scroller ?? win).scrollBy({
-      left: past(x, x, left, right),
-      top: past(rect.top, rect.bottom, top, bottom),
+      left:
+        past(x, x, left, right) / (scroller ? scaleOf(scroller, "width") : 1),
+      top:
+        past(rect.top, rect.bottom, top, bottom) /
+        scrollerScale(layer, scroller),
       behavior: "instant",
     })
   }
@@ -130,13 +150,16 @@ export function extendSelection({ win, scroller, rowOf, cellsOf }: ExtendHost) {
     const { key, altKey, ctrlKey, metaKey } = event
     const isEnd = /^(Home|End)$/.test(key)
     const isAcross = /Left|Right/.test(key)
-    const isLine = isMac ? metaKey && isAcross : isEnd && !ctrlKey
-    if (!isLine && (isEnd || metaKey)) return true
+    const isLine = isMac
+      ? (metaKey || ctrlKey) && isAcross
+      : isEnd && !ctrlKey && !altKey
+    if (!isLine && (isEnd || metaKey || (!isMac && altKey))) return true
     const isForward = /Down|Right|End/.test(key)
     const step = isForward ? 1 : -1
-    const node = selection.focusNode as Text
-    const offset = selection.focusOffset
-    const from = caretAt({ node, offset })
+    const focus = textAt(selection.focusNode!, selection.focusOffset)
+    if (!focus) return false
+    const { node, offset } = focus
+    const from = caretAt(focus)
     const next = from && (isLine ? from.cells : textCellsOf(from.row + step))
     if (!next?.length) return false
     event.preventDefault()
@@ -153,6 +176,8 @@ export function extendSelection({ win, scroller, rowOf, cellsOf }: ExtendHost) {
       ((isForward ? offset < cells[at].end : offset > cells[at].start) ||
         (isWord && cells[at + step]))
     ) {
+      const { start } = cells[at]
+      if (offset < start) selection.extend(node, start)
       selection.modify(
         "extend",
         isForward ? "right" : "left",
@@ -163,10 +188,8 @@ export function extendSelection({ win, scroller, rowOf, cellsOf }: ExtendHost) {
         (!isLine && cells[at + step]) || next.at(isForward === isLine ? -1 : 0)!
       selection.extend(cell.node, isForward === isLine ? cell.end : cell.start)
     }
-    reveal({
-      node: selection.focusNode as Text,
-      offset: selection.focusOffset,
-    })
+    const to = textAt(selection.focusNode!, selection.focusOffset)
+    if (to) reveal(to)
     return true
   }
 

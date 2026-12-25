@@ -120,7 +120,7 @@ async function run(lib: string, query: string, flow: string) {
       const copyGaps = await page.evaluate(() => window.__gaps.splice(0))
       copy = await page.evaluate(async () => {
         const text = await navigator.clipboard.readText()
-        const all = window.__page.rows
+        const all = window.__page.rows!
           .map((row) => [row.id, row.customer, row.note].join("\t"))
           .join("\n")
         const start = text.indexOf("INV-")

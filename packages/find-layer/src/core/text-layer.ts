@@ -117,7 +117,6 @@ export interface SelectionHost {
   onStart(): void
   onSelect(): void
   leaveGrid(group: Element): void
-  /** The place in a row's cells nearest a point. */
   nearestIn(
     cells: CellSpan[],
     x: number,
@@ -2008,6 +2007,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       else g.measured = false
     }
     if (wasGrid[0] !== isGrid || wasGrid[1] !== g.isGrid) sync()
+    else if (painted.length) paintSelection()
   }
 
   function addGroups(first: number, rows: Rows[], at: number, total: number) {
@@ -2375,11 +2375,12 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   }
 
   function cellsOf(i: number) {
-    const g = groups[groupIndexOfRow(i)]
+    const g = i < 0 ? undefined : groups[groupIndexOfRow(i)]
     return g && shown.has(g) ? rowSpan(g, i - g.first)?.cells : undefined
   }
 
   const extender = extendSelection({
+    layer,
     win,
     scroller: isWindow ? undefined : (scrollElement as HTMLElement),
     rowOf,
