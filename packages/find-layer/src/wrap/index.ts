@@ -125,6 +125,8 @@ export function wrapText(options: TextLayerOptions): TextLayer {
 
   const layer = doc.createElement("div")
   layer.className = "fl-layer"
+  // Safari's Find doesn't scroll to a match in text it can't select.
+  if (isWebKit) layer.style.webkitUserSelect = "text"
   if (options.ariaHidden) layer.setAttribute("aria-hidden", "true")
   container.append(layer)
 
@@ -709,6 +711,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
   }
 
   let restoreCopy: (() => void) | undefined
+  let hasStarted = false
 
   function showForCopy(event: Event) {
     const selection = selectionIn(layer.getRootNode())
@@ -759,6 +762,29 @@ export function wrapText(options: TextLayerOptions): TextLayer {
       for (const el of hidden) setHidden(el, true)
     }
     win.requestAnimationFrame(() => restoreCopy?.())
+  }
+
+  // The layer's own style is for Find, so the mouse follows the app's styles.
+  function onMouseDown() {
+    hasStarted = false
+    if (win.getComputedStyle(container).webkitUserSelect === "none")
+      layer.style.webkitUserSelect = ""
+  }
+
+  function onSelectStart(event: Event) {
+    hasStarted = true
+    showForCopy(event)
+  }
+
+  // WebKit leaves a range with no text after a drag there, and the rows in it
+  // would show as selected.
+  function onMouseEnd() {
+    if (layer.style.webkitUserSelect) return
+    const selection = doc.getSelection()!
+    const range = hasStarted && !`${selection}`.trim() && selectedRange()
+    if (range && copyRange(range).intersectsNode(layer))
+      selection.removeAllRanges()
+    layer.style.webkitUserSelect = "text"
   }
 
   // Chromium reveals nothing when the match is already visible.
@@ -1048,7 +1074,12 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     win[method]("resize", sync)
     layer[method]("beforematch", onBeforeMatch)
     doc[method]("keydown", onFindKey as EventListener, true)
-    if (isWebKit) doc[method]("selectstart", showForCopy)
+    if (isWebKit) {
+      doc[method]("selectstart", onSelectStart)
+      doc[method]("mousedown", onMouseDown, true)
+      for (const type of ["mouseup", "drag", "contextmenu"])
+        doc[method](type, onMouseEnd, true)
+    }
     doc[method]("copy", showForCopy)
     doc[method]("selectionchange", onSelectionChange)
   }
