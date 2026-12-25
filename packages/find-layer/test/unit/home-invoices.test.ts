@@ -48,10 +48,14 @@ before(async () => {
 })
 after(() => server?.close())
 
-async function centerOf(page: Page, row: number, field: string) {
+async function edgeOf(
+  page: Page,
+  row: number,
+  field: "invoice" | "amount",
+): Promise<[number, number]> {
   const cell = page.locator(`[aria-posinset="${row}"] [data-field="${field}"]`)
-  const box = (await cell.boundingBox())!
-  return { ...box, y: box.y + box.height / 2 }
+  const { x, y, width, height } = (await cell.boundingBox())!
+  return [field === "invoice" ? x + 1 : x + width - 1, y + height / 2]
 }
 
 async function paste(page: Page) {
@@ -87,21 +91,27 @@ for (const [name, type] of engines)
               ),
           )
         await page.waitForTimeout(300)
-        const from = await centerOf(page, 1, "invoice")
-        const to = await centerOf(page, 3, "amount")
-        const start = [from.x + 1, from.y] as const
-        const end = [to.x + to.width - 1, to.y] as const
-        const expected = rows.map((cells) => cells.join("\t")).join("\n")
+        const textOf = (first: number, last: number) =>
+          rows
+            .slice(first - 1, last)
+            .map((cells) => cells.join("\t"))
+            .join("\n")
         assert.equal(rows[0].length, width < 640 ? 3 : 5)
-        for (const [a, b] of [
-          [start, end],
-          [end, start],
+        for (const [from, to] of [
+          [1, 3],
+          [3, 2],
         ]) {
+          const isDown = from < to
+          const a = await edgeOf(page, from, isDown ? "invoice" : "amount")
+          const b = await edgeOf(page, to, isDown ? "amount" : "invoice")
           await page.mouse.move(...a)
           await page.mouse.down()
           await page.mouse.move(...b, { steps: 6 })
           await page.mouse.up()
-          assert.equal(await paste(page), expected)
+          assert.equal(
+            await paste(page),
+            textOf(Math.min(from, to), Math.max(from, to)),
+          )
         }
         await page.close()
       })
