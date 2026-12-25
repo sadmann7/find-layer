@@ -225,8 +225,7 @@ interface Pos {
 
 const TAB = 9
 const NEWLINE = 10
-// Chromium makes an object for each tab or line break, but not for these. A line
-// can break after U+0085, and U+001F keeps right-to-left text after the step.
+// Chromium makes an object for each tab or line break, but not for these.
 const GRID_BREAK = 0x85
 const GRID_ROW = "\x85\x80\x1f"
 const GRID_ROW_END = "\x80\x1f"
@@ -235,7 +234,6 @@ const GRID_LINE_CELLS = 30
 const MAX_GRID_CELL_LENGTH = 1000
 // Chromium drops glyphs wider than this in device pixels.
 const MAX_GLYPH = 32000
-// Chromium reads a whole text node for each line it draws.
 const GRID_CELLS = 300
 const NOT_PLAIN =
   // oxlint-disable-next-line no-control-regex
@@ -409,7 +407,6 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   const oversized = new Set<Group>()
   // Only Blink needs idle completion to keep its find highlights.
   const completeShown = isBlinkFind(win)
-  // A screen reader would read a grid block as one long text.
   let canUseGrid =
     !!options.ariaHidden &&
     completeShown &&
@@ -720,7 +717,6 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       appendGroup(fragment, g)
       first += g.count
     }
-    // Styles set on the layer after its groups are in it restyle every one.
     layer.style.height = totalSize() + "px"
     const hadGrid = canUseGrid
     readColumns()
@@ -846,7 +842,6 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     if (isGrid) placeSteps(style)
   }
 
-  // Styles are empty until the layer is in the page.
   const hasGridStyle = (style: CSSStyleDeclaration) =>
     style.direction !== "rtl" &&
     /^(start|left|)$/.test(style.textAlign) &&
@@ -855,11 +850,9 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   // A glyph too wide for its line wraps each cell into the next CSS column.
   function placeSteps(style: CSSStyleDeclaration) {
     addFonts(doc)
-    // NaN while the list is hidden, and close to 0 when the font is blocked.
     const wide = parseFloat(win.getComputedStyle(wideSample).width)
     if (!(wide >= 0)) return
     const { devicePixelRatio } = win
-    // Chromium draws text at a whole 64th of a device pixel.
     const unit = 64 * devicePixelRatio
     const size = Math.round((wide / WIDE_EMS) * unit) / unit
     const back = Math.max(0, ...columnEdges.map((x, c) => c - x))
@@ -958,8 +951,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     }
   }
 
-  // Selected cells would show the wide glyphs and copy the separators, and
-  // Shift with an arrow key would go to the next cell instead of the next row.
+  // In a selected grid block, Shift with an arrow key would move by cell.
   function leaveIfSelected(g: Group) {
     if (
       !isGrid ||
@@ -2018,7 +2010,6 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
           g.body.prepend("")
         if (a === 0) g.first = index
         const top = g.body.firstChild as Text
-        // A line break at the start of a drawn block would add an empty line.
         if (g.isGrid && top.data?.startsWith("\n")) {
           top.insertData(0, "\x85")
           top.deleteData(1, 1)

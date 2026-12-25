@@ -1,4 +1,3 @@
-// Writes src/core/fonts.ts: a font with empty glyphs. Run it with `node scripts/fonts.ts`.
 // A page can load two versions of the package, so a font that changes needs new names.
 import { writeFileSync } from "node:fs"
 import { resolve } from "node:path"
@@ -16,7 +15,6 @@ const WIDE_EMS = 2500
 const STEPS = 30
 const HALF_STEP = 250 * EM
 
-// Chromium drops a glyph wider than 32,767 device pixels, so glyph 2 is 16 parts.
 const advances = [0, 0, 0, (WIDE_EMS / PARTS) * EM, ...fill(STEPS, HALF_STEP)]
 const glyphs = advances.length
 
@@ -24,19 +22,16 @@ const cmapOf = (format: number, groups: number[]) => [
   ...u16(format, 0),
   ...u32(16 + groups.length * 4, 0, groups.length / 3, ...groups),
 ]
-// Chromium lists every character on first use, which takes 40 ms for all of Unicode.
 const blankMap = cmapOf(13, [0, 0xd7ff, 1, 0xe000, 0x1ffff, 1])
 const stepMap = cmapOf(
   12,
   [0x1f, 0x1f, 2, 0x80, 0x84, 4, 0x85, 0x85, 1, 0x86, 0x9e, 9, 0x9f, 0x9f, 1],
 )
 
-// Chromium takes longer to rule out a longer run at the end of each line.
 const ligature = [4, 1, RUN, ...fill(RUN - 1, 1)]
 const join = u16(4, 0, 1, 8, 1, 8, 1, 14, 1, 1, 1, 1, ...ligature)
 const spread = u16(2, 0, 1, 8, 1, 8, 1, 14, 1, 1, 2, PARTS, ...fill(PARTS, 3))
 
-// Chromium drops a font's axes without `gvar`, and reads advances from it.
 const deltas = (by: number) => [0, 0x80, 0x40, ...u16(by), 0x81, 0x83, 0]
 const axes = [...Array(STEPS).keys()]
 const axis = [...tag("fl00"), ...u32(-1000 << 16, 0, 1000 << 16), 0, 0, 1, 0]
@@ -110,7 +105,7 @@ const font = Buffer.from([...directory, ...body]).toString("base64")
 
 writeFileSync(
   resolve(packageDir, "src/core/fonts.ts"),
-  `// Made by scripts/fonts.ts. addFonts() fills in the steps, which is smaller.
+  `// Made by scripts/fonts.ts.
 export const FONT =
   "${font}"
 export const MAP = ${at.cmap + 11}
