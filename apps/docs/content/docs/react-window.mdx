@@ -76,10 +76,6 @@ Call `adapter.refresh(count)` when rows are added or dropped at the end, and
 
 ## Scroll sideways
 
-The layer is as wide as the list, so it cuts off columns further to the right. If your
-rows are wider than the list, make the layer as wide as a row:
-
-```ts
-layer.element.style.width = `${rowWidth}px`
-layer.element.style.right = "auto"
-```
+Rows can be wider than the list. The layer takes their width, so Find reaches the
+columns off to the side. If the rows change width later, call `measure()` or
+`setColumns(columns)` on the layer the hook returns, once they have the new width.
