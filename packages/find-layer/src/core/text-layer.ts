@@ -320,8 +320,11 @@ function warnOnDrag(container: HTMLElement) {
     // A drag over empty rows can select them without any text.
     if (String(doc.getSelection()).trim()) return
     const { clientX, clientY } = event
-    const { userSelect, webkitUserSelect } = getComputedStyle(container)
-    if ((userSelect || webkitUserSelect) === "none") return
+    // WebKit reports `auto` for a list that takes its parent's `none`.
+    for (let el: Element | null = container; el; el = el.parentElement) {
+      const { userSelect, webkitUserSelect } = getComputedStyle(el)
+      if ((userSelect || webkitUserSelect) === "none") return
+    }
     if (Math.hypot(clientX - start.clientX, clientY - start.clientY) < 20)
       return
     hasWarnedOnDrag = true

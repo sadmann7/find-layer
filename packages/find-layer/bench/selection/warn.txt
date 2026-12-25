@@ -1,0 +1,1 @@
+list=core&mode=layer&out=out-new3&drag=none,list=core&mode=layer&out=out-new3,list=core&mode=layer&out=out-new3&drag=range-prevent,list=core&mode=layer&off&out=out-new3
