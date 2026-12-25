@@ -1193,6 +1193,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
           if (empty?.nodeType === 3 && !empty.length) empty.before(spacer)
           else next.before(spacer, doc.createTextNode(""))
         }
+        if (cut.cell && !spacer.previousSibling) spacer.before("")
         spacers.push(spacer)
         if (fixed && cut.cell === firstCell) {
           g.splitRows++
@@ -1263,7 +1264,12 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     // A tab that starts its block measures zero.
     const drawsTab =
       isWebKit &&
-      spacers.find((spacer) => spacer._drawsTab && spacer.previousSibling)
+      spacers.find(
+        (spacer) =>
+          spacer._drawsTab &&
+          (spacer.previousElementSibling ||
+            spacer.previousSibling?.textContent),
+      )
     if (drawsTab) {
       range.setStart(drawsTab.nextSibling!, 0)
       range.setEnd(drawsTab.nextSibling!, 1)
