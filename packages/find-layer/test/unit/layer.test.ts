@@ -1268,6 +1268,37 @@ for (const [name, type] of engines) {
         assert.deepEqual(lefts.slice(i, i + 3), [0, 120, 240])
     })
 
+    for (const dir of ["ltr", "rtl"])
+      for (const style of [
+        "padding: 0",
+        "padding-inline-start: 24px",
+        "padding-inline-end: 24px",
+        "border-inline-start: 3px solid",
+        "border: 3px solid; padding-inline: 24px 10px",
+      ])
+        await context.test(
+          `cells line up in ${dir} blocks with ${style}`,
+          async () => {
+            await open(page)
+            await page.addStyleTag({ content: `.fl-group { ${style} }` })
+            const starts = await page.evaluate(async (dir) => {
+              document.getElementById("track")!.dir = dir
+              t.layer.reset()
+              await t.frame()
+              return t.rows[3].map((text, cell) => {
+                const box = t.layer
+                  .select(3, cell, 0, text.length)!
+                  .getBoundingClientRect()
+                return dir === "rtl" ? -box.right : box.left
+              })
+            }, dir)
+            assert.deepEqual(
+              starts.map((x) => Math.round(x - starts[0])),
+              [0, 120, 240],
+            )
+          },
+        )
+
     await context.test(
       "update replaces only the changed text and keeps a range elsewhere in the row",
       async () => {
