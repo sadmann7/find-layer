@@ -25,7 +25,14 @@
       value: "Apple Computer, Inc.",
     })
   const lib = await import("/site/lib/find-layer.js")
-  window.lib = lib
+  window.lib =
+    location.search === "?ariahidden"
+      ? {
+          ...lib,
+          createTextLayer: (options) =>
+            lib.createTextLayer({ ariaHidden: true, ...options }),
+        }
+      : lib
   window.mouseSelection = (
     await import("/site/lib/find-layer-mouse-selection.js")
   ).mouseSelection

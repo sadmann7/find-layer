@@ -1,0 +1,119 @@
+// A page can load two versions of the package, so a font that changes needs new names.
+import { writeFileSync } from "node:fs"
+import { resolve } from "node:path"
+import { packageDir } from "./package.ts"
+
+const u16 = (...v: number[]) => v.flatMap((n) => [(n >> 8) & 255, n & 255])
+const u32 = (...v: number[]) => v.flatMap((n) => u16(n >>> 16, n))
+const tag = (s: string) => Array.from(s, (c) => c.charCodeAt(0))
+const fill = (n: number, value = 0) => Array<number>(n).fill(value)
+
+const EM = 64
+const RUN = 16
+const PARTS = 16
+const WIDE_EMS = 2500
+const STEPS = 30
+const HALF_STEP = 250 * EM
+
+const advances = [0, 0, 0, (WIDE_EMS / PARTS) * EM, ...fill(STEPS, HALF_STEP)]
+const glyphs = advances.length
+
+const cmapOf = (format: number, groups: number[]) => [
+  ...u16(format, 0),
+  ...u32(16 + groups.length * 4, 0, groups.length / 3, ...groups),
+]
+const blankMap = cmapOf(13, [0, 0xd7ff, 1, 0xe000, 0x1ffff, 1])
+const stepMap = cmapOf(
+  12,
+  [0x1f, 0x1f, 2, 0x80, 0x84, 4, 0x85, 0x85, 1, 0x86, 0x9e, 9, 0x9f, 0x9f, 1],
+)
+
+const ligature = [4, 1, RUN, ...fill(RUN - 1, 1)]
+const join = u16(4, 0, 1, 8, 1, 8, 1, 14, 1, 1, 1, 1, ...ligature)
+const spread = u16(2, 0, 1, 8, 1, 8, 1, 14, 1, 1, 2, PARTS, ...fill(PARTS, 3))
+
+const deltas = (by: number) => [0, 0x80, 0x40, ...u16(by), 0x81, 0x83, 0]
+const axes = [...Array(STEPS).keys()]
+const axis = [...tag("fl00"), ...u32(-1000 << 16, 0, 1000 << 16), 0, 0, 1, 0]
+const peak = [...u16(8, 0xa000), ...fill(STEPS * 2)]
+const step = [
+  ...u16(2, 4 + peak.length * 2),
+  ...peak,
+  ...peak,
+  ...deltas(-HALF_STEP),
+  ...deltas(HALF_STEP),
+]
+const stepsAt = 20 + (glyphs + 1) * 2
+
+const tables: Record<string, number[]> = {
+  GSUB: [
+    ...u16(1, 0, 10, 30, 48, 1),
+    ...tag("DFLT"),
+    ...u16(8, 4, 0, 0, 65535, 1, 0, 1),
+    ...tag("ccmp"),
+    ...u16(8, 0, 3, 0, 1, 2),
+    ...u16(3, 8, 8 + join.length, 8 + join.length * 2),
+    ...join,
+    ...join,
+    ...spread,
+  ],
+  "OS/2": fill(96),
+  cmap: [...u16(0, 1, 3, 10), ...u32(12), ...blankMap, ...stepMap],
+  fvar: [
+    ...u16(1, 0, 16, 2, STEPS, 20, 0, 4 + STEPS * 4),
+    ...axes.flatMap(() => axis),
+  ],
+  glyf: fill(4),
+  gvar: [
+    ...u16(1, 0, STEPS, 0),
+    ...u32(stepsAt),
+    ...u16(glyphs, 0),
+    ...u32(stepsAt),
+    ...fill((glyphs + 1) * 2),
+    ...axes.flatMap(() => step),
+  ],
+  head: [
+    ...u32(65536, 0, 0, 0x5f0f3cf5),
+    ...u16(0, EM),
+    ...u32(0, 0, 0, 0),
+    ...u16(0, 0, 0, 0, 0, 8, 2, 0, 0),
+  ],
+  hhea: [
+    ...u32(65536),
+    ...u16(48, -16, 0, Math.max(...advances), 0, 0, 0, 1),
+    ...u16(...fill(7), glyphs),
+  ],
+  hmtx: u16(...advances.flatMap((advance) => [advance, 0])),
+  loca: u16(...fill(glyphs + 1)),
+  maxp: [...u32(65536), ...u16(glyphs, 0, 0, 0, 0, 1, ...fill(8))],
+  name: u16(0, 0, 6),
+  post: u32(0x30000, ...fill(7)),
+}
+const names = Object.keys(tables).toSorted()
+const at: Record<string, number> = {}
+const directory = [
+  ...u32(65536),
+  ...u16(names.length, 128, 3, names.length * 16 - 128),
+]
+const body: number[] = []
+for (const name of names) {
+  at[name] = 12 + 16 * names.length + body.length
+  directory.push(...tag(name), ...u32(0, at[name], tables[name].length))
+  body.push(...tables[name], ...fill(3 - ((tables[name].length + 3) % 4)))
+}
+const font = Buffer.from([...directory, ...body]).toString("base64")
+
+writeFileSync(
+  resolve(packageDir, "src/core/fonts.ts"),
+  `// Made by scripts/fonts.ts.
+export const FONT =
+  "${font}"
+export const MAP = ${at.cmap + 11}
+export const STEP_MAP = ${12 + blankMap.length}
+export const TAGS = ${at.fvar + 19}
+export const OFFSETS = ${at.gvar + 20 + (glyphs - STEPS + 1) * 2}
+export const PEAKS = ${at.gvar + stepsAt + 8}
+export const STEP_SIZE = ${step.length}
+export const PEAK_SIZE = ${peak.length}
+`,
+)
