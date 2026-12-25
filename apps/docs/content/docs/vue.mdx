@@ -140,7 +140,6 @@ useTextLayer({
     return [id, customer, note, tag]
   },
   columns,
-  ariaHidden: true,
 })
 </script>
 
@@ -153,11 +152,7 @@ useTextLayer({
     style="height: 480px"
     v-slot="{ item }"
   >
-    <div
-      role="row"
-      :aria-label="`${item.id}, ${item.customer}, ${item.note}, ${item.tag}`"
-      :style="{ width: `${width}px`, height: '40px' }"
-    />
+    <div :style="{ width: `${width}px`, height: '40px' }" />
   </RecycleScroller>
 </template>
 ```
@@ -208,13 +203,18 @@ const layer = useTextLayer({
   onReveal: measureWhileFindScrolls,
 })
 
+let measureUntil = 0
+
 function measureWhileFindScrolls() {
-  const end = performance.now() + 1500
+  layer.value?.measure()
+  const isMeasuring = performance.now() < measureUntil
+  measureUntil = performance.now() + 1500
+  if (isMeasuring) return
   function step() {
     layer.value?.measure()
-    if (performance.now() < end) requestAnimationFrame(step)
+    if (performance.now() < measureUntil) requestAnimationFrame(step)
   }
-  step()
+  requestAnimationFrame(step)
 }
 </script>
 
@@ -226,7 +226,6 @@ function measureWhileFindScrolls() {
     key-field="id"
     style="height: 480px"
     @resize="layer?.measure()"
-    @update="layer?.measure()"
   >
     <template #default="{ item, index, active }">
       <DynamicScrollerItem :item="item" :active="active" :data-index="index">
@@ -242,15 +241,15 @@ function measureWhileFindScrolls() {
 ```
 
 - **Heights:** `getItemOffset` and `getItemSize` return what the list has measured.
-  Call `layer.measure()` on its `resize` and `update` events.
-- **`onReveal`:** after Find jumps to a match, the list measures the rows it draws
-  for a few more frames. Measuring on each frame keeps the layer in step. Without it,
-  Find can stop just short of the last match in Chrome.
+  Call `layer.measure()` on its `resize` event.
+- **`onReveal`:** measure as soon as a match is revealed, before Find scrolls to it,
+  and on each frame while the list measures the rows it draws there. Without this, Find
+  can stop just short of the last match in Chrome.
 
 Hide your own text and style the copy as in [Chats and logs](/docs/chat).
 
-This was tested with vue-virtual-scroller 3.0 in Chromium and Firefox on Linux.
-Safari wasn’t run.
+This was tested with vue-virtual-scroller 3.0 in Chromium 160 and Firefox 162 on Linux.
+Safari wasn’t tested.
 
 ## Update rows
 
