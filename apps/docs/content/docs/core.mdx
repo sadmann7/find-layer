@@ -244,14 +244,11 @@ To copy HTML too, such as a table, set both formats in your own `copy` handler:
 ```ts
 document.addEventListener("copy", (event) => {
   const selection = getSelection()
-  const { element } = layer
-  if (
-    !selection ||
-    !element.contains(selection.anchorNode) ||
-    !element.contains(selection.focusNode)
+  const text = selection?.toString()
+  const isInRows = [selection?.anchorNode, selection?.focusNode].every(
+    (node) => node && layer.rowOf(node) !== undefined,
   )
-    return
-  const text = selection.toString()
+  if (!text || !isInRows) return
   const table = document.createElement("table")
   for (const line of text.split("\n")) {
     const row = table.insertRow()
@@ -262,6 +259,10 @@ document.addEventListener("copy", (event) => {
   event.preventDefault()
 })
 ```
+
+Unless the list uses `mouseSelection`, Firefox keeps its rows in blocks of about
+1,000, and `selection.toString()` is empty when a selection crosses two of them.
+The handler above then leaves the copy to the layer, which copies plain text.
 
 ## Tune the layer
 
