@@ -485,6 +485,7 @@ for (const [name, type] of engines) {
         rows[0][2] = c.textContent = "typed"
         layer!.update(0)
         c.contentEditable = "false"
+        await new Promise(requestAnimationFrame)
         await tick()
         out.push(drawn(c), c.textContent!)
 
@@ -869,6 +870,57 @@ for (const [name, type] of engines) {
       ])
     })
 
+    await t.test("rows added along with the layer, and sorted", async () => {
+      await page.goto(`${base}test/unit/fixture.html`)
+      await page.waitForFunction(() => window.ready)
+      const seen = await page.evaluate(async () => {
+        const track = document.getElementById("track")!
+        const names = ["one", "two", "three", "four", "five"]
+        const layer = window.lib.createTextLayer({
+          container: track,
+          scrollElement: document.getElementById("scroller")!,
+          count: names.length,
+          rowHeight: 20,
+          getText: (i) => names[i],
+          visibleText: window.appText(),
+        })
+        const rows = names.map((name, i) => {
+          const row = document.createElement("div")
+          row.style.cssText = `position:absolute;top:${i * 20}px;line-height:20px;transition:top .3s`
+          row.append(name)
+          track.append(row)
+          return row
+        })
+        const wait = (ms: number) => new Promise((done) => setTimeout(done, ms))
+        const read = () =>
+          rows
+            .map((row) =>
+              Array.from(row.querySelectorAll("fl-text:not([inert])"), (el) =>
+                el.getAttribute("data-text"),
+              ).join("|"),
+            )
+            .join() + rows.map((row) => row.textContent).join("")
+        await wait(300)
+        const out = [read()]
+        ;(rows[0].firstChild as Text).data = names[0] = "first"
+        layer.update(0)
+        await wait(50)
+        out.push(read())
+        names.reverse()
+        for (const [i, row] of rows.entries())
+          row.style.top = (names.length - 1 - i) * 20 + "px"
+        layer.reset()
+        await wait(700)
+        out.push(read())
+        return out
+      })
+      assert.deepEqual(seen, [
+        "one,two,three,four,five",
+        "first,two,three,four,five",
+        "first,two,three,four,five",
+      ])
+    })
+
     await t.test("an empty state is found after filtering", async () => {
       await openOrders(page)
       for (const isLayerFirst of [true, false]) {
@@ -905,6 +957,20 @@ for (const [name, type] of engines) {
         ["東京都", "<i>東京都庁</i>", ""],
         ["true", "<i>Yes</i>", "Yes"],
         ["Edited today", "<button>Edit</button>", "Edit"],
+        ["1234.567", "<i>$1,234.57</i>", ""],
+        ["1234", "<i>$1,234.00</i><b>2</b>", "2"],
+        ["2026-03-05", "<i>Mar 5, 2026</i><b>3</b>", "3"],
+        [
+          "Open since 2026",
+          "<i>Open since ’26</i><button>Open</button>",
+          "Open",
+        ],
+        [
+          "Refund by the customer",
+          "<i>Refund by th…</i><button>Refund</button>",
+          "Refund",
+        ],
+        ["5", "<b>...</b><i>$5</i>", "..."],
         ["INV-1", "<button>INV-1</button>", ""],
         ["INV-1", "<a href=#>View INV-1</a>", ""],
         ["Paid", "<button>Paid</button><i>Paid</i>", "Paid"],
