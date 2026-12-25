@@ -124,6 +124,79 @@ test("mouse selection", { concurrency: false }, async (context) => {
         [500, 501, 502].map((i) => `ID-${i}\tAcme Corp${i}\tnote`).join("\n"),
       )
     })
+    const selectRows = async (on = page) => {
+      await open(on, true)
+      await on.mouse.move(1, 10)
+      await on.mouse.down()
+      await on.mouse.move(300, 70, { steps: 4 })
+      await on.mouse.up()
+      return copied(on)
+    }
+    for (const [input, press] of [
+      ["right click", () => page.mouse.click(20, 30, { button: "right" })],
+      [
+        "right click between cells",
+        () => page.mouse.click(90, 30, { button: "right" }),
+      ],
+      ["menu key", () => page.keyboard.press("ContextMenu")],
+    ] as [string, () => Promise<void>][]) {
+      if (input === "menu key" && name === "firefox") continue
+      await context.test(
+        `${label}: a ${input} opens the menu on the selected text`,
+        async () => {
+          const text = await selectRows()
+          assert.match(text, /^ID-0\t/)
+          const menu = page.evaluate(
+            () =>
+              new Promise<unknown>((resolve) =>
+                window.addEventListener("contextmenu", (event) => {
+                  const { clientX, clientY } = event
+                  const caret = document.caretPositionFromPoint(
+                    clientX,
+                    clientY,
+                  )!
+                  resolve([
+                    !(event.target as Element).closest(".fl-layer"),
+                    getSelection()!
+                      .getRangeAt(0)
+                      .isPointInRange(caret.offsetNode, caret.offset),
+                  ])
+                }),
+              ),
+          )
+          await press()
+          // Firefox offers Copy wherever the pointer is.
+          if (name === "chromium") assert.deepEqual(await menu, [true, true])
+          assert.equal(await copied(page), text)
+          await page.evaluate(() => new Promise(requestAnimationFrame))
+          await page.mouse.click(20, 30)
+          assert.deepEqual(await log(page), ["row 1"])
+        },
+      )
+    }
+    await context.test(
+      `${label}: a right click outside the selection acts as on page text`,
+      async () => {
+        await selectRows()
+        await page.mouse.click(20, 150, { button: "right" })
+        assert.equal(!(await selection(page)), name !== "firefox")
+      },
+    )
+    await context.test(
+      `${label}: Ctrl+click keeps the selection on a Mac`,
+      async () => {
+        const mac = await browser.newPage()
+        await mac.addInitScript(() =>
+          Object.defineProperty(navigator, "platform", { value: "MacIntel" }),
+        )
+        const text = await selectRows(mac)
+        await mac.keyboard.down("Control")
+        await mac.mouse.click(20, 30)
+        await mac.keyboard.up("Control")
+        assert.equal(await copied(mac), text)
+        await mac.close()
+      },
+    )
     await context.test(`${label}: a drag selects and copies rows`, async () => {
       await open(page, true)
       await page.mouse.move(1, 10)

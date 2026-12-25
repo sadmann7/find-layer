@@ -32,6 +32,7 @@ export function mouseSelection(host: SelectionHost): () => void {
   const isWindow =
     scrollElement === win || scrollElement === doc.scrollingElement
   const isWebKit = win.navigator.vendor === "Apple Computer, Inc."
+  const isMac = win.navigator.platform.startsWith("Mac")
   // A closed shadow root hides its nodes from listeners outside it.
   const root =
     container.getRootNode() instanceof win.ShadowRoot
@@ -262,9 +263,9 @@ export function mouseSelection(host: SelectionHost): () => void {
     stop()
     const path = event.composedPath()
     const target = path[0] as Element
+    const opensMenu = event.button === 2 || (isMac && event.ctrlKey)
     if (
-      event.button !== 0 ||
-      event.ctrlKey ||
+      (!opensMenu && (event.button !== 0 || event.ctrlKey)) ||
       event.defaultPrevented ||
       !path.includes(container)
     )
@@ -284,6 +285,11 @@ export function mouseSelection(host: SelectionHost): () => void {
       )
     )
       return
+    if (opensMenu) {
+      if (!isOnSelection(event)) return
+      event.preventDefault()
+      return moveFocus(elements)
+    }
     const press = () =>
       pointAt(event.clientX, event.clientY, event.detail === 2)
     if (!press()) return
@@ -316,6 +322,51 @@ export function mouseSelection(host: SelectionHost): () => void {
     anchor.setStart(span[0].node, span[0].offset)
     anchor.setEnd(span[1].node, span[1].offset)
     extend()
+  }
+
+  function rangeOfSelection() {
+    const selection = doc.getSelection()
+    const range = selection && selectedRange(selection)
+    return range?.collapsed ? undefined : range
+  }
+
+  function isOnSelection({ clientX, clientY }: MouseEvent) {
+    const range = rangeOfSelection()
+    const point = range && pointAt(clientX, clientY, true)
+    if (!point) return false
+    const { node, offset } = point
+    return (
+      range.isPointInRange(node, offset) &&
+      range.isPointInRange(node, Math.min(offset + 1, node.length))
+    )
+  }
+
+  // The menu only offers Copy when the selected text is under its point.
+  function onContextMenu(event: MouseEvent) {
+    if (event.defaultPrevented) return
+    const { clientX, clientY } = event
+    const under = root.elementFromPoint(clientX, clientY)
+    const isOnText =
+      container.contains(under) &&
+      !under!.closest(INTERACTIVE) &&
+      isOnSelection(event)
+    if (!isOnText) {
+      // Chromium can open the menu key's menu a row away from the selection.
+      const range = event.button < 0 ? rangeOfSelection() : undefined
+      const rect =
+        range &&
+        layer.contains(range.startContainer) &&
+        range.getClientRects()[0]
+      if (!rect) return
+      const { left, top, height } = rect
+      const scale = scaleOf(layer)
+      layer.style.translate = `${(clientX - left - 1) / scale}px ${(clientY - top - height / 2) / scale}px`
+    }
+    onSelect()
+    layer.style.pointerEvents = "auto"
+    win.requestAnimationFrame(
+      () => (layer.style.pointerEvents = layer.style.translate = ""),
+    )
   }
 
   function isOnScrollbar(event: MouseEvent) {
@@ -433,11 +484,13 @@ export function mouseSelection(host: SelectionHost): () => void {
 
   // On the root, so handlers in the rows run first and can prevent this.
   root.addEventListener("mousedown", onMouseDown as EventListener)
+  doc.addEventListener("contextmenu", onContextMenu)
   doc.addEventListener("copy", onCopy)
   if (isWebKit) doc.addEventListener("selectstart", onSelectStart)
   return () => {
     stop()
     root.removeEventListener("mousedown", onMouseDown as EventListener)
+    doc.removeEventListener("contextmenu", onContextMenu)
     doc.removeEventListener("copy", onCopy)
     doc.removeEventListener("selectstart", onSelectStart)
   }

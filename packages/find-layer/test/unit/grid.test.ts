@@ -466,34 +466,69 @@ for (const [name, type] of engines) {
       },
     )
 
-    await context.test(
-      "a selected block is cut once Find lets go of its matches",
-      async () => {
-        await openSelectable()
-        await holdMatches()
-        await dragRows([1, 10], [380, 50])
-        assert.equal(await gridCount(), 10)
-        await page.evaluate(() => {
-          Object.assign(window, { ranges: [] })
-        })
-        await page.requestGC()
-        await page.waitForFunction(() => {
-          const text = document.createTextNode("")
-          const start = performance.now()
-          for (let i = 0; i < 1000; i++) text.deleteData(0, 0)
-          return performance.now() - start < 5
-        })
-        await page.waitForTimeout(600)
-        await page.keyboard.press("Shift+ArrowDown")
-        await page.evaluate(() => g.frame())
-        const out = await page.evaluate(() => [
-          document.querySelectorAll(".fl-grid").length,
-          CSS.highlights.get("fl-selected")!.size,
-          getSelection()!.toString(),
-        ])
-        assert.deepEqual(out, [9, 0, rowsOf(0, 3)])
-      },
-    )
+    for (const input of ["right click", "menu key"])
+      await context.test(
+        `a ${input} opens the menu on selected text while Find holds many matches`,
+        async () => {
+          await openSelectable()
+          await holdMatches()
+          await scrollTo(95)
+          await dragRows([1, 10], [380, 210])
+          const isOnSelection = page.evaluate(
+            () =>
+              new Promise<boolean>((resolve) =>
+                window.addEventListener("contextmenu", (event) => {
+                  const { offsetNode, offset } =
+                    document.caretPositionFromPoint(
+                      event.clientX,
+                      event.clientY,
+                    )!
+                  resolve(
+                    getSelection()!
+                      .getRangeAt(0)
+                      .isPointInRange(offsetNode, offset),
+                  )
+                }),
+              ),
+          )
+          if (input === "menu key") await page.keyboard.press("ContextMenu")
+          else await page.mouse.click(20, 90, { button: "right" })
+          assert.equal(await isOnSelection, true)
+          assert.equal(await gridCount(), 10)
+          assert.equal(await copyRows(), rowsOf(95, 105))
+        },
+      )
+
+    for (const input of ["key", "right click"])
+      await context.test(
+        `a ${input} cuts a selected block once Find lets go of its matches`,
+        async () => {
+          await openSelectable()
+          await holdMatches()
+          await dragRows([1, 10], [380, 50])
+          assert.equal(await gridCount(), 10)
+          await page.evaluate(() => {
+            Object.assign(window, { ranges: [] })
+          })
+          await page.requestGC()
+          await page.waitForFunction(() => {
+            const text = document.createTextNode("")
+            const start = performance.now()
+            for (let i = 0; i < 1000; i++) text.deleteData(0, 0)
+            return performance.now() - start < 5
+          })
+          await page.waitForTimeout(600)
+          if (input === "key") await page.keyboard.press("Shift+ArrowDown")
+          else await page.mouse.click(20, 30, { button: "right" })
+          await page.evaluate(() => g.frame())
+          const out = await page.evaluate(() => [
+            document.querySelectorAll(".fl-grid").length,
+            CSS.highlights.get("fl-selected")!.size,
+            getSelection()!.toString(),
+          ])
+          assert.deepEqual(out, [9, 0, rowsOf(0, input === "key" ? 3 : 2)])
+        },
+      )
 
     await context.test(
       "a page's selection colors are kept while Find holds many matches",
