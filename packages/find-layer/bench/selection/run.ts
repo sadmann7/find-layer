@@ -55,7 +55,13 @@ const actions = {
 }
 type Spot = (row: number, place: "start" | "word" | "end") => Point
 
-function spots(isWrap: boolean): Spot {
+function spots(isWrap: boolean, isGrid: boolean): Spot {
+  // Past the header, and in from the edge of each cell.
+  if (isGrid)
+    return (row, place) => [
+      { start: 24, word: 145, end: 470 }[place],
+      30 + 48 + row * 30 + 15,
+    ]
   const height = isWrap ? 60 : 30
   return (row, place) => [
     { start: 9, word: isWrap ? 30 : 130, end: isWrap ? 540 : 520 }[place],
@@ -99,12 +105,12 @@ for (const name of names) {
           if (/warning|error/.test(m.type()) && !m.text().includes("scroll-linked"))
             errors.push(m.text())
         })
-        await page.goto(`${base}bench/selection/page.html?${query}`)
+        await page.goto(`${base}bench/selection/${query.includes("grid=") ? "grid" : "page"}.html?${query}`)
         await page.waitForFunction(() => window.ready, undefined, {
           timeout: 15000,
         })
         const before = await shot(page)
-        await run(page, spots(query.includes("wrap")))
+        await run(page, spots(query.includes("wrap"), query.includes("grid=")))
         await page.waitForTimeout(150)
         const after = await shot(page)
         const highlight = action === "wheel" ? -1 : changed(before, after)
@@ -116,14 +122,21 @@ for (const name of names) {
         const state = await page.evaluate(() => {
           const { log, range } = (
             window as unknown as {
-              bench: { log: string[]; range: () => number[] }
+              bench?: { log: string[]; range: () => number[] }
             }
-          ).bench
+          ).bench ?? { log: [], range: () => [-1, -1] }
           return {
             log,
             range: range(),
             selection: String(getSelection()).slice(0, 4000),
             focus: document.activeElement?.tagName,
+            cells: document.querySelectorAll(
+              "[data-slot=data-grid-cell][data-selected]",
+            ).length,
+            focused: document.activeElement?.getAttribute("role"),
+            isEditing: !!document.querySelector(
+              ".ag-cell-inline-editing,[data-slot=data-grid-cell][data-editing]",
+            ),
           }
         })
         const pasted = await copyAndPaste(page, pad)

@@ -335,6 +335,7 @@ export function mouseSelection(host: SelectionHost): () => void {
       (node): node is HTMLElement => (node as Node).nodeType === 1,
     )
     if (elements.some((el) => el.matches(INTERACTIVE))) return
+    if (!allowsSelection(elements)) return
     const inside = elements.slice(0, elements.indexOf(container))
     if (inside.some((el) => el.querySelector(":scope > .fl-layer"))) return
     if (target === container && isOnScrollbar(event)) return
@@ -377,6 +378,17 @@ export function mouseSelection(host: SelectionHost): () => void {
     anchor.setStart(span[0].node, span[0].offset)
     anchor.setEnd(span[1].node, span[1].offset)
     extend()
+  }
+
+  // Firefox and WebKit can report `auto` for an element that takes its
+  // parent's `none`, so the nearest value that isn't `auto` decides.
+  function allowsSelection(elements: HTMLElement[]) {
+    for (const el of elements) {
+      const style = win.getComputedStyle(el)
+      const value = style.userSelect || style.webkitUserSelect
+      if (value && value !== "auto") return value !== "none"
+    }
+    return true
   }
 
   function isOnScrollbar(event: MouseEvent) {

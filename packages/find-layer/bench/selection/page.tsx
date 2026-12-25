@@ -60,7 +60,7 @@ const options = {
   ...(mode === "wrap"
     ? { wrap: wrapText, getRowClass: () => "message" }
     : { columns: LEFT, cellPadding: 8 }),
-  ...(mode === "app" ? { visibleText: appText() } : {}),
+  ...(mode === "app" ? { visibleText: appText({ native: params.has("native") }) } : {}),
 }
 
 // Drags an app handles itself, as they're commonly written.

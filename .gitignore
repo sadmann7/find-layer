@@ -15,4 +15,4 @@ packages/find-layer/docs/
 packages/find-layer/LICENSE
 **/bench/fixtures/lib-base
 **/bench/fixtures/layer-base.html
-**/bench/selection/out
+**/bench/selection/out*

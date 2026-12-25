@@ -1,5 +1,6 @@
 import { scaleOf } from "../core/scale"
 import { injectStyles } from "../core/styles"
+import { mouseSelection } from "../mouse-selection"
 import type {
   Spacer,
   VisibleText,
@@ -13,6 +14,8 @@ export interface AppTextOptions {
    * Only needed when the layer's container doesn't hold the rows.
    */
   cells?: string
+  /** Research only: hands the cells their text back while people select it. */
+  native?: boolean
 }
 
 // `anchor` is where a column's text starts, centers or ends, for an `align` of
@@ -81,15 +84,23 @@ const isNear = (a: number, b: number) => Math.abs(a - b) < 0.75
  * Keeps the text an app draws in its rows, with its own colors, fonts and
  * alignment, as the `visibleText` option of a text layer.
  */
-export function appText({ cells }: AppTextOptions = {}): VisibleTextOption {
-  return Object.assign((host: VisibleTextHost) => keepAppText(host, cells), {
-    rootCss: SELECTION_CSS,
-  })
+export function appText({
+  cells,
+  native,
+}: AppTextOptions = {}): VisibleTextOption {
+  return Object.assign(
+    (host: VisibleTextHost) => keepAppText(host, cells, native),
+    {
+      rootCss: SELECTION_CSS,
+      selectable: native ? undefined : mouseSelection,
+    },
+  )
 }
 
 function keepAppText(
   host: VisibleTextHost,
   selector: string | undefined,
+  isNative = false,
 ): VisibleText {
   const { container, scrollElement, layer } = host
   const doc = container.ownerDocument
@@ -495,6 +506,25 @@ function keepAppText(
     lastLeft = left
     requestAlign()
     frame ||= win.requestAnimationFrame(followColumns)
+  }
+
+  let isGivenBack = false
+  function giveBack() {
+    if (isGivenBack) return
+    isGivenBack = true
+    onMutations(observer.takeRecords())
+    observer.disconnect()
+    restoreIn(root)
+  }
+  function takeBack() {
+    if (!isGivenBack || !doc.getSelection()?.isCollapsed) return
+    isGivenBack = false
+    convertIn(root)
+    watch(root)
+  }
+  if (isNative) {
+    root.addEventListener("pointerdown", giveBack, true)
+    doc.addEventListener("pointerup", () => win.setTimeout(takeBack))
   }
 
   const observer = new win.MutationObserver(onMutations)

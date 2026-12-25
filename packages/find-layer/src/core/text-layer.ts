@@ -60,8 +60,11 @@ export interface TextLayerOptions {
    * every row at build time and avoid text changes while scrolling (`"all"`).
    */
   split?: "view" | "all"
-  /** Lets people select and copy the layer's text. Pass `mouseSelection` from `find-layer/mouse-selection`. */
-  selectable?: (host: SelectionHost) => () => void
+  /**
+   * Lets people select and copy the layer's text. Pass `mouseSelection` from
+   * `find-layer/mouse-selection`. `appText()` brings it, and `false` turns it off.
+   */
+  selectable?: ((host: SelectionHost) => () => void) | false
   /**
    * Keeps the text the app draws in its rows. The layer is then transparent
    * and only carries the highlights. Pass `appText()` from `find-layer/app-text`.
@@ -122,6 +125,8 @@ export interface VisibleTextOption {
   (host: VisibleTextHost): VisibleText
   /** Styles for blocks in shadow roots, which the page's styles don't reach. */
   rootCss: string
+  /** Used when the layer's own `selectable` isn't set. */
+  selectable?: (host: SelectionHost) => () => void
 }
 
 /** What `appText` hands a layer. It's internal and can change in any release. */
@@ -266,6 +271,9 @@ const breaksIn = (text: string) => text.split("\n").length - 1
 
 const now = () => performance.now()
 
+declare const process: { env: { NODE_ENV?: string } }
+let hasWarnedOnDrag = false
+
 function textNodes(el: HTMLElement): Text[] {
   const out: Text[] = []
   for (let n = el.firstChild; n; n = n.nextSibling)
@@ -312,6 +320,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     onReveal,
   } = options
   const getText = options.getText as (index: number) => RowText
+  const selectable = options.selectable ?? options.visibleText?.selectable
   const cutAll = split === "all"
   const merge = cutAll ? "never" : (options.merge ?? "lazy")
   const doc = container.ownerDocument
@@ -563,7 +572,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     countCells(1)
     // Only Gecko has an empty vendor.
     isRooted =
-      reaches && !win.navigator.vendor && groupSize > 1 && !options.selectable
+      reaches && !win.navigator.vendor && groupSize > 1 && !selectable
     if (isRooted) styleRoots()
     const fragment = doc.createDocumentFragment()
     for (let first = 0; first < count;) {
@@ -1885,6 +1894,25 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     measureSpacers(spacers)
   }
 
+  function warnOnDrag() {
+    let start: MouseEvent | undefined
+    container.addEventListener("mousedown", (event) => {
+      start = event.button || event.defaultPrevented ? undefined : event
+    })
+    container.addEventListener("mouseup", (event) => {
+      if (!start || hasWarnedOnDrag || !doc.getSelection()?.isCollapsed) return
+      const { clientX, clientY } = event
+      if (win.getComputedStyle(container).userSelect === "none") return
+      if (Math.hypot(clientX - start.clientX, clientY - start.clientY) < 20)
+        return
+      hasWarnedOnDrag = true
+      console.warn(
+        "find-layer: a drag over this list selected nothing, because the layer's text can't be selected with the mouse. " +
+          'Pass `selectable: mouseSelection` from "find-layer/mouse-selection" so people can select and copy it, or `selectable: false` to hide this warning.',
+      )
+    })
+  }
+
   const host: VisibleTextHost = {
     container,
     scrollElement,
@@ -1921,7 +1949,9 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     else observe()
   }
   doc.fonts?.addEventListener?.("loadingdone", onFonts)
-  const removeSelection = options.selectable?.(host)
+  const removeSelection = selectable ? selectable(host) : undefined
+  if (selectable === undefined && process.env.NODE_ENV !== "production")
+    warnOnDrag()
   sync()
 
   return {

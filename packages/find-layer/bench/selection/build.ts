@@ -10,8 +10,8 @@ const options: BuildOptions = {
   format: "esm",
   target: "es2022",
   jsx: "automatic",
-  outdir: path.join(here, "out"),
-  define: { "process.env.NODE_ENV": '"production"' },
+  outdir: path.join(here, process.env.OUT ?? "out"),
+  define: { "process.env.NODE_ENV": JSON.stringify(process.env.MODE ?? "production") },
   loader: { ".ttf": "empty" },
   logLevel: "warning",
 }

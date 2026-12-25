@@ -44,4 +44,8 @@
 <div id="scroller"></div>
 <div id="after">Footer below</div>
 <textarea id="paste"></textarea>
-<script type="module" src="./out/page.js"></script>
+<script type="module">
+  // `out` holds one build and `out-new` another, to compare two versions.
+  const out = new URLSearchParams(location.search).get("out") ?? "out"
+  await import(`./${out}/page.js`)
+</script>
