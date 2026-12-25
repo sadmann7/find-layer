@@ -13,6 +13,8 @@ export const MAX_GRID_CELLS = 30
 export const WIDE_EMS = 2500
 export const MAX_STEP_EMS = 500
 
+export const MISSING_CELL = "\x9f"
+
 export const codeOf = (cell: number) =>
   String.fromCharCode(128 + cell + (cell > 4 ? 1 : 0))
 

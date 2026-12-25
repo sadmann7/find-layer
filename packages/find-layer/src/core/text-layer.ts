@@ -1,8 +1,11 @@
 import { scaleOf, scrollerScale, viewEdgesOf, viewportOf } from "./scale"
 import { injectStyles } from "./styles"
 import { clearGhostSelection } from "./ghost-selection"
+import { extendSelection, type TextPoint } from "./extend-selection"
+import { partOf, replaceSeparators, textIn } from "./selected-text"
 import { isBlinkFind, supportsUntilFound } from "./support"
 import {
+  MISSING_CELL,
   addFonts,
   codeOf,
   MAX_GRID_CELLS,
@@ -115,6 +118,12 @@ export interface SelectionHost {
   onStart(): void
   onSelect(): void
   leaveGrid(group: Element): void
+  nearestIn(
+    cells: CellSpan[],
+    x: number,
+    y: number,
+    isUnder?: boolean,
+  ): TextPoint
 }
 
 /** What a layer hands `appText`. It's internal and can change in any release. */
@@ -240,8 +249,8 @@ const GRID_CELLS = 300
 const NOT_PLAIN =
   // oxlint-disable-next-line no-control-regex
   /[\t-\r\x1f\x80-\x9f\u202a-\u202e\u2066-\u2069]|^[\p{M}\p{Cf}\p{EMod}\u0eb3\uff9e\uff9f]/u
+const SELECTED = "fl-selected"
 const gridTab = (code: string) => "\x85" + code + "\x1f"
-const MISSING_CELL = "\x9f"
 const SPACER = "fl-sp"
 const STRUT = "fl-st"
 const BIDI = "fl-bidi"
@@ -276,6 +285,7 @@ flbreak{display:block}
 .fl-group:focus{outline:none}
 flgrid,flrows{display:block;max-width:none}
 .fl-grid ::selection{color:currentcolor;background:none}
+.fl-grid ::highlight(fl-selected){color:var(--fl-selected-text,HighlightText);background:var(--fl-selected,Highlight)}
 .fl-grid[hidden]{font-family:fl-blank!important}
 .fl-grid:not([hidden])>flgrid{width:calc(var(--fl-n)*1px);columns:var(--fl-n);gap:0;column-fill:auto;column-height:var(--fl-row);column-wrap:wrap}
 .fl-grid:not([hidden]) flrows{width:calc(1.9*var(--fl-back));font-variation-settings:var(--fl-steps);margin-inline-start:calc(-1*var(--fl-back));text-indent:0;font-family:var(--fl-font)!important;text-align:start;white-space:pre-wrap;text-wrap-style:auto;line-break:auto;overflow-wrap:normal;word-break:normal;orphans:1;widows:1}
@@ -313,6 +323,11 @@ function breakAt(g: Group, text: string, at: number) {
 }
 
 const now = () => performance.now()
+
+const isSame = (a: StaticRangeInit, b: StaticRangeInit) =>
+  a.startContainer === b.startContainer &&
+  a.startOffset === b.startOffset &&
+  a.endOffset === b.endOffset
 
 function textNodes(el: HTMLElement): Text[] {
   const out: Text[] = []
@@ -427,6 +442,9 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   let madeGroups = 0
   let staleFrom = Infinity
   let isBatching = false
+  let slowEditAt = -Infinity
+  let painted: StaticRange[] = []
+  let rowsInView = [0, -1]
   let lastTop = 0
 
   if (options.injectStyles !== false)
@@ -957,17 +975,36 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     }
   }
 
+  // Chromium checks every open Find match on each text edit, even off the page.
+  function areEditsSlow() {
+    if (now() - slowEditAt < 500) return true
+    const text = doc.createTextNode("")
+    for (let tries = 0; tries < 3; tries++) {
+      const t = now()
+      for (let i = 0; i < 20 && now() - t <= 0.5; i++) text.deleteData(0, 0)
+      if (now() - t <= 0.5) return false
+    }
+    slowEditAt = now()
+    return true
+  }
+
   // In a selected grid block, Shift with an arrow key would move by cell.
   function leaveIfSelected(g: Group) {
+    if (!g.isGrid) return
     if (
       !isGrid ||
-      [g.el.previousSibling, g.el, g.el.nextSibling].some(isSelected)
+      ([g.el.previousSibling, g.el, g.el.nextSibling].some(isSelected) &&
+        !areEditsSlow())
     )
       return leaveGrid(g)
   }
 
   function onSelect() {
-    if (![...shown].filter(leaveIfSelected).length) return
+    if ([...shown].filter(leaveIfSelected).length) syncSelected()
+    else paintSelectionInView()
+  }
+
+  function syncSelected() {
     const row = rowOfSelection()
     if (row !== undefined) {
       const g = groups[groupIndexOfRow(row)]
@@ -976,6 +1013,57 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       measureSpacers(spacers)
     }
     sync()
+  }
+
+  const selectedGrids = () =>
+    [...shown].filter((g) => g.isGrid && isSelected(g.el))
+
+  // Chromium marks every highlighted range again on each change.
+  function paintSelectionInView() {
+    if (!canUseGrid) return
+    const selected = selectedGrids()
+    if (!selected.length && !painted.length) return
+    const { highlights } = win.CSS
+    let highlight = highlights.get(SELECTED)
+    if (!highlight) highlights.set(SELECTED, (highlight = new win.Highlight()))
+    const cells = selected.flatMap(selectedCells)
+    if (
+      cells.length === painted.length &&
+      cells.every((cell, k) => isSame(cell, painted[k]))
+    )
+      return
+    for (const range of painted) highlight.delete(range)
+    painted = cells.map((cell) => new win.StaticRange(cell))
+    for (const range of painted) highlight.add(range)
+    const { color } = win.getComputedStyle(fontSample)
+    const own = win.getComputedStyle(fontSample, "::selection")
+    const isPlain =
+      own.color === color && own.backgroundColor === "rgba(0, 0, 0, 0)"
+    for (const { el } of selected) {
+      el.style.setProperty("--fl-selected", isPlain ? "" : own.backgroundColor)
+      el.style.setProperty("--fl-selected-text", isPlain ? "" : own.color)
+    }
+  }
+
+  function selectedCells(g: Group) {
+    const range = partOf(g.el, selectedRange(doc.getSelection()!))
+    const { startContainer, startOffset, endContainer, endOffset } = range
+    const out: StaticRangeInit[] = []
+    const last = Math.min(rowsInView[1], g.first + g.count - 1)
+    for (let i = Math.max(rowsInView[0], g.first); i <= last; i++)
+      for (const { node, start, end } of rowSpan(g, i - g.first)?.cells ?? []) {
+        const from =
+          node === startContainer ? Math.max(start, startOffset) : start
+        const to = node === endContainer ? Math.min(end, endOffset) : end
+        if (from < to && range.intersectsNode(node))
+          out.push({
+            startContainer: node,
+            startOffset: from,
+            endContainer: node,
+            endOffset: to,
+          })
+      }
+    return out
   }
 
   function alignColumns() {
@@ -1504,6 +1592,20 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     }
   }
 
+  function onSelectKey(e: KeyboardEvent) {
+    if (e.defaultPrevented || !e.shiftKey || !/^(Arrow|Home|End)/.test(e.key))
+      return
+    const root = layer.getRootNode() as Document
+    const sel = root.getSelection?.() ?? doc.getSelection()
+    const { focusNode } = sel!
+    if (sel!.isCollapsed || !focusNode || !layer.contains(focusNode)) return
+    const g = groupOfNode(focusNode)
+    if (!g?.isGrid) return
+    if (!extender.tryMove(e, sel!))
+      leaveGrids(shown.has(g) ? [g] : [g, ...shown])
+    sync()
+  }
+
   function sync() {
     if (destroyed || !groups.length) return
     placeFrom(staleFrom)
@@ -1540,6 +1642,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       count - 1,
       rowAt(Math.max(0, view.top + view.height)) + overscan,
     )
+    rowsInView = [a, b]
     if (pinned && pinned.first + pinned.count > a && pinned.first <= b)
       pinned = undefined
     const t = now()
@@ -1574,6 +1677,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     for (const g of oversized) if (canRebuild(g)) rebuildGroup(g)
     scheduleComplete()
     scheduleMerge()
+    paintSelectionInView()
   }
 
   function onScroll() {
@@ -1643,6 +1747,35 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     win.addEventListener("copy", onCopy)
   }
 
+  function selectedRange(sel: Selection): AbstractRange {
+    const shadowRoots = [
+      layer.getRootNode(),
+      ...(isRooted ? Array.from(layer.children, (el) => el.shadowRoot) : []),
+    ].filter((root) => root instanceof win.ShadowRoot)
+    return sel.getComposedRanges?.({ shadowRoots })[0] ?? sel.getRangeAt(0)
+  }
+
+  function onDragStart({ dataTransfer }: DragEvent) {
+    if (!dataTransfer || !selectedGrids().length) return
+    for (const type of ["text/plain", "text/html"]) {
+      const text = dataTransfer.getData(type)
+      if (text) dataTransfer.setData(type, replaceSeparators(text))
+    }
+  }
+
+  function leaveGridsBrowserCopies() {
+    onSelect()
+    const selected = options.selectable ? [] : selectedGrids()
+    if (!selected.length) return
+    const { startContainer, endContainer } = selectedRange(doc.getSelection()!)
+    if (!layer.contains(startContainer) || !layer.contains(endContainer))
+      leaveGrids(selected)
+  }
+
+  function leaveGrids(selected: Group[]) {
+    if (selected.filter(leaveGrid).length) syncSelected()
+  }
+
   function onCopy(event: ClipboardEvent) {
     const sel = doc.getSelection()
     const { clipboardData } = event
@@ -1650,20 +1783,17 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     if (event.defaultPrevented || !clipboardData || sel?.rangeCount !== 1)
       return
     if (target.matches?.("input,textarea")) return
-    const shadowRoots = [
-      layer.getRootNode(),
-      ...Array.from(layer.children, (el) => el.shadowRoot),
-    ].filter((root) => root instanceof win.ShadowRoot)
-    const range =
-      sel.getComposedRanges?.({ shadowRoots })[0] ?? sel.getRangeAt(0)
+    const range = selectedRange(sel)
     const first = groupOfNode(range.startContainer)
     const last = groupOfNode(range.endContainer)
     if (!first || !last) return
     const crossesRoots = isRooted && first.el.parentNode !== last.el.parentNode
-    const text = crossesRoots
-      ? textBetween(range, first, last)
-      : selectedText(sel)
-    if (!/[\t\n]/.test(text)) return
+    const hasGrid = selectedGrids().length > 0
+    const text =
+      crossesRoots || hasGrid
+        ? textBetween(range, first, last)
+        : selectedText(sel)
+    if (!hasGrid && !/[\t\n]/.test(text)) return
     clipboardData.setData("text/plain", text.replace(/\xa0/g, " "))
     event.preventDefault()
   }
@@ -1683,13 +1813,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     return groups
       .slice(groups.indexOf(first), groups.indexOf(last) + 1)
       .filter((g) => shown.has(g))
-      .map((g) => {
-        const part = doc.createRange()
-        part.selectNodeContents(g.el)
-        if (g === first) part.setStart(range.startContainer, range.startOffset)
-        if (g === last) part.setEnd(range.endContainer, range.endOffset)
-        return part.toString()
-      })
+      .map((g) => textIn(g.el, range))
       .join("\n")
   }
 
@@ -1890,6 +2014,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       else g.measured = false
     }
     if (wasGrid[0] !== isGrid || wasGrid[1] !== g.isGrid) sync()
+    else if (painted.length) paintSelectionInView()
   }
 
   function addGroups(first: number, rows: Rows[], at: number, total: number) {
@@ -2256,6 +2381,18 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     measureSpacers(spacers)
   }
 
+  function cellsOf(i: number) {
+    const g = i < 0 ? undefined : groups[groupIndexOfRow(i)]
+    return g && shown.has(g) ? rowSpan(g, i - g.first)?.cells : undefined
+  }
+
+  const extender = extendSelection({
+    layer,
+    win,
+    scroller: isWindow ? undefined : (scrollElement as HTMLElement),
+    rowOf,
+    cellsOf,
+  })
   const host: VisibleTextHost = {
     container,
     scrollElement,
@@ -2265,10 +2402,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     edges: () => columnEdges,
     shownSpacers,
     rowAt: (y) => (count ? rowAt(Math.max(0, y)) : 0),
-    cellsOf(i) {
-      const g = groups[groupIndexOfRow(i)]
-      return g && shown.has(g) ? rowSpan(g, i - g.first)?.cells : undefined
-    },
+    cellsOf,
+    nearestIn: extender.nearestIn,
     rowOf,
     sync,
     onStart: () => (pendingMatch = undefined),
@@ -2283,7 +2418,9 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   layer.addEventListener("beforematch", onBeforeMatch)
   if (completeShown) doc.addEventListener("keydown", onKeyDown, true)
   if (canUseGrid) {
-    doc.addEventListener("copy", onSelect, true)
+    doc.addEventListener("copy", leaveGridsBrowserCopies, true)
+    doc.addEventListener("dragstart", onDragStart, true)
+    doc.addEventListener("keydown", onSelectKey)
     resizeObserver?.observe(wideSample)
   }
   doc.addEventListener("selectionchange", onSelectionChange)
@@ -2335,13 +2472,17 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     stats,
     destroy() {
       destroyed = true
+      for (const range of painted)
+        win.CSS.highlights.get(SELECTED)?.delete(range)
       removeSelection?.()
       visibleText?.destroy()
       scrollTarget.removeEventListener("scroll", onScroll)
       win.removeEventListener("resize", sync)
       layer.removeEventListener("beforematch", onBeforeMatch)
       if (completeShown) doc.removeEventListener("keydown", onKeyDown, true)
-      doc.removeEventListener("copy", onSelect, true)
+      doc.removeEventListener("copy", leaveGridsBrowserCopies, true)
+      doc.removeEventListener("dragstart", onDragStart, true)
+      doc.removeEventListener("keydown", onSelectKey)
       doc.removeEventListener("selectionchange", onSelectionChange)
       win.removeEventListener("copy", queueCopy, true)
       win.removeEventListener("copy", onCopy)
