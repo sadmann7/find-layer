@@ -242,28 +242,45 @@ for (const [name, type] of engines) {
         }
       })
 
-    await context.test("cut and a destroyed layer leave it alone", async () => {
+    await context.test("cut leaves it alone", async () => {
       await open(page)
       await select(page, [1, 0], [1, 1])
       const before = await clipboard(page)
       await select(page, [2, 0], [3, 2])
       assert.deepEqual(await clipboard(page, "X"), before)
-      const isPrevented = await page.evaluate(() => {
-        const { copyLayer } = window
-        const { element } = copyLayer
-        const parent = element.parentElement!
-        copyLayer.destroy()
-        parent.append(element)
-        getSelection()!.selectAllChildren(element.firstElementChild!)
-        return !document.dispatchEvent(
-          new ClipboardEvent("copy", {
-            bubbles: true,
-            cancelable: true,
-            clipboardData: new DataTransfer(),
-          }),
-        )
+    })
+
+    await context.test("a destroyed layer stops listening", async () => {
+      await page.goto(`${base}test/unit/fixture.html`)
+      await page.waitForFunction(() => window.ready)
+      const counts = await page.evaluate(() => {
+        const listeners = new Set<unknown>()
+        const { addEventListener, removeEventListener } = window
+        window.addEventListener = (type: string, ...rest: [never, never]) => {
+          if (type === "copy") listeners.add(rest[0])
+          addEventListener.call(window, type, ...rest)
+        }
+        window.removeEventListener = (
+          type: string,
+          ...rest: [never, never]
+        ) => {
+          if (type === "copy") listeners.delete(rest[0])
+          removeEventListener.call(window, type, ...rest)
+        }
+        const scroller = document.getElementById("scroller")!
+        const layer = window.lib.createTextLayer({
+          container: scroller.firstElementChild as HTMLElement,
+          scrollElement: scroller,
+          count: 3,
+          getText: (i) => `Row ${i}`,
+          rowHeight: 20,
+        })
+        document.dispatchEvent(new ClipboardEvent("copy", { bubbles: true }))
+        const live = listeners.size
+        layer.destroy()
+        return [live, listeners.size]
       })
-      assert.equal(isPrevented, false)
+      assert.deepEqual(counts, [2, 0])
     })
 
     await context.test("messages in a chat keep their markup", async () => {
