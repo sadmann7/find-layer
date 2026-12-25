@@ -237,8 +237,9 @@ const MAX_GRID_CELL_LENGTH = 1000
 const MAX_GLYPH = 32000
 // Chromium reads a whole text node for each line it draws.
 const GRID_CELLS = 300
-// oxlint-disable-next-line no-control-regex
-const NOT_PLAIN = /[\t-\r\x1f\x80-\x9f\u202a-\u202e\u2066-\u2069]/
+const NOT_PLAIN =
+  // oxlint-disable-next-line no-control-regex
+  /[\t-\r\x1f\x80-\x9f\u202a-\u202e\u2066-\u2069]|^[\p{M}\p{Cf}]/u
 const gridTab = (code: string) => "\x85" + code + "\x1f"
 const MISSING_CELL = "\x9f"
 const SPACER = "fl-sp"
@@ -948,22 +949,31 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       addMissingCells(g)
   }
 
-  // Selected cells would show the wide glyphs and copy the separators, and
-  // Shift with an arrow key would go to the next cell instead of the next row.
-  function leaveIfSelected(g: Group) {
-    if (!g.isGrid) return
-    if (!isGrid) return leaveGrid(g)
+  function isSelected(g: Group) {
     for (let node: Node | undefined = g.el; node;) {
       const root = node.getRootNode() as Document & { host?: Element }
       const sel = root.getSelection?.()
-      if (sel && !sel.isCollapsed && sel.containsNode(node, true))
-        return leaveGrid(g)
+      if (sel && !sel.isCollapsed && sel.containsNode(node, true)) return true
       node = root.host
     }
   }
 
+  // Selected cells would show the wide glyphs and copy the separators, and
+  // Shift with an arrow key would go to the next cell instead of the next row.
+  function leaveIfSelected(g: Group) {
+    if (!isGrid || [...shown, g].some(isSelected)) return leaveGrid(g)
+  }
+
   function onSelect() {
-    if ([...shown].filter(leaveIfSelected).length) sync()
+    if (![...shown].filter(leaveIfSelected).length) return
+    const row = rowOfSelection()
+    if (row !== undefined) {
+      const g = groups[groupIndexOfRow(row)]
+      const spacers: Spacer[] = []
+      layoutRows(g, row - g.first, row - g.first, spacers)
+      measureSpacers(spacers)
+    }
+    sync()
   }
 
   function alignColumns() {

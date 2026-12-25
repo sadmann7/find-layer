@@ -286,6 +286,8 @@ for (const [name, type] of engines) {
     for (const [kind, text] of [
       ["one of the separators", "a\x85\x80\x1fb"],
       ["an open text direction", "\u2067ab"],
+      ["a combining mark first", "\u0301ab"],
+      ["a byte order mark first", "\ufeffab"],
       ["too much text", "long ".repeat(300)],
     ])
       await context.test(
@@ -431,6 +433,44 @@ for (const [name, type] of engines) {
         const out = await page.evaluate(() => getSelection()!.toString())
         assert.ok(out.endsWith(text), JSON.stringify(out))
       })
+
+    for (const [key, row, text] of [
+      ["ArrowDown", 99, "name 99\tnote 99\nID-100\tname"],
+      ["ArrowUp", 100, " 99\tnote 99\nID-100\t"],
+    ] as const)
+      await context.test(`Shift+${key} goes on in the next block`, async () => {
+        await open(page)
+        await page.evaluate(async (row) => {
+          const layer = g.make()
+          g.scroller.scrollTop = 1900
+          await g.frame()
+          layer.select(row, 1, 0, 4)
+          await g.frame()
+        }, row)
+        await page.keyboard.press(`Shift+${key}`)
+        const out = await page.evaluate(() => getSelection()!.toString())
+        assert.equal(out.trimEnd(), text.trimEnd())
+      })
+
+    await context.test(
+      "a selected row out of view keeps its place",
+      async () => {
+        await open(page)
+        const lefts = await page.evaluate(async () => {
+          const layer = g.make()
+          await g.frame()
+          const range = layer.select(150, 2, 0, 4)!
+          const from = g.track.getBoundingClientRect().left
+          const lefts = []
+          for (let i = 0; i < 4; i++) {
+            lefts.push(Math.round(range.getBoundingClientRect().left - from))
+            await new Promise(requestAnimationFrame)
+          }
+          return lefts
+        })
+        assert.deepEqual(lefts, [240, 240, 240, 240])
+      },
+    )
 
     await context.test(
       "a cell's selection grown by one character is copied without separators",
