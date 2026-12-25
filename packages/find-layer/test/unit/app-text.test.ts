@@ -405,7 +405,7 @@ for (const [name, type] of engines) {
 
     await t.test("Find counts each value once", async () => {
       // More rows would wait in hidden blocks, which only the find bar opens.
-      await open(page, { count: 60 })
+      await open(page, { count: 50 })
       for (const word of ["Ada Lind 3", "Paid", "xxxx3"]) {
         const expected = await page.evaluate((word) => {
           const { layer } = window.grid
@@ -679,9 +679,7 @@ for (const [name, type] of engines) {
                 layer!.sync()
               }
               if (k % 10) continue
-              const text = blocksOf(layer!.element)
-                .map((group) => group.textContent)
-                .join("\n")
+              const text = blocksOf(layer!.element).map(textOf).join("\n")
               if (text !== rows.map((row) => row.join("\t")).join("\n"))
                 wrong.push(`text after step ${k}`)
             }

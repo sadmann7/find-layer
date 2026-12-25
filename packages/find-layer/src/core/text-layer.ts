@@ -6,6 +6,7 @@ import {
   addFonts,
   codeOf,
   MAX_GRID_CELLS,
+  MAX_PUSHED_CELLS,
   MAX_STEP_EMS,
   stepsOf,
   WIDE_EMS,
@@ -125,6 +126,12 @@ export interface VisibleTextHost extends SelectionHost {
   edges(): number[]
   /** The spacers of blocks in view. The others are placed again when they show. */
   shownSpacers(): Spacer[]
+  /** Moves the columns of uncut blocks. */
+  setSteps(steps: number[]): void
+  /** Places the cells of uncut blocks again, now or when they show. */
+  placeAgain(): void
+  /** The font settings of uncut blocks, if there can be any. */
+  fontSteps(): string | undefined
 }
 
 /** What `appText` returns. It's internal and can change in any release. */
@@ -137,6 +144,8 @@ export interface VisibleTextOption {
 /** What `appText` hands a layer. It's internal and can change in any release. */
 export interface VisibleText {
   place(spacers: Spacer[], isMeasured: boolean): void
+  /** Places the cells of uncut blocks from row `a` to `b`, or only those that never were. */
+  placeRows(a: number, b: number, isAgain?: boolean): void
   destroy(): void
 }
 
@@ -230,7 +239,8 @@ const NEWLINE = 10
 // Chromium makes an object for each tab or line break, but not for these.
 const GRID_BREAK = 0x85
 const GRID_ROW = "\x85\x80\x1f"
-const GRID_ROW_END = "\x80\x1f"
+const GRID_ROW_CODE = "\x80"
+const GRID_TEXT = "\x1f"
 // Chromium reads a whole line to measure one match, so some rows start with "\n".
 const GRID_LINE_CELLS = 30
 const MAX_GRID_CELL_LENGTH = 1000
@@ -294,7 +304,7 @@ const isElement = (node: Node | null, className: string): node is HTMLElement =>
   node.nodeType === 1 &&
   (node as Element).classList.contains(className)
 
-const rowBreakOf = (g: Group) => (g.isGrid ? GRID_ROW_END : "\n")
+const rowBreakOf = (g: Group) => (g.isGrid ? GRID_ROW_CODE : "\n")
 
 const breaksIn = (text: string, rowBreak = "\n") =>
   text.split(rowBreak).length - 1
@@ -304,6 +314,12 @@ function breakLines(lines: string[], first: number, cells: number) {
   for (let i = 0; i < lines.length; i++)
     if (first + i && (first + i) % n === 0) lines[i] = "\n" + lines[i].slice(1)
 }
+
+const codeAt = ({ node, start }: CellSpan) =>
+  Math.max(
+    node.data.lastIndexOf("\x85", start - 1),
+    node.data.lastIndexOf("\n", start - 1),
+  ) + 1
 
 function breakAt(g: Group, text: string, at: number) {
   const c = text.charCodeAt(at)
@@ -376,6 +392,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   // The app can align each row's text its own way, so every cell gets a spacer.
   const placesAll = !!options.visibleText
   const firstCell = placesAll ? 0 : 1
+  const maxGridCells = placesAll ? MAX_PUSHED_CELLS : MAX_GRID_CELLS
   let nestGroups = false
   // Firefox checks every open match in the same tree on each text change, so
   // blocks sit in small shadow roots of their own.
@@ -410,16 +427,16 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   // Only Blink needs idle completion to keep its find highlights.
   const completeShown = isBlinkFind(win)
   let canUseGrid =
-    !!options.ariaHidden &&
+    (!!options.ariaHidden || placesAll) &&
     completeShown &&
     fixed &&
     !cutAll &&
-    !placesAll &&
     !!doc.fonts &&
     win.CSS.supports("column-wrap", "wrap")
   let isGrid = false
   let hasOddCell = false
   let gridStyle: string[][] = []
+  let appSteps: number[] = []
   let isRtl = false
   let textStyle = ""
   let rtlEdits = 0
@@ -733,7 +750,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       (c) => options.searchable?.[c] !== false,
     )
     cellCount = kept.length
-    if (cellCount > MAX_GRID_CELLS) isGrid = false
+    if (cellCount > maxGridCells) isGrid = false
     const blockCells = isGrid ? GRID_CELLS : 2000
     // Showing a row lays out its whole block, so wide rows go in smaller blocks.
     groupSize = Math.max(
@@ -858,11 +875,12 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     const { devicePixelRatio } = win
     const unit = 64 * devicePixelRatio
     const size = Math.round((wide / WIDE_EMS) * unit) / unit
-    const back = Math.max(0, ...columnEdges.map((x, c) => c - x))
+    const edges = columnEdges.map((x, c) => appSteps[c] ?? x)
+    const back = Math.max(0, ...edges.map((x, c) => c - x))
     // Chromium can cut an advance down to a whole device pixel.
     const nudge = 0.3 / devicePixelRatio
-    const widths = columnEdges
-      .slice(0, MAX_GRID_CELLS)
+    const widths = edges
+      .slice(0, maxGridCells)
       .map((x, c) => x - c + back + nudge)
     const widest = Math.max(...widths)
     if (
@@ -872,6 +890,9 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       canUseGrid = false
     isGrid = canUseGrid && hasGridStyle(style)
     if (!isGrid) return
+    if (placesAll)
+      for (let c = widths.length; c < MAX_GRID_CELLS; c++)
+        widths[c] = 2 ** (c - maxGridCells) / 2 + nudge
     const own = style.fontVariationSettings
     const steps = stepsOf(widths.map((width) => width / size))
     const next = [
@@ -914,9 +935,10 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       const { node, offset, isRow } = breaks[k]
       const isGone = !k || node.data[offset + 1] === MISSING_CELL
       const text = isGone ? "" : isRow ? "\n" : "\t"
+      const length = node.data.indexOf(GRID_TEXT, offset) + 1 - offset
       // Inserting first keeps a range that starts after the separator in place.
       node.insertData(offset, text)
-      node.deleteData(offset + text.length, GRID_ROW.length)
+      node.deleteData(offset + text.length, length)
     }
     g.isGrid = false
     g.el.classList.remove("fl-grid")
@@ -997,6 +1019,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     if (!texts.length) return undefined
     const rowBreak = rowBreakOf(g)
     const lead = g.isGrid ? 1 : 0
+    const textAt = (data: string, at: number) =>
+      g.isGrid ? data.indexOf(GRID_TEXT, at) + 1 : at + 1
     let ti = 0
     let k = -1
     for (let left = g.isGrid ? j + 1 : j; left > 0;) {
@@ -1005,7 +1029,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       else if (!texts[++ti]) return undefined
     }
     let node = texts[ti]
-    let cellStart = k < 0 ? 0 : k + rowBreak.length
+    let cellStart = k < 0 ? 0 : textAt(node.data, k)
     const start: Pos = { node, offset: Math.max(0, k - lead) }
     const cells: CellSpan[] = []
     for (;;) {
@@ -1021,7 +1045,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       if (c === NEWLINE || (!next && p === data.length))
         return { start, end, cells }
       node = end.node
-      cellStart = end.offset + (c === TAB ? lead + rowBreak.length : 0)
+      cellStart = c === TAB ? textAt(node.data, end.offset) : end.offset
     }
   }
 
@@ -1292,7 +1316,13 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   function ensureMeasured(g: Group, spacers: Spacer[]) {
     if (g.measured) return
     g.measured = true
-    for (const spacer of spacersIn(g.el)) spacers.push(spacer)
+    if (g.isGrid) placeGrid(g, true)
+    else for (const spacer of spacersIn(g.el)) spacers.push(spacer)
+  }
+
+  function placeGrid(g: Group, isAgain?: boolean) {
+    if (g.isGrid)
+      visibleText?.placeRows(g.first, g.first + g.count - 1, isAgain)
   }
 
   function splitAll(g: Group, spacers: Spacer[]) {
@@ -1571,6 +1601,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       }
     }
     measureSpacers(spacers)
+    if (isGrid) visibleText?.placeRows(a, b)
     for (const g of oversized) if (canRebuild(g)) rebuildGroup(g)
     scheduleComplete()
     scheduleMerge()
@@ -1812,6 +1843,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       splitAll(g, spacers)
     }
     measureSpacers(spacers)
+    placeGrid(g)
     if (!wasShown) onReveal?.({ row, groupStart: g.first, groupCount: g.count })
     win.requestAnimationFrame(() => scrollToMatch(g))
   }
@@ -1849,8 +1881,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
         continue
       }
       const code = c < text.length ? codeOf(c) : MISSING_CELL
-      if (g.isGrid && c && cell.node.data[cell.start - 2] !== code)
-        cell.node.replaceData(cell.start - 2, 1, code)
+      if (g.isGrid && c && cell.node.data[codeAt(cell)] !== code)
+        cell.node.replaceData(codeAt(cell), 1, code)
       const old = cell.node.data.slice(cell.start, cell.end)
       const value =
         c === span.cells.length - 1 ? next.slice(c).join("\t") : (next[c] ?? "")
@@ -1887,6 +1919,10 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     }
     if (remeasure.length) {
       if (shown.has(g)) measureSpacers(remeasure)
+      else g.measured = false
+    }
+    if (g.isGrid) {
+      if (shown.has(g)) visibleText?.placeRows(index, index, true)
       else g.measured = false
     }
     if (wasGrid[0] !== isGrid || wasGrid[1] !== g.isGrid) sync()
@@ -2174,7 +2210,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     layoutRows(g, index - g.first, index - g.first, spacers)
     measureSpacers(spacers)
     const target = rowSpan(g, index - g.first)?.cells[kept.indexOf(cell)]
-    if (!target || target.node.data[target.start - 2] === MISSING_CELL)
+    if (!target || target.node.data[codeAt(target)] === MISSING_CELL)
       return undefined
     const range = doc.createRange()
     range.setStart(target.node, Math.min(target.end, target.start + start))
@@ -2264,6 +2300,15 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     isRtl: () => isRtl,
     edges: () => columnEdges,
     shownSpacers,
+    setSteps(steps) {
+      appSteps = steps
+      if (isGrid) placeSteps(win.getComputedStyle(fontSample))
+    },
+    placeAgain() {
+      for (const g of groups) if (g.isGrid) g.measured = false
+      sync()
+    },
+    fontSteps: () => (isGrid ? gridStyle[1][1] : undefined),
     rowAt: (y) => (count ? rowAt(Math.max(0, y)) : 0),
     cellsOf(i) {
       const g = groups[groupIndexOfRow(i)]

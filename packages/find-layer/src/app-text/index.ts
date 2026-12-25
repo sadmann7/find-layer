@@ -1,6 +1,8 @@
+import { PUSHES } from "../core/grid-fonts"
 import { scaleOf } from "../core/scale"
 import { injectStyles } from "../core/styles"
 import type {
+  CellSpan,
   Spacer,
   VisibleText,
   VisibleTextHost,
@@ -30,11 +32,20 @@ interface DrawnText {
 }
 
 interface Cell {
-  spacer: Spacer
+  row: number
+  index: number
+  /** Only in blocks the layer has cut. */
+  spacer?: Spacer
   node: Text
   from: number
   data: string
   text: string
+}
+
+interface Move {
+  row: number
+  index: number
+  start: number
 }
 
 interface Match {
@@ -52,6 +63,7 @@ const STYLE_ID = "find-layer-app-text-styles"
 const MAX_PLACES = 1000
 const SETTLE_MS = 100
 const MAX_WAIT_MS = 1000
+const MORE_ROOM = 100
 const SKIPPED =
   "input,textarea,select,script,style,svg,iframe,[contenteditable]:not([contenteditable=false]),.fl-layer," +
   TAG
@@ -190,6 +202,8 @@ function textsShowingCells(nodes: Text[], line: string[]): Set<Text> {
   return own
 }
 
+const isUncut = ({ node, start }: CellSpan) => node.data[start - 1] === "\x1f"
+
 const isNear = (a: number, b: number) => Math.abs(a - b) < 0.75
 
 /**
@@ -228,6 +242,11 @@ function keepAppText(
   const widths = new WeakMap<Spacer, number>()
   const range = doc.createRange()
   const columns: (Column | undefined)[] = []
+  // A push only moves text on, so a column's step sits this far before it.
+  const rooms: number[] = []
+  const pushSample = doc.createElement("flfont")
+  pushSample.textContent = PUSHES
+  let pushWidths: number[] = []
   const waiting = new Set<Text>()
   const lists = new WeakSet<Element>()
   // Rows share a structure, so new ones go by it without a layout read.
@@ -240,6 +259,7 @@ function keepAppText(
   let shift = 0
   const scrollLeft = () => (scroller ? scroller.scrollLeft : win.scrollX)
   let lastLeft = scrollLeft()
+  let lastRows = ""
 
   if (host.injectStyles) injectStyles(container, STYLE_ID, appTextCss)
   layer.classList.add("fl-app")
@@ -406,8 +426,13 @@ function keepAppText(
         ({ first, lines }) => row >= first && row < first + lines.length,
       )
       if (!block) {
-        const el = host.cellsOf(row)?.[0]?.node.parentNode
-        if (!el) return
+        const cells = host.cellsOf(row)
+        if (!cells) return
+        if (isUncut(cells[0]))
+          return cells
+            .map(({ node, start, end }) => plain(node.data.slice(start, end)))
+            .filter(Boolean)
+        const el = cells[0].node.parentNode!
         block = {
           first: host.rowOf(el.firstChild!, 0)!,
           lines: el.textContent!.split("\n"),
@@ -627,6 +652,118 @@ function keepAppText(
     for (const row of rowsOf(spacers)) placeRow(row)
   }
 
+  function boxOf({ node, from, data }: Cell): DOMRect {
+    range.setStart(node, from)
+    range.setEnd(node, from + data.length)
+    return range.getBoundingClientRect()
+  }
+
+  // Chromium rounds these widths, in a way that depends on the system.
+  function measurePushes() {
+    const steps = host.fontSteps()!
+    if (pushSample.style.fontVariationSettings === steps) return
+    pushSample.style.fontVariationSettings = steps
+    if (!pushSample.isConnected)
+      layer.querySelector("flfont")!.append(pushSample)
+    const scale = scaleOf(layer, "width")
+    pushWidths = Array.from(PUSHES, (_, k) => {
+      range.setStart(pushSample.firstChild!, k)
+      range.setEnd(pushSample.firstChild!, k + 1)
+      return range.getBoundingClientRect().width / scale
+    })
+  }
+
+  // The push that ends at `end`, as its first offset and its distance.
+  function readPush(data: string, end: number): [number, number] {
+    let from = end
+    let distance = 0
+    for (let k; (k = PUSHES.indexOf(data[from - 1])) >= 0; from--)
+      distance += pushWidths[k]
+    return [from, distance]
+  }
+
+  function pushOf(distance: number): string {
+    let push = ""
+    for (let k = PUSHES.length - 1; k >= 0; k--)
+      if (distance > pushWidths[k] - 0.3) {
+        push += PUSHES[k]
+        distance -= pushWidths[k]
+      }
+    return push
+  }
+
+  const moveSteps = () =>
+    host.setSteps(
+      host
+        .edges()
+        .map((edge, c) => (columns[c]?.anchor ?? edge) - (rooms[c] ?? 0)),
+    )
+
+  function placeRows(a: number, b: number, isAgain = false) {
+    const rows = `${a}-${b}`
+    if (!isAgain && !selector && rows !== lastRows) requestAlign()
+    lastRows = rows
+    const scale = scaleOf(layer, "width")
+    const moves: Move[] = []
+    if (rooms.length || isAgain)
+      for (let row = a; row <= b; row++)
+        for (const cell of layerCells(row)) {
+          const { index, spacer, node, from, text } = cell
+          const align = columns[index]?.align
+          if (
+            spacer ||
+            !text ||
+            !(isAgain ? rooms[index] || align : rooms[index])
+          )
+            continue
+          if (!isAgain && PUSHES.includes(node.data[from - 2])) continue
+          const width = align ? boxOf(cell).width / scale : 0
+          moves.push({ row, index, start: expectedStart(index, width) })
+        }
+    moveCells(moves)
+  }
+
+  // Edits only the characters between a cell's step and its text, so Find's
+  // matches in the text stay where they are.
+  function moveCells(moves: Move[]) {
+    if (!moves.length || !host.fontSteps()) return
+    measurePushes()
+    const farthest = pushWidths.reduce((sum, width) => sum + width)
+    const box = layer.getBoundingClientRect()
+    const scale = scaleOf(layer, "width")
+    const rows = new Map<number, Cell[]>()
+    const lacks: number[] = []
+    const tooFar = new Set<Element>()
+    const edits: { node: Text; from: number; end: number; push: number }[] = []
+    for (const { row, index, start } of moves) {
+      if (!rows.has(row)) rows.set(row, layerCells(row))
+      const cell = rows.get(row)!.find((cell) => cell.index === index)
+      if (!cell || cell.spacer) continue
+      const { left, width } = boxOf(cell)
+      const by = start - (left - box.left) / scale
+      if (!width || isNear(by, 0)) continue
+      const { node } = cell
+      const end = cell.from - 1
+      const [from, pushed] = readPush(node.data, end)
+      const push = pushed + by
+      if (push < 0) lacks[index] = Math.max(lacks[index] ?? 0, -push)
+      else if (push > farthest) tooFar.add(node.parentElement!)
+      else edits.push({ node, from, end, push })
+    }
+    if (lacks.length || tooFar.size) {
+      lacks.forEach((lack, c) => {
+        rooms[c] = Math.ceil((rooms[c] ?? 0) + lack + MORE_ROOM)
+      })
+      for (const el of tooFar) host.leaveGrid(el)
+      moveSteps()
+      host.placeAgain()
+      return moveCells(moves)
+    }
+    edits.sort((a, b) => b.from - a.from)
+    for (const { node, from, end, push } of edits)
+      node.replaceData(from, end - from, pushOf(push))
+  }
+
   function drawnRows(limit = Infinity): Map<number, DrawnText[]> {
     const rows = new Map<number, DrawnText[]>()
     const isRtl = host.isRtl()
@@ -656,14 +793,19 @@ function keepAppText(
 
   function layerCells(row: number): Cell[] {
     const cells: Cell[] = []
-    for (const { node, start, end } of host.cellsOf(row) ?? []) {
-      let before = node.previousSibling
-      while (before?.nodeType === 3 && !(before as Text).data)
-        before = before.previousSibling
-      const spacer = before as Spacer | null
-      if (spacer?._cell === undefined) continue
-      const data = node.data.slice(start, end)
-      cells.push({ spacer, node, from: start, data, text: plain(data) })
+    for (const [i, span] of (host.cellsOf(row) ?? []).entries()) {
+      const { node, start: from, end } = span
+      let spacer: Spacer | undefined
+      if (!isUncut(span)) {
+        let before = node.previousSibling
+        while (before?.nodeType === 3 && !(before as Text).data)
+          before = before.previousSibling
+        spacer = before as Spacer
+        if (spacer?._cell === undefined) continue
+      }
+      const index = spacer?._cell ?? i
+      const data = node.data.slice(from, end)
+      cells.push({ row, index, spacer, node, from, data, text: plain(data) })
     }
     return cells
   }
@@ -680,9 +822,9 @@ function keepAppText(
       for (const cell of left) {
         const at = cell.text.indexOf(drawn.text)
         if (at < 0 && !drawn.text.includes(cell.text)) continue
-        const { _cell } = cell.spacer
-        const column = columns[_cell]
-        let distance = _cell > last ? _cell - last : 1000 + _cell
+        const { index } = cell
+        const column = columns[index]
+        let distance = index > last ? index - last : 1000 + index
         if (column)
           distance = Math.abs(
             column.anchor - drawn.start - column.align * drawn.width,
@@ -693,7 +835,7 @@ function keepAppText(
         found = { cell, drawn, at }
       }
       if (!found) continue
-      last = found.cell.spacer._cell
+      last = found.cell.index
       left.splice(left.indexOf(found.cell), 1)
       matches.push(found)
     }
@@ -704,10 +846,9 @@ function keepAppText(
     const samples = new Map<number, DrawnText[]>()
     for (const { cell, drawn } of matches) {
       if (cell.text !== drawn.text) continue
-      const { _cell } = cell.spacer
-      const items = samples.get(_cell)
+      const items = samples.get(cell.index)
       if (items) items.push(drawn)
-      else samples.set(_cell, [drawn])
+      else samples.set(cell.index, [drawn])
     }
     let hasMoved = false
     for (const [i, items] of samples) {
@@ -736,18 +877,24 @@ function keepAppText(
       observer.takeRecords()
       requestAlign()
     }
-    const matches = Array.from(drawnRows(), ([row, texts]) =>
-      matchRow(row, texts),
-    ).flat()
+    const matchRows = () =>
+      Array.from(drawnRows(), ([row, texts]) => matchRow(row, texts)).flat()
+    let matches = matchRows()
     const hasMoved = learnColumns(matches)
+    if (hasMoved && host.fontSteps()) {
+      moveSteps()
+      host.placeAgain()
+      matches = matchRows()
+    }
     const starts = new Map<Spacer, number>()
+    const moves: Move[] = []
     const shifts: number[] = []
     const scale = scaleOf(layer, "width")
     const scaleY = scaleOf(layer)
     const { top } = layer.getBoundingClientRect()
     for (const { cell, drawn, at } of matches) {
-      const { spacer, node, from, data } = cell
-      let width = widths.get(spacer) ?? 0
+      const { row, index, spacer, node, from, data } = cell
+      let width = spacer ? (widths.get(spacer) ?? 0) : boxOf(cell).width / scale
       // WebKit rounds the box of part of a text node out to whole pixels.
       if (
         isWebKit &&
@@ -755,7 +902,7 @@ function keepAppText(
         cell.text === drawn.text
       )
         width = drawn.width
-      const side = columns[spacer._cell]?.align ?? 0
+      const side = columns[index]?.align ?? 0
       let start = drawn.start + side * (drawn.width - width)
       if (at > 0) {
         // The app draws this cell in parts, and this one starts further in.
@@ -766,14 +913,14 @@ function keepAppText(
         range.setEnd(node, from + end)
         start = drawn.start - range.getBoundingClientRect().width / scale
       } else if (shifts.length < 20) {
-        range.setStart(node, from)
-        range.setEnd(node, from + data.length)
-        const rect = range.getBoundingClientRect()
+        const rect = boxOf(cell)
         const middle = ((rect.top + rect.bottom) / 2 - top) / scaleY
         if (rect.height) shifts.push(drawn.middle - middle)
       }
-      starts.set(spacer, start)
+      if (spacer) starts.set(spacer, start)
+      else moves.push({ row, index, start })
     }
+    moveCells(moves)
     const rows = rowsOf(starts.keys())
     if (hasMoved)
       for (const row of rowsOf(host.shownSpacers()))
@@ -794,8 +941,9 @@ function keepAppText(
     const matches = Array.from(drawnRows(3), ([row, texts]) =>
       matchRow(row, texts),
     ).flat()
-    if (learnColumns(matches))
-      for (const row of rowsOf(host.shownSpacers())) placeRow(row)
+    if (!learnColumns(matches)) return
+    moveSteps()
+    for (const row of rowsOf(host.shownSpacers())) placeRow(row)
   }
 
   function onScroll() {
@@ -830,6 +978,7 @@ function keepAppText(
 
   return {
     place,
+    placeRows,
     destroy() {
       onMutations(observer.takeRecords())
       win.clearTimeout(timer)

@@ -22,7 +22,7 @@ function plainText(group: HTMLElement, text: string) {
   return (
     text
       // oxlint-disable-next-line no-control-regex
-      .replace(/[\n\x85]([\x80-\x9f])\x1f/g, (_, code) =>
+      .replace(/[\n\x85]([\x80-\x9f])[\x93-\x9e]*\x1f/g, (_, code) =>
         code === "\x80" ? "\n" : code === "\x9f" ? "" : "\t",
       )
       .slice(1)
