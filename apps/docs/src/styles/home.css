@@ -8,7 +8,7 @@
   padding-inline-start: 0;
 }
 
-.dark .track .fl-app ::selection {
+.track .fl-app ::selection {
   background: color-mix(in srgb, #6ea8fe 40%, transparent);
 }
 
