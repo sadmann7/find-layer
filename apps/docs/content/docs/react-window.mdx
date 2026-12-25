@@ -77,8 +77,8 @@ Call `adapter.refresh(count)` when rows are added or dropped at the end, and
 ## Scroll sideways
 
 Rows can be wider than the list. The layer takes their width, so Find reaches the
-columns off to the side. After the row width changes, call `layer.measure()` or
-`layer.setColumns(columns)`.
+columns off to the side. If the rows change width later, call `layer.measure()` or
+`layer.setColumns(columns)` once they have the new width.
 
 ## Use react-window 1
 
