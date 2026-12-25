@@ -7,10 +7,9 @@ import { FindName } from "@/components/find-steps"
 import { HomeInstall } from "@/components/home-install"
 import { SiteHeader } from "@/components/site-header"
 import { Button } from "@/components/ui/button"
-import { drawStrip, getGrid, STRIP_CELLS } from "@/lib/draw-strip"
+import { drawStrip, getGrid, paintDemo, STRIP_CELLS } from "@/lib/before-paint"
 import { focusRing } from "@/lib/focus-ring"
 import { homeTheme } from "@/lib/home-theme"
-import { paintDemo } from "@/lib/paint-demo"
 import { cn } from "@/lib/utils"
 import "@/styles/home.css"
 
@@ -28,7 +27,6 @@ export default function Home() {
         "flex min-h-dvh flex-col lg:h-dvh lg:min-h-[620px]",
       )}
     >
-      {/* Keeps the browser from painting while half of the page is parsed. */}
       <link rel="expect" href="#paint-demo" blocking="render" />
       <SiteHeader />
       <main id="main" className="contents">

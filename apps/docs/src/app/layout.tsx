@@ -2,10 +2,10 @@ import type { Metadata } from "next"
 import * as React from "react"
 import { RootProvider } from "fumadocs-ui/provider/next"
 import localFont from "next/font/local"
-import { markBrowser } from "@/lib/mark-browser"
+import { markBrowser } from "@/lib/before-paint"
 import "@/styles/globals.css"
 
-// The geist package's own setup swaps the fonts in late, which moves the text.
+// The geist package always swaps late fonts in, which moves the text.
 const geistSans = localFont({
   src: "../../node_modules/geist/dist/fonts/geist-sans/Geist-Variable.woff2",
   variable: "--font-geist-sans",

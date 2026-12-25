@@ -3,7 +3,6 @@ import { createMessages } from "@/components/chat-data"
 import { chatColumn, ChatMessage } from "@/components/chat-message"
 import { cn } from "@/lib/utils"
 
-// Fills a chat pane of about 2,600px.
 const PREVIEW_COUNT = 20
 
 export function ChatPreview() {

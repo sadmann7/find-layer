@@ -1,5 +1,3 @@
-// Checks that the home page looks the same at first paint as once it settles.
-// It needs a built site, from `pnpm turbo build --filter=docs`.
 import assert from "node:assert/strict"
 import { spawn, type ChildProcess } from "node:child_process"
 import { once } from "node:events"
@@ -22,9 +20,7 @@ const phone = {
   hasTouch: true,
 }
 
-// A corner can round differently by a pixel. Moving one short line of text by
-// half a pixel changes thousands of values.
-const MAX_CHANGED = 12
+const MAX_ANTIALIASED_VALUES = 12
 
 interface Device extends BrowserContextOptions {
   platform: string
@@ -116,9 +112,7 @@ after(async () => {
 async function open(device: Device, { hasScripts }: { hasScripts: boolean }) {
   const { platform, hasUntilFound = true, ...options } = device
   const context = await browser.newContext(options)
-  // Whether a font makes the first paint is a race, so none load here.
   await context.route(/\.woff2$/, (route) => route.abort())
-  // Without the bundles the page stays as the browser first paints it.
   if (!hasScripts)
     await context.route(/\/_next\/static\/.*\.js/, (route) => route.abort())
   await context.addInitScript(
@@ -171,9 +165,9 @@ function countChangedPixels(page: Page, shots: Buffer[]) {
           return context.getImageData(0, 0, image.width, image.height).data
         }),
       )
-      // Antialiasing at rounded corners differs by a few levels.
-      return first.filter((value, i) => Math.abs(value - settled[i]) > 16)
-        .length
+      const isVisibleChange = (value: number, i: number) =>
+        Math.abs(value - settled[i]) > 16
+      return first.filter(isVisibleChange).length
     },
     shots.map((shot) => `data:image/png;base64,${shot.toString("base64")}`),
   )
@@ -194,7 +188,10 @@ for (const [name, device] of Object.entries(devices)) {
 
     const shots = [await first.screenshot(), await settled.screenshot()]
     const changed = await countChangedPixels(settled, shots)
-    assert.ok(changed <= MAX_CHANGED, `${changed} color values changed`)
+    assert.ok(
+      changed <= MAX_ANTIALIASED_VALUES,
+      `${changed} color values changed`,
+    )
     await first.context().close()
     await settled.context().close()
   })

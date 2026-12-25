@@ -3,7 +3,7 @@
 import * as React from "react"
 import { useTheme } from "next-themes"
 import type { ListView } from "@/components/comparison-list"
-import { drawStrip, getGrid, STRIP_CELLS } from "@/lib/draw-strip"
+import { drawStrip, getGrid, STRIP_CELLS } from "@/lib/before-paint"
 
 interface ReachStripProps {
   count: number

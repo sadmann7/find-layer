@@ -1,7 +1,6 @@
 import type * as React from "react"
 import { cn } from "@/lib/utils"
 
-// On a half pixel, the list and the preview it replaces would round differently.
 export const chatColumn =
   "mx-auto w-[min(100%-2*var(--pad),720px)] supports-[width:round(1px,1px)]:ms-[round(down,max(var(--pad),50%-360px),1px)]"
 

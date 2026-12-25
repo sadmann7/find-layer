@@ -138,9 +138,9 @@ function Rows({
   const height = virtualizer.getTotalSize()
   const report = React.useEffectEvent(() => {
     const { scrollHeight, scrollTop, clientHeight } = viewport
-    // The first range is for the estimated end, until the scroll event arrives.
-    const drift = Math.abs(scrollTop - (virtualizer.scrollOffset ?? 0))
-    if (!hasReported.current && drift > 1) return
+    const isRangeStale =
+      Math.abs(scrollTop - (virtualizer.scrollOffset ?? 0)) > 1
+    if (!hasReported.current && isRangeStale) return
     hasReported.current = true
     const { startIndex = 0, endIndex = 0 } = virtualizer.calculateRange() ?? {}
     onView({

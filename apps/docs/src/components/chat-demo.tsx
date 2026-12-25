@@ -12,7 +12,7 @@ import {
 } from "@/components/chat-data"
 import type { ChatListHandle, ChatView } from "@/components/chat-list"
 import { DemoPane } from "@/components/demo-pane"
-import { STRIP_CELLS } from "@/lib/draw-strip"
+import { STRIP_CELLS } from "@/lib/before-paint"
 import { Button } from "@/components/ui/button"
 import { focusRing } from "@/lib/focus-ring"
 import { cn } from "@/lib/utils"
@@ -24,9 +24,7 @@ const subscribe = () => () => {}
 const TOKEN_MS = 40
 const matches = [chatMatch]
 
-// The server can't know how many messages fit, so paintDemo() corrects this on
-// a page load. It doesn't run when a link or a tab brings the demo back.
-const firstView = { first: chatCount - 7, end: chatCount }
+const guessedView = { first: chatCount - 7, end: chatCount }
 
 export function ChatDemo({ preview }: { preview: React.ReactNode }) {
   const isHydrating = React.useSyncExternalStore(
@@ -70,7 +68,7 @@ export function ChatDemo({ preview }: { preview: React.ReactNode }) {
       count={count}
       matches={matches}
       view={view}
-      firstView={isPageLoad ? firstView : undefined}
+      firstView={isPageLoad ? guessedView : undefined}
       hasRevealed={hasRevealed}
       isOn={isOn}
       onSwitch={(next) => {
@@ -140,8 +138,9 @@ export function ChatDemo({ preview }: { preview: React.ReactNode }) {
               handleRef={list}
               onMount={() => setHasList(true)}
               onView={(next) => {
-                // The list opens at its end, so it's still measuring rows.
-                if (!view && !next.isAtEnd && !hasBrowsed.current) return
+                const isStillOpening =
+                  !view && !next.isAtEnd && !hasBrowsed.current
+                if (isStillOpening) return
                 setView((old) => (isSameView(old, next) ? old : next))
               }}
               onReveal={() => setHasRevealed(true)}

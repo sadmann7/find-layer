@@ -11,8 +11,59 @@ export interface StripState {
   isDark: boolean
 }
 
-// paintDemo() runs these two functions from their source, so they can't use
-// anything outside themselves.
+// These run inline from their own source, so they can't use anything outside themselves.
+export function markBrowser() {
+  const { platform, userAgent, maxTouchPoints } = navigator
+  const { dataset } = document.documentElement
+  if (/Mac|iPhone|iPad/.test(platform)) dataset.modKey = "cmd"
+  if (!("onbeforematch" in HTMLElement.prototype)) dataset.untilFound = "false"
+  const touchBrowser = getTouchBrowser()
+  if (touchBrowser) dataset.touchBrowser = touchBrowser
+
+  function getTouchBrowser() {
+    const isIOS =
+      /iPhone|iPad|iPod/.test(userAgent) ||
+      (/Macintosh/.test(userAgent) && maxTouchPoints > 1)
+    if (isIOS) {
+      if (/CriOS\//.test(userAgent)) return "ios-chrome"
+      if (/FxiOS|EdgiOS|OPiOS|OPT\/|GSA\/|Ddg\//.test(userAgent)) return
+      if (/Version\//.test(userAgent) && /Safari\//.test(userAgent))
+        return "ios-safari"
+      return
+    }
+    if (!/Android/.test(userAgent)) return
+    if (/Firefox\//.test(userAgent)) return "android-firefox"
+    if (
+      /Chrome\//.test(userAgent) &&
+      !/EdgA\/|OPR\/|SamsungBrowser\/|; wv\)/.test(userAgent)
+    )
+      return "android-chrome"
+  }
+}
+
+export function paintDemo(
+  measure: typeof getGrid,
+  draw: typeof drawStrip,
+  state: Omit<StripState, "view" | "isFull" | "isDark">,
+) {
+  const preview = document.querySelector("[data-chat-preview]")
+  const strip = document.querySelector<HTMLCanvasElement>("[data-reach-strip]")
+  const firstRow = document.querySelector("[data-first-row]")
+  if (!preview || !strip || !firstRow) return
+  const { top } = preview.getBoundingClientRect()
+  const inView = Array.from(preview.querySelectorAll("article")).filter(
+    (message) => message.getBoundingClientRect().bottom > top,
+  )
+  const view = { first: state.count - inView.length, end: state.count }
+  firstRow.textContent = (view.first + 1).toLocaleString("en-US")
+  draw(strip, measure(strip, state.cells), {
+    ...state,
+    view,
+    isFull: "onbeforematch" in HTMLElement.prototype,
+    isDark: document.documentElement.classList.contains("dark"),
+  })
+}
+
 export function drawStrip(
   element: HTMLCanvasElement,
   { columns, cellWidth, cellHeight }: ReturnType<typeof getGrid>,
