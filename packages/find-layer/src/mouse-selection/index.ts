@@ -1,33 +1,14 @@
 import { scaleOf, viewEdgesOf } from "../core/scale"
+import type { TextPoint } from "../core/extend-selection"
+import { textIn } from "../core/selected-text"
 import type { CellSpan, SelectionHost } from "../core/text-layer"
-
-interface TextPoint {
-  node: Text
-  offset: number
-}
 
 const DRAG_THRESHOLD = 3
 const STAND_IN_SIZE = 2000
 const INTERACTIVE =
   "a[href],button,input,textarea,select,summary,label,[contenteditable]:not([contenteditable=false]),[draggable=true],[role=button],[role=link],[role=checkbox],[role=switch],[role=slider]"
 
-const RTL_LETTER =
-  /(?=\p{L})[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufeff\u{10800}-\u{10fff}\u{1e800}-\u{1efff}]/u
-
 const bodyOf = (group: HTMLElement) => group.querySelector("flrows") ?? group
-
-// Uncut blocks have separators of their own between cells and rows.
-function plainText(group: HTMLElement, text: string) {
-  if (!group.classList.contains("fl-grid")) return text
-  return (
-    text
-      // oxlint-disable-next-line no-control-regex
-      .replace(/[\n\x85]([\x80-\x9f])[\x93-\x9e]*\x1f/g, (_, code) =>
-        code === "\x80" ? "\n" : code === "\x9f" ? "" : "\t",
-      )
-      .slice(1)
-  )
-}
 
 /** Lets people select a list's text with the mouse and copy it, as the `selectable` option of a text layer. */
 export function mouseSelection(host: SelectionHost): () => void {
@@ -44,6 +25,7 @@ export function mouseSelection(host: SelectionHost): () => void {
     onStart,
     onSelect,
     leaveGrid,
+    nearestIn,
   } = host
   const doc = container.ownerDocument
   const win = doc.defaultView!
@@ -81,60 +63,7 @@ export function mouseSelection(host: SelectionHost): () => void {
     const inView = Math.max(top, Math.min(y, bottom - 1))
     const offset = inView - layer.getBoundingClientRect().top
     const cells = cellsOf(rowAt(offset / scaleOf(layer)))
-    if (!cells) return undefined
-    const range = doc.createRange()
-    const rectOf = (node: Text, start: number, end: number) => {
-      range.setStart(node, start)
-      range.setEnd(node, end)
-      return range.getBoundingClientRect()
-    }
-    const distanceTo = (rect: DOMRect) =>
-      Math.max(rect.left - x, x - rect.right, 0)
-    let cell = cells[0]
-    let nearest = Infinity
-    for (const next of cells) {
-      if (next.end === next.start) continue
-      const distance = distanceTo(rectOf(next.node, next.start, next.end))
-      if (distance <= nearest) [cell, nearest] = [next, distance]
-    }
-    const { node, start } = cell
-    const point = { node, offset: start }
-    let previousLeft = -Infinity
-    let previousLine = Infinity
-    // The middle of the text line nearest the pointer, since rows can wrap.
-    let line = Infinity
-    nearest = Infinity
-    for (const { segment, index } of new Intl.Segmenter().segment(
-      node.data.slice(start, cell.end),
-    )) {
-      const from = start + index
-      const rect = rectOf(node, from, from + segment.length)
-      // Collapsed white space has no box.
-      if (!rect.height) continue
-      const middle = rect.top + rect.height / 2
-      const isSameLine = (other: number) =>
-        Math.abs(middle - other) < rect.height / 2
-      if (!isSameLine(previousLine)) previousLeft = -Infinity
-      previousLine = middle
-      const distance = distanceTo(rect)
-      if (
-        isSameLine(line)
-          ? distance < nearest
-          : Math.abs(inView - middle) < Math.abs(inView - line)
-      ) {
-        nearest = distance
-        line = middle
-        const isRtl =
-          RTL_LETTER.test(segment) ||
-          (rect.left < previousLeft && !/[\p{L}\p{N}]/u.test(segment))
-        const isPastMiddle = x >= rect.left + rect.width / 2
-        point.offset =
-          !isUnder && isPastMiddle !== isRtl ? from + segment.length : from
-        if (!distance && inView >= rect.top && inView < rect.bottom) break
-      }
-      previousLeft = rect.left
-    }
-    return point
+    return cells && nearestIn(cells, x, inView, isUnder)
   }
 
   function spanAt(
@@ -178,22 +107,11 @@ export function mouseSelection(host: SelectionHost): () => void {
   }
 
   // Hidden groups don't render, so the browser would leave them out of a copy.
-  function textOf(range: Range): string {
-    return groupsOf()
+  const textOf = (range: Range) =>
+    groupsOf()
       .filter((group) => range.intersectsNode(group))
-      .map((group) => {
-        const part = doc.createRange()
-        part.selectNodeContents(group)
-        if (group.contains(range.startContainer)) {
-          leaveGrid(group)
-          part.setStart(range.startContainer, range.startOffset)
-        }
-        if (group.contains(range.endContainer))
-          part.setEnd(range.endContainer, range.endOffset)
-        return plainText(group, part.toString())
-      })
+      .map((group) => textIn(group, range))
       .join("\n")
-  }
 
   const isHidden = (el: HTMLElement) => el.hidden && !el.style.contentVisibility
 
@@ -218,7 +136,7 @@ export function mouseSelection(host: SelectionHost): () => void {
 
   // Drawing every group is slow in long lists, so plain blocks hold the text of
   // the hidden ones for a frame.
-  function standIn(groups: HTMLElement[]) {
+  function standIn(groups: HTMLElement[], range: Range) {
     drawFrame ||= win.requestAnimationFrame(restore)
     const makeBox = () => {
       const made = doc.createElement("div")
@@ -259,7 +177,7 @@ export function mouseSelection(host: SelectionHost): () => void {
         box = makeBox()
         hidden.before(box)
       }
-      const text = plainText(group, group.textContent!)
+      const text = textIn(group, range)
       lines.push(text)
       size += text.length
       if (size >= STAND_IN_SIZE) flush()
@@ -505,7 +423,7 @@ export function mouseSelection(host: SelectionHost): () => void {
     const covered = groups.filter((group) => range.intersectsNode(group))
     for (const group of covered)
       if (ends.some((node) => group.contains(node))) draw(group)
-    standIn(covered)
+    standIn(covered, range)
     // Blink copies nothing from a page that is all shadow root if the selection
     // is read here.
     if (!isWebKit || root !== doc || !ends.length) return

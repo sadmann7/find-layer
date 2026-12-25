@@ -1237,6 +1237,22 @@ for (const [name, type] of engines) {
           /[\x93-\x9e]\p{Cc}/u.test(window.grid.layer!.element.textContent!),
         )
 
+      const copyAndPaste = async () => {
+        await page.keyboard.press("Control+C")
+        await page.evaluate(() => {
+          const field = document.createElement("textarea")
+          field.style.cssText = "position:fixed;top:0"
+          document.body.append(field)
+          field.focus({ preventScroll: true })
+        })
+        await page.keyboard.press("Control+V")
+        return page.evaluate(() => {
+          const field = document.querySelector("textarea")!
+          field.remove()
+          return field.value
+        })
+      }
+
       await t.test("rows stay uncut, with text on the app's text", async () => {
         await open(page)
         assert.ok(await uncutRows())
@@ -1402,34 +1418,82 @@ for (const [name, type] of engines) {
         await assertAligned(page, "shown")
       })
 
+      await t.test("selecting while Find holds many matches", async () => {
+        const copied = () =>
+          page.evaluate(() => {
+            const event = new ClipboardEvent("copy", {
+              bubbles: true,
+              cancelable: true,
+              clipboardData: new DataTransfer(),
+            })
+            document.dispatchEvent(event)
+            return event.clipboardData!.getData("text/plain")
+          })
+        const run = async (isCrowded: boolean) => {
+          await open(page, { mouse: true })
+          if (isCrowded)
+            await page.evaluate(() => {
+              const text = document.createTextNode("match")
+              const ranges = Array.from({ length: 100_000 }, () => {
+                const range = document.createRange()
+                range.setEnd(text, 5)
+                return range
+              })
+              Object.assign(window, { ranges })
+            })
+          const box = (await page.locator("#scroller").boundingBox())!
+          await page.mouse.move(box.x + 145, box.y + 2 * 31 + 15)
+          await page.mouse.down()
+          await page.mouse.move(box.x + 330, box.y + 5 * 31 + 15, { steps: 6 })
+          await page.mouse.up()
+          const texts = [await copied()]
+          for (const key of "Down Down Right Right Left Up Up End Home".split(
+            " ",
+          )) {
+            const name = /End|Home/.test(key) ? key : `Arrow${key}`
+            await page.keyboard.press(`Shift+${name}`)
+            texts.push(await copied())
+          }
+          const uncut = await uncutRows()
+          const tint = await page.evaluate(() => {
+            const block = document.querySelector(
+              ".fl-grid:not([hidden]) flrows",
+            )
+            return (
+              block && getComputedStyle(block, "::selection").backgroundColor
+            )
+          })
+          await page.keyboard.press("Control+A")
+          texts.push(await copyAndPaste())
+          return { texts, uncut, tint }
+        }
+        const cut = await run(false)
+        const crowded = await run(true)
+        assert.ok(crowded.uncut)
+        assert.equal(crowded.tint, "rgba(0, 0, 0, 0)")
+        assert.deepEqual(crowded.texts, cut.texts)
+        assert.match(
+          cut.texts[0],
+          /Lind 2\t2262\.57\txxx2\tPaid\t.*\n21\tAda Lind 3\t.*\n28\tAda Lind 4\t.*\n35\tAda/,
+        )
+        assert.ok(new Set(cut.texts).size > 8)
+        for (const text of crowded.texts)
+          assert.doesNotMatch(text, /[^\P{Cc}\t\r\n]/u)
+      })
+
       await t.test("spacing characters stay in the layer", async () => {
         await open(page, { mouse: true, count: 60 })
         assert.ok(await hasPushes())
-        const copied = async () => {
-          await page.keyboard.press("Control+C")
-          await page.evaluate(() => {
-            const field = document.createElement("textarea")
-            field.style.cssText = "position:fixed;top:0"
-            document.body.append(field)
-            field.focus({ preventScroll: true })
-          })
-          await page.keyboard.press("Control+V")
-          return page.evaluate(() => {
-            const field = document.querySelector("textarea")!
-            field.remove()
-            return field.value
-          })
-        }
         const box = (await page.locator("#scroller").boundingBox())!
         await page.mouse.move(box.x + 125, box.y + 2 * 31 + 15)
         await page.mouse.down()
         await page.mouse.move(box.x + 500, box.y + 4 * 31 + 15, { steps: 5 })
         await page.mouse.up()
-        const dragged = await copied()
+        const dragged = await copyAndPaste()
         assert.match(dragged, /^[^\t]*2\t2262\.57\txxx2\tPaid\t/)
         assert.doesNotMatch(dragged, /[^\P{Cc}\t\r\n]/u)
         await page.keyboard.press("Control+A")
-        const all = await copied()
+        const all = await copyAndPaste()
         assert.doesNotMatch(all, /[^\P{Cc}\t\r\n]/u)
         const rows = await page.evaluate(() =>
           window.grid.rows.map((row) => row.join("\t")),

@@ -78,6 +78,7 @@ const SELECTION_CSS =
 export const appTextCss = `
 .fl-app{color:transparent;line-height:0;text-shadow:none;forced-color-adjust:none}
 .fl-app ${SELECTION_CSS}
+.fl-app .fl-grid ::selection{background:none}
 fl-text::before{content:attr(${ATTRIBUTE})}
 @supports (-moz-appearance:none) and (content:${ALTERNATIVE}){${COPY}::before{content:${ALTERNATIVE}}}
 `

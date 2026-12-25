@@ -16,6 +16,8 @@ export const MAX_STEP_EMS = 500
 export const MAX_APP_TEXT_CELLS = 18
 export const PUSHES = "\x93\x94\x95\x96\x97\x98\x99\x9a\x9b\x9c\x9d\x9e"
 
+export const MISSING_CELL = "\x9f"
+
 export const codeOf = (cell: number) =>
   String.fromCharCode(128 + cell + (cell > 4 ? 1 : 0))
 
