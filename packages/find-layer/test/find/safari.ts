@@ -591,7 +591,10 @@ for (const id of names) {
       const state = await evaluate<PageState>("window.__test.state()")
       const shot = capture(path.join(outDir, `${id}-${i}.png`))
       const o = state.obs[i]
-      const missed = o ? undefined : await describeMiss()
+      const missed =
+        o || entry.steps.some((st) => st.missed)
+          ? undefined
+          : await describeMiss()
       const step = {
         keys: actions,
         at,
@@ -634,6 +637,8 @@ for (const id of names) {
     entry.verdict = final.verdict ?? "error"
     // Safari's count sometimes runs one match behind in a chat, so it's only reported there.
     if (list !== "chat" && hasWrongCount(entry)) entry.verdict = "fail"
+    // The second read gives a late match time to land, which must not pass the scenario.
+    if (entry.steps.some((st) => st.missed)) entry.verdict = "fail"
     entry.obs = final.obs
     console.log(
       `safari ${id}: ${entry.verdict.toUpperCase()} in ${Math.round((Date.now() - started) / 1000)} s`,
