@@ -42,6 +42,7 @@ N) find order,right "antd&fix" "antd&fix&side" ;;
 D) TRACE=1 find order,scroll vdoc; find order,right adoc ;;
 V) TRACE=1 find order,scroll vchat; find order,right vwide ;;
 B) find right rw2 ;;
+R) TRACE=1 find order,scroll vdoc vchat; find order,right adoc vwide ;;
 esac
 node harness/sum.mjs "$out/find.jsonl" 2>/dev/null || true
 [ -z "${TRACES:-}" ] || cat "$out/find.jsonl"

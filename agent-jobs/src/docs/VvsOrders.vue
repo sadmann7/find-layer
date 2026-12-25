@@ -37,7 +37,6 @@ useTextLayer({
     return [id, customer, note, tag]
   },
   columns,
-  ariaHidden: true,
 })
 </script>
 
@@ -50,10 +49,6 @@ useTextLayer({
     style="height: 480px"
     v-slot="{ item }"
   >
-    <div
-      role="row"
-      :aria-label="`${item.id}, ${item.customer}, ${item.note}, ${item.tag}`"
-      :style="{ width: `${width}px`, height: '40px' }"
-    />
+    <div :style="{ width: `${width}px`, height: '40px' }" />
   </RecycleScroller>
 </template>

@@ -24,6 +24,7 @@ export function Orders({ rows }: { rows: Order[] }) {
   const scrollRef = useRef<HTMLElement>(null)
   const containerRef = useRef<HTMLElement>(null)
   const [, setIsReady] = useState(false)
+  const hasRows = rows.length > 0
 
   useEffect(() => {
     const table = tableRef.current
@@ -43,15 +44,14 @@ export function Orders({ rows }: { rows: Order[] }) {
     side.append(track)
     inner.parentElement.append(side)
 
-    function tableLeft() {
-      return -parseFloat(inner!.style.marginLeft) || 0
-    }
-    function onTableScroll() {
+    const tableLeft = () => -parseFloat(inner.style.marginLeft) || 0
+    const onTableScroll = () => {
       side.scrollLeft = tableLeft()
     }
-    function onFindScroll() {
-      if (Math.abs(side.scrollLeft - tableLeft()) > 1)
-        table!.scrollTo({ left: side.scrollLeft })
+    const onFindScroll = () => {
+      if (Math.abs(side.scrollLeft - tableLeft()) <= 1) return
+      const left = { left: side.scrollLeft }
+      table.scrollTo(left as Parameters<TableRef["scrollTo"]>[0])
     }
     const observer = new MutationObserver(onTableScroll)
     observer.observe(inner, { attributes: true, attributeFilter: ["style"] })
@@ -65,7 +65,7 @@ export function Orders({ rows }: { rows: Order[] }) {
       observer.disconnect()
       side.remove()
     }
-  }, [])
+  }, [hasRows])
 
   useTextLayer({
     scrollRef,

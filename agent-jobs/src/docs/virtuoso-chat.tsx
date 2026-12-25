@@ -27,7 +27,7 @@ export function Chat({ messages }: { messages: string[] }) {
 
   function rowAt(offset: number) {
     let low = 0
-    let high = messages.length - 1
+    let high = starts.current.length - 1
     while (low < high) {
       const middle = (low + high + 1) >> 1
       if (starts.current[middle] <= offset) low = middle
@@ -39,10 +39,10 @@ export function Chat({ messages }: { messages: string[] }) {
   function onReveal() {
     const scroller = scrollRef.current
     if (!scroller) return
-    function onScroll() {
+    const onScroll = () => {
       clearTimeout(timeout)
       listRef.current?.scrollToIndex({
-        index: rowAt(scroller!.scrollTop + scroller!.clientHeight / 2),
+        index: rowAt(scroller.scrollTop + scroller.clientHeight / 2),
         align: "center",
       })
     }

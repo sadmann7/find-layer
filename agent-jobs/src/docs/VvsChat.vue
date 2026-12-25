@@ -36,11 +36,15 @@ const layer = useTextLayer({
   onReveal: measureWhileFindScrolls,
 })
 
+let measureUntil = 0
+
 function measureWhileFindScrolls() {
-  const end = performance.now() + 1500
+  const isMeasuring = performance.now() < measureUntil
+  measureUntil = performance.now() + 1500
+  if (isMeasuring) return
   function step() {
     layer.value?.measure()
-    if (performance.now() < end) requestAnimationFrame(step)
+    if (performance.now() < measureUntil) requestAnimationFrame(step)
   }
   step()
 }
@@ -54,7 +58,6 @@ function measureWhileFindScrolls() {
     key-field="id"
     style="height: 480px"
     @resize="layer?.measure()"
-    @update="layer?.measure()"
   >
     <template #default="{ item, index, active }">
       <DynamicScrollerItem :item="item" :active="active" :data-index="index">
