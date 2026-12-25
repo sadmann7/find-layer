@@ -1,14 +1,24 @@
 import * as React from "react"
 import Link from "next/link"
+import { chatCount, chatMatch } from "@/components/chat-data"
+import { ChatPreview } from "@/components/chat-preview"
 import { Comparison } from "@/components/comparison"
 import { FindName } from "@/components/find-steps"
 import { HomeInstall } from "@/components/home-install"
 import { SiteHeader } from "@/components/site-header"
 import { Button } from "@/components/ui/button"
+import { drawStrip, getGrid, STRIP_CELLS } from "@/lib/draw-strip"
 import { focusRing } from "@/lib/focus-ring"
 import { homeTheme } from "@/lib/home-theme"
+import { paintDemo } from "@/lib/paint-demo"
 import { cn } from "@/lib/utils"
 import "@/styles/home.css"
+
+const firstState = {
+  cells: STRIP_CELLS,
+  count: chatCount,
+  matches: [chatMatch],
+}
 
 export default function Home() {
   return (
@@ -18,9 +28,12 @@ export default function Home() {
         "flex min-h-dvh flex-col lg:h-dvh lg:min-h-[620px]",
       )}
     >
+      {/* Keeps the browser from painting while half of the page is parsed. */}
+      <link rel="expect" href="#paint-demo" blocking="render" />
       <SiteHeader />
       <main id="main" className="contents">
         <Comparison
+          chatPreview={<ChatPreview />}
           intro={
             <div className="px-5 pt-6 sm:px-6 lg:p-0">
               <h1 className="text-[28px] leading-[1.12] font-semibold tracking-[-0.035em] text-balance xl:text-[34px]">
@@ -51,6 +64,12 @@ export default function Home() {
           }
         />
       </main>
+      <script
+        id="paint-demo"
+        dangerouslySetInnerHTML={{
+          __html: `(${paintDemo})(${getGrid}, ${drawStrip}, ${JSON.stringify(firstState)})`,
+        }}
+      />
     </div>
   )
 }
