@@ -212,6 +212,23 @@
     el.removeAttribute("hidden")
   }
 
+  // Find on iOS sends one scrollend, when its glide ends. A desktop browser
+  // sends one for each step of a glide made of instant scrolls.
+  let isGliding = false
+  addEventListener(
+    "scrollend",
+    (event) => {
+      if (isGliding) event.stopImmediatePropagation()
+    },
+    true,
+  )
+  async function glide(scroll) {
+    isGliding = true
+    await scroll()
+    isGliding = false
+    scroller.dispatchEvent(new Event("scrollend"))
+  }
+
   window.w = {
     createTextLayer,
     wrapText,
@@ -224,6 +241,7 @@
     select,
     isInView,
     reveal,
+    glide,
     scroller,
     track,
   }

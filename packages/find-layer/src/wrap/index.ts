@@ -587,12 +587,11 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     }
     if (!aimed) return
     clearTimeout(landTimer)
-    if (isWebKit || !("onscrollend" in win))
-      landTimer = setTimeout(land, LAND_MS)
+    if (!("onscrollend" in win)) landTimer = setTimeout(land, LAND_MS)
   }
 
   function onScrollEnd() {
-    if (!aimed || isWebKit) return
+    if (!aimed) return
     if (!isAway(aimed)) return land()
     // The end of an earlier scroll, unless nothing scrolls after it.
     clearTimeout(landTimer)
