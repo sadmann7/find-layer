@@ -22,6 +22,10 @@ const phone = {
   hasTouch: true,
 }
 
+// A corner can round differently by a pixel. Moving one short line of text by
+// half a pixel changes thousands of values.
+const MAX_CHANGED = 12
+
 interface Device extends BrowserContextOptions {
   platform: string
   shortcut: string
@@ -190,7 +194,7 @@ for (const [name, device] of Object.entries(devices)) {
 
     const shots = [await first.screenshot(), await settled.screenshot()]
     const changed = await countChangedPixels(settled, shots)
-    assert.equal(changed, 0, "the first paint has different pixels")
+    assert.ok(changed <= MAX_CHANGED, `${changed} color values changed`)
     await first.context().close()
     await settled.context().close()
   })
