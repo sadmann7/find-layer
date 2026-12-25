@@ -308,13 +308,6 @@ const keyCodes: Record<string, number> = {
   Escape: 53,
 }
 
-const waitForFindField = `repeat 50 times
-        try
-          if role of (value of attribute "AXFocusedUIElement" of process "Safari") is "AXTextField" then exit repeat
-        end try
-        delay 0.1
-      end repeat`
-
 // The X server harness's key names, with Ctrl as Cmd.
 function keys(actions: string[]) {
   const lines = actions.map((a) => {
@@ -333,11 +326,8 @@ function keys(actions: string[]) {
     })
     const using = mods.length ? ` using {${mods.join(", ")}}` : ""
     if (key in keyCodes) return `key code ${keyCodes[key]}${using}`
-    if (!/^[a-z]$/.test(key)) throw new Error("Unknown key: " + a)
-    const stroke = `keystroke ${str(key)}${using}`
-    // Letters typed before the find field has focus reach the page, and Safari
-    // then counts the matches without going to the first one.
-    return a === "key:ctrl+f" ? `${stroke}\n${waitForFindField}` : stroke
+    if (/^[a-z]$/.test(key)) return `keystroke ${str(key)}${using}`
+    throw new Error("Unknown key: " + a)
   })
   const at = Date.now()
   // Safari can move focus from its find field to the window between steps,
