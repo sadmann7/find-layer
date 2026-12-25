@@ -111,8 +111,8 @@ export function Orders({ rows }: { rows: Order[] }) {
 
 - **MUI X:** the free grid shows up to 100 rows per page, and Find only reaches the
   current page.
-- **AG Grid in Safari:** the grid sets `user-select: none`, which stops Find from
-  scrolling to a match. Turn on the grid’s `enableCellTextSelection`, or set
+- **AG Grid in Safari:** Find scrolls to each match with no extra setup in find-layer
+  0.7.0 or later. In older versions, turn on the grid’s `enableCellTextSelection`, or set
   `layer.element.style.webkitUserSelect = "text"`.
 - **Ant Design:** use `cells: ".ant-table-cell"` with `groupSize: 1`. In `onReveal`, call
   the table’s `scrollTo({ index: row ?? groupStart })`, or Find doesn’t scroll to the
