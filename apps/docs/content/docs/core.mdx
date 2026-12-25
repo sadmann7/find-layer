@@ -83,8 +83,9 @@ and as wide as all the columns. Start it below any header, at the first column.
   it’s open, and call `layer.update(i)` when it opens and when it closes, also on
   cancel. If a double-click opens the editor, leave `selectable` off and keep the grid’s own selection and copy.
 - **`user-select: none` in the grid:** Safari needs no extra setup in find-layer 0.7.0
-  or later. In Chrome, set `layer.element.style.webkitUserSelect = "text"` so a match
-  from app search can show as selected.
+  or later, unless the list uses `wrapText`. In Chrome, set
+  `layer.element.style.webkitUserSelect = "text"` so a match from app search can show as
+  selected.
 - **A hidden table for screen readers:** if Find counts values twice, the table is the
   likely cause. Keep it, and use [app search](/docs/app-search) instead of the layer.
 - **A code editor:** use its own search, or show the layer in a separate read-only view. If both show at once, Find can count a line twice.
@@ -173,7 +174,7 @@ includes grids that set `user-select: none`.
 - Your own `copy` handler wins if it sets the clipboard and calls `preventDefault()`.
 - If people drag rows to reorder them, call `preventDefault()` on `mousedown`.
 - To turn selection off on `.fl-layer` itself in Safari, use
-  `-webkit-user-select: none !important`. Find then can’t scroll to matches.
+  `-webkit-user-select: none !important`.
 - Touch selection isn’t supported. Neither is a list in a shadow root in Safari.
 
 ## Copy rows as plain text
