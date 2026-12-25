@@ -38,7 +38,7 @@ export function Chat({ messages }: { messages: string[] }) {
 
   function rowAt(offset: number) {
     let low = 0
-    let high = messages.length - 1
+    let high = starts.current.length - 1
     while (low < high) {
       const middle = (low + high + 1) >> 1
       if (starts.current[middle] <= offset) low = middle
@@ -50,10 +50,10 @@ export function Chat({ messages }: { messages: string[] }) {
   function onReveal() {
     const scroller = scrollRef.current
     if (!scroller) return
-    function onScroll() {
+    const onScroll = () => {
       clearTimeout(timeout)
       listRef.current?.scrollToIndex({
-        index: rowAt(scroller!.scrollTop + scroller!.clientHeight / 2),
+        index: rowAt(scroller.scrollTop + scroller.clientHeight / 2),
         align: "center",
       })
     }
@@ -127,5 +127,5 @@ Hide your own text and style the copy as in [Chats and logs](/docs/chat).
   fill `starts` and `sizes`.
 - A match deep in a message taller than the list wasn’t tested. Virtuoso centers the
   message, not the word.
-- This was tested with react-virtuoso 4.18 in Chromium and Firefox on Linux. Safari
-  wasn’t run.
+- This was tested with react-virtuoso 4.18 in Chromium 160 and Firefox 162 on Linux.
+  Safari wasn’t tested.

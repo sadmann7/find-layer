@@ -1,6 +1,6 @@
 ---
 title: react-window
-description: Make a react-window 2 list searchable.
+description: Make a react-window list searchable.
 ---
 
 ## Draw a list
@@ -77,12 +77,12 @@ Call `adapter.refresh(count)` when rows are added or dropped at the end, and
 ## Scroll sideways
 
 Rows can be wider than the list. The layer takes their width, so Find reaches the
-columns off to the side. If the rows change width later, call `layer.measure()` or
-`layer.setColumns(columns)` once they have the new width.
+columns off to the side. If the rows change width later, call `measure()` or
+`setColumns(columns)` on the layer the hook returns, once they have the new width.
 
 ## Use react-window 1
 
-There is no adapter for react-window 1. Connect it with `useTextLayer`: the list's outer
+There is no adapter for react-window 1. Connect it with `useTextLayer`: the list’s outer
 element scrolls, and its inner element holds the layer.
 
 ```tsx
@@ -95,13 +95,26 @@ const rowHeight = 32
 const Track = forwardRef<HTMLDivElement, ComponentPropsWithoutRef<"div">>(
   function Track({ style, ...props }, ref) {
     return (
-      <div ref={ref} style={{ ...style, position: "relative" }} {...props} />
+      <div
+        ref={ref}
+        role="list"
+        style={{ ...style, position: "relative" }}
+        {...props}
+      />
     )
   },
 )
 
 function Row({ index, style, data }: ListChildComponentProps<string[]>) {
-  return <div role="listitem" aria-label={data[index]} style={style} />
+  return (
+    <div
+      role="listitem"
+      aria-posinset={index + 1}
+      aria-setsize={data.length}
+      aria-label={data[index]}
+      style={style}
+    />
+  )
 }
 
 export function Names({ rows }: { rows: string[] }) {
@@ -138,4 +151,4 @@ export function Names({ rows }: { rows: string[] }) {
 - **`VariableSizeList`:** pass `getRowStart` and `getRowSize` instead of `rowHeight`,
   from the same sizes you give `itemSize`.
 
-Everything else works as in a [custom list](/docs/react#update-rows).
+Everything else works as in a [custom list](/docs/react#connect-a-custom-list).
