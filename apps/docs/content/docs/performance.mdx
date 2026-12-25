@@ -99,10 +99,9 @@ Some things got slower:
 Some things work differently:
 
 - A pasted query with a tab in it doesn’t match text in two cells.
-- Selecting text in more than one cell puts the usual tabs and line breaks back
-  in the blocks on screen. If Find is open, its highlights in those blocks
-  return at the next match. The same happens in a block that gets a cell over
-  1,000 characters.
+- Selecting text puts the usual tabs and line breaks back in its blocks on
+  screen. If Find is open, its highlights in those blocks return at the next
+  match. The same happens in a block that gets a cell over 1,000 characters.
 - Until then, `textContent` and a selection your code makes include the layer’s
   own control characters. Text that people copy or drag doesn’t.
 - `window.find()` selects a match in a hidden row but doesn’t scroll to it.
