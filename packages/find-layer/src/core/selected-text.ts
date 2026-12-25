@@ -1,14 +1,15 @@
-// Uncut blocks have separators of their own between cells and rows. A selection
-// can end inside one, which then isn't part of it.
-const toPlain = (text: string) =>
-  text
-    // oxlint-disable-next-line no-control-regex
-    .replace(/[\n\x85][\x80-\x9f]?$/, "")
-    // oxlint-disable-next-line no-control-regex
-    .replace(/[\n\x85]([\x80-\x9f])\x1f/g, (_, code) =>
-      code === "\x80" ? "\n" : code === "\x9f" ? "" : "\t",
-    )
-    .slice(1)
+// oxlint-disable-next-line no-control-regex
+const SEPARATOR = /\n?[\n\x85]([\x80-\x9f])\x1f/g
+// oxlint-disable-next-line no-control-regex
+const UNFINISHED_SEPARATOR = /[\n\x85][\x80-\x9f]?$/
+
+export const replaceSeparators = (text: string) =>
+  text.replace(SEPARATOR, (_, code) =>
+    code === "\x80" ? "\n" : code === "\x9f" ? "" : "\t",
+  )
+
+const plainStartOf = (text: string) =>
+  replaceSeparators(text.replace(UNFINISHED_SEPARATOR, "")).slice(1)
 
 export function partOf(block: Element, range: AbstractRange): Range {
   const part = block.ownerDocument.createRange()
@@ -27,5 +28,7 @@ export function textIn(block: Element, range: AbstractRange): string {
   before.setStart(block, 0)
   before.setEnd(part.startContainer, part.startOffset)
   part.setStart(block, 0)
-  return toPlain(part.toString()).slice(toPlain(before.toString()).length)
+  return plainStartOf(part.toString()).slice(
+    plainStartOf(before.toString()).length,
+  )
 }

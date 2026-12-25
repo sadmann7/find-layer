@@ -1,3 +1,4 @@
+import { MISSING_CELL } from "./grid-fonts"
 import { scaleOf, scrollerScale, viewEdgesOf } from "./scale"
 import type { CellSpan } from "./text-layer"
 
@@ -17,8 +18,7 @@ interface ExtendHost {
 const RTL_LETTER =
   /(?=\p{L})[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufeff\u{10800}-\u{10fff}\u{1e800}-\u{1efff}]/u
 
-// Select All can end the selection at an element.
-function textAt(node: Node, offset: number): TextPoint | undefined {
+function nearestTextPoint(node: Node, offset: number): TextPoint | undefined {
   if (node.nodeType === 3) return { node: node as Text, offset }
   const next = node.childNodes[offset]
   let text = next ?? node.lastChild
@@ -63,16 +63,15 @@ export function extendSelection({
     const point = { node, offset: start }
     let previousLeft = -Infinity
     let previousLine = Infinity
-    // The middle of the text line nearest the point, since rows can wrap.
-    let line = Infinity
+    let nearestLine = Infinity
     nearest = Infinity
     for (const { segment, index } of new Intl.Segmenter().segment(
       node.data.slice(start, cell.end),
     )) {
       const from = start + index
       const rect = rectOf(node, from, from + segment.length)
-      // Collapsed white space has no box.
-      if (!rect.height) continue
+      const isCollapsedSpace = !rect.height
+      if (isCollapsedSpace) continue
       const middle = rect.top + rect.height / 2
       const isSameLine = (other: number) =>
         Math.abs(middle - other) < rect.height / 2
@@ -80,12 +79,12 @@ export function extendSelection({
       previousLine = middle
       const distance = distanceTo(rect)
       if (
-        isSameLine(line)
+        isSameLine(nearestLine)
           ? distance < nearest
-          : Math.abs(y - middle) < Math.abs(y - line)
+          : Math.abs(y - middle) < Math.abs(y - nearestLine)
       ) {
         nearest = distance
-        line = middle
+        nearestLine = middle
         const isRtl =
           RTL_LETTER.test(segment) ||
           (rect.left < previousLeft && !/[\p{L}\p{N}]/u.test(segment))
@@ -99,9 +98,10 @@ export function extendSelection({
     return point
   }
 
-  // Rows with fewer cells than others end in empty ones that aren't copied.
+  const isMissing = ({ node, start }: CellSpan) =>
+    node.data[start - 2] === MISSING_CELL
   const textCellsOf = (row: number) =>
-    (cellsOf(row) ?? []).filter((c) => c.node.data[c.start - 2] !== "\x9f")
+    (cellsOf(row) ?? []).filter((cell) => !isMissing(cell))
 
   function caretAt({ node, offset }: TextPoint) {
     const row = rowOf(node, offset) ?? -1
@@ -145,9 +145,8 @@ export function extendSelection({
     })
   }
 
-  // In an uncut block, the browser would move by cell, stop in separators and
-  // scroll to the wrong place. Returns whether there was a row to move to.
-  function move(event: KeyboardEvent, selection: Selection): boolean {
+  // The browser stops inside an uncut block's separators and scrolls wrong there.
+  function tryMove(event: KeyboardEvent, selection: Selection): boolean {
     const { key, altKey, ctrlKey, metaKey } = event
     const isEnd = /^(Home|End)$/.test(key)
     const isAcross = /Left|Right/.test(key)
@@ -157,7 +156,7 @@ export function extendSelection({
     if (!isLine && (isEnd || metaKey || (!isMac && altKey))) return true
     const isForward = /Down|Right|End/.test(key)
     const step = isForward ? 1 : -1
-    const focus = textAt(selection.focusNode!, selection.focusOffset)
+    const focus = nearestTextPoint(selection.focusNode!, selection.focusOffset)
     if (!focus) return false
     const { node, offset } = focus
     const from = caretAt(focus)
@@ -189,10 +188,10 @@ export function extendSelection({
         (!isLine && cells[at + step]) || next.at(isForward === isLine ? -1 : 0)!
       selection.extend(cell.node, isForward === isLine ? cell.end : cell.start)
     }
-    const to = textAt(selection.focusNode!, selection.focusOffset)
+    const to = nearestTextPoint(selection.focusNode!, selection.focusOffset)
     if (to) reveal(to)
     return true
   }
 
-  return { nearestIn, move }
+  return { nearestIn, tryMove }
 }

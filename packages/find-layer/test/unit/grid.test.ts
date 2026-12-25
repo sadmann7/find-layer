@@ -276,7 +276,6 @@ for (const [name, type] of engines) {
         },
       )
 
-    // Find keeps a live range for each match, and every edit checks them all.
     const holdMatches = () =>
       page.evaluate(() => {
         const text = document.createTextNode("match")
@@ -395,6 +394,48 @@ for (const [name, type] of engines) {
           assert.equal(whole.text, cut.text)
         },
       )
+
+    await context.test(
+      "dragging a selection that covers the list drops the same while Find holds many matches",
+      async () => {
+        const run = async (isCrowded: boolean) => {
+          await open(page)
+          await page.evaluate(async () => {
+            document.body.insertAdjacentHTML("afterbegin", "<p>before</p>")
+            g.make()
+            await g.frame()
+          })
+          if (isCrowded) await holdMatches()
+          await page.keyboard.press("ControlOrMeta+A")
+          const dragged = page.evaluate(
+            () =>
+              new Promise<string[]>((resolve) =>
+                document.addEventListener("dragstart", ({ dataTransfer }) =>
+                  resolve(
+                    ["text/plain", "text/html"].map((type) =>
+                      dataTransfer!.getData(type),
+                    ),
+                  ),
+                ),
+              ),
+          )
+          const box = (await page.locator("p").first().boundingBox())!
+          await page.mouse.move(box.x + 10, box.y + 8)
+          await page.mouse.down()
+          await page.mouse.move(box.x + 60, box.y + 40, { steps: 5 })
+          const [text, html] = await dragged
+          await page.mouse.up()
+          return { text, html, grids: await gridCount() }
+        }
+        const cut = await run(false)
+        const whole = await run(true)
+        assert.deepEqual([cut.grids, whole.grids], [9, 10])
+        assert.match(whole.text, /ID-0\tname 0\tnote 0\nID-1\t/)
+        assert.equal(whole.text, cut.text)
+        // oxlint-disable-next-line no-control-regex
+        assert.doesNotMatch(whole.html, /[\x1f\x80-\x9f]/)
+      },
+    )
 
     await context.test(
       "a selection within the list copies plain rows without mouse selection",

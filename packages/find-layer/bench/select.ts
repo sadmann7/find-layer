@@ -1,5 +1,3 @@
-// Times selecting text with the real find bar open on a common word, on
-// fixtures/lib-base and lib, and checks what gets copied.
 // Usage: node bench/select.ts <out.jsonl> <rounds> <chromium|firefox> <queries> <flows> [page params].
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"

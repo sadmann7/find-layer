@@ -2,9 +2,10 @@ import { scaleOf, scrollerScale, viewEdgesOf, viewportOf } from "./scale"
 import { injectStyles } from "./styles"
 import { clearGhostSelection } from "./ghost-selection"
 import { extendSelection, type TextPoint } from "./extend-selection"
-import { partOf, textIn } from "./selected-text"
+import { partOf, replaceSeparators, textIn } from "./selected-text"
 import { isBlinkFind, supportsUntilFound } from "./support"
 import {
+  MISSING_CELL,
   addFonts,
   codeOf,
   MAX_GRID_CELLS,
@@ -250,7 +251,6 @@ const NOT_PLAIN =
   /[\t-\r\x1f\x80-\x9f\u202a-\u202e\u2066-\u2069]|^[\p{M}\p{Cf}\p{EMod}\u0eb3\uff9e\uff9f]/u
 const SELECTED = "fl-selected"
 const gridTab = (code: string) => "\x85" + code + "\x1f"
-const MISSING_CELL = "\x9f"
 const SPACER = "fl-sp"
 const STRUT = "fl-st"
 const BIDI = "fl-bidi"
@@ -975,7 +975,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     }
   }
 
-  // Chromium checks every open match on each text change, even outside the page.
+  // Chromium checks every open Find match on each text edit, even off the page.
   function areEditsSlow() {
     if (now() - slowEditAt < 500) return true
     const text = doc.createTextNode("")
@@ -1001,7 +1001,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
 
   function onSelect() {
     if ([...shown].filter(leaveIfSelected).length) syncSelected()
-    else paintSelection()
+    else paintSelectionInView()
   }
 
   function syncSelected() {
@@ -1018,9 +1018,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   const selectedGrids = () =>
     [...shown].filter((g) => g.isGrid && isSelected(g.el))
 
-  // The browser would also paint the wide separators. Chromium marks every range
-  // again on each change, so only the rows in view get them.
-  function paintSelection() {
+  // Chromium marks every highlighted range again on each change.
+  function paintSelectionInView() {
     if (!canUseGrid) return
     const selected = selectedGrids()
     if (!selected.length && !painted.length) return
@@ -1602,7 +1601,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     if (sel!.isCollapsed || !focusNode || !layer.contains(focusNode)) return
     const g = groupOfNode(focusNode)
     if (!g?.isGrid) return
-    if (!extender.move(e, sel!)) leaveGrids(shown.has(g) ? [g] : [g, ...shown])
+    if (!extender.tryMove(e, sel!))
+      leaveGrids(shown.has(g) ? [g] : [g, ...shown])
     sync()
   }
 
@@ -1677,7 +1677,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     for (const g of oversized) if (canRebuild(g)) rebuildGroup(g)
     scheduleComplete()
     scheduleMerge()
-    paintSelection()
+    paintSelectionInView()
   }
 
   function onScroll() {
@@ -1755,8 +1755,15 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     return sel.getComposedRanges?.({ shadowRoots })[0] ?? sel.getRangeAt(0)
   }
 
-  // The browser copies a selection that ends outside the list by itself.
-  function beforeCopy() {
+  function onDragStart({ dataTransfer }: DragEvent) {
+    if (!dataTransfer || !selectedGrids().length) return
+    for (const type of ["text/plain", "text/html"]) {
+      const text = dataTransfer.getData(type)
+      if (text) dataTransfer.setData(type, replaceSeparators(text))
+    }
+  }
+
+  function leaveGridsBrowserCopies() {
     onSelect()
     const selected = options.selectable ? [] : selectedGrids()
     if (!selected.length) return
@@ -2007,7 +2014,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       else g.measured = false
     }
     if (wasGrid[0] !== isGrid || wasGrid[1] !== g.isGrid) sync()
-    else if (painted.length) paintSelection()
+    else if (painted.length) paintSelectionInView()
   }
 
   function addGroups(first: number, rows: Rows[], at: number, total: number) {
@@ -2411,7 +2418,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   layer.addEventListener("beforematch", onBeforeMatch)
   if (completeShown) doc.addEventListener("keydown", onKeyDown, true)
   if (canUseGrid) {
-    doc.addEventListener("copy", beforeCopy, true)
+    doc.addEventListener("copy", leaveGridsBrowserCopies, true)
+    doc.addEventListener("dragstart", onDragStart, true)
     doc.addEventListener("keydown", onSelectKey)
     resizeObserver?.observe(wideSample)
   }
@@ -2472,7 +2480,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       win.removeEventListener("resize", sync)
       layer.removeEventListener("beforematch", onBeforeMatch)
       if (completeShown) doc.removeEventListener("keydown", onKeyDown, true)
-      doc.removeEventListener("copy", beforeCopy, true)
+      doc.removeEventListener("copy", leaveGridsBrowserCopies, true)
+      doc.removeEventListener("dragstart", onDragStart, true)
       doc.removeEventListener("keydown", onSelectKey)
       doc.removeEventListener("selectionchange", onSelectionChange)
       win.removeEventListener("copy", queueCopy, true)
