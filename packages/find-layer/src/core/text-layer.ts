@@ -113,6 +113,8 @@ export interface SelectionHost {
   rowOf(node: Node, offset: number): number | undefined
   sync(): void
   onStart(): void
+  onSelect(): void
+  leaveGrid(group: Element): void
 }
 
 /** What a layer hands `appText`. It's internal and can change in any release. */
@@ -225,8 +227,7 @@ interface Pos {
 
 const TAB = 9
 const NEWLINE = 10
-// Chromium makes an object for each tab or line break, but not for these. A line
-// can break after U+0085, and U+001F keeps right-to-left text after the step.
+// Chromium makes an object for each tab or line break, but not for these.
 const GRID_BREAK = 0x85
 const GRID_ROW = "\x85\x80\x1f"
 const GRID_ROW_END = "\x80\x1f"
@@ -235,7 +236,6 @@ const GRID_LINE_CELLS = 30
 const MAX_GRID_CELL_LENGTH = 1000
 // Chromium drops glyphs wider than this in device pixels.
 const MAX_GLYPH = 32000
-// Chromium reads a whole text node for each line it draws.
 const GRID_CELLS = 300
 const NOT_PLAIN =
   // oxlint-disable-next-line no-control-regex
@@ -409,14 +409,12 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   const oversized = new Set<Group>()
   // Only Blink needs idle completion to keep its find highlights.
   const completeShown = isBlinkFind(win)
-  // A screen reader would read a grid block as one long text.
   let canUseGrid =
     !!options.ariaHidden &&
     completeShown &&
     fixed &&
     !cutAll &&
     !placesAll &&
-    !options.selectable &&
     !!doc.fonts &&
     win.CSS.supports("column-wrap", "wrap")
   let isGrid = false
@@ -722,7 +720,6 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       appendGroup(fragment, g)
       first += g.count
     }
-    // Styles set on the layer after its groups are in it restyle every one.
     layer.style.height = totalSize() + "px"
     const hadGrid = canUseGrid
     readColumns()
@@ -848,7 +845,6 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     if (isGrid) placeSteps(style)
   }
 
-  // Styles are empty until the layer is in the page.
   const hasGridStyle = (style: CSSStyleDeclaration) =>
     style.direction !== "rtl" &&
     /^(start|left|)$/.test(style.textAlign) &&
@@ -857,11 +853,9 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   // A glyph too wide for its line wraps each cell into the next CSS column.
   function placeSteps(style: CSSStyleDeclaration) {
     addFonts(doc)
-    // NaN while the list is hidden, and close to 0 when the font is blocked.
     const wide = parseFloat(win.getComputedStyle(wideSample).width)
     if (!(wide >= 0)) return
     const { devicePixelRatio } = win
-    // Chromium draws text at a whole 64th of a device pixel.
     const unit = 64 * devicePixelRatio
     const size = Math.round((wide / WIDE_EMS) * unit) / unit
     const back = Math.max(0, ...columnEdges.map((x, c) => c - x))
@@ -951,17 +945,19 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       addMissingCells(g)
   }
 
-  function isSelected(node: Node | null | undefined) {
+  // Chromium calls a selection that ends in a shadow root collapsed outside it.
+  function isSelected(inner: Node | null | undefined) {
+    let node = inner
     while (node) {
       const root = node.getRootNode() as Document & { host?: Element }
       const sel = root.getSelection?.()
-      if (sel && !sel.isCollapsed && sel.containsNode(node, true)) return true
+      if (sel?.containsNode(node, true) && (node !== inner || !sel.isCollapsed))
+        return true
       node = root.host
     }
   }
 
-  // Selected cells would show the wide glyphs and copy the separators, and
-  // Shift with an arrow key would go to the next cell instead of the next row.
+  // In a selected grid block, Shift with an arrow key would move by cell.
   function leaveIfSelected(g: Group) {
     if (
       !isGrid ||
@@ -1185,6 +1181,13 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       range.setEnd(drawsTab.nextSibling!, 1)
       tabWidth = range.getBoundingClientRect().width / scale
     }
+    let inset = 0
+    if (isWebKit) {
+      const style = win.getComputedStyle(spacers[0].parentElement!)
+      inset =
+        parseFloat(style.paddingInlineStart) +
+        parseFloat(style.borderInlineStartWidth)
+    }
     for (const spacer of spacers) {
       if (!spacer._cell) continue
       if (isWebKit) {
@@ -1200,7 +1203,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
           (isRtl ? from.right - to.right : to.left - from.left) / scale -
           (parseFloat(spacer.style.marginInlineStart) || 0) +
           (spacer._drawsTab ? tabWidth : 0) -
-          (start._drawsTab ? tabWidth : 0)
+          (start._drawsTab ? tabWidth : 0) -
+          (spacer._cell === firstCell ? inset : 0)
         continue
       }
       const text = spacer.previousSibling as Text | null
@@ -1488,8 +1492,10 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     return lo
   }
 
-  // Blink keeps its match private and skips beforematch for visible text.
-  function onFindKey(e: KeyboardEvent) {
+  function onKeyDown(e: KeyboardEvent) {
+    // Chromium can deliver a key before the selectionchange that precedes it.
+    onSelect()
+    // Blink keeps its match private and skips beforematch for visible text.
     if (
       e.key === "F3" ||
       ((e.ctrlKey || e.metaKey) && !e.altKey && /^[fg]$/i.test(e.key))
@@ -1585,10 +1591,14 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     lastTop = view.top
   }
 
-  function rowOf(node: Node, offset = 0): number | undefined {
-    const g = groupOfElement(
+  function groupOfNode(node: Node) {
+    return groupOfElement(
       node.nodeType === 1 ? (node as Element) : node.parentElement,
     )
+  }
+
+  function rowOf(node: Node, offset = 0): number | undefined {
+    const g = groupOfNode(node)
     if (!g) return undefined
     if (node !== g.el && node.contains(g.body)) return g.first
     let row = 0
@@ -1625,6 +1635,62 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       return undefined
     const range = composed ?? sel.getRangeAt(0)
     return rowOf(range.startContainer, range.startOffset)
+  }
+
+  // Added last on every copy, so the app's own handlers run first.
+  function queueCopy() {
+    win.removeEventListener("copy", onCopy)
+    win.addEventListener("copy", onCopy)
+  }
+
+  function onCopy(event: ClipboardEvent) {
+    const sel = doc.getSelection()
+    const { clipboardData } = event
+    const target = event.composedPath()[0] as Element
+    if (event.defaultPrevented || !clipboardData || sel?.rangeCount !== 1)
+      return
+    if (target.matches?.("input,textarea")) return
+    const shadowRoots = [
+      layer.getRootNode(),
+      ...Array.from(layer.children, (el) => el.shadowRoot),
+    ].filter((root) => root instanceof win.ShadowRoot)
+    const range =
+      sel.getComposedRanges?.({ shadowRoots })[0] ?? sel.getRangeAt(0)
+    const first = groupOfNode(range.startContainer)
+    const last = groupOfNode(range.endContainer)
+    if (!first || !last) return
+    const crossesRoots = isRooted && first.el.parentNode !== last.el.parentNode
+    const text = crossesRoots
+      ? textBetween(range, first, last)
+      : selectedText(sel)
+    if (!/[\t\n]/.test(text)) return
+    clipboardData.setData("text/plain", text.replace(/\xa0/g, " "))
+    event.preventDefault()
+  }
+
+  function selectedText(sel: Selection) {
+    const { textTransform } = layer.style
+    // Chromium's toString() applies text-transform, but its own copy doesn't.
+    if (!isWebKit && win.getComputedStyle(layer).textTransform !== "none")
+      layer.style.textTransform = "none"
+    const text = sel.toString()
+    layer.style.textTransform = textTransform
+    return text
+  }
+
+  // Firefox's toString() is empty for a selection across shadow roots.
+  function textBetween(range: AbstractRange, first: Group, last: Group) {
+    return groups
+      .slice(groups.indexOf(first), groups.indexOf(last) + 1)
+      .filter((g) => shown.has(g))
+      .map((g) => {
+        const part = doc.createRange()
+        part.selectNodeContents(g.el)
+        if (g === first) part.setStart(range.startContainer, range.startOffset)
+        if (g === last) part.setEnd(range.endContainer, range.endOffset)
+        return part.toString()
+      })
+      .join("\n")
   }
 
   function rowInView(i: number): boolean {
@@ -2020,7 +2086,6 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
           g.body.prepend("")
         if (a === 0) g.first = index
         const top = g.body.firstChild as Text
-        // A line break at the start of a drawn block would add an empty line.
         if (g.isGrid && top.data?.startsWith("\n")) {
           top.insertData(0, "\x85")
           top.deleteData(1, 1)
@@ -2207,6 +2272,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     rowOf,
     sync,
     onStart: () => (pendingMatch = undefined),
+    onSelect,
+    leaveGrid: (el) => leaveGrid(groupOfElement(el)!),
   }
   build()
   const visibleText = options.visibleText?.(host)
@@ -2214,12 +2281,13 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   scrollTarget.addEventListener("scroll", onScroll, { passive: true })
   win.addEventListener("resize", sync)
   layer.addEventListener("beforematch", onBeforeMatch)
-  if (completeShown) doc.addEventListener("keydown", onFindKey, true)
+  if (completeShown) doc.addEventListener("keydown", onKeyDown, true)
   if (canUseGrid) {
     doc.addEventListener("copy", onSelect, true)
     resizeObserver?.observe(wideSample)
   }
   doc.addEventListener("selectionchange", onSelectionChange)
+  if (!options.selectable) win.addEventListener("copy", queueCopy, true)
   resizeObserver?.observe(layer)
   resizeObserver?.observe(fontSample)
   if (!isWindow && resizeObserver) {
@@ -2272,9 +2340,11 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       scrollTarget.removeEventListener("scroll", onScroll)
       win.removeEventListener("resize", sync)
       layer.removeEventListener("beforematch", onBeforeMatch)
-      if (completeShown) doc.removeEventListener("keydown", onFindKey, true)
+      if (completeShown) doc.removeEventListener("keydown", onKeyDown, true)
       doc.removeEventListener("copy", onSelect, true)
       doc.removeEventListener("selectionchange", onSelectionChange)
+      win.removeEventListener("copy", queueCopy, true)
+      win.removeEventListener("copy", onCopy)
       resizeObserver?.disconnect()
       doc.fonts?.removeEventListener?.("loadingdone", onFonts)
       layer.remove()

@@ -88,9 +88,7 @@ as `scrollElement`. Inside it, use a positioned track for `container`.
 Make it as tall as all the data rows and as wide as all the columns.
 Start the track below any headers, at the left edge of the first column.
 
-To keep the text your grid already draws, pass [`appText()`](/docs/app-text)
-and skip the rest of this section’s styling. Otherwise,
-[draw each value once](/docs#draw-each-value-once). Keep the grid lines,
+[Draw each value once](/docs#draw-each-value-once). Keep the grid lines,
 backgrounds and controls in the grid. Let the layer draw the searchable
 text. Match the font, column widths and padding. When a user resizes a
 column, pass the new grid template or column left edges to
@@ -233,16 +231,15 @@ supported, and neither is a list in a shadow root in Safari.
 
 ## Tune the layer
 
-| Option         | Default  | What it controls                                                                                                                                                                                            |
-| -------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `groupSize`    | `100`    | Rows per hidden block. Rows with many cells default to smaller blocks, down to 10 rows, to scroll faster.                                                                                                   |
-| `overscan`     | `3`      | Extra rows to lay out beyond the viewport. With `wrap`, the TanStack adapter defaults to the virtualizer’s.                                                                                                 |
-| `split`        | `"view"` | Use `"all"` to split every row up front. This uses more memory and avoids cuts while scrolling.                                                                                                             |
-| `merge`        | `"lazy"` | Join hidden blocks at idle time. Use `"eager"` to join sooner or `"never"` to keep the cuts.                                                                                                                |
-| `maxSplitRows` | `1500`   | Rows to keep split before lazy merging starts.                                                                                                                                                              |
-| `injectStyles` | `true`   | Style the document or shadow root. With `false`, include the exported `textLayerCss` yourself, or `wrapCss` from `find-layer/wrap` with `wrap`.                                                             |
-| `ariaHidden`   | `false`  | Hide the layer from assistive technology when your [rows or cells](/docs/react#label-rows-and-cells) already expose the text. Chromium also [finds matches faster](/docs/performance#build-and-find-times). |
-| `visibleText`  | none     | Pass `appText()` to [keep the text your cells draw](/docs/app-text).                                                                                                                                        |
+| Option         | Default  | What it controls                                                                                                                                |
+| -------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `groupSize`    | `100`    | Rows per hidden block. Rows with more than 20 cells default to smaller blocks, down to 10 rows, to scroll faster.                               |
+| `overscan`     | `3`      | Extra rows to lay out beyond the viewport. With `wrap`, the TanStack adapter defaults to the virtualizer’s.                                     |
+| `split`        | `"view"` | Use `"all"` to split every row up front. This uses more memory and avoids cuts while scrolling.                                                 |
+| `merge`        | `"lazy"` | Join hidden blocks at idle time. Use `"eager"` to join sooner or `"never"` to keep the cuts.                                                    |
+| `maxSplitRows` | `1500`   | Rows to keep split before lazy merging starts.                                                                                                  |
+| `injectStyles` | `true`   | Style the document or shadow root. With `false`, include the exported `textLayerCss` yourself, or `wrapCss` from `find-layer/wrap` with `wrap`. |
+| `ariaHidden`   | `false`  | Hide the layer from assistive technology when your [rows or cells](/docs/react#label-rows-and-cells) already expose the text.                   |
 
 `layer.element` is the layer’s root. `layer.count` is the current row count.
 `layer.stats()` reports groups, shown groups, split rows, and nodes.

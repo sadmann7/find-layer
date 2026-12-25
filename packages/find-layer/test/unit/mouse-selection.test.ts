@@ -11,11 +11,12 @@ import { serve } from "../../bench/lib.ts"
 
 const root = path.resolve(import.meta.dirname, "../..")
 let server: import("node:http").Server, base: string
+let fixture: string
 before(async () => ({ server, base } = await serve(root)))
 after(() => server.close())
 
 async function open(page: Page, selectable: boolean) {
-  await page.goto(`${base}test/unit/fixture.html`)
+  await page.goto(`${base}test/unit/${fixture}`)
   await page.waitForFunction(() => window.ready)
   await page.evaluate((selectable) => {
     const container = document.getElementById("track")!
@@ -86,11 +87,19 @@ test("a text layer without mouse selection doesn't bundle it", async () => {
 })
 
 test("mouse selection", { concurrency: false }, async (context) => {
-  for (const [name, engine] of engines) {
+  // Chromium keeps blocks uncut in lists hidden from screen readers.
+  const runs = engines.flatMap(([name, engine]) => [
+    { name, engine, label: name, file: "fixture.html" },
+    ...(name === "chromium"
+      ? [{ name, engine, label: "uncut", file: "fixture.html?ariahidden" }]
+      : []),
+  ])
+  for (const { name, engine, label, file } of runs) {
+    fixture = file
     const browser = await engine.launch()
     const page = await browser.newPage()
     await addLayerReaders(page)
-    await context.test(`${name}: off by default`, async () => {
+    await context.test(`${label}: off by default`, async () => {
       await open(page, false)
       await page.mouse.move(2, 10)
       await page.mouse.down()
@@ -98,7 +107,7 @@ test("mouse selection", { concurrency: false }, async (context) => {
       await page.mouse.up()
       assert.equal((await selection(page)).trim(), "")
     })
-    await context.test(`${name}: a drag follows a scaled page`, async () => {
+    await context.test(`${label}: a drag follows a scaled page`, async () => {
       await open(page, true)
       await page.evaluate(async () => {
         document.body.style.cssText =
@@ -115,7 +124,7 @@ test("mouse selection", { concurrency: false }, async (context) => {
         [500, 501, 502].map((i) => `ID-${i}\tAcme Corp${i}\tnote`).join("\n"),
       )
     })
-    await context.test(`${name}: a drag selects and copies rows`, async () => {
+    await context.test(`${label}: a drag selects and copies rows`, async () => {
       await open(page, true)
       await page.mouse.move(1, 10)
       await page.mouse.down()
@@ -139,7 +148,7 @@ test("mouse selection", { concurrency: false }, async (context) => {
         "BODY",
       )
     })
-    await context.test(`${name}: rows can keep the mouse`, async () => {
+    await context.test(`${label}: rows can keep the mouse`, async () => {
       await open(page, true)
       await page.evaluate(() => {
         const row = document.querySelector<HTMLElement>("#track > div")!
@@ -159,7 +168,7 @@ test("mouse selection", { concurrency: false }, async (context) => {
         "-1",
       )
     })
-    await context.test(`${name}: double and triple clicks`, async () => {
+    await context.test(`${label}: double and triple clicks`, async () => {
       await open(page, true)
       await page.mouse.dblclick(125, 30)
       assert.equal(await selection(page), "Acme")
@@ -169,9 +178,9 @@ test("mouse selection", { concurrency: false }, async (context) => {
       assert.equal(await selection(page), "ID-2\tAcme Corp2\tnote")
     })
     await context.test(
-      `${name}: wrapped rows use the line under the mouse`,
+      `${label}: wrapped rows use the line under the mouse`,
       async () => {
-        await page.goto(`${base}test/unit/fixture.html`)
+        await page.goto(`${base}test/unit/${fixture}`)
         await page.waitForFunction(() => window.ready)
         await page.addStyleTag({
           content: ".fl-layer .fl-group { white-space: normal }",
@@ -216,7 +225,7 @@ test("mouse selection", { concurrency: false }, async (context) => {
         }
       },
     )
-    await context.test(`${name}: a reset ends the drag`, async () => {
+    await context.test(`${label}: a reset ends the drag`, async () => {
       await open(page, true)
       await page.mouse.move(1, 110)
       await page.mouse.down()
@@ -238,7 +247,7 @@ test("mouse selection", { concurrency: false }, async (context) => {
         "ID-1\tAcme Corp1\tnote\nID-2\tAcme Corp2\tnote",
       )
     })
-    await context.test(`${name}: clicks still reach the rows`, async () => {
+    await context.test(`${label}: clicks still reach the rows`, async () => {
       await open(page, true)
       await page.mouse.click(125, 30)
       assert.deepEqual(await log(page), ["row 1"])
@@ -253,7 +262,7 @@ test("mouse selection", { concurrency: false }, async (context) => {
         name === "webkit" ? "BODY" : "BUTTON",
       )
     })
-    await context.test(`${name}: a drag past the edge scrolls`, async () => {
+    await context.test(`${label}: a drag past the edge scrolls`, async () => {
       await open(page, true)
       await page.mouse.move(1, 10)
       await page.mouse.down()
@@ -271,7 +280,7 @@ test("mouse selection", { concurrency: false }, async (context) => {
         )
     })
     await context.test(
-      `${name}: a drag keeps whole words and rows`,
+      `${label}: a drag keeps whole words and rows`,
       async () => {
         await open(page, true)
         await page.mouse.move(165, 30)
@@ -296,7 +305,7 @@ test("mouse selection", { concurrency: false }, async (context) => {
         await page.mouse.up()
       },
     )
-    await context.test(`${name}: shift-click extends a click`, async () => {
+    await context.test(`${label}: shift-click extends a click`, async () => {
       await open(page, true)
       await page.mouse.click(1, 30)
       assert.equal(await selection(page), "")
@@ -310,14 +319,14 @@ test("mouse selection", { concurrency: false }, async (context) => {
     })
     for (const mode of ["open", "closed"] as const) {
       await context.test(
-        `${name}: copies in ${mode} shadow roots`,
+        `${label}: copies in ${mode} shadow roots`,
         knownIssue(
           name,
           "webkit",
           "WebKit's document selection doesn't reach into a shadow root",
         ),
         async () => {
-          await page.goto(`${base}test/unit/fixture.html`)
+          await page.goto(`${base}test/unit/${fixture}`)
           await page.waitForFunction(() => window.ready)
           await page.evaluate((mode) => {
             document.getElementById("scroller")!.remove()
@@ -356,19 +365,22 @@ test("mouse selection", { concurrency: false }, async (context) => {
         },
       )
     }
-    await context.test(`${name}: a press clears other selections`, async () => {
-      await open(page, true)
-      await page.evaluate(() => {
-        const p = document.createElement("p")
-        p.textContent = "elsewhere"
-        document.body.append(p)
-        getSelection()!.selectAllChildren(p)
-      })
-      assert.equal(await selection(page), "elsewhere")
-      await page.mouse.click(300, 150)
-      assert.equal(await selection(page), "")
-    })
-    await context.test(`${name}: a field copies its own text`, async () => {
+    await context.test(
+      `${label}: a press clears other selections`,
+      async () => {
+        await open(page, true)
+        await page.evaluate(() => {
+          const p = document.createElement("p")
+          p.textContent = "elsewhere"
+          document.body.append(p)
+          getSelection()!.selectAllChildren(p)
+        })
+        assert.equal(await selection(page), "elsewhere")
+        await page.mouse.click(300, 150)
+        assert.equal(await selection(page), "")
+      },
+    )
+    await context.test(`${label}: a field copies its own text`, async () => {
       await open(page, true)
       await page.mouse.move(1, 10)
       await page.mouse.down()
@@ -390,7 +402,7 @@ test("mouse selection", { concurrency: false }, async (context) => {
       })
       assert.ok(isLeftAlone)
     })
-    await context.test(`${name}: a blur handler can edit rows`, async () => {
+    await context.test(`${label}: a blur handler can edit rows`, async () => {
       await open(page, true)
       await page.evaluate(() => {
         const { layer } = (
@@ -409,7 +421,7 @@ test("mouse selection", { concurrency: false }, async (context) => {
       await page.mouse.up()
       assert.equal(await selection(page), "ID-0\tAcme Corp0\tnote")
     })
-    await context.test(`${name}: icons, nested lists and roots`, async () => {
+    await context.test(`${label}: icons, nested lists and roots`, async () => {
       await open(page, true)
       const result = await page.evaluate(() => {
         const press = (el: Element) => {
@@ -456,8 +468,8 @@ test("mouse selection", { concurrency: false }, async (context) => {
       })
       assert.deepEqual(result, { icon: true, nested: true, closed: false })
     })
-    await context.test(`${name}: a list that scrolls itself`, async () => {
-      await page.goto(`${base}test/unit/fixture.html`)
+    await context.test(`${label}: a list that scrolls itself`, async () => {
+      await page.goto(`${base}test/unit/${fixture}`)
       await page.waitForFunction(() => window.ready)
       await page.evaluate(() => {
         const container = document.getElementById("scroller")!
@@ -507,7 +519,7 @@ test("mouse selection", { concurrency: false }, async (context) => {
       await page.waitForTimeout(500)
       assert.ok((await top()) > before, "PageDown scrolls the pressed list")
     })
-    await context.test(`${name}: rows added to the selected end`, async () => {
+    await context.test(`${label}: rows added to the selected end`, async () => {
       await open(page, true)
       const text = await page.evaluate(async () => {
         const { layer, scroller } = (
@@ -548,7 +560,7 @@ test("mouse selection", { concurrency: false }, async (context) => {
       })
       assert.deepEqual(text, { isKept: true, lines: 100 })
     })
-    await context.test(`${name}: the blocks' markup is the same`, async () => {
+    await context.test(`${label}: the blocks' markup is the same`, async () => {
       const read = () =>
         page.evaluate(() =>
           blocksOf(document.querySelector(".fl-layer")!).map(

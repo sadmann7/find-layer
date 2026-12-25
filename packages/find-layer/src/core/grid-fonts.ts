@@ -13,11 +13,9 @@ export const MAX_GRID_CELLS = 30
 export const WIDE_EMS = 2500
 export const MAX_STEP_EMS = 500
 
-// U+0085 starts a row, so it can't also be a step.
 export const codeOf = (cell: number) =>
   String.fromCharCode(128 + cell + (cell > 4 ? 1 : 0))
 
-// Every Chromium that has `column-wrap` has this too.
 type FromBase64 = Uint8ArrayConstructor & {
   fromBase64(text: string): Uint8Array<ArrayBuffer>
 }
@@ -37,7 +35,6 @@ function makeStepFont(font: Uint8Array<ArrayBuffer>) {
   return font
 }
 
-// Adding a font restyles the whole document, so its lists share these.
 export function addFonts(doc: Document) {
   let faces = added.get(doc)
   if (!faces) {
@@ -53,11 +50,9 @@ export function addFonts(doc: Document) {
     ]
     added.set(doc, faces)
   }
-  // The page may have called fonts.clear().
   for (const face of faces) doc.fonts.add(face)
 }
 
-// Fonts round an axis to 1/16,384, so this rounds down to never go too far.
 export const stepsOf = (ems: number[]) =>
   ems.map(
     (width, cell) =>
