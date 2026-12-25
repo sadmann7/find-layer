@@ -434,6 +434,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
 
   const layer = doc.createElement("div")
   layer.className = "fl-layer"
+  // Safari's Find doesn't scroll to a match in text it can't select.
+  if (isWebKit) layer.style.webkitUserSelect = "text"
   // Safari 26.4 shipped grid lanes and started reporting page zoom in devicePixelRatio.
   let inFlow =
     fixed &&

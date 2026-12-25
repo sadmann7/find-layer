@@ -14,6 +14,7 @@ declare global {
     rootSizes: (root: ParentNode) => number[]
     hydration?: { errors: string[]; loadRows: () => void }
     app: { layer: TextLayer | null; rows: number }
+    find: (text: string) => boolean
   }
   var t: {
     rows: string[][]
