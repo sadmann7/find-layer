@@ -1,6 +1,6 @@
 ---
 title: react-window
-description: Make a react-window 2 list searchable.
+description: Make a react-window list searchable.
 ---
 
 ## Draw a list
@@ -79,3 +79,76 @@ Call `adapter.refresh(count)` when rows are added or dropped at the end, and
 Rows can be wider than the list. The layer takes their width, so Find reaches the
 columns off to the side. If the rows change width later, call `measure()` or
 `setColumns(columns)` on the layer the hook returns, once they have the new width.
+
+## Use react-window 1
+
+There is no adapter for react-window 1. Connect it with `useTextLayer`: the list’s outer
+element scrolls, and its inner element holds the layer.
+
+```tsx
+import { forwardRef, useRef, type ComponentPropsWithoutRef } from "react"
+import { FixedSizeList, type ListChildComponentProps } from "react-window"
+import { useTextLayer } from "find-layer/react"
+
+const rowHeight = 32
+
+const Track = forwardRef<HTMLDivElement, ComponentPropsWithoutRef<"div">>(
+  function Track({ style, ...props }, ref) {
+    return (
+      <div
+        ref={ref}
+        role="list"
+        style={{ ...style, position: "relative" }}
+        {...props}
+      />
+    )
+  },
+)
+
+function Row({ index, style, data }: ListChildComponentProps<string[]>) {
+  return (
+    <div
+      role="listitem"
+      aria-posinset={index + 1}
+      aria-setsize={data.length}
+      aria-label={data[index]}
+      style={style}
+    />
+  )
+}
+
+export function Names({ rows }: { rows: string[] }) {
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const containerRef = useRef<HTMLDivElement>(null)
+  useTextLayer({
+    scrollRef,
+    containerRef,
+    count: rows.length,
+    rowHeight,
+    getText: (i) => rows[i],
+    ariaHidden: true,
+  })
+
+  return (
+    <FixedSizeList
+      outerRef={scrollRef}
+      innerRef={containerRef}
+      innerElementType={Track}
+      itemData={rows}
+      itemCount={rows.length}
+      itemSize={rowHeight}
+      height={360}
+      width="100%"
+    >
+      {Row}
+    </FixedSizeList>
+  )
+}
+```
+
+- **Rows wider than the list:** also set `width` on `Track` to the width of a row.
+  Otherwise the layer cuts off the columns further to the right.
+- **`VariableSizeList`:** pass `getRowStart` and `getRowSize` instead of `rowHeight`,
+  from the same sizes you give `itemSize`.
+
+Everything else works as in a [custom list](/docs/react#connect-a-custom-list).

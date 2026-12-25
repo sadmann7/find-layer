@@ -114,9 +114,120 @@ export function Orders({ rows }: { rows: Order[] }) {
 - **AG Grid in Safari:** Find scrolls to each match with no extra setup in find-layer
   0.7.0 or later. In older versions, turn on the grid’s `enableCellTextSelection`, or set
   `layer.element.style.webkitUserSelect = "text"`.
-- **Ant Design:** use `cells: ".ant-table-cell"` with `groupSize: 1`. In `onReveal`, call
-  the table’s `scrollTo({ index: row ?? groupStart })`, or Find doesn’t scroll to the
-  match. Find can’t reach columns that are scrolled off to the side.
+- **Ant Design:** its virtual table needs [a few more steps](#add-it-to-ant-design).
+
+## Add it to Ant Design
+
+Ant Design’s virtual table hides its overflow and scrolls itself, so Find can’t scroll
+it. Scroll the table when a match is revealed, and add a box that Find can scroll
+sideways.
+
+```tsx
+import { useEffect, useRef, useState } from "react"
+import { Table, type TableColumnsType, type TableRef } from "antd"
+import { appText } from "find-layer/app-text"
+import { useTextLayer } from "find-layer/react"
+
+export interface Order {
+  id: string
+  customer: string
+  note: string
+  tag: string
+}
+
+const columns: TableColumnsType<Order> = [
+  { dataIndex: "id", title: "ID", width: 150 },
+  { dataIndex: "customer", title: "Customer", width: 300 },
+  { dataIndex: "note", title: "Note", width: 700 },
+  { dataIndex: "tag", title: "Tag", width: 300 },
+]
+const width = 1450
+const rowHeight = 55
+
+export function Orders({ rows }: { rows: Order[] }) {
+  const tableRef = useRef<TableRef>(null)
+  const scrollRef = useRef<HTMLElement>(null)
+  const containerRef = useRef<HTMLElement>(null)
+  const [, setIsReady] = useState(false)
+  const hasRows = rows.length > 0
+
+  useEffect(() => {
+    const table = tableRef.current
+    const holder = table?.nativeElement.querySelector<HTMLElement>(
+      ".ant-table-tbody-virtual-holder",
+    )
+    const inner = holder?.querySelector<HTMLElement>(
+      ".ant-table-tbody-virtual-holder-inner",
+    )
+    if (!table || !holder || !inner?.parentElement) return
+
+    const side = document.createElement("div")
+    side.style.cssText =
+      "position: absolute; inset: 0; overflow: auto hidden; scrollbar-width: none; pointer-events: none"
+    const track = document.createElement("div")
+    track.style.cssText = `position: relative; width: ${width}px; height: 100%`
+    side.append(track)
+    inner.parentElement.append(side)
+
+    const tableLeft = () => -parseFloat(inner.style.marginLeft) || 0
+    const onTableScroll = () => {
+      side.scrollLeft = tableLeft()
+    }
+    const onFindScroll = () => {
+      if (Math.abs(side.scrollLeft - tableLeft()) <= 1) return
+      const left = { left: side.scrollLeft }
+      table.scrollTo(left as Parameters<TableRef["scrollTo"]>[0])
+    }
+    const observer = new MutationObserver(onTableScroll)
+    observer.observe(inner, { attributes: true, attributeFilter: ["style"] })
+    side.addEventListener("scroll", onFindScroll)
+    onTableScroll()
+
+    scrollRef.current = holder
+    containerRef.current = track
+    setIsReady(true)
+    return () => {
+      observer.disconnect()
+      side.remove()
+    }
+  }, [hasRows])
+
+  useTextLayer({
+    scrollRef,
+    containerRef,
+    count: rows.length,
+    rowHeight,
+    getText: (i) => [rows[i].id, rows[i].customer, rows[i].note, rows[i].tag],
+    visibleText: appText({ cells: ".ant-table-cell" }),
+    groupSize: 1,
+    onReveal: ({ row, groupStart }) =>
+      tableRef.current?.scrollTo({ index: row ?? groupStart }),
+  })
+
+  return (
+    <Table
+      ref={tableRef}
+      virtual
+      rowKey="id"
+      columns={columns}
+      dataSource={rows}
+      pagination={false}
+      scroll={{ x: width, y: 420 }}
+    />
+  )
+}
+```
+
+- **Up and down:** `groupSize: 1` tells `onReveal` which row holds the match, and the
+  table’s `scrollTo` shows it.
+- **Sideways:** the track sits in a box that scrolls sideways. When Find scrolls the
+  box to a match, the table follows, and when the table scrolls, the box follows.
+- `width` is the table’s `scroll.x`, and `rowHeight` is the height the table draws its
+  rows at.
+- The table passes `left` on to its virtual list, but its types don’t list it yet.
+
+This was tested with antd 6.7 in Chromium 160 and Firefox 162 on Linux. Safari, pinned
+columns and right-to-left tables weren’t tested.
 
 ## What changes in your cells
 
