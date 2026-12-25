@@ -7,12 +7,8 @@ import { ChatDemo } from "@/components/chat-demo"
 import { examples, type Example } from "@/components/comparison-data"
 import { mountList, type ListView } from "@/components/comparison-list"
 import { DemoPane } from "@/components/demo-pane"
-import {
-  FindSteps,
-  TermButton,
-  useReachesHiddenRows,
-} from "@/components/find-steps"
-import { STRIP_CELLS } from "@/components/reach-strip"
+import { FindSteps, TermButton } from "@/components/find-steps"
+import { STRIP_CELLS } from "@/lib/before-paint"
 import { focusRing } from "@/lib/focus-ring"
 import { formatNumber as format } from "@/lib/format-number"
 import { cn } from "@/lib/utils"
@@ -30,9 +26,10 @@ const invoiceColumns =
 interface ComparisonProps {
   intro: React.ReactNode
   install: React.ReactNode
+  chatPreview: React.ReactNode
 }
 
-export function Comparison({ intro, install }: ComparisonProps) {
+export function Comparison({ intro, install, chatPreview }: ComparisonProps) {
   const [name, setName] = React.useState(chat.name)
   const demo = demos.find((item) => item.name === name)!
   const example = examples.find((item) => item.name === name)
@@ -95,7 +92,11 @@ export function Comparison({ intro, install }: ComparisonProps) {
             tabIndex={-1}
             className="grid min-h-0 flex-1"
           >
-            {example ? <ListDemo example={example} /> : <ChatDemo />}
+            {example ? (
+              <ListDemo example={example} />
+            ) : (
+              <ChatDemo preview={chatPreview} />
+            )}
           </TabsContent>
         </div>
       </div>
@@ -104,12 +105,16 @@ export function Comparison({ intro, install }: ComparisonProps) {
 }
 
 function Legend({ unit }: { unit: string }) {
-  const reaches = useReachesHiddenRows()
   return (
-    <ul className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px] text-(--subtle)">
+    <ul className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px] leading-5 text-(--subtle)">
       <li className="max-sm:basis-full">Each square is {unit}</li>
       <Swatch className="bg-foreground">On screen</Swatch>
-      {reaches && <Swatch className="bg-foreground/40">Find reaches it</Swatch>}
+      <Swatch
+        className="bg-foreground/40"
+        itemClassName="in-data-[until-found=false]:hidden"
+      >
+        Find reaches it
+      </Swatch>
       <Swatch className="bg-[#ffd24c] ring-1 ring-[#8a6500] dark:ring-[#ffd24c]">
         Has the match
       </Swatch>
@@ -119,13 +124,15 @@ function Legend({ unit }: { unit: string }) {
 
 function Swatch({
   className,
+  itemClassName,
   children,
 }: {
   className: string
+  itemClassName?: string
   children: React.ReactNode
 }) {
   return (
-    <li className="flex items-center gap-1.5">
+    <li className={cn("flex items-center gap-1.5", itemClassName)}>
       <span className={cn("size-2.5 rounded-[2px]", className)} aria-hidden />
       {children}
     </li>
