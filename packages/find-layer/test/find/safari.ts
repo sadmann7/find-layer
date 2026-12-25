@@ -487,6 +487,19 @@ async function waitIdle(ms = 8000) {
 }
 
 type PageState = ReturnType<Window["__test"]["state"]>
+async function describeMiss() {
+  const events = await evaluate<unknown[]>("window.__test.events.slice(-30)")
+  await sleep(5000)
+  const later = await evaluate<PageState>("window.__test.state()")
+  return {
+    events,
+    later: {
+      observations: later.obs.length,
+      scrollTop: later.scrollTop,
+      selection: later.selection,
+    },
+  }
+}
 const scenarioUrl = (id: string) =>
   `${base}index.html?n=${N}&scenario=${id}${list === "own" ? "" : "&list=" + list}${extra ? "&" + extra : ""}` +
   (id === "deep" ? `#:~:text=${Q.deep}` : "")
@@ -511,6 +524,7 @@ interface Result {
     count?: string
     expectedCount?: string
     retyped?: boolean
+    missed?: Awaited<ReturnType<typeof describeMiss>>
     shot?: string
   }[]
   verdict?: PageState["verdict"] | "error"
@@ -577,6 +591,7 @@ for (const id of names) {
       const state = await evaluate<PageState>("window.__test.state()")
       const shot = capture(path.join(outDir, `${id}-${i}.png`))
       const o = state.obs[i]
+      const missed = o ? undefined : await describeMiss()
       const step = {
         keys: actions,
         at,
@@ -591,9 +606,14 @@ for (const id of names) {
         ...bar,
         expectedCount: expectedCount(id, state.expected!, i),
         retyped,
+        missed,
         shot: shot && path.basename(shot),
       }
       entry.steps.push(step)
+      if (missed)
+        console.log(
+          `safari ${id} step ${i + 1}: no match recorded; 5 s later: observations ${missed.later.observations}, scrollTop ${missed.later.scrollTop}, selection "${missed.later.selection}"; page events ${JSON.stringify(missed.events)}`,
+        )
       console.log(
         `safari ${id} step ${i + 1}: expected ${step.expected} reached ${step.reached} (${step.via ?? "-"}${o && !o.inView ? ", off screen" : ""}); observations ${state.obs.length}, scrollTop ${state.scrollTop}; bar "${step.query}" ${step.count ?? "no count"}${step.expectedCount ? ", expected " + step.expectedCount : ""}${retyped ? "; retyped the query" : ""}`,
       )
