@@ -171,7 +171,7 @@ async function open(page: Page, options: GridOptions = {}) {
               const shown = text.getBoundingClientRect()
               const { length } = rows[i][c]
               const drawnLength = text.getAttribute("data-text")!.length
-              const selected = layer!.select(
+              const selected = window.grid.layer!.select(
                 i,
                 c,
                 length - drawnLength,
@@ -1298,6 +1298,71 @@ for (const [name, type] of engines) {
           await cdp.send("Emulation.clearDeviceMetricsOverride")
         },
       )
+
+      await t.test("shortened text stays put after a font loads", async () => {
+        await open(page)
+        const load = async (change: () => unknown) => {
+          await page.evaluate(change)
+          await page.evaluate(() => window.grid.settle())
+        }
+        await load(() => {
+          const { rows, layer, draw } = window.grid
+          rows.forEach((row, i) => {
+            if (i % 2) row[1] = `Dr ${row[1]}`
+          })
+          layer!.reset()
+          draw()
+        })
+        assert.ok(await uncutRows())
+        await assertAligned(page, "shortened")
+        await load(async () => {
+          const font = new FontFace("Unrelated", 'local("DejaVu Sans Mono")')
+          document.fonts.add(font)
+          await font.load().catch(() => {})
+          document.fonts.dispatchEvent(new Event("loadingdone"))
+        })
+        await assertAligned(page, "after a font loads")
+        await load(() => window.grid.layer!.reset())
+        await assertAligned(page, "after a reset")
+      })
+
+      await t.test("a pinned column follows a long way sideways", async () => {
+        await open(page)
+        await page.addStyleTag({
+          content: `#track { width: 9000px } .row { width: 100% }
+          .cell:nth-child(2) { position: sticky; inset-inline-start: 110px; background: #eef }`,
+        })
+        for (const left of [3000, 7600, 0]) {
+          await page.evaluate(async (left) => {
+            window.grid.scroller.scrollLeft = left
+            await window.grid.settle()
+          }, left)
+          await assertAligned(page, `at ${left}px`)
+        }
+      })
+
+      await t.test("a list that starts hidden", async () => {
+        await open(page)
+        await page.evaluate(async () => {
+          const { layer, scroller, track, rows, draw, settle } = window.grid
+          layer!.destroy()
+          scroller.style.display = "none"
+          window.grid.layer = window.lib.createTextLayer({
+            container: track,
+            scrollElement: scroller,
+            count: rows.length,
+            getText: (i) => rows[i],
+            rowHeight: 31,
+            visibleText: window.appText(),
+          })
+          await settle()
+          scroller.style.display = ""
+          draw()
+          await settle()
+        })
+        assert.ok(await uncutRows())
+        await assertAligned(page, "shown")
+      })
 
       await t.test("spacing characters stay in the layer", async () => {
         await open(page, { mouse: true, count: 60 })

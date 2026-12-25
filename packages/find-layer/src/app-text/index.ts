@@ -247,6 +247,7 @@ function keepAppText(
   let steps: number[] = []
   const drifts: number[] = []
   const pushSample = makeSample("flfont", PUSHES)
+  let pushSettings = ""
   let pushWidths: number[] = []
   const widthSample = makeSample("flgrid", "")
   widthSample.parentElement!.style.cssText = "position:absolute;white-space:pre"
@@ -689,9 +690,9 @@ function keepAppText(
 
   // Chromium rounds these widths, in a way that depends on the system.
   function measurePushes(settings: string) {
-    const { style } = pushSample.parentElement!
-    if (style.fontVariationSettings === settings) return
-    style.fontVariationSettings = settings
+    if (pushSettings === settings) return
+    pushSettings = settings
+    pushSample.parentElement!.style.fontVariationSettings = settings
     pushWidths = widthsIn(
       pushSample,
       Array.from(PUSHES, (_, k) => k + 1),
@@ -746,10 +747,13 @@ function keepAppText(
       for (const cell of layerCells(row)) {
         const { index, spacer, node, from, text } = cell
         if (spacer || !text || !rooms[index]) continue
-        if (isAgain === PUSHES.includes(node.data[from - 2])) cells.push(cell)
+        if (isAgain || !PUSHES.includes(node.data[from - 2])) cells.push(cell)
       }
     if (!cells.length) return
     const widths = measureCells(cells)
+    const isHidden = !widths.some(Boolean)
+    if (isHidden) return
+    requestAlign()
     moveCells(
       cells.map(({ row, index }, i) => ({
         row,

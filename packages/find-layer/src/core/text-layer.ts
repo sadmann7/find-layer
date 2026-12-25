@@ -144,7 +144,7 @@ export interface VisibleTextOption {
 /** What `appText` hands a layer. It's internal and can change in any release. */
 export interface VisibleText {
   place(spacers: Spacer[], isMeasured: boolean): void
-  /** Places the cells of uncut blocks from row `a` to `b` that never were, or that were before. */
+  /** Places the cells of uncut blocks from row `a` to `b` again, or only those that never were. */
   placeRows(a: number, b: number, isAgain?: boolean): void
   destroy(): void
 }
@@ -435,6 +435,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     win.CSS.supports("column-wrap", "wrap")
   let isGrid = false
   let hasOddCell = false
+  // Chromium lays out the page to answer this, so a sync asks once, up front.
+  let hasNoSelection = false
   let gridStyle: string[][] = []
   let appSteps: number[] = []
   let isRtl = false
@@ -969,7 +971,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
 
   // Chromium calls a selection that ends in a shadow root collapsed outside it.
   function isSelected(inner: Node | null | undefined) {
-    let node = inner
+    let node = hasNoSelection ? null : inner
     while (node) {
       const root = node.getRootNode() as Document & { host?: Element }
       const sel = root.getSelection?.()
@@ -1416,6 +1418,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   }
 
   function selectionGroupEl(): Element | null {
+    if (hasNoSelection) return null
     const sel = doc.getSelection()
     if (!sel || !sel.rangeCount || !sel.anchorNode) return null
     const node = shadowSelection(sel)?.startContainer ?? sel.anchorNode
@@ -1573,6 +1576,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     if (pinned && pinned.first + pinned.count > a && pinned.first <= b)
       pinned = undefined
     const t = now()
+    hasNoSelection = !doc.getSelection()?.rangeCount
     const spacers: Spacer[] = []
     const inWindow = new Set(
       groups.slice(groupIndexOfRow(a), groupIndexOfRow(b) + 1),
@@ -1608,6 +1612,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       }
     }
     measureSpacers(spacers)
+    hasNoSelection = false
     for (const g of oversized) if (canRebuild(g)) rebuildGroup(g)
     scheduleComplete()
     scheduleMerge()
@@ -1930,7 +1935,6 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     if (g.isGrid) {
       if (shown.has(g)) {
         visibleText?.placeRows(index, index, true)
-        visibleText?.placeRows(index, index)
       } else g.measured = false
     }
     if (wasGrid[0] !== isGrid || wasGrid[1] !== g.isGrid) sync()
@@ -2310,13 +2314,15 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     shownSpacers,
     setSteps(steps) {
       appSteps = steps
-      if (isGrid) placeSteps(win.getComputedStyle(fontSample))
+      if (!isGrid) return
+      placeSteps(win.getComputedStyle(fontSample))
+      if (!isGrid) sync()
     },
     placeAgain() {
       for (const g of groups) if (g.isGrid) g.measured = false
       sync()
     },
-    fontSteps: () => (isGrid ? gridStyle[1][1] : undefined),
+    fontSteps: () => (isGrid ? gridStyle[1]?.[1] : undefined),
     rowAt: (y) => (count ? rowAt(Math.max(0, y)) : 0),
     cellsOf(i) {
       const g = groups[groupIndexOfRow(i)]
