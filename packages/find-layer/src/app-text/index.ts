@@ -49,7 +49,7 @@ const COPY = TAG + ":not([inert])"
 const ATTRIBUTE = "data-text"
 const ALTERNATIVE = `""/attr(${ATTRIBUTE})`
 const STYLE_ID = "find-layer-app-text-styles"
-const MAX_BLOCKS = 4
+const MAX_PLACES = 1000
 const SETTLE_MS = 100
 const MAX_WAIT_MS = 1000
 const SKIPPED =
@@ -73,13 +73,6 @@ fl-text::before{content:attr(${ATTRIBUTE})}
 `
 
 const plain = (text: string) => text.replace(/\s+/g, " ").trim()
-
-// The text of a block of the layer, as the cells of each row that has any.
-interface Block {
-  el: ParentNode
-  text: string
-  lines: string[][]
-}
 
 // Shared, so a new layer knows the rows an app kept from an earlier one.
 const copies = new WeakMap<Text, HTMLElement>()
@@ -132,7 +125,7 @@ function takeWords(text: string, cell: string, words: string[]) {
 
 // The texts of a row that show its `getText` cells. Each cell is used up once,
 // so a button that repeats a cell's word keeps its own text.
-function ownTexts(nodes: Text[], line: string[]): Set<Text> {
+function ownTexts(nodes: Text[], line: string[]) {
   const own = new Set<Text>()
   const cells = [...line]
   const left: string[][] = []
@@ -189,7 +182,7 @@ function ownTexts(nodes: Text[], line: string[]): Set<Text> {
       +a.isButton - +b.isButton || +copies.has(b.node) - +copies.has(a.node),
   )
   claim(inOrder, takeExact)
-  if (!cells.some(Boolean)) return own
+  if (!cells.some(Boolean)) return { own, isInPlace: true }
   const byLength = inOrder.sort((a, b) => b.text.length - a.text.length)
   claim(
     byLength.filter(({ isButton }) => !isButton),
@@ -199,7 +192,9 @@ function ownTexts(nodes: Text[], line: string[]): Set<Text> {
     byLength.filter(({ isButton }) => isButton),
     takePart,
   )
-  return own
+  // Rows on the move can be over another row's text.
+  const shown = cells.filter((cell, c) => cell !== line[c]).length
+  return { own, isInPlace: shown * 2 >= line.length }
 }
 
 const isNear = (a: number, b: number) => Math.abs(a - b) < 0.75
@@ -226,6 +221,7 @@ function keepAppText(
   const root = selector ? (scroller ?? doc.body) : container
   const isWebKit = win.navigator.vendor === "Apple Computer, Inc."
   const template = doc.createElement(TAG)
+  const copyName = template.nodeName
   if (
     win.CSS.supports("-moz-appearance", "none") &&
     win.CSS.supports("content", ALTERNATIVE)
@@ -239,9 +235,11 @@ function keepAppText(
   const widths = new WeakMap<Spacer, number>()
   const range = doc.createRange()
   const columns: (Column | undefined)[] = []
-  const waiting = new Set<Text[]>()
-  // The last blocks used, newest first.
-  const blocks: Block[] = []
+  const waiting = new Set<Text>()
+  // The elements around the rows, and which places in a row hold its cells. Rows
+  // share a structure, so new ones are read without the page's layout.
+  const lists = new WeakSet<Element>()
+  const places = new Map<string, boolean>()
   let timer = 0
   let frame = 0
   let waitFrame = 0
@@ -356,7 +354,6 @@ function keepAppText(
     const rowAt = rowFinder()
     for (const node of nodes) {
       if (all.has(node)) continue
-      all.add(node)
       const { top, bottom } = rectOf(node)
       const row = rowAt((top + bottom) / 2)
       let rowEl: Element | undefined
@@ -368,31 +365,42 @@ function keepAppText(
         if (rowAt(top + (height * 3) / 4) !== row) break
         rowEl = el
       }
-      if (rowEl) for (const text of textsIn(rowEl)) all.add(text)
+      if (rowEl) {
+        lists.add(rowEl.parentElement!)
+        for (const text of textsIn(rowEl)) all.add(text)
+      } else all.add(node)
     }
     return all
   }
 
-  function readBlock(el: ParentNode): Block {
-    const text = el.textContent!
-    const i = blocks.findIndex((block) => block.el === el)
-    let block = i < 0 ? undefined : blocks.splice(i, 1)[0]
-    if (block?.text !== text) {
-      const lines = text
-        .split("\n")
-        .map((line) => line.split("\t").map(plain).filter(Boolean))
-      block = { el, text, lines }
+  function placeOf(node: Text, rows: Map<Element, string>): string | undefined {
+    let place = ""
+    for (let child: Node = node; ; child = child.parentNode!) {
+      const parent = child.parentElement
+      if (!parent || parent === container) return
+      let index = 0
+      for (let n = child.previousSibling; n; n = n.previousSibling)
+        if (n.nodeName !== copyName) index++
+      place += index + child.nodeName
+      const list = parent.parentElement
+      if (!list || !lists.has(list)) continue
+      let row = rows.get(parent)
+      if (!row) {
+        let size = 0
+        for (let n = parent.firstChild; n; n = n.nextSibling)
+          if (n.nodeName !== copyName) size++
+        row = ` ${size} ${parent.nodeName} ${parent.getAttribute("class")}`
+        rows.set(parent, row)
+      }
+      return place + row
     }
-    blocks.unshift(block)
-    blocks.length = Math.min(blocks.length, MAX_BLOCKS)
-    return block
   }
 
   function lineReader() {
-    const read: { first: number; lines: string[][] }[] = []
+    const blocks: { first: number; lines: string[] }[] = []
     return (row: number): string[] | undefined => {
       if (row < 0) return []
-      let block = read.find(
+      let block = blocks.find(
         ({ first, lines }) => row >= first && row < first + lines.length,
       )
       if (!block) {
@@ -400,59 +408,57 @@ function keepAppText(
         if (!el) return
         block = {
           first: host.rowOf(el.firstChild!, 0)!,
-          lines: readBlock(el).lines,
+          lines: el.textContent!.split("\n"),
         }
-        read.push(block)
+        blocks.push(block)
       }
-      return block.lines[row - block.first]
+      const line = block.lines[row - block.first]
+      return line.split("\t").map(plain).filter(Boolean)
     }
   }
 
-  // Finding a new row's line by its text saves reading the page's layout, which
-  // would slow down scrolling.
-  function lineWith(nodes: Text[]): string[] | undefined {
-    const texts = new Set<string>()
-    for (const node of nodes)
-      if (!isInButton(node)) texts.add(plain(textOf(node)))
-    let found: string[] | undefined
-    for (const { el } of [...blocks]) {
-      if (!el.isConnected) continue
-      for (const line of readBlock(el).lines)
-        if (
-          line.length > (found?.length ?? 0) &&
-          line.every((cell) => texts.has(cell))
-        )
-          found = line
-    }
-    return found
+  function setOwn(node: Text, isOwn: boolean): boolean {
+    const wasOwn = copies.has(node) && !node.data
+    if (isOwn) convert(node, true)
+    else release(node)
+    return isOwn !== wasOwn
   }
 
-  function apply(nodes: Text[], line: string[]): Set<Text> {
-    const own = ownTexts(nodes, line)
-    for (const node of nodes)
-      if (own.has(node)) convert(node, true)
-      else release(node)
-    return own
-  }
-
-  // Whether the line was found. An element with several rows waits for their
-  // places, since only one of them is matched here.
-  function claimByText(nodes: Text[]): boolean {
-    const line = lineWith(nodes)
-    const others = nodes.filter((node) => !isInButton(node))
-    return !!line && apply(nodes, line).size * 2 >= others.length
-  }
-
-  function claimByPlace(
-    nodes: Iterable<Text>,
-    onUnknown?: (node: Text) => void,
-  ) {
+  // Whether any text changed hands.
+  function claim(nodes: Iterable<Text>, onUnknown?: (node: Text) => void) {
     const lineAt = lineReader()
-    for (const [row, texts] of groupByRow(nodes)) {
+    const rows = new Map<Element, string>()
+    let hasChanged = false
+    for (const [row, texts] of groupByRow(withRows(nodes))) {
       const line = lineAt(row)
-      if (line) apply(texts, line)
-      else if (onUnknown) texts.forEach(onUnknown)
+      if (!line) {
+        if (onUnknown) texts.forEach(onUnknown)
+        continue
+      }
+      const { own, isInPlace } = ownTexts(texts, line)
+      if (!isInPlace && texts.some((node) => copies.has(node))) continue
+      if (places.size > MAX_PLACES) places.clear()
+      for (const node of texts) {
+        const isOwn = own.has(node)
+        const place = placeOf(node, rows)
+        if (place) places.set(place, isOwn)
+        if (setOwn(node, isOwn)) hasChanged = true
+      }
     }
+    return hasChanged
+  }
+
+  function claimByPlace(node: Text, rows: Map<Element, string>) {
+    const place = placeOf(node, rows)
+    const isOwn = place === undefined ? undefined : places.get(place)
+    if (isOwn !== undefined) {
+      setOwn(node, isOwn)
+      return
+    }
+    // The app may have written over the text of this copy.
+    if (node.data) copies.get(node)?.remove()
+    waiting.add(node)
+    waitFrame ||= win.requestAnimationFrame(claimWaiting)
   }
 
   // The layer reaches new rows by the next frame, except for rows drawn far out
@@ -460,19 +466,10 @@ function keepAppText(
   function claimWaiting() {
     waitFrame = 0
     if (!layer.isConnected) return
-    const left: Text[] = []
-    for (const nodes of waiting) {
-      const texts = nodes.filter((node) => node.isConnected)
-      if (!claimByText(texts)) left.push(...texts)
-    }
+    const nodes = [...waiting].filter((node) => node.isConnected)
     waiting.clear()
-    if (left.length) claimByPlace(withRows(left), (node) => convert(node, true))
+    claim(nodes, (node) => convert(node, true))
     observer.takeRecords()
-  }
-
-  function wait(nodes: Text[]) {
-    waiting.add(nodes)
-    waitFrame ||= win.requestAnimationFrame(claimWaiting)
   }
 
   function restoreIn(el: Element) {
@@ -498,17 +495,14 @@ function keepAppText(
 
   function onMutations(records: MutationRecord[]) {
     let hasChanged = false
-    const added: Text[][] = []
-    const take = (nodes: Text[], isAdded: boolean) => {
-      for (const node of nodes)
-        if (selector || !node.data.trim()) convert(node, isAdded)
-        // The app wrote over the text of this copy.
-        else copies.get(node)?.remove()
-      if (!selector) added.push(nodes)
+    const changed = new Set<Text>()
+    const take = (node: Text, isAdded: boolean) => {
+      if (selector || !node.data.trim()) convert(node, isAdded)
+      if (!selector && textOf(node).trim()) changed.add(node)
     }
     const takeIn = (el: Element) => {
       if (selector) convertIn(el)
-      else take(textsIn(el), true)
+      else for (const text of textsIn(el)) take(text, true)
     }
     for (const { type, target, addedNodes, removedNodes } of records) {
       if (type === "attributes") {
@@ -521,7 +515,7 @@ function keepAppText(
       if (type === "characterData") {
         const isOwn = emptied.has(target) && !(target as Text).data
         if (isOwn || isSkipped(target.parentElement)) continue
-        take([target as Text], false)
+        take(target as Text, false)
         hasChanged = true
         continue
       }
@@ -537,15 +531,15 @@ function keepAppText(
           watch(node as Element)
         if (node.nodeType === 3) {
           if (isSkipped(node.parentElement)) continue
-          take([node as Text], true)
+          take(node as Text, true)
         } else if (node.nodeType === 1 && !(node as Element).closest(SKIPPED))
           takeIn(node as Element)
         else continue
         hasChanged = true
       }
     }
-    for (const nodes of added)
-      if (nodes.length && !claimByText(nodes)) wait(nodes)
+    const rows = new Map<Element, string>()
+    for (const node of changed) claimByPlace(node, rows)
     // The records left are this function's own changes.
     observer.takeRecords()
     if (hasChanged) requestAlign()
@@ -628,9 +622,6 @@ function keepAppText(
           widths.set(before, isWebKit ? measureCell(before) : spacer._width)
       }
     if (!isMeasured || !selector) requestAlign()
-    if (!selector)
-      for (const el of new Set(spacers.map((spacer) => spacer.parentNode!)))
-        readBlock(el)
     for (const row of rowsOf(spacers)) placeRow(row)
   }
 
@@ -735,29 +726,14 @@ function keepAppText(
     return hasMoved
   }
 
-  // Rows sliding to new places are over other rows' text until they stop.
-  function waitForMoves(): boolean {
-    const moves = root
-      .getAnimations({ subtree: true })
-      .filter(
-        ({ effect, playState }) =>
-          playState === "running" &&
-          Number.isFinite(effect?.getComputedTiming().endTime),
-      )
-    if (!moves.length) return false
-    void Promise.allSettled(moves.map(({ finished }) => finished)).then(
-      requestAlign,
-    )
-    return true
-  }
-
   function align() {
     win.clearTimeout(timer)
     timer = 0
     if (!layer.isConnected) return
-    if (!selector && !waitForMoves()) {
-      claimByPlace(textsIn(root))
+    // Rows that moved during one pass are in place by a later one.
+    if (!selector && claim(textsIn(root))) {
       observer.takeRecords()
+      requestAlign()
     }
     const matches = Array.from(drawnRows(), ([row, texts]) =>
       matchRow(row, texts),
@@ -837,7 +813,7 @@ function keepAppText(
     queueMicrotask(() => {
       if (!layer.isConnected) return
       onMutations(observer.takeRecords())
-      claimByPlace(textsIn(root), (node) => convert(node, true))
+      claim(textsIn(root), (node) => convert(node, true))
       observer.takeRecords()
     })
   if (isWebKit && selector) {

@@ -912,10 +912,25 @@ for (const [name, type] of engines) {
         layer.reset()
         await wait(700)
         out.push(read())
+        // Moved from script, as a spring does, so nothing tells when it ends.
+        names.reverse()
+        layer.reset()
+        for (const row of rows) row.style.transition = "none"
+        for (let step = 0; step <= 30; step++) {
+          for (const [i, row] of rows.entries())
+            row.style.top =
+              (names.length - 1 - i) * 20 +
+              ((2 * i - names.length + 1) * 20 * step) / 30 +
+              "px"
+          await wait(16)
+        }
+        await wait(300)
+        out.push(read())
         return out
       })
       assert.deepEqual(seen, [
         "one,two,three,four,five",
+        "first,two,three,four,five",
         "first,two,three,four,five",
         "first,two,three,four,five",
       ])
