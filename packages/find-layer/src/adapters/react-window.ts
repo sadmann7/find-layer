@@ -82,6 +82,11 @@ export function createReactWindowTextLayer(
     setColumns(columns)
   }
   fitWidth()
+  const resizeObserver =
+    typeof ResizeObserver === "undefined"
+      ? undefined
+      : new ResizeObserver(fitWidth)
+  resizeObserver?.observe(element)
 
   return {
     layer,
@@ -89,11 +94,15 @@ export function createReactWindowTextLayer(
       offsets(count)
       if (count !== layer.count) {
         layer.setCount(count)
-        if (typeof rowHeight === "number") return
+        if (typeof rowHeight === "number") {
+          fitWidth()
+          return
+        }
       }
       layer.measure()
     },
     destroy() {
+      resizeObserver?.disconnect()
       layer.destroy()
     },
   }
