@@ -592,7 +592,8 @@ export function wrapText(options: TextLayerOptions): TextLayer {
 
   function onScrollEnd() {
     if (!aimed) return
-    if (!isAway(aimed)) return land()
+    // WebKit's block is in view before Find scrolls, so that says nothing there.
+    if (!isWebKit && !isAway(aimed)) return land()
     // The end of an earlier scroll, unless nothing scrolls after it.
     clearTimeout(landTimer)
     landTimer = setTimeout(land, LAND_MS)
