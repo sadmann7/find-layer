@@ -1,5 +1,6 @@
 import { createTextLayer } from "find-layer"
 import { appText } from "find-layer/app-text"
+import { mouseSelection } from "find-layer/mouse-selection"
 import type { Example } from "@/components/comparison-data"
 
 export interface ListView {
@@ -46,7 +47,7 @@ export function mountList(
       groupSize: 250,
       getText: getCells,
       ...(fields
-        ? { visibleText: appText() }
+        ? { visibleText: appText(), selectable: mouseSelection }
         : { columns: "var(--columns)", ariaHidden: true }),
       onReveal({ row, groupStart, groupCount }) {
         // Chromium paints the jump before the scroll event that draws the rows.
