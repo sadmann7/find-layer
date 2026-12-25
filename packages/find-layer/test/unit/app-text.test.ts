@@ -26,6 +26,8 @@ interface GridOptions {
   count?: number
   isLoading?: boolean
   merge?: "lazy" | "eager"
+  extraColumns?: number
+  longText?: boolean
 }
 interface Grid {
   layer?: TextLayer
@@ -67,6 +69,8 @@ async function open(page: Page, options: GridOptions = {}) {
       count = 1000,
       isLoading,
       merge,
+      extraColumns = 0,
+      longText,
     }) => {
       const scroller = document.getElementById("scroller")!
       const track = document.getElementById("track")!
@@ -78,7 +82,9 @@ async function open(page: Page, options: GridOptions = {}) {
         (((i * 7919) % 90000) / 7).toFixed(2),
         "x".repeat((i % 5) + 1) + i,
         i % 3 ? "Paid" : "Overdue",
-        `A long note that the cell cuts off, for row ${i}`,
+        `A long note that the cell cuts off, for row ${i}` +
+          (longText && i % 4 === 0 ? ", with more to say".repeat(20) : ""),
+        ...Array.from({ length: extraColumns }, (_, c) => `c${c}r${i}`),
       ]
       const rows = Array.from({ length: count }, (_, i) => makeRow(i))
       const sizeOf = (i: number) => (varying ? 31 + (i % 3) * 16 : 31)
@@ -1213,7 +1219,125 @@ for (const [name, type] of engines) {
       assert.deepEqual(await read("layer"), bare)
     })
 
-    if (name === "chromium")
+    if (name === "chromium") {
+      const uncutRows = () =>
+        page.evaluate(
+          () =>
+            blocksOf(window.grid.layer!.element).filter(
+              (el) => !el.hidden && el.classList.contains("fl-grid"),
+            ).length,
+        )
+      const jump = (top: number) =>
+        page.evaluate(async (top) => {
+          window.grid.scroller.scrollTop = top
+          await window.grid.settle()
+        }, top)
+      const hasPushes = () =>
+        page.evaluate(() =>
+          /[\x93-\x9e]\p{Cc}/u.test(window.grid.layer!.element.textContent!),
+        )
+
+      await t.test("rows stay uncut, with text on the app's text", async () => {
+        await open(page)
+        assert.ok(await uncutRows())
+        assert.ok(await hasPushes())
+        await jump(20000)
+        assert.ok(await uncutRows())
+        await assertAligned(page, "after a jump")
+      })
+
+      for (const [label, options, isUncut] of [
+        ["right to left", { rtl: true }, false],
+        ["rows of many heights", { varying: true }, false],
+        ["18 columns", { extraColumns: 12 }, true],
+        ["19 columns", { extraColumns: 13 }, false],
+        ["text far longer than its cell", { longText: true }, true],
+      ] as const)
+        await t.test(`rows are cut only when needed, ${label}`, async () => {
+          await open(page, options)
+          await jump(9000)
+          assert.equal((await uncutRows()) > 0, isUncut)
+          await assertAligned(page, label)
+        })
+
+      await t.test(
+        "text follows columns, fonts and pixel density",
+        async () => {
+          await open(page)
+          const restyle = async (label: string, css?: string) => {
+            if (css) await page.addStyleTag({ content: css })
+            await page.evaluate(() => window.grid.draw())
+            await page.evaluate(() => window.grid.settle())
+            await assertAligned(page, label)
+            await jump(6000)
+            await assertAligned(page, `${label}, after a jump`)
+            await jump(0)
+          }
+          await restyle("wider", ".cell:nth-child(2) { width: 230.5px }")
+          await restyle("narrower", ".cell:nth-child(2) { width: 120px }")
+          await restyle("bigger font", "#scroller { font-size: 16.5px }")
+          await restyle(
+            "late font",
+            `@font-face { font-family: Late; src: local("DejaVu Serif"), local("Liberation Serif") }
+          #scroller { font-family: Late, sans-serif }`,
+          )
+          await restyle(
+            "wrapped",
+            ".cell:nth-child(6) { white-space: normal; line-height: 15px }",
+          )
+          const cdp = await page.context().newCDPSession(page)
+          for (const deviceScaleFactor of [1.5, 1.1, 2]) {
+            await cdp.send("Emulation.setDeviceMetricsOverride", {
+              width: 1280,
+              height: 720,
+              deviceScaleFactor,
+              mobile: false,
+            })
+            await restyle(`density ${deviceScaleFactor}`)
+          }
+          await cdp.send("Emulation.clearDeviceMetricsOverride")
+        },
+      )
+
+      await t.test("spacing characters stay in the layer", async () => {
+        await open(page, { mouse: true, count: 60 })
+        assert.ok(await hasPushes())
+        const copied = async () => {
+          await page.keyboard.press("Control+C")
+          await page.evaluate(() => {
+            const field = document.createElement("textarea")
+            field.style.cssText = "position:fixed;top:0"
+            document.body.append(field)
+            field.focus({ preventScroll: true })
+          })
+          await page.keyboard.press("Control+V")
+          return page.evaluate(() => {
+            const field = document.querySelector("textarea")!
+            field.remove()
+            return field.value
+          })
+        }
+        const box = (await page.locator("#scroller").boundingBox())!
+        await page.mouse.move(box.x + 125, box.y + 2 * 31 + 15)
+        await page.mouse.down()
+        await page.mouse.move(box.x + 500, box.y + 4 * 31 + 15, { steps: 5 })
+        await page.mouse.up()
+        const dragged = await copied()
+        assert.match(dragged, /^[^\t]*2\t2262\.57\txxx2\tPaid\t/)
+        assert.doesNotMatch(dragged, /[^\P{Cc}\t\r\n]/u)
+        await page.keyboard.press("Control+A")
+        const all = await copied()
+        assert.doesNotMatch(all, /[^\P{Cc}\t\r\n]/u)
+        const rows = await page.evaluate(() =>
+          window.grid.rows.map((row) => row.join("\t")),
+        )
+        const lines = new Set(all.split("\n"))
+        assert.deepEqual(
+          rows.filter((row) => !lines.has(row)),
+          [],
+        )
+      })
+
       await t.test("Chromium's accessibility tree stays the same", async () => {
         const tree = async (mode: "bare" | "layer") => {
           await open(page, { mode })
@@ -1228,5 +1352,6 @@ for (const [name, type] of engines) {
         assert.ok(bare.includes("gridcell Ada Lind 1"))
         assert.deepEqual(await tree("layer"), bare)
       })
+    }
   })
 }

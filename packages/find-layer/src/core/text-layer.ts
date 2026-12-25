@@ -144,7 +144,7 @@ export interface VisibleTextOption {
 /** What `appText` hands a layer. It's internal and can change in any release. */
 export interface VisibleText {
   place(spacers: Spacer[], isMeasured: boolean): void
-  /** Places the cells of uncut blocks from row `a` to `b`, or only those that never were. */
+  /** Places the cells of uncut blocks from row `a` to `b` that never were, or that were before. */
   placeRows(a: number, b: number, isAgain?: boolean): void
   destroy(): void
 }
@@ -876,7 +876,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     const unit = 64 * devicePixelRatio
     const size = Math.round((wide / WIDE_EMS) * unit) / unit
     const edges = columnEdges.map((x, c) => appSteps[c] ?? x)
-    const back = Math.max(0, ...edges.map((x, c) => c - x))
+    const back = Math.ceil(Math.max(0, ...edges.map((x, c) => c - x)))
     // Chromium can cut an advance down to a whole device pixel.
     const nudge = 0.3 / devicePixelRatio
     const widths = edges
@@ -1581,6 +1581,13 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     const focused = (layer.getRootNode() as Document | ShadowRoot).activeElement
     if (completeShown)
       for (const g of shown) if (g.el === focused) splitAll(g, spacers)
+    if (isGrid && visibleText) {
+      for (const g of inWindow) {
+        shown.add(g)
+        ensureMeasured(g, spacers)
+      }
+      visibleText.placeRows(a, b)
+    }
     for (const g of inWindow) {
       showGroup(g)
       g.lastShown = t
@@ -1601,7 +1608,6 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       }
     }
     measureSpacers(spacers)
-    if (isGrid) visibleText?.placeRows(a, b)
     for (const g of oversized) if (canRebuild(g)) rebuildGroup(g)
     scheduleComplete()
     scheduleMerge()
@@ -1922,8 +1928,10 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       else g.measured = false
     }
     if (g.isGrid) {
-      if (shown.has(g)) visibleText?.placeRows(index, index, true)
-      else g.measured = false
+      if (shown.has(g)) {
+        visibleText?.placeRows(index, index, true)
+        visibleText?.placeRows(index, index)
+      } else g.measured = false
     }
     if (wasGrid[0] !== isGrid || wasGrid[1] !== g.isGrid) sync()
   }
