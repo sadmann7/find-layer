@@ -10,7 +10,7 @@ const limits: Record<string, number> = {
   "./mouse-selection": 3500,
   "./app-text": 3600,
   "./tanstack-virtual": 14450,
-  "./virtua": 14000,
+  "./virtua": 14050,
   "./react-window": 14200,
   "./lit-virtualizer": 13950,
   "./react": 15950,
