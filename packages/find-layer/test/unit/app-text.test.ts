@@ -1341,6 +1341,27 @@ for (const [name, type] of engines) {
         }
       })
 
+      await t.test("a list that drops below the column limit", async () => {
+        await open(page, { extraColumns: 14 })
+        assert.equal(await uncutRows(), 0)
+        for (const count of [10, 15]) {
+          await page.evaluate(async (count) => {
+            const { rows, layer, draw, settle } = window.grid
+            rows.forEach((row, i) => {
+              row.length = Math.min(row.length, count)
+              while (row.length < count) row.push(`c${row.length - 6}r${i}`)
+            })
+            layer!.reset()
+            draw()
+            await settle()
+          }, count)
+          assert.ok(await uncutRows(), `${count} columns`)
+          await assertAligned(page, `${count} columns`)
+          await jump(9000)
+          await assertAligned(page, `${count} columns, after a jump`)
+        }
+      })
+
       await t.test("a list that starts hidden", async () => {
         await open(page)
         await page.evaluate(async () => {

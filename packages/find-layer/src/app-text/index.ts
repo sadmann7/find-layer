@@ -918,7 +918,8 @@ function keepAppText(
       Array.from(drawnRows(), ([row, texts]) => matchRow(row, texts)).flat()
     let matches = matchRows()
     const hasMoved = learnColumns(matches)
-    if (hasMoved && host.fontSteps()) {
+    const hasNewSteps = hasMoved || steps.length !== host.edges().length
+    if (hasNewSteps && host.fontSteps()) {
       moveSteps()
       host.placeAgain()
       matches = matchRows()
