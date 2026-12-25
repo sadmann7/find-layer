@@ -39,6 +39,7 @@ const layer = useTextLayer({
 let measureUntil = 0
 
 function measureWhileFindScrolls() {
+  layer.value?.measure()
   const isMeasuring = performance.now() < measureUntil
   measureUntil = performance.now() + 1500
   if (isMeasuring) return
@@ -46,7 +47,7 @@ function measureWhileFindScrolls() {
     layer.value?.measure()
     if (performance.now() < measureUntil) requestAnimationFrame(step)
   }
-  step()
+  requestAnimationFrame(step)
 }
 </script>
 

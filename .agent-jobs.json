@@ -1,4 +1,4 @@
 [
-  { "name": "chromium-recipes", "run": "bash agent-jobs/run.sh chromium R" },
-  { "name": "firefox-recipes", "run": "bash agent-jobs/run.sh firefox R" }
+  { "name": "chromium-vue-chat", "run": "bash agent-jobs/run.sh chromium C" },
+  { "name": "firefox-vue-chat", "run": "bash agent-jobs/run.sh firefox C" }
 ]
