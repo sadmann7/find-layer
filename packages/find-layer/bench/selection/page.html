@@ -1,0 +1,47 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>Selecting text</title>
+<style>
+  body {
+    margin: 0;
+    font: 14px/30px sans-serif;
+    background: #fff;
+  }
+  #before,
+  #after {
+    height: 30px;
+  }
+  #scroller {
+    position: relative;
+    width: 600px;
+    height: 300px;
+    overflow: auto;
+    overflow-anchor: none;
+  }
+  #scroller.rw {
+    overflow: hidden;
+  }
+  .row {
+    position: relative;
+  }
+  .cell {
+    position: absolute;
+    top: 0;
+    padding: 0 8px;
+    white-space: pre;
+  }
+  .message {
+    box-sizing: border-box;
+    height: 60px;
+    padding: 0 60px 0 8px;
+  }
+  #paste {
+    width: 580px;
+    height: 80px;
+  }
+</style>
+<div id="before">Heading above</div>
+<div id="scroller"></div>
+<div id="after">Footer below</div>
+<textarea id="paste"></textarea>
+<script type="module" src="./out/page.js"></script>
