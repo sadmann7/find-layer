@@ -6,27 +6,10 @@ import { Check, Copy, Ellipsis, EllipsisVertical } from "lucide-react"
 import { supportsUntilFound } from "find-layer"
 import { Button } from "@/components/ui/button"
 import { focusRing } from "@/lib/focus-ring"
+import { termGlyphs } from "@/lib/term-glyphs"
 import { cn } from "@/lib/utils"
 
 const subscribe = () => () => {}
-
-export function useModKey() {
-  return React.useSyncExternalStore(
-    subscribe,
-    () => (/Mac|iPhone|iPad/.test(navigator.platform) ? "Cmd" : "Ctrl"),
-    () => "Ctrl",
-  )
-}
-
-export function useFindName() {
-  const mod = useModKey()
-  const isTouch = React.useSyncExternalStore(
-    subscribe,
-    () => matchMedia("(pointer: coarse)").matches,
-    () => false,
-  )
-  return isTouch ? "Find in page" : `${mod}+F`
-}
 
 export function useReachesHiddenRows() {
   return React.useSyncExternalStore(
@@ -47,8 +30,6 @@ const switchStep = (
   </>
 )
 
-const ADVANCE = 0.6
-
 export function TermButton({
   term,
   className,
@@ -56,28 +37,7 @@ export function TermButton({
   term: string
   className?: string
 }) {
-  const canvas = React.useRef<HTMLCanvasElement>(null)
   const [status, setStatus] = React.useState("")
-
-  React.useEffect(() => {
-    // Find would count the word itself as text, so it's drawn as pixels.
-    function draw() {
-      const element = canvas.current
-      const context = element?.getContext("2d")
-      if (!element || !context) return
-      const size = parseFloat(getComputedStyle(element).fontSize)
-      const scale = 3
-      element.width = element.clientWidth * scale
-      element.height = element.clientHeight * scale
-      context.scale(scale, scale)
-      context.font = `600 ${size}px ${getComputedStyle(element).fontFamily}`
-      context.textBaseline = "middle"
-      context.fillStyle = "#261b03"
-      context.fillText(term, 0, element.clientHeight / 2 + 1)
-    }
-    draw()
-    document.fonts.ready.then(draw)
-  }, [term])
 
   React.useEffect(() => {
     if (!status) return
@@ -105,12 +65,7 @@ export function TermButton({
         aria-label={`Copy ${term}`}
         onClick={onCopy}
       >
-        <canvas
-          ref={canvas}
-          aria-hidden
-          className="h-[1.4em] font-mono text-[15px]"
-          style={{ width: `${term.length * ADVANCE}em` }}
-        />
+        <TermOutline term={term} />
         {status === "Copied" ? <Check aria-hidden /> : <Copy aria-hidden />}
       </Button>
       <span
@@ -126,6 +81,26 @@ export function TermButton({
   )
 }
 
+// Find would count the word itself as text, so it's drawn as outlines.
+function TermOutline({ term }: { term: string }) {
+  return (
+    <svg
+      viewBox={`0 -1040 ${term.length * 600} 1400`}
+      className="size-auto h-[1.4em] text-[15px]"
+      fill="currentColor"
+      aria-hidden
+    >
+      {Array.from(term, (letter, index) => (
+        <path
+          key={index}
+          d={termGlyphs[letter]}
+          transform={`translate(${index * 600})`}
+        />
+      ))}
+    </svg>
+  )
+}
+
 export function Key({ children }: { children: React.ReactNode }) {
   return (
     <kbd className="rounded-[5px] border bg-card px-1.5 py-0.5 font-sans text-[13px] font-medium whitespace-nowrap text-foreground shadow-[0_1px_0_var(--color-fd-border)]">
@@ -134,12 +109,30 @@ export function Key({ children }: { children: React.ReactNode }) {
   )
 }
 
+function FindShortcut() {
+  return (
+    <>
+      <span className="in-data-[mod-key=cmd]:hidden">Ctrl</span>
+      <span className="hidden in-data-[mod-key=cmd]:inline">Cmd</span>+F
+    </>
+  )
+}
+
+export function FindName() {
+  return (
+    <>
+      <span className="pointer-coarse:hidden">
+        <FindShortcut />
+      </span>
+      <span className="hidden pointer-coarse:inline">Find in page</span>
+    </>
+  )
+}
+
 export function FindSteps({ className }: { className?: string }) {
-  const mod = useModKey()
-  const reaches = useReachesHiddenRows()
-  if (!reaches)
-    return (
-      <p role="status" className={className}>
+  return (
+    <div className={className}>
+      <p className="hidden in-data-[until-found=false]:block">
         This browser can only search the rows on screen, with or without
         find-layer. See{" "}
         <Link
@@ -150,69 +143,58 @@ export function FindSteps({ className }: { className?: string }) {
         </Link>
         .
       </p>
-    )
-  return (
-    <div className={className}>
-      <p className="pointer-coarse:hidden">
-        Press <Key>{mod}+F</Key> and paste it. {switchStep}
-      </p>
-      <TouchSteps />
+      <div className="in-data-[until-found=false]:hidden">
+        <p className="pointer-coarse:hidden">
+          Press{" "}
+          <Key>
+            <FindShortcut />
+          </Key>{" "}
+          and paste it. {switchStep}
+        </p>
+        <p className="hidden pointer-coarse:block">
+          Copy it, open <TouchMenus /> and paste it. {switchStep}
+        </p>
+      </div>
     </div>
   )
 }
 
-type TouchBrowser =
-  | "ios-safari"
-  | "ios-chrome"
-  | "android-chrome"
-  | "android-firefox"
-  | "other"
-
-function getTouchBrowser(): TouchBrowser {
-  const ua = navigator.userAgent
-  const isIOS =
-    /iPhone|iPad|iPod/.test(ua) ||
-    (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)
-  if (isIOS) {
-    if (/CriOS\//.test(ua)) return "ios-chrome"
-    if (/FxiOS|EdgiOS|OPiOS|OPT\/|GSA\/|Ddg\//.test(ua)) return "other"
-    if (/Version\//.test(ua) && /Safari\//.test(ua)) return "ios-safari"
-    return "other"
-  }
-  if (/Android/.test(ua)) {
-    if (/Firefox\//.test(ua)) return "android-firefox"
-    if (/Chrome\//.test(ua) && !/EdgA\/|OPR\/|SamsungBrowser\/|; wv\)/.test(ua))
-      return "android-chrome"
-  }
-  return "other"
-}
-
-const touchMenus = {
-  "ios-safari": { menu: "Page Menu", item: "Find on Page", icon: null },
-  "ios-chrome": { menu: "More", item: "Find in Page", icon: Ellipsis },
-  "android-chrome": {
+const touchMenus = [
+  {
+    menu: "your browser’s menu",
+    item: "Find in page",
+    icon: null,
+    className: "in-data-touch-browser:hidden",
+  },
+  {
+    menu: "Page Menu",
+    item: "Find on Page",
+    icon: null,
+    className: "hidden in-data-[touch-browser=ios-safari]:inline",
+  },
+  {
+    menu: "More",
+    item: "Find in Page",
+    icon: Ellipsis,
+    className: "hidden in-data-[touch-browser=ios-chrome]:inline",
+  },
+  {
     menu: "More",
     item: "Find in page",
     icon: EllipsisVertical,
+    className: "hidden in-data-[touch-browser=android-chrome]:inline",
   },
-  "android-firefox": {
+  {
     menu: "Menu",
     item: "Find in page",
     icon: EllipsisVertical,
+    className: "hidden in-data-[touch-browser=android-firefox]:inline",
   },
-  other: { menu: "your browser’s menu", item: "Find in page", icon: null },
-}
+]
 
-function TouchSteps() {
-  const browser = React.useSyncExternalStore<TouchBrowser>(
-    subscribe,
-    getTouchBrowser,
-    () => "other",
-  )
-  const { menu, item, icon: Icon } = touchMenus[browser]
-  return (
-    <p className="hidden pointer-coarse:block">
-      Copy it, open{" "}
+function TouchMenus() {
+  return touchMenus.map(({ menu, item, icon: Icon, className }) => (
+    <span key={className} className={className}>
       <strong className="font-medium text-foreground">{menu}</strong>
       {Icon && (
         <>
@@ -220,12 +202,7 @@ function TouchSteps() {
           <Icon className="inline size-3.5 align-[-0.18em]" aria-hidden />
         </>
       )}
-      , choose <strong className="font-medium text-foreground">{item}</strong>{" "}
-      and paste it. {switchStep}
-    </p>
-  )
-}
-
-export function FindName() {
-  return useFindName()
+      , choose <strong className="font-medium text-foreground">{item}</strong>
+    </span>
+  ))
 }
