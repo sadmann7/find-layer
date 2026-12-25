@@ -42,10 +42,7 @@ element.
 | react-data-grid | `{ cells: "[role=gridcell]" }`   |
 | Ant Design      | `{ cells: ".ant-table-cell" }`   |
 
-AG Grid needs no selector when the layer’s container holds its rows. But it sets
-`user-select: none`, and then Safari’s Find doesn’t scroll to a match. Turn on
-`enableCellTextSelection` in the grid, or set
-`layer.element.style.webkitUserSelect = "text"`.
+AG Grid needs no selector when the layer’s container holds its rows.
 
 ## How it works
 
