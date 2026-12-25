@@ -1178,6 +1178,13 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       range.setEnd(drawsTab.nextSibling!, 1)
       tabWidth = range.getBoundingClientRect().width / scale
     }
+    let inset = 0
+    if (isWebKit) {
+      const style = win.getComputedStyle(spacers[0].parentElement!)
+      inset =
+        parseFloat(style.paddingInlineStart) +
+        parseFloat(style.borderInlineStartWidth)
+    }
     for (const spacer of spacers) {
       if (!spacer._cell) continue
       if (isWebKit) {
@@ -1193,7 +1200,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
           (isRtl ? from.right - to.right : to.left - from.left) / scale -
           (parseFloat(spacer.style.marginInlineStart) || 0) +
           (spacer._drawsTab ? tabWidth : 0) -
-          (start._drawsTab ? tabWidth : 0)
+          (start._drawsTab ? tabWidth : 0) -
+          (spacer._cell === firstCell ? inset : 0)
         continue
       }
       const text = spacer.previousSibling as Text | null
