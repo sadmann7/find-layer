@@ -237,10 +237,11 @@ The layer tells your list a message’s real height just before Find scrolls to 
 - **virtua:** it has no way to set a height, so a match can take a few frames to
   settle. On iPhone, a step may miss its message if scrolling pauses on the way.
   This was only seen in simulated scrolling. Lists with `setRowSize` didn’t miss.
-- **react-virtuoso and vue-virtual-scroller:** there is no adapter. Find can stop
-  just short of the message: in react-virtuoso after jumping elsewhere in the chat,
-  and in vue-virtual-scroller on the last match in Chrome. There is no known
-  workaround.
+- **react-virtuoso:** there is no adapter. Follow the [react-virtuoso recipe](/docs/react-virtuoso),
+  or Find can stop just short of the message after the reader jumps elsewhere in the chat.
+- **vue-virtual-scroller:** there is no adapter. Find can stop just short of the last
+  match in Chrome, unless you call `layer.measure()` on every frame for a second or two
+  after `onReveal`.
 
 Call the hook in the component that renders the scroll element, or wait for that
 element before you render the list.

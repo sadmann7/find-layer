@@ -5,12 +5,14 @@ description: Add a text layer to a list or grid with one hook.
 
 Import a hook from `find-layer/react`. React 18 or later is required.
 
-| Your list                                  | Hook                      |
-| ------------------------------------------ | ------------------------- |
-| [TanStack Virtual](/docs/tanstack-virtual) | `useTanstackTextLayer`    |
-| [virtua](/docs/virtua)                     | `useVirtuaTextLayer`      |
-| [react-window 2](/docs/react-window)       | `useReactWindowTextLayer` |
-| Any other list or grid                     | `useTextLayer`            |
+| Your list                                               | Hook                      |
+| ------------------------------------------------------- | ------------------------- |
+| [TanStack Virtual](/docs/tanstack-virtual)              | `useTanstackTextLayer`    |
+| [virtua](/docs/virtua)                                  | `useVirtuaTextLayer`      |
+| [react-window 2](/docs/react-window)                    | `useReactWindowTextLayer` |
+| [react-window 1](/docs/react-window#use-react-window-1) | `useTextLayer`            |
+| [react-virtuoso](/docs/react-virtuoso)                  | `useTextLayer`            |
+| Any other list or grid                                  | `useTextLayer`            |
 
 Each hook returns the [text layer](/docs/core), or `null` until the list has mounted. It
 removes the layer on unmount. With server rendering, use it in a client component.
