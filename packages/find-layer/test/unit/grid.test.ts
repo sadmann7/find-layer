@@ -249,6 +249,33 @@ for (const [name, type] of engines) {
         },
       )
 
+    for (const isShadow of [false, true])
+      await context.test(
+        `a selection between hidden blocks copies whole${isShadow ? " in a shadow root" : ""}`,
+        async () => {
+          await open(page)
+          await page.evaluate(async (isShadow) => {
+            if (isShadow) {
+              const host = document.body.appendChild(
+                document.createElement("div"),
+              )
+              g.scroller.style.cssText = "height: 300px; overflow: auto"
+              host.attachShadow({ mode: "open" }).append(g.scroller)
+            }
+            const layer = g.make({ selectable: window.mouseSelection })
+            await g.frame()
+            const [from, to] = [255, 455].map((row) => {
+              const text = blocksOf(layer.element)[
+                Math.floor(row / 100)
+              ].querySelector("flrows")!.firstChild as Text
+              return [text, text.data.indexOf(`ID-${row}`) + 1] as const
+            })
+            getSelection()!.setBaseAndExtent(...from, ...to)
+          }, isShadow)
+          assert.equal(await copyRows(), rowsOf(255, 455).slice(1, -23))
+        },
+      )
+
     await context.test("a click cuts nothing", async () => {
       await openSelectable()
       await page.mouse.click(125, 30)

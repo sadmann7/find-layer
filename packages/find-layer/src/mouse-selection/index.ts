@@ -184,8 +184,10 @@ export function mouseSelection(host: SelectionHost): () => void {
       .map((group) => {
         const part = doc.createRange()
         part.selectNodeContents(group)
-        if (group.contains(range.startContainer))
+        if (group.contains(range.startContainer)) {
+          leaveGrid(group)
           part.setStart(range.startContainer, range.startOffset)
+        }
         if (group.contains(range.endContainer))
           part.setEnd(range.endContainer, range.endOffset)
         return plainText(group, part.toString())
@@ -199,7 +201,6 @@ export function mouseSelection(host: SelectionHost): () => void {
   // them. Blink puts no line break between absolutely positioned blocks, and
   // WebKit skips text clipped by a group that has no height yet.
   function draw(group: HTMLElement) {
-    leaveGrid(group)
     drawFrame ||= win.requestAnimationFrame(restore)
     group.style.position = "relative"
     group.style.contain = "none"
@@ -244,6 +245,7 @@ export function mouseSelection(host: SelectionHost): () => void {
       if (!hidden) {
         flush()
         box = undefined
+        leaveGrid(group)
         draw(group)
         if (endsEmpty(group.textContent!)) {
           const line = makeBox()
