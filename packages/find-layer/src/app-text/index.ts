@@ -43,8 +43,7 @@ interface Cell {
 }
 
 interface Move {
-  row: number
-  index: number
+  cell: Cell
   start: number
 }
 
@@ -755,10 +754,9 @@ function keepAppText(
     if (isHidden) return
     requestAlign()
     moveCells(
-      cells.map(({ row, index }, i) => ({
-        row,
-        index,
-        start: expectedStart(index, widths[i]),
+      cells.map((cell, i) => ({
+        cell,
+        start: expectedStart(cell.index, widths[i]),
       })),
     )
   }
@@ -770,15 +768,11 @@ function keepAppText(
     if (!moves.length || !settings) return
     measurePushes(settings)
     const farthest = pushWidths.reduce((sum, width) => sum + width)
-    const rows = new Map<number, Cell[]>()
     const lacks: number[] = []
     const tooFar = new Set<Element>()
     const edits: { node: Text; from: number; end: number; push: string }[] = []
-    for (const { row, index, start } of moves) {
-      if (!rows.has(row)) rows.set(row, layerCells(row))
-      const cell = rows.get(row)!.find((cell) => cell.index === index)
-      if (!cell || cell.spacer) continue
-      const { node } = cell
+    for (const { cell, start } of moves) {
+      const { index, node } = cell
       const end = cell.from - 1
       const [from, pushed] = readPush(node.data, end)
       const push = start - steps[index]
@@ -794,7 +788,13 @@ function keepAppText(
       for (const el of tooFar) host.leaveGrid(el)
       moveSteps()
       host.placeAgain()
-      return moveCells(moves)
+      return moveCells(
+        moves.flatMap(({ cell: { row, index }, start }) =>
+          layerCells(row)
+            .filter((cell) => cell.index === index && !cell.spacer)
+            .map((cell) => ({ cell, start })),
+        ),
+      )
     }
     edits.sort((a, b) => b.from - a.from)
     for (const { node, from, end, push } of edits)
@@ -931,7 +931,7 @@ function keepAppText(
     const { top, left } = layer.getBoundingClientRect()
     const newDrifts: number[] = []
     for (const { cell, drawn, at } of matches) {
-      const { row, index, spacer, node, from, data } = cell
+      const { index, spacer, node, from, data } = cell
       let width = spacer ? (widths.get(spacer) ?? 0) : boxOf(cell).width / scale
       // WebKit rounds the box of part of a text node out to whole pixels.
       if (
@@ -961,10 +961,10 @@ function keepAppText(
         }
       }
       if (spacer) starts.set(spacer, start)
-      else moves.push({ row, index, start })
+      else moves.push({ cell, start })
     }
     exactStarts = new Map(
-      moves.map(({ row, index, start }) => [`${row},${index}`, start]),
+      moves.map(({ cell, start }) => [`${cell.row},${cell.index}`, start]),
     )
     newDrifts.forEach((drift, c) => (drifts[c] = (drifts[c] ?? 0) + drift))
     if (newDrifts.length) moveSteps()
