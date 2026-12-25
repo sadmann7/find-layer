@@ -312,13 +312,16 @@ function warnOnDrag(container: HTMLElement) {
   const doc = container.ownerDocument
   let start: MouseEvent | undefined
   container.addEventListener("mousedown", (event) => {
-    start = event.button || event.defaultPrevented ? undefined : event
+    start = event.button ? undefined : event
   })
   container.addEventListener("mouseup", (event) => {
+    // Read here, since a handler above the list can also prevent the press.
+    if (!start || start.defaultPrevented || hasWarnedOnDrag) return
     // A drag over empty rows can select them without any text.
-    if (!start || hasWarnedOnDrag || String(doc.getSelection()).trim()) return
+    if (String(doc.getSelection()).trim()) return
     const { clientX, clientY } = event
-    if (getComputedStyle(container).userSelect === "none") return
+    const { userSelect, webkitUserSelect } = getComputedStyle(container)
+    if ((userSelect || webkitUserSelect) === "none") return
     if (Math.hypot(clientX - start.clientX, clientY - start.clientY) < 20)
       return
     hasWarnedOnDrag = true
