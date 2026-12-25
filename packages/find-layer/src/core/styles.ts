@@ -1,3 +1,25 @@
+declare const process: { env: { NODE_ENV?: string } }
+
+const ORDER_ID = "find-layer-order"
+
+// An !important rule in the first cascade layer beats any CSS reset for [hidden].
+export const hiddenCss =
+  "@layer find-layer{.fl-layer [hidden=until-found]{display:block!important}}"
+
+function warnHidden(hidden: Element) {
+  if (getComputedStyle(hidden).display !== "none") return
+  console.warn(
+    'find-layer: a style gives hidden rows display: none, so Find can only reach the rows in view. Leave them out of it with [hidden]:not([hidden="until-found"]).',
+  )
+}
+
+export let warnHiddenInDev: typeof warnHidden | undefined
+try {
+  if (process.env.NODE_ENV !== "production") warnHiddenInDev = warnHidden
+} catch {
+  // Bundlers replace the expression. Without one, process doesn't exist.
+}
+
 const sheets = new WeakMap<Document, Map<string, CSSStyleSheet>>()
 
 /** Adds a style sheet once to the document or shadow root that holds `container`. */
@@ -37,4 +59,9 @@ export function injectStyles(container: HTMLElement, id: string, css: string) {
   style.textContent = css
   const parent = shadow ?? doc.head
   parent.append(style)
+  if ((shadow ?? doc).getElementById(ORDER_ID)) return
+  const order = doc.createElement("style")
+  order.id = ORDER_ID
+  order.textContent = "@layer find-layer;"
+  parent.prepend(order)
 }
