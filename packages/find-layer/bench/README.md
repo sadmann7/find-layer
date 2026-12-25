@@ -37,6 +37,9 @@ matrix. With `NOTES_ONLY=1`, both arms load the candidate build and only the sec
 The fixture draws the other columns in the visible rows. Native Find cannot search
 their offscreen values.
 
+With `ARIA_HIDDEN=1`, both builds hide the layer from screen readers, which lets
+Chromium leave the rows in view uncut.
+
 Each line includes the bundle SHA-256. `firstFrame` and `nextFrame` include
 the time until an animation frame sees the expected row in the viewport.
 They do not wait for the count to settle or measure display hardware.
@@ -48,6 +51,14 @@ whole milliseconds here, so treat small differences at 10,000 rows as noise.
 `contentMiB` estimates the largest renderer or content process using the
 command-line filter in `memory.ts`. The native count can still be changing at
 the second memory sample.
+
+`bench/dense.ts` takes the same two builds and searches for a word in every row.
+It times a search typed over an older one, then far jumps, scrolling, Next and
+Previous with the matches open.
+
+```sh
+xvfb-run -a -s "-screen 0 1400x1000x24" node bench/dense.ts results/dense.jsonl 4 chromium 100000
+```
 
 # Wrapped text
 

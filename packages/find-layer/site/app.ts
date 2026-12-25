@@ -317,6 +317,9 @@ const ORDER = Object.keys(SCENARIOS)
 const LIST = params.get("list") || "own"
 const IS_APP_TEXT = LIST.startsWith("app-")
 const host = $("scroller")
+const ARIA_HIDDEN =
+  (params.get("ariahidden") ?? (/^(own|chat|app)/.test(LIST) ? "0" : "1")) ===
+  "1"
 // Uneven by default: even columns hide a WebKit layout that spaces cells with tab stops.
 const columns = params.get("columns") ?? "130px 96px minmax(0, 1fr)"
 // cells=1 puts each row in one cell, so the layer makes no cuts at all.
@@ -385,7 +388,7 @@ if (LIST === "own" || LIST === "shadow") {
     scrollToRow,
     split: SPLIT,
     onReveal,
-    ariaHidden: params.get("ariahidden") === "1",
+    ariaHidden: ARIA_HIDDEN,
     searchable: params
       .get("searchable")
       ?.split(",")
@@ -620,14 +623,20 @@ function misplacedCells() {
   const range = document.createRange()
   const misplaced: { row: number; cell: number; by: number }[] = []
   for (const group of shownBlocks(layer.element)) {
-    let row = layer.rowOf(group.firstChild!)!
+    // The first row of a grid block starts with a break too.
+    const isGrid = group.classList.contains("fl-grid")
+    let row = layer.rowOf(group.firstChild!)! - (isGrid ? 1 : 0)
     let cell = 0
     let isStart = true
     const walker = document.createTreeWalker(group, NodeFilter.SHOW_TEXT)
     while (walker.nextNode() && row <= last) {
       const text = walker.currentNode as Text
       for (let k = 0; k < text.length; k++) {
-        const c = text.data[k]
+        let c = text.data[k]
+        if (c === "\x85" || (isGrid && c === "\n")) {
+          c = text.data[k + 1] === "\x80" ? "\n" : "\t"
+          k += 2
+        }
         if (c === "\n" || c === "\t") {
           if (c === "\n") row++
           cell = c === "\n" ? 0 : cell + 1

@@ -18,9 +18,17 @@ export async function addLayerReaders(page: Page) {
           ? [node as Text]
           : textNodesOf((node as Element).shadowRoot ?? (node as Element)),
       )
+    // Chromium's grid blocks have separators of their own.
     window.textOf = (root) =>
       textNodesOf(root)
-        .map((node) => node.data)
+        .map((node) => {
+          const text = node.data
+            .replace(/[\u{85}\n]\u{80}\p{Cc}/gu, "\n")
+            .replace(/\u{85}.\p{Cc}/gu, "\t")
+          return text === node.data || node.previousSibling
+            ? text
+            : text.slice(1)
+        })
         .join("")
   })
 }
