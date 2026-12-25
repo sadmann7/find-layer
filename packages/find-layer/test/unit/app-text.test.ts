@@ -203,6 +203,97 @@ async function assertAligned(page: Page, label: string) {
   assert.deepEqual(off, [], label)
 }
 
+interface Orders {
+  layer: TextLayer
+  rows: string[][]
+  scroller: HTMLElement
+  track: HTMLElement
+  rowOf(i: number): HTMLElement
+  shown(): [number, HTMLElement][]
+  clear(): void
+  frame(): Promise<void>
+}
+declare global {
+  var orders: Orders
+}
+
+// Rows with a badge, a link and buttons that `getText` leaves out, a heading
+// between two rows and a sticky header.
+async function openOrders(page: Page, count = 1000) {
+  await page.goto(`${base}test/unit/fixture.html`)
+  await page.waitForFunction(() => window.ready)
+  await page.evaluate(async (count) => {
+    const scroller = document.getElementById("scroller")!
+    const track = document.getElementById("track")!
+    const rows = Array.from({ length: count }, (_, i) => [
+      `Ada ${i}`,
+      "1200",
+      i % 2 ? "Due" : "Paid",
+    ])
+    // The heading takes the place of a row after the fifth one.
+    const startOf = (i: number) => (i + +(i > 4)) * 31
+    track.style.height = startOf(count) + "px"
+    const heading = document.createElement("h3")
+    heading.textContent = "Paid in March"
+    heading.style.cssText = `position:absolute;margin:0;top:${5 * 31}px;font:14px/31px sans-serif`
+    const header = document.createElement("header")
+    header.textContent = "Orders to check"
+    header.style.cssText =
+      "position:sticky;top:0;height:20px;margin-bottom:-20px;font:12px/20px sans-serif;margin-left:480px"
+    track.append(header, heading)
+    const drawn = new Map<number, HTMLElement>()
+    const draw = () => {
+      for (const [i, row] of drawn) {
+        const top = startOf(i) - scroller.scrollTop
+        if (top > -31 && top < 300) continue
+        row.remove()
+        drawn.delete(i)
+      }
+      for (let i = 0; i < count; i++) {
+        const top = startOf(i) - scroller.scrollTop
+        if (top <= -31 || top >= 300 || drawn.has(i)) continue
+        const row = document.createElement("div")
+        row.style.cssText = `position:absolute;top:${startOf(i)}px;height:31px;font:14px/31px sans-serif;display:flex;gap:10px`
+        row.innerHTML = `<span>${rows[i][0]}</span><i>VIP</i><span>$1,200.00</span><span>${rows[i][2]}</span><a href="#">Open</a><button>Refund</button><button>Paid</button>`
+        drawn.set(i, row)
+        track.append(row)
+      }
+    }
+    draw()
+    scroller.addEventListener("scroll", draw)
+    const layer = window.lib.createTextLayer({
+      container: track,
+      scrollElement: scroller,
+      count,
+      getRowStart: startOf,
+      getRowSize: () => 31,
+      getText: (i) => rows[i],
+      visibleText: window.appText(),
+    })
+    window.orders = {
+      layer,
+      rows,
+      scroller,
+      track,
+      rowOf: (i) => drawn.get(i)!,
+      shown: () => [...drawn],
+      clear() {
+        for (const row of drawn.values()) row.remove()
+        drawn.clear()
+        scroller.removeEventListener("scroll", draw)
+        for (const el of [header, heading]) el.remove()
+      },
+      frame: () =>
+        new Promise((resolve) =>
+          requestAnimationFrame(() =>
+            requestAnimationFrame(() => setTimeout(resolve)),
+          ),
+        ),
+    }
+    await window.orders.frame()
+  }, count)
+}
+
 const countOf = (page: Page, word: string) =>
   page.evaluate((word) => {
     const find = (window as unknown as { find(word: string): boolean }).find
@@ -391,7 +482,8 @@ for (const [name, type] of engines) {
         c.contentEditable = "true"
         await tick()
         out.push(drawn(a), drawn(b), c.textContent!)
-        c.textContent = "typed"
+        rows[0][2] = c.textContent = "typed"
+        layer!.update(0)
         c.contentEditable = "false"
         await tick()
         out.push(drawn(c), c.textContent!)
@@ -634,6 +726,223 @@ for (const [name, type] of engines) {
         return Math.abs(own.left - shown.left)
       })
       assert.ok(gap < 1, String(gap))
+    })
+
+    await t.test("text outside getText stays the app's own", async () => {
+      await openOrders(page)
+      const read = () =>
+        page.evaluate(() => {
+          const row = window.orders.rowOf(1)
+          const own = (selector: string) =>
+            Array.from(
+              document.querySelectorAll(selector),
+              (el) => el.textContent,
+            )
+          return {
+            row: Array.from(row.children, (el) => el.textContent),
+            headings: own("h3"),
+            sticky: own("header"),
+          }
+        })
+      const expected = {
+        // The cells are empty, since the layer holds their text.
+        row: ["", "VIP", "", "", "Open", "Refund", "Paid"],
+        headings: ["Paid in March"],
+        sticky: ["Orders to check"],
+      }
+      assert.deepEqual(await read(), expected)
+      await page.evaluate(async () => {
+        const { scroller, frame } = window.orders
+        scroller.scrollTop = 9000
+        await frame()
+        scroller.scrollTop = 0
+        await frame()
+      })
+      assert.deepEqual(await read(), expected, "after scrolling back")
+      await page.waitForTimeout(300)
+      assert.deepEqual(await read(), expected, "once scrolling settles")
+      assert.equal(await countOf(page, "Paid in March"), 1)
+      assert.equal(await countOf(page, "Orders to check"), 1)
+      const selected = await page.evaluate(() => {
+        const refund = window.orders.rowOf(1).children[5]
+        getSelection()!.selectAllChildren(refund)
+        return String(getSelection())
+      })
+      assert.equal(selected, "Refund")
+    })
+
+    await t.test("Find counts each word on screen once", async () => {
+      await openOrders(page, 8)
+      const counts: Record<string, number> = {}
+      for (const word of ["Refund", "VIP", "Open", "Paid", "Due", "200", "Ada"])
+        counts[word] = await countOf(page, word)
+      assert.deepEqual(counts, {
+        Refund: 8,
+        VIP: 8,
+        Open: 8,
+        // Four status cells, eight buttons and the heading.
+        Paid: 13,
+        Due: 4,
+        // Shown as "$1,200.00" for a cell that is "1200".
+        "200": 8,
+        Ada: 8,
+      })
+    })
+
+    await t.test(
+      "buttons in rows drawn after a jump are the app's",
+      async () => {
+        await openOrders(page)
+        const wrong = await page.evaluate(async () => {
+          const { scroller, frame, shown } = window.orders
+          const wrong: string[] = []
+          for (const top of [40, 3100, 3140, 20000, 6200, 100, 24000, 0]) {
+            scroller.scrollTop = top
+            await frame()
+            for (const [i, row] of shown())
+              if (
+                Array.from(row.children, (el) => el.textContent).join() !==
+                ",VIP,,,Open,Refund,Paid"
+              )
+                wrong.push(`${top}: row ${i} ${row.textContent}`)
+          }
+          return wrong
+        })
+        assert.deepEqual(wrong, [])
+      },
+    )
+
+    await t.test("rows reused for other rows, and cells edited", async () => {
+      await openOrders(page)
+      const seen = await page.evaluate(async () => {
+        const { layer, rows, rowOf, frame } = window.orders
+        const look = (row: Element) =>
+          Array.from(row.children, (el) => {
+            const copy = el.querySelector("fl-text")
+            return copy ? `[${copy.getAttribute("data-text")}]` : el.textContent
+          }).join(" ") +
+          ` ${row.querySelectorAll("fl-text:not([inert])").length}`
+        const write = (el: Element, text: string) =>
+          ((el.firstChild as Text).data = text)
+        const out: string[] = []
+        const [name, , , status, , refund] = rowOf(2).children
+        write(status, "Shipped")
+        write(refund, "Undo")
+        rows[2][2] = "Shipped"
+        layer.update(2)
+        await frame()
+        out.push(look(rowOf(2)))
+        // The layer hears about these only later, as from a React effect.
+        write(name, "Grace 2")
+        write(refund, "Shipped")
+        await frame()
+        rows[2][0] = "Grace 2"
+        layer.update(2)
+        await new Promise((resolve) => setTimeout(resolve, 300))
+        out.push(look(rowOf(2)))
+        write(refund, "Refund")
+        write(status, "")
+        await frame()
+        out.push(look(rowOf(2)))
+        write(status, "Shipped")
+        await frame()
+        out.push(look(rowOf(2)))
+
+        const row = rowOf(3)
+        row.style.top = 6 * 31 + "px"
+        rowOf(5).remove()
+        const next = ["Ada 5", "", "$1,200.00", rows[5][2]]
+        for (const c of [0, 2, 3]) write(row.children[c], next[c])
+        await frame()
+        out.push(look(row))
+        layer.destroy()
+        out.push(look(row))
+        return out
+      })
+      assert.deepEqual(seen, [
+        "[Ada 2] VIP [$1,200.00] [Shipped] Open Undo Paid 3",
+        "[Grace 2] VIP [$1,200.00] [Shipped] Open Shipped Paid 3",
+        "[Grace 2] VIP [$1,200.00]  Open Refund Paid 2",
+        "[Grace 2] VIP [$1,200.00] [Shipped] Open Refund Paid 3",
+        "[Ada 5] VIP [$1,200.00] [Due] Open Refund Paid 3",
+        "Ada 5 VIP $1,200.00 Due Open Refund Paid 0",
+      ])
+    })
+
+    await t.test("an empty state is found after filtering", async () => {
+      await openOrders(page)
+      for (const isLayerFirst of [true, false]) {
+        const text = await page.evaluate(async (isLayerFirst) => {
+          const { layer, track, frame, clear } = window.orders
+          clear()
+          if (isLayerFirst) layer.reset(0)
+          const empty = document.createElement("p")
+          empty.textContent = "No orders match"
+          track.append(empty)
+          await frame()
+          if (!isLayerFirst) layer.reset(0)
+          await new Promise((resolve) => setTimeout(resolve, 200))
+          const { textContent } = empty
+          return textContent
+        }, isLayerFirst)
+        assert.equal(text, "No orders match")
+        assert.equal(await countOf(page, "No orders match"), 1)
+        await openOrders(page)
+      }
+    })
+
+    await t.test("cells shown in another form", async () => {
+      const cases: [cell: string, html: string, own: string][] = [
+        ["1200", "<i>$1,200.00</i>", ""],
+        ["1234.5", "<i>1.234,50 €</i>", ""],
+        ["2026-03-05", "<i>Mar 5, 2026</i>", ""],
+        ["A long note about nothing", "<i>A long note abo…</i>", ""],
+        ["0xab12ffffcd34", "<i>0xab12…cd34</i>", ""],
+        ["ada lind", "<i>Ada Lind</i>", ""],
+        ["Ada Lind", "<i>Ada</i> <b>Lind</b>", ""],
+        ["Ada Lind", "<mark>Ad</mark>a Lind", ""],
+        ["Ada Lind", "<i>AL</i><b>Ada Lind</b>", "AL"],
+        ["東京都", "<i>東京都庁</i>", ""],
+        ["true", "<i>Yes</i>", "Yes"],
+        ["Edited today", "<button>Edit</button>", "Edit"],
+        ["INV-1", "<button>INV-1</button>", ""],
+        ["INV-1", "<a href=#>View INV-1</a>", ""],
+        ["Paid", "<button>Paid</button><i>Paid</i>", "Paid"],
+        ["Open house", "<button>Open</button><i>Open house</i>", "Open"],
+        [
+          "Shared notes for the whole team",
+          "<i>In the archive</i>",
+          "In the archive",
+        ],
+      ]
+      await page.goto(`${base}test/unit/fixture.html`)
+      await page.waitForFunction(() => window.ready)
+      const seen = await page.evaluate(async (cases) => {
+        const track = document.getElementById("track")!
+        for (const [i, [, html]] of cases.entries()) {
+          const row = document.createElement("div")
+          row.style.cssText = `position:absolute;top:${i * 17}px;line-height:17px;height:17px;white-space:nowrap`
+          row.innerHTML = html
+          track.append(row)
+        }
+        window.lib.createTextLayer({
+          container: track,
+          scrollElement: document.getElementById("scroller")!,
+          count: cases.length,
+          rowHeight: 17,
+          getText: (i) => cases[i][0],
+          visibleText: window.appText(),
+        })
+        const read = () =>
+          Array.from(track.children)
+            .slice(0, cases.length)
+            .map((row) => row.textContent!.trim())
+        const first = await Promise.resolve().then(read)
+        await new Promise((resolve) => setTimeout(resolve, 250))
+        return [first, read()]
+      }, cases)
+      const expected = cases.map(([, , own]) => own)
+      assert.deepEqual(seen, [expected, expected])
     })
 
     await t.test("a selection tints the app's text", async () => {

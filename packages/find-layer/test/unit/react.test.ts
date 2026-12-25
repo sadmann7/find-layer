@@ -49,13 +49,12 @@ function slowScheduler() {
 }
 
 const drawnCells = () =>
-  Array.from(
-    document.querySelectorAll(".own-row > span"),
-    (cell) =>
-      Array.from(cell.querySelectorAll("fl-text:not([inert])"), (text) =>
-        text.getAttribute("data-text"),
-      ).join("") + cell.textContent,
-  )
+  Array.from(document.querySelectorAll(".own-row > span"), (cell) => {
+    const copy = cell.cloneNode(true) as Element
+    for (const text of copy.querySelectorAll("fl-text:not([inert])"))
+      text.replaceWith(text.getAttribute("data-text")!)
+    return copy.textContent!
+  })
 
 for (const [name, type] of engines) {
   test(name, async (t) => {
