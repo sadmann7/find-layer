@@ -1602,7 +1602,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     if (sel!.isCollapsed || !focusNode || !layer.contains(focusNode)) return
     const g = groupOfNode(focusNode)
     if (!g?.isGrid) return
-    if (!extender.move(e, sel!)) leaveGrid(g)
+    if (!extender.move(e, sel!)) leaveGrids(shown.has(g) ? [g] : [g, ...shown])
     sync()
   }
 

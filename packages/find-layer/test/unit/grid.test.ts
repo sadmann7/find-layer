@@ -585,6 +585,43 @@ for (const [name, type] of engines) {
       )
 
     await context.test(
+      "keys move the same way after rows go from the start of a block while Find holds many matches",
+      async () => {
+        const run = async (isCrowded: boolean) => {
+          await open(page)
+          await page.evaluate(async () => {
+            const layer = g.make({
+              count: 100,
+              selectable: window.mouseSelection,
+            })
+            await g.frame()
+            g.rows.unshift(["new 0"], ["new 1"])
+            layer.insert(0, 2)
+            await g.frame()
+            Object.assign(window, { layer })
+          })
+          if (isCrowded) await holdMatches()
+          await dragRows([100, 105], [60, 50])
+          await page.evaluate(async () => {
+            g.rows.splice(2, 1)
+            ;(window as unknown as { layer: TextLayer }).layer.remove(2)
+            await g.frame()
+          })
+          const out = []
+          for (const key of ["Right", "Left", "Left"]) {
+            await page.keyboard.press(`Shift+Arrow${key}`)
+            await page.evaluate(() => g.frame())
+            out.push(await copied())
+          }
+          return out
+        }
+        const cut = await run(false)
+        assert.ok(new Set(cut).size > 1)
+        assert.deepEqual(await run(true), cut)
+      },
+    )
+
+    await context.test(
       "keys keep the row in view in a scaled list while Find holds many matches",
       async () => {
         await openSelectable()
