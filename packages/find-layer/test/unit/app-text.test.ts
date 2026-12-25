@@ -590,7 +590,7 @@ for (const [name, type] of engines) {
               }
               if (k % 10) continue
               const text = blocksOf(layer!.element)
-                .map((group) => group.textContent)
+                .map((group) => textOf(group))
                 .join("\n")
               if (text !== rows.map((row) => row.join("\t")).join("\n"))
                 wrong.push(`text after step ${k}`)

@@ -481,18 +481,17 @@ test("mouse selection", { concurrency: false }, async (context) => {
       await page.mouse.up()
       assert.equal(await selection(page), "row 300\nrow 301")
       const box = await page.evaluate(() => {
-        const find = document.createTreeWalker(
-          document.querySelector(".fl-layer")!,
-          NodeFilter.SHOW_TEXT,
-        )
-        while (find.nextNode()) {
-          const at = find.currentNode.textContent!.indexOf("שלום")
-          if (at < 0) continue
-          const range = document.createRange()
-          range.setStart(find.currentNode, at)
-          range.setEnd(find.currentNode, at + 4)
-          const { left, right } = range.getBoundingClientRect()
-          return { left, right }
+        for (const block of blocksOf(document.querySelector(".fl-layer")!)) {
+          const find = document.createTreeWalker(block, NodeFilter.SHOW_TEXT)
+          while (find.nextNode()) {
+            const at = find.currentNode.textContent!.indexOf("שלום")
+            if (at < 0) continue
+            const range = document.createRange()
+            range.setStart(find.currentNode, at)
+            range.setEnd(find.currentNode, at + 4)
+            const { left, right } = range.getBoundingClientRect()
+            return { left, right }
+          }
         }
       })
       await page.mouse.move(box!.right - 1, 70)
@@ -521,10 +520,16 @@ test("mouse selection", { concurrency: false }, async (context) => {
             }
           }
         ).list
-        const groups = document.querySelectorAll(".fl-group:not(.fl-ruler)")
-        const last = groups[2].lastChild as Text
+        const groups = blocksOf(document.querySelector(".fl-layer")!)
+        const textsOf = (group: Element) => {
+          const walker = document.createTreeWalker(group, NodeFilter.SHOW_TEXT)
+          const texts: Text[] = []
+          while (walker.nextNode()) texts.push(walker.currentNode as Text)
+          return texts
+        }
+        const last = textsOf(groups[2]).at(-1)!
         getSelection()!.setBaseAndExtent(
-          groups[0].firstChild!,
+          textsOf(groups[0])[0],
           0,
           last,
           last.length,

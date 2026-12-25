@@ -72,7 +72,8 @@ const wordsInView = (query: string) =>
 
 const isCurrent = (r: number, g: number, b: number) =>
   r > 200 && g < 60 && b > 200
-const isOther = (r: number, g: number, b: number) => r < 60 && g > 200 && b > 200
+const isOther = (r: number, g: number, b: number) =>
+  r < 60 && g > 200 && b > 200
 
 function paintIn(
   png: PNG,
@@ -127,7 +128,16 @@ for (const spec of queries) {
     "key:Return",
   ]
   let at = 0
-  const report = { query, total: matches.length, steps: 0, current: 0, others: 0, othersSeen: 0, worst: 0, bad: [] as string[] }
+  const report = {
+    query,
+    total: matches.length,
+    steps: 0,
+    current: 0,
+    others: 0,
+    othersSeen: 0,
+    worst: 0,
+    bad: [] as string[],
+  }
   for (const key of keys) {
     if (key) x(key)
     if (key === "key:Return") at = (at + 1) % matches.length
@@ -142,7 +152,9 @@ for (const spec of queries) {
     const scale = png.width / (await page.evaluate(() => innerWidth))
     const here = words.filter((w) => w.row === row)[nth]
     report.steps++
-    const [n, left, right] = here ? paintIn(png, here, isCurrent, scale) : [0, 0, 0]
+    const [n, left, right] = here
+      ? paintIn(png, here, isCurrent, scale)
+      : [0, 0, 0]
     const off = here
       ? Math.min(Math.abs(left - here.left), Math.abs(right - here.right))
       : NaN
@@ -156,12 +168,18 @@ for (const spec of queries) {
       if (word === here) continue
       report.others++
       const [n, left, right] = paintIn(png, word, isOther, scale)
-      const off = Math.min(Math.abs(left - word.left), Math.abs(right - word.right))
+      const off = Math.min(
+        Math.abs(left - word.left),
+        Math.abs(right - word.right),
+      )
       if (n > 10 && off < 30) report.othersSeen++
     }
     if (report.steps < 3 || report.steps === +steps + 3)
       capture(
-        join(import.meta.dirname, `tmp/${label}-${query.replace(/\W/g, "_")}-${report.steps}.png`),
+        join(
+          import.meta.dirname,
+          `tmp/${label}-${query.replace(/\W/g, "_")}-${report.steps}.png`,
+        ),
       )
   }
   if (report.bad.length) failures++

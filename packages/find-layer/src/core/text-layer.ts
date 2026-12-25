@@ -322,7 +322,9 @@ const rowBreakOf = (g: Group) => (g.isGrid ? GRID_ROW_MARK : "\n")
 
 const plainText = (text: string) =>
   text
+    // oxlint-disable-next-line no-control-regex
     .replace(/^[\x85\n]\x80[\x80-\x9f]*\x1f/, "")
+    // oxlint-disable-next-line no-control-regex
     .replace(/[\x85\n]([\x80-\x9f])[\x80-\x9f]*\x1f/g, (_, code) =>
       code === GRID_ROW_MARK ? "\n" : code === MISSING_CELL ? "" : "\t",
     )
@@ -915,7 +917,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     const own = style.fontVariationSettings
     if (placesAll)
       for (let k = 0; k < PUSHES; k++)
-        widths[MAX_PUSHED_CELLS + k] = (2 ** k + 0.3) / devicePixelRatio
+        widths[MAX_PUSHED_CELLS + k] = (2 ** k + 0.3) / pushUnit()
     const steps = stepsOf(Array.from(widths, (width) => (width || 0) / size))
     const next = [
       ["--fl-font", "fl-step," + style.fontFamily],
@@ -944,11 +946,10 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       g.el.style.setProperty(name, value)
   }
 
+  const pushUnit = () => win.devicePixelRatio * (layer.currentCSSZoom || 1)
+
   function pushOf(distance: number) {
-    let left = Math.min(
-      Math.round(distance * win.devicePixelRatio),
-      2 ** PUSHES - 1,
-    )
+    let left = Math.min(Math.round(distance * pushUnit()), 2 ** PUSHES - 1)
     let push = ""
     for (let k = 0; left > 0; k++, left >>= 1)
       if (left & 1) push += codeOf(MAX_PUSHED_CELLS + k)
@@ -964,7 +965,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       if (start < Math.min(edges[cell], low.get(cell) ?? Infinity) - 0.5)
         low.set(cell, start)
     if (low.size) {
-      for (const [cell, start] of low) appEdges[cell] = Math.floor(start) - 32
+      for (const [cell, start] of low) appEdges[cell] = Math.floor(start) - 200
       placeSteps(win.getComputedStyle(fontSample))
       edges = stepEdges()
       const known = new Set(moves.map(({ row, cell }) => `${row},${cell}`))

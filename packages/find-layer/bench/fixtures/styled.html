@@ -7,7 +7,9 @@
       body {
         margin: 0;
         padding: 12px 16px;
-        font: 14px/1.4 "Liberation Sans", sans-serif;
+        font:
+          14px/1.4 "Liberation Sans",
+          sans-serif;
         color: #111;
       }
       #scroller {
@@ -118,10 +120,26 @@
       const drawsText = has("text") || params.has("bare")
       const drawn = new Map()
       const revealed = []
+      // pool=1 recycles rows. Adding one costs Chromium about 8 ms while Find
+      // has 100,000 matches open, with or without find-layer.
+      const pool = []
 
       function draw(first, end) {
         for (let i = first; i < end; i++) {
           if (drawn.has(i)) continue
+          const old = pool.pop()
+          if (old) {
+            old.style.top = i * ROW + "px"
+            old.style.visibility = ""
+            if (drawsText)
+              for (const [c, value] of rows[i].entries()) {
+                const cell = old.children[c]
+                cell.firstChild.data = value
+                if (cell.dataset.status) cell.dataset.status = value
+              }
+            drawn.set(i, old)
+            continue
+          }
           const line = document.createElement("div")
           line.className = "line"
           line.style.top = i * ROW + "px"
@@ -145,7 +163,10 @@
         )
         for (const [i, line] of drawn)
           if (i < first || i >= end) {
-            line.remove()
+            if (has("pool")) {
+              line.style.visibility = "hidden"
+              pool.push(line)
+            } else line.remove()
             drawn.delete(i)
           }
         draw(first, end)
@@ -179,7 +200,9 @@
       scroller.addEventListener("scroll", render, { passive: true })
       window.b = { rows, layer, scroller, drawn, revealed, buildMs, ROW }
       requestAnimationFrame(() =>
-        requestAnimationFrame(() => (root.setProperty("--ready", 1), (window.b.ready = true))),
+        requestAnimationFrame(
+          () => (root.setProperty("--ready", 1), (window.b.ready = true)),
+        ),
       )
     </script>
   </body>

@@ -179,24 +179,47 @@ export function mouseSelection(host: SelectionHost): () => void {
   }
 
   // Hidden groups don't render, so the browser would leave them out of a copy.
-  function textOf(range: AbstractRange): string {
+  function partOf(group: HTMLElement, range: AbstractRange): string {
     const { startContainer, startOffset, endContainer, endOffset } = range
-    const groups = groupsOf()
-    const holds = (node: Node) => (group: Node) => group.contains(node)
-    const first = groups.findIndex(holds(startContainer))
-    const last = groups.findLastIndex(holds(endContainer))
-    return groups
-      .slice(first, last + 1)
-      .map((group) => {
-        const part = doc.createRange()
-        part.selectNodeContents(group)
-        if (group.contains(startContainer))
-          part.setStart(startContainer, startOffset)
-        if (group.contains(endContainer)) part.setEnd(endContainer, endOffset)
-        return host.textOf(part.toString())
-      })
-      .join("\n")
+    const part = doc.createRange()
+    part.selectNodeContents(group)
+    if (group.contains(startContainer))
+      part.setStart(startContainer, startOffset)
+    if (group.contains(endContainer)) part.setEnd(endContainer, endOffset)
+    return host.textOf(part.toString())
   }
+
+  // The same range in the list's own tree, around the roots its ends are in.
+  function lightRange(range: AbstractRange): Range {
+    const light = doc.createRange()
+    const from = hostOf(range.startContainer)
+    const to = hostOf(range.endContainer)
+    light.setStart(range.startContainer, range.startOffset)
+    if (from) light.setStartBefore(from)
+    if (to) light.setEndAfter(to)
+    else light.setEnd(range.endContainer, range.endOffset)
+    return light
+  }
+
+  function groupsIn(range: AbstractRange): HTMLElement[] {
+    const light = lightRange(range)
+    return groupsOf().filter((group) => {
+      const host = hostOf(group)
+      if (!light.intersectsNode(host ?? group)) return false
+      const own = doc.createRange()
+      own.selectNodeContents(group.getRootNode())
+      if (host && host === hostOf(range.startContainer))
+        own.setStart(range.startContainer, range.startOffset)
+      if (host && host === hostOf(range.endContainer))
+        own.setEnd(range.endContainer, range.endOffset)
+      return own.intersectsNode(group)
+    })
+  }
+
+  const textOf = (range: AbstractRange) =>
+    groupsIn(range)
+      .map((group) => partOf(group, range))
+      .join("\n")
 
   const isHidden = (el: HTMLElement) => el.hidden && !el.style.contentVisibility
 
@@ -269,18 +292,23 @@ export function mouseSelection(host: SelectionHost): () => void {
     flush()
   }
 
-  function standInRoots(range: Range) {
+  // Firefox leaves shadow roots out of a copy that starts or ends outside them.
+  function standInRoots(range: AbstractRange) {
     drawFrame ||= win.requestAnimationFrame(restore)
-    for (const own of rootsOf()) {
-      const host = own.host as HTMLElement
-      if (!range.intersectsNode(host)) continue
+    const covered = new Map<HTMLElement, string[]>()
+    for (const group of groupsIn(range)) {
+      const host = hostOf(group) as HTMLElement
+      const parts = covered.get(host) ?? []
+      covered.set(host, [...parts, partOf(group, range)])
+    }
+    for (const [host, parts] of covered) {
+      const text = parts.join("\n")
       const box = doc.createElement("div")
       box.style.cssText = "position:relative;height:0;white-space:pre"
-      box.textContent = Array.from(
-        own.querySelectorAll(".fl-group"),
-        (group) => group.textContent,
-      ).join("\n")
-      host.before(box)
+      box.textContent = endsEmpty(text) ? text + "\n" : text
+      // On the side of the root the selection covers.
+      if (host === hostOf(range.startContainer)) host.after(box)
+      else host.before(box)
       host.style.display = "none"
       boxes.push(box)
       hosts.push(host)
@@ -308,22 +336,34 @@ export function mouseSelection(host: SelectionHost): () => void {
       ).filter((el) => !el.shadowRoot),
     )
 
-  // Firefox reports a selection across two roots as a caret, except here.
-  function composedEnds(selection: Selection) {
+  // Firefox reports a selection with an end in a root as a caret, except here.
+  function composedRange(selection: Selection): AbstractRange | undefined {
     const shadowRoots = rootsOf()
     if (!shadowRoots.length || !selection.rangeCount) return
+    if (root !== doc) shadowRoots.push(root as ShadowRoot)
     const ends = selection.getComposedRanges({ shadowRoots })[0]
-    return hostOf(ends.startContainer) && hostOf(ends.endContainer)
-      ? ends
-      : undefined
+    const { startContainer, startOffset, endContainer, endOffset } = ends
+    const isInside = (node: Node) => !!hostOf(node) || root.contains(node)
+    if (isInside(startContainer) && isInside(endContainer)) return ends
+    const own = selectedRange(selection)
+    if (!own) return
+    return {
+      collapsed: ends.collapsed,
+      startContainer: isInside(startContainer)
+        ? startContainer
+        : own.startContainer,
+      startOffset: isInside(startContainer) ? startOffset : own.startOffset,
+      endContainer: isInside(endContainer) ? endContainer : own.endContainer,
+      endOffset: isInside(endContainer) ? endOffset : own.endOffset,
+    }
   }
 
   // Where the selection started, to extend it from there.
   function selectedAnchor(): TextPoint | undefined {
     const selection = doc.getSelection()
     if (!selection?.rangeCount) return
-    const ends = composedEnds(selection)
-    if (ends)
+    const ends = composedRange(selection)
+    if (ends && hostOf(ends.startContainer) && hostOf(ends.endContainer))
       return selection.direction === "backward"
         ? { node: ends.endContainer as Text, offset: ends.endOffset }
         : { node: ends.startContainer as Text, offset: ends.startOffset }
@@ -515,16 +555,21 @@ export function mouseSelection(host: SelectionHost): () => void {
     if (drawFrame) restore()
     const groups = groupsOf()
     if (!groups.length) return
-    const composed = composedEnds(selection)
-    if (composed) {
+    const composed = composedRange(selection)
+    if (rootsOf().length && (!composed || composed.collapsed)) return
+    if (
+      composed &&
+      hostOf(composed.startContainer) &&
+      hostOf(composed.endContainer)
+    ) {
       event.clipboardData.setData("text/plain", textOf(composed))
       event.preventDefault()
       return
     }
+    // Plain blocks beside the roots hold their text for a frame.
+    if (composed) return standInRoots(composed)
     const range = selectedRange(selection)
     if (!range || range.collapsed || !range.intersectsNode(layer)) return
-    // Plain blocks beside the roots hold their text for a frame.
-    if (rootsOf().length) return standInRoots(range)
     if (root === doc) {
       const first = groups[0]
       const last = groups[groups.length - 1]

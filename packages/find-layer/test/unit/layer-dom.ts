@@ -23,8 +23,10 @@ export async function addLayerReaders(page: Page) {
       textNodesOf(root)
         .map((node) => {
           const text = node.data
-            .replace(/[\u{85}\n]\u{80}\p{Cc}/gu, "\n")
-            .replace(/\u{85}.\p{Cc}/gu, "\t")
+            // oxlint-disable-next-line no-control-regex
+            .replace(/[\u{85}\n]\u{80}[\u{80}-\u{9f}]*\u{1f}/gu, "\n")
+            // oxlint-disable-next-line no-control-regex
+            .replace(/\u{85}[\u{80}-\u{9f}]+\u{1f}/gu, "\t")
           return text === node.data || node.previousSibling
             ? text
             : text.slice(1)

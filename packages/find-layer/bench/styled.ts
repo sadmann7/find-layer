@@ -1,6 +1,7 @@
 // Times native Find in grids that style their own cells or allow selection.
 // Usage: node bench/styled.ts <out.jsonl> <rounds> <chromium|firefox> <parts> <label=page params>...
-// Parts are any of rare, dense and common, joined with commas.
+// Parts are any of rare, idle, dense and common, joined with commas. Each time
+// has two ends: the frame with the row in view, and the page being free again.
 import { appendFileSync, mkdirSync, readFileSync, unlinkSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { PNG } from "pngjs"
@@ -43,13 +44,14 @@ const contentMiB = () =>
 
 async function timeTo(page: Page, action: string, row: number) {
   await page.evaluate((i) => {
-    Object.assign(window, { seenAt: 0 })
+    Object.assign(window, { seenAt: 0, frameAt: 0 })
     const frame = () => {
       const el = window.b.drawn.get(i)?.getBoundingClientRect()
       const box = window.b.scroller.getBoundingClientRect()
-      if (el && el.top >= box.top && el.bottom <= box.bottom)
+      if (el && el.top >= box.top && el.bottom <= box.bottom) {
+        Object.assign(window, { frameAt: Date.now() })
         setTimeout(() => Object.assign(window, { seenAt: Date.now() }))
-      else requestAnimationFrame(frame)
+      } else requestAnimationFrame(frame)
     }
     requestAnimationFrame(frame)
   }, row)
@@ -59,7 +61,10 @@ async function timeTo(page: Page, action: string, row: number) {
     undefined,
     { timeout: 90000 },
   )
-  return (await seen.jsonValue()) - at
+  const frameAt = await page.evaluate(
+    () => (window as unknown as { frameAt: number }).frameAt,
+  )
+  return { frame: frameAt - at, free: (await seen.jsonValue()) - at }
 }
 
 async function jumps(page: Page) {
@@ -101,10 +106,7 @@ async function jumps(page: Page) {
 }
 
 async function rare(page: Page) {
-  const idle = process.env.NO_IDLE
-    ? { jump: 0, wheel: 0, wheel95: 0 }
-    : await jumps(page)
-  const ready = contentMiB()
+  const readyMiB = contentMiB()
   const { n, token } = await page.evaluate(() => {
     window.b.scroller.scrollTop = 0
     const { rows } = window.b
@@ -120,13 +122,24 @@ async function rare(page: Page) {
   const next = await timeTo(page, "key:Return", Math.floor(n * 0.61))
   await sleep(200)
   return {
-    first,
-    next,
-    readyMiB: ready,
+    firstFrame: first.frame,
+    first: first.free,
+    nextFrame: next.frame,
+    next: next.free,
+    readyMiB,
     mib: contentMiB(),
-    idleJump: idle.jump,
-    idleWheel: idle.wheel,
-    idleWheel95: idle.wheel95,
+  }
+}
+
+async function idle(page: Page) {
+  const { jump, wheel, wheel95 } = await jumps(page)
+  const { first, firstFrame } = await rare(page)
+  return {
+    jump,
+    wheel,
+    wheel95,
+    firstAfterScroll: first,
+    firstFrameAfterScroll: firstFrame,
   }
 }
 
@@ -196,7 +209,7 @@ async function common() {
   return { a: await countTime("a"), e: await countTime("e") }
 }
 
-const runs = { rare, dense, common }
+const runs = { rare, idle, dense, common }
 const [from, to] = rounds.split("-").map(Number)
 for (let round = to ? from : 1; round <= (to ?? from); round++)
   for (const part of parts.split(",") as (keyof typeof runs)[])

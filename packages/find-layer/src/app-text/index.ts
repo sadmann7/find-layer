@@ -537,7 +537,8 @@ function keepAppText(
 
   return {
     place,
-    edgeOf: (cell) => (columns[cell]?.align ? undefined : columns[cell]?.anchor),
+    edgeOf: (cell) =>
+      columns[cell]?.align ? undefined : columns[cell]?.anchor,
     startOf: (cell, getWidth) =>
       expectedStart(cell, columns[cell]?.align ? getWidth() : 0),
     destroy() {

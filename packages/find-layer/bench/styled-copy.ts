@@ -1,6 +1,6 @@
 // Compares looks, selections and copies on bench/fixtures/styled.html between
 // layer builds, and looks against the same grid without find-layer.
-// Usage: node bench/styled-copy.ts <chromium|firefox> <base lib> <lib> <page params>
+// Usage: node bench/styled-copy.ts <chromium|firefox> <base lib> <lib> <page params>.
 import { createHash } from "node:crypto"
 import { mkdirSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
@@ -129,13 +129,18 @@ for (const label of Object.keys(one.shots)) {
     label.padEnd(12),
     a === undefined ? "" : a === b ? "same copy" : "COPY DIFFERS",
     a === undefined ? "" : brief(a),
-    a === b ? "" : brief(b) + JSON.stringify([a.slice(0, 150), b.slice(0, 150)]),
+    a === b
+      ? ""
+      : brief(b) + JSON.stringify([a.slice(0, 150), b.slice(0, 150)]),
     "| pixels off base, bare:",
     looks.join(", "),
   )
 }
 // oxlint-disable-next-line no-control-regex
 const odd = Object.entries(two.out).filter(([, t]) => /[\x1f\x80-\x9f]/.test(t))
-console.log("copies with control characters:", odd.map(([k]) => k).join() || "none")
+console.log(
+  "copies with control characters:",
+  odd.map(([k]) => k).join() || "none",
+)
 await browser.close()
 server.close()
