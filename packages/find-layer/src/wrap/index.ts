@@ -93,6 +93,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
   // Only Firefox leaves the vendor empty. It selects the match and jumps there.
   const isAndroid =
     win.navigator.vendor && /Android/.test(win.navigator.userAgent)
+  const isBlink = win.navigator.vendor === "Google Inc."
   const hiddenValue = reaches ? "until-found" : ""
   let count = options.count
   let blocks: Block[] = []
@@ -715,18 +716,26 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     // WebKit needs both ends visible when it selects the page.
     const all = event.type === "selectstart"
     if (all ? event.target !== doc.body : selection.isCollapsed) return
-    const range = all ? undefined : selection.getRangeAt(0)
-
-    // Blink can report the edge of the visible block for a page-wide selection.
-    const clipped =
-      (range?.endContainer as HTMLElement)?.hidden ||
-      (range?.startContainer as HTMLElement)?.hidden
+    const range = all ? undefined : selection.getRangeAt(0).cloneRange()
     restoreCopy?.()
+    // Blink clips a page-wide selection to the rows in view and caches that
+    // range, but `containsNode()` looks again once the layer has text at an end.
+    let isClipped = false
+    if (isBlink && range?.intersectsNode(layer)) {
+      const probe = doc.createElement("p")
+      probe.textContent = "."
+      for (const place of ["prepend", "append"] as const) {
+        layer[place](probe)
+        isClipped ||=
+          !range.intersectsNode(probe) && selection.containsNode(probe, true)
+      }
+      probe.remove()
+    }
     const hidden = Array.from(
       layer.querySelectorAll<HTMLElement>(":scope>[hidden],:scope>*>[hidden]"),
     ).filter((el) =>
       range
-        ? range.intersectsNode(el) || (clipped && range.intersectsNode(layer))
+        ? isClipped || range.intersectsNode(el)
         : el.matches(":first-child,:last-child"),
     )
     // Chromium joins the text of positioned rows without a line break.

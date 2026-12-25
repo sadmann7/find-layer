@@ -18,6 +18,17 @@ async function open(page: Page, suffix = "") {
   await page.waitForFunction(() => window.ready)
 }
 
+async function copied(page: Page) {
+  await page.keyboard.press("ControlOrMeta+c")
+  await page.evaluate(() => {
+    const field = document.createElement("textarea")
+    document.body.append(field)
+    field.focus({ preventScroll: true })
+  })
+  await page.keyboard.press("ControlOrMeta+v")
+  return page.evaluate(() => document.querySelector("textarea")!.value)
+}
+
 async function bundle(entry: string, mode: string) {
   const { outputFiles, metafile } = await build({
     entryPoints: [path.join(root, entry)],
@@ -807,6 +818,49 @@ for (const [name, type] of engines) {
         })
         assert.match(text, /before/)
         assert.equal(text.match(/row \d+\./g)?.length, 700)
+      },
+    )
+
+    await t.test(
+      "Select All copies every message when the chat starts or ends the page",
+      async () => {
+        const copyAll = async (count: number, before: string, at: number) => {
+          await open(page)
+          await page.evaluate(
+            async ({ count, before, at }) => {
+              const isBlank = (i: number) =>
+                count < 100 && (i === 0 || i === count - 1)
+              w.track.style.height = `${count * 20}px`
+              w.createTextLayer({
+                container: w.track,
+                scrollElement: w.scroller,
+                count,
+                wrap: w.wrapText,
+                getText: (i) => (isBlank(i) ? "" : `row ${i}.`),
+                rowHeight: 20,
+              })
+              if (before) document.body.prepend(before)
+              w.scroller.scrollTop = at * count * 20
+              await w.frame()
+            },
+            { count, before, at },
+          )
+          await page.keyboard.press("ControlOrMeta+a")
+          return (await copied(page)).match(/row \d+\./g) ?? []
+        }
+        for (const before of ["", "before"])
+          for (const at of [0, 0.5, 1]) {
+            const rows = await copyAll(2000, before, at)
+            const label = `${before} scrolled ${at}`
+            assert.equal(rows.length, 2000, label)
+            assert.ok(
+              rows.every((row, i) => row === `row ${i}.`),
+              label,
+            )
+          }
+        // One block, so a hidden row is all that's left of each end.
+        for (const at of [0, 1])
+          assert.equal((await copyAll(60, "", at)).length, 58, `blank ${at}`)
       },
     )
 
