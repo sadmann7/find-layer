@@ -1263,6 +1263,87 @@ for (const [name, type] of engines) {
       },
     )
 
+    await t.test(
+      "WebKit's find scrolls to a match in a list that turns text selection off",
+      { skip: name !== "webkit" },
+      async () => {
+        await open(page)
+        const result = await page.evaluate(async () => {
+          w.scroller.style.webkitUserSelect = "none"
+          const { layer } = w.makeList(
+            Array.from({ length: 1000 }, (_, i) => `message ${i}.`),
+          )
+          const isFound = window.find("message 700.")
+          for (let i = 0; i < 10; i++) await w.frame()
+          return {
+            isFound,
+            selected: String(getSelection()),
+            row: layer.rowOfSelection(),
+            hasScrolled: w.scroller.scrollTop > 0,
+            isInView: w.isInView(w.rangeOn(layer.element, "message 700.")),
+          }
+        })
+        assert.deepEqual(result, {
+          isFound: true,
+          selected: "message 700.",
+          row: 700,
+          hasScrolled: true,
+          isInView: true,
+        })
+
+        const { x, y } = await page.evaluate(() =>
+          w.scroller.getBoundingClientRect().toJSON(),
+        )
+        await page.mouse.click(x + 20, y + 20)
+        assert.equal(
+          await page.evaluate(() => String(getSelection())),
+          "message 700.",
+        )
+      },
+    )
+
+    await t.test(
+      "a drag in WebKit follows the app's own user-select",
+      { skip: name !== "webkit" },
+      async () => {
+        const on = "#scroller{-webkit-user-select:text}"
+        const off = "#scroller{-webkit-user-select:none}"
+        const cases: [string, string, boolean][] = [
+          [off, "text", false],
+          [off, "padding", false],
+          [`${off}#track{margin-left:80px}`, "gutter", false],
+          [`${off}.text{-webkit-user-select:text}`, "text", true],
+          [`${off}.text{-webkit-user-select:text}`, "padding", true],
+          [`${off}.text p{-webkit-user-select:text}`, "padding", true],
+          [on, "text", true],
+          [on, "padding", true],
+        ]
+        for (const [content, from, isSelected] of cases) {
+          await open(page)
+          await page.addStyleTag({ content })
+          const { x, y } = await page.evaluate(() => {
+            const rows = Array.from({ length: 20 }, () =>
+              w.html("<p>message</p>"),
+            )
+            const { layer } = w.makeList(rows)
+            document.body.append("text below the list")
+            const row = layer.element.querySelectorAll(".fl-row")[1]
+            return w.rangeOn(row, "message").getBoundingClientRect().toJSON()
+          })
+          const startX = { text: x + 1, padding: x + 300, gutter: 20 }[from]!
+          await page.mouse.move(startX, y + 8)
+          await page.mouse.down()
+          await page.mouse.move(x + 300, y + 60, { steps: 5 })
+          await page.mouse.up()
+          assert.equal(
+            await page.evaluate(() => /message/.test(String(getSelection()))),
+            isSelected,
+            `${content} from ${from}`,
+          )
+        }
+      },
+    )
+
     // Find on iOS selects nothing. It aims at the match once, glides there, and
     // stops when anything else scrolls the list.
     for (const kind of [
