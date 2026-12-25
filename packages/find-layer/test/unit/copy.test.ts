@@ -22,11 +22,11 @@ after(() => server.close())
 
 async function open(
   page: Page,
-  setup: { count?: number; isShadow?: boolean } = {},
+  setup: { count?: number; isShadow?: boolean; isGrid?: boolean } = {},
 ) {
   await page.goto(`${base}test/unit/fixture.html`)
   await page.waitForFunction(() => window.ready)
-  await page.evaluate(({ count = 300, isShadow }) => {
+  await page.evaluate(({ count = 300, isShadow, isGrid }) => {
     const scroller = document.getElementById("scroller")!
     if (isShadow) {
       const host = document.createElement("div")
@@ -46,6 +46,7 @@ async function open(
       rowHeight: 20,
       columns: [0, 120, 240],
       groupSize: 5,
+      ariaHidden: isGrid,
     })
   }, setup)
 }
@@ -108,12 +109,18 @@ for (const [name, type] of engines) {
       ["cells of one row", [2, 1], [2, 2], "a name 2\tnote 2"],
       ["parts of rows", [2, 2], [3, 0], "note 2\nID-3"],
     ]
-    for (const [what, from, to, text] of plain)
-      await context.test(`${what} copy as plain text only`, async () => {
-        await open(page)
-        await select(page, from, to)
-        assert.deepEqual(await clipboard(page), { text, html: "" })
-      })
+    for (const isGrid of [false, true])
+      for (const [what, from, to, text] of plain)
+        await context.test(
+          `${what} copy as plain text only${isGrid ? " with ariaHidden" : ""}`,
+          async () => {
+            await open(page, { isGrid })
+            if (isGrid && name === "chromium")
+              assert.ok(await page.locator(".fl-grid").count())
+            await select(page, from, to)
+            assert.deepEqual(await clipboard(page), { text, html: "" })
+          },
+        )
 
     if (name !== "webkit")
       await context.test("rows in a shadow root do too", async () => {
@@ -122,6 +129,20 @@ for (const [name, type] of engines) {
         const text = [1, 2].map(line).join("\n")
         assert.deepEqual(await clipboard(page), { text, html: "" })
       })
+
+    if (name !== "webkit")
+      await context.test(
+        "text above a shadow root copies with it",
+        async () => {
+          await open(page, { isShadow: true, isGrid: true })
+          await select(page, "above", [1, 2])
+          const { text } = await clipboard(page)
+          assert.match(
+            text,
+            /^ove\s+ID-0\ta name 0\tnote 0\nID-1\ta name 1\tnote 1$/,
+          )
+        },
+      )
 
     const styled = {
       "text styled as capitals": "text-transform: uppercase",

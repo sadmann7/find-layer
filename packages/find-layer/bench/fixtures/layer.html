@@ -143,6 +143,7 @@
           : { rowHeight: ROW }),
         columns: "130px 90px minmax(0, 1fr)",
         groupSize: G,
+        ariaHidden: params.get("ariahidden") === "1",
         merge: MERGE,
         split: params.get("split") || "view",
         maxSplitRows: +(params.get("cap") || 1500),
