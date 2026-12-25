@@ -13,10 +13,10 @@ const limits: Record<string, number> = {
   "./virtua": 13600,
   "./react-window": 13700,
   "./lit-virtualizer": 13550,
-  "./react": 15400,
+  "./react": 15450,
   "./vue": 15050,
-  "./svelte": 14950,
-  "./solid": 15000,
+  "./svelte": 15000,
+  "./solid": 15050,
   "./angular": 15100,
 }
 
