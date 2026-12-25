@@ -41,9 +41,10 @@ To check before you create a layer, call `supportsUntilFound()` from `find-layer
 
 ### Chrome and Edge [#chromium-and-edge]
 
-- A search with many matches can slow scrolling, even after Find closes.
-  [Leave out columns](/docs/core#choose-searchable-columns) people don’t search.
-  This also shortens the first search.
+- In a long list, the first search is slow, and a search with many matches can slow
+  scrolling, even after Find closes. If all rows have one height, label them and
+  [pass `ariaHidden`](/docs/performance#lists-with-ariahidden). You can also
+  [leave out columns](/docs/core#choose-searchable-columns) people don’t search.
 - After an edit, Find can show the old count. For an exact count, use app search.
 - **Ctrl+A** can freeze a long list with `groupSize: 1`. Keep the default `groupSize`.
 - In Electron, `findInPage()` can report the first match while the last is still

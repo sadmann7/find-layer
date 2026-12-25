@@ -172,6 +172,39 @@ the rows near the view, and nothing tells people the rest is missing.
 - If people drag rows to reorder them, call `preventDefault()` on `mousedown`.
 - Touch selection isn’t supported. Neither is a list in a shadow root in Safari.
 
+## Copy rows as plain text
+
+When a selection stays inside the list and covers more than one cell, it copies
+as plain text, with a tab between cells and a line break between rows. Fonts,
+colors and links aren’t copied. Text inside one cell, or a selection that also
+has text outside the list, copies as the browser would copy it. So does a list
+that uses [`wrap`](#wrap-long-text), so chat messages keep their formatting.
+
+To copy HTML too, such as a table, set both formats in your own `copy` handler:
+
+```ts
+document.addEventListener("copy", (event) => {
+  const selection = getSelection()
+  const text = selection?.toString()
+  const isInRows = [selection?.anchorNode, selection?.focusNode].every(
+    (node) => node && layer.rowOf(node) !== undefined,
+  )
+  if (!text || !isInRows) return
+  const table = document.createElement("table")
+  for (const line of text.split("\n")) {
+    const row = table.insertRow()
+    for (const cell of line.split("\t")) row.insertCell().textContent = cell
+  }
+  event.clipboardData?.setData("text/plain", text)
+  event.clipboardData?.setData("text/html", table.outerHTML)
+  event.preventDefault()
+})
+```
+
+Unless the list uses `mouseSelection`, Firefox keeps its rows in blocks of about
+1,000, and `selection.toString()` is empty when a selection crosses two of them.
+The handler above then leaves the copy to the layer, which copies plain text.
+
 ## Style the text
 
 Set the font and color on `.fl-layer`, `layer.element` or any element around the list.
@@ -189,20 +222,23 @@ In Firefox, rows sit in small shadow roots so that Find stays fast. There:
 
 This doesn’t apply to lists with `selectable`, `groupSize: 1` or wrapped text.
 
+In Chrome, `textContent` can include control characters in
+[lists with `ariaHidden`](/docs/performance#lists-with-ariahidden). Copied text doesn’t.
+
 ## Tune the layer
 
 The defaults suit most lists.
 
-| Option         | Default  | What it controls                                                                                                                                            |
-| -------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `groupSize`    | `100`    | Rows per hidden block. Rows with more than 20 cells default to smaller blocks, down to 10 rows, to scroll faster.                                           |
-| `overscan`     | `3`      | Extra rows to lay out above and below the view. With `wrap`, the TanStack Virtual adapter uses the virtualizer’s value.                                     |
-| `split`        | `"view"` | `"all"` splits every row into cells up front. Scrolling does less work, but it uses more memory.                                                            |
-| `merge`        | `"lazy"` | When to clean up rows that left the view: when idle, `"eager"` for right away, or `"never"`.                                                                |
-| `maxSplitRows` | `1500`   | How many rows can stay split into cells before the idle cleanup starts.                                                                                     |
-| `injectStyles` | `true`   | With `false`, include `textLayerCss` from `find-layer` yourself, in the same shadow root if there is one. Use `wrapCss` from `find-layer/wrap` with `wrap`. |
-| `ariaHidden`   | `false`  | Hide the layer from assistive technology when your [rows or cells](/docs/react#label-rows-and-cells) already expose the text.                               |
-| `visibleText`  | none     | Pass `appText()` to [keep the text your cells draw](/docs/app-text).                                                                                        |
+| Option         | Default  | What it controls                                                                                                                                                                                                                     |
+| -------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `groupSize`    | `100`    | Rows per hidden block. Rows with many cells default to smaller blocks, down to 10 rows, to scroll faster.                                                                                                                            |
+| `overscan`     | `3`      | Extra rows to lay out above and below the view. With `wrap`, the TanStack Virtual adapter uses the virtualizer’s value.                                                                                                              |
+| `split`        | `"view"` | `"all"` splits every row into cells up front. Scrolling does less work, but it uses more memory.                                                                                                                                     |
+| `merge`        | `"lazy"` | When to clean up rows that left the view: when idle, `"eager"` for right away, or `"never"`.                                                                                                                                         |
+| `maxSplitRows` | `1500`   | How many rows can stay split into cells before the idle cleanup starts.                                                                                                                                                              |
+| `injectStyles` | `true`   | With `false`, include `textLayerCss` from `find-layer` yourself, in the same shadow root if there is one. Use `wrapCss` from `find-layer/wrap` with `wrap`.                                                                          |
+| `ariaHidden`   | `false`  | Hide the layer from assistive technology when your [rows or cells](/docs/react#label-rows-and-cells) already expose the text. In Chrome, Find is also [faster](/docs/performance#lists-with-ariahidden) if all rows have one height. |
+| `visibleText`  | none     | Pass `appText()` to [keep the text your cells draw](/docs/app-text).                                                                                                                                                                 |
 
 `layer.element` is the layer’s root, and `layer.count` is its row count. After rows load,
 `layer.reachesHiddenRows` says whether [this browser](/docs/browser-support) can find rows
