@@ -20,10 +20,13 @@ let server: import("node:http").Server, base: string
 before(async () => ({ server, base } = await serve(root)))
 after(() => server.close())
 
-async function open(page: Page, setup: { isShadow?: boolean } = {}) {
+async function open(
+  page: Page,
+  setup: { count?: number; isShadow?: boolean } = {},
+) {
   await page.goto(`${base}test/unit/fixture.html`)
   await page.waitForFunction(() => window.ready)
-  await page.evaluate(({ isShadow }) => {
+  await page.evaluate(({ count = 300, isShadow }) => {
     const scroller = document.getElementById("scroller")!
     if (isShadow) {
       const host = document.createElement("div")
@@ -32,13 +35,13 @@ async function open(page: Page, setup: { isShadow?: boolean } = {}) {
       host.attachShadow({ mode: "open" }).append(style, scroller)
     }
     const track = scroller.firstElementChild as HTMLElement
-    track.style.height = "6000px"
+    track.style.height = `${count * 20}px`
     document.body.insertAdjacentHTML("afterbegin", "<p id=above>above</p>")
     document.body.insertAdjacentHTML("beforeend", "<p id=below>below</p>")
     window.copyLayer = window.lib.createTextLayer({
       container: track,
       scrollElement: scroller,
-      count: 300,
+      count,
       getText: (i) => [`ID-${i}`, `a\u00a0name ${i}`, `note ${i}`],
       rowHeight: 20,
       columns: [0, 120, 240],
@@ -120,15 +123,29 @@ for (const [name, type] of engines) {
         assert.deepEqual(await clipboard(page), { text, html: "" })
       })
 
-    await context.test("text styled as capitals keeps its case", async () => {
-      await open(page)
-      await page.addStyleTag({
-        content: "#scroller { text-transform: uppercase }",
+    const styled = {
+      "text styled as capitals": "text-transform: uppercase",
+      "text that can't be selected": "user-select: none",
+      "hidden text": "visibility: hidden",
+      "a selection over many blocks": "",
+    }
+    for (const [what, css] of Object.entries(styled))
+      await context.test(`${what} copies the browser's text`, async () => {
+        await open(page, { count: 3000 })
+        await page.addStyleTag({ content: `#scroller { ${css} }` })
+        const last = css ? 2 : 2500
+        await select(page, [1, 0], [last, 2])
+        await page.evaluate(() =>
+          document.addEventListener("copy", (e) => e.stopPropagation(), {
+            once: true,
+          }),
+        )
+        const native = await clipboard(page)
+        await select(page, [1, 0], [last, 2])
+        const { text, html } = await clipboard(page)
+        assert.equal(text, native.text)
+        if (/[\t\n]/.test(text)) assert.equal(html, "")
       })
-      await select(page, [1, 0], [2, 2])
-      const text = [1, 2].map(line).join("\n")
-      assert.deepEqual(await clipboard(page), { text, html: "" })
-    })
 
     const native: [string, Point, Point, RegExp, RegExp][] = [
       ["text in one cell", [2, 1], [2, 1], /^a name 2$/, /name 2/],
@@ -189,21 +206,41 @@ for (const [name, type] of engines) {
         assert.equal(html.includes("<b"), kind === "editor")
       })
 
-    await context.test("the app's copy handler wins", async () => {
-      await open(page)
-      await select(page, [1, 0], [2, 2])
-      await page.evaluate(() =>
-        document.addEventListener("copy", (event) => {
-          if (event.defaultPrevented) return
-          event.clipboardData!.setData("text/plain", "from the app")
-          event.clipboardData!.setData("text/html", "<table></table>")
-          event.preventDefault()
-        }),
-      )
-      const { text, html } = await clipboard(page)
-      assert.equal(text, "from the app")
-      assert.match(html, /<table>/)
-    })
+    if (name === "firefox")
+      await context.test("a second range outside keeps its HTML", async () => {
+        await open(page)
+        await select(page, [1, 0], [2, 2])
+        await page.evaluate(() => {
+          const range = document.createRange()
+          range.selectNodeContents(document.getElementById("below")!)
+          getSelection()!.addRange(range)
+        })
+        const { text, html } = await clipboard(page)
+        assert.match(text, /ID-1[^]*below/)
+        assert.match(html, /below/)
+      })
+
+    for (const target of ["document", "window"] as const)
+      await context.test(`a copy handler on ${target} wins`, async () => {
+        await open(page)
+        await select(page, [1, 0], [2, 2])
+        await page.evaluate((target) => {
+          window[target].addEventListener("copy", (e) => {
+            const event = e as ClipboardEvent
+            if (event.defaultPrevented) return
+            event.clipboardData!.setData("text/plain", "from the app")
+            event.clipboardData!.setData("text/html", "<table></table>")
+            event.preventDefault()
+          })
+        }, target)
+        // The second copy finds the layer's handler already added.
+        for (let i = 0; i < 2; i++) {
+          await select(page, [1, 0], [2, 2])
+          const { text, html } = await clipboard(page)
+          assert.equal(text, "from the app")
+          assert.match(html, /<table>/)
+        }
+      })
 
     await context.test("cut and a destroyed layer leave it alone", async () => {
       await open(page)
@@ -212,7 +249,12 @@ for (const [name, type] of engines) {
       await select(page, [2, 0], [3, 2])
       assert.deepEqual(await clipboard(page, "X"), before)
       const isPrevented = await page.evaluate(() => {
-        window.copyLayer.destroy()
+        const { copyLayer } = window
+        const { element } = copyLayer
+        const parent = element.parentElement!
+        copyLayer.destroy()
+        parent.append(element)
+        getSelection()!.selectAllChildren(element.firstElementChild!)
         return !document.dispatchEvent(
           new ClipboardEvent("copy", {
             bubbles: true,
