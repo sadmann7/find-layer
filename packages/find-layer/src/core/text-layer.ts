@@ -1534,14 +1534,13 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       pinned = undefined
     const t = now()
     const spacers: Spacer[] = []
-    const inWindow = new Set<Group>()
+    const inWindow = new Set(groups.slice(ga, gb + 1))
     // Setting the attribute on a focused block would blur it.
     const focused = (layer.getRootNode() as Document | ShadowRoot).activeElement
     if (completeShown)
       for (const g of shown) if (g.el === focused) splitAll(g, spacers)
-    for (let k = ga; k <= gb; k++) {
-      const g = groups[k]
-      inWindow.add(g)
+    for (const g of inWindow) showGroup(g)
+    for (const g of inWindow) {
       showGroup(g)
       g.lastShown = t
       ensureMeasured(g, spacers)
@@ -1905,13 +1904,14 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     const g = groups[k]
     const j = index - g.first
     const isEnd = index === count
+    const isFull = g.count + n > groupSize * 2
     let grown = n
     if (isEnd) grown = Math.min(n, Math.max(0, groupSize - g.count))
-    else if (j === 0 && (nestGroups || g.count + n > groupSize * 2)) grown = 0
+    else if (j === 0 && (nestGroups || isFull)) grown = 0
+    else if (isFull && shown.has(g)) leaveGrid(g)
     const texts = Array.from({ length: grown }, (_, i) =>
       [textOf(index + i)].flat().map(cleanCell),
     )
-    if (!isEnd && shown.has(g) && g.count + n > groupSize * 2) leaveGrid(g)
     if (!isEnd || canFitGrid(g, texts)) fitGrid(g, texts)
     else grown = 0
     const rows = readGroups(index + grown, n - grown)
@@ -1946,8 +1946,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
         )
       }
       shiftGroups(k + 1, n)
-      if (g.count + n > groupSize * 2 && hiddenAttribute === "hidden")
-        oversized.add(g)
+      if (isFull && hiddenAttribute === "hidden") oversized.add(g)
     }
     if (grown) {
       g.count += grown
@@ -2105,7 +2104,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     layoutRows(g, index - g.first, index - g.first, spacers)
     measureSpacers(spacers)
     const target = rowSpan(g, index - g.first)?.cells[kept.indexOf(cell)]
-    if (!target) return undefined
+    if (!target || target.node.data[target.start - 2] === MISSING_CELL)
+      return undefined
     const range = doc.createRange()
     range.setStart(target.node, Math.min(target.end, target.start + start))
     range.setEnd(target.node, Math.min(target.end, target.start + end))

@@ -452,6 +452,68 @@ for (const [name, type] of engines) {
         assert.equal(out.trimEnd(), text.trimEnd())
       })
 
+    await context.test("a cell the row lacks can't be selected", async () => {
+      await open(page)
+      const out = await page.evaluate(async () => {
+        g.rows[5].length = 1
+        const layer = g.make()
+        await g.frame()
+        return [layer.select(5, 2, 0, 1), layer.select(6, 2, 0, 4)?.toString()]
+      })
+      assert.deepEqual(out, [undefined, "note"])
+    })
+
+    await context.test("rows inserted between blocks cut none", async () => {
+      await open(page)
+      const out = await page.evaluate(async () => {
+        const layer = g.make()
+        g.scroller.scrollTop = 2000
+        await g.frame()
+        g.rows.splice(
+          100,
+          0,
+          ...Array.from({ length: 150 }, (_, i) => [`new ${i}`, "b", "c"]),
+        )
+        layer.insert(100, 150)
+        await g.frame()
+        const grids = g.grids(layer)
+        return {
+          grids,
+          place: [99, 100, 250].map((i) => g.place(layer, i)),
+        }
+      })
+      assert.deepEqual(out, {
+        grids: 12,
+        place: Array.from({ length: 3 }, () => [0, 120, 240]),
+      })
+    })
+
+    await context.test(
+      "a block next to a selected one is placed as soon as it shows",
+      async () => {
+        await open(page)
+        const out = await page.evaluate(async () => {
+          const layer = g.make()
+          await g.frame()
+          const [, block, next] = blocksOf(layer.element)
+          getSelection()!.setBaseAndExtent(
+            document.body,
+            document.body.childNodes.length,
+            next,
+            0,
+          )
+          await g.frame()
+          g.scroller.scrollTop = 3900
+          layer.sync()
+          return [
+            block.classList.contains("fl-grid"),
+            block.querySelectorAll(".fl-sp").length > 0,
+          ]
+        })
+        assert.deepEqual(out, [false, true])
+      },
+    )
+
     await context.test(
       "a selected row out of view keeps its place",
       async () => {
