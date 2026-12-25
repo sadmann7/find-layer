@@ -1281,10 +1281,6 @@ for (const [name, type] of engines) {
             `@font-face { font-family: Late; src: local("DejaVu Serif"), local("Liberation Serif") }
           #scroller { font-family: Late, sans-serif }`,
           )
-          await restyle(
-            "wrapped",
-            ".cell:nth-child(6) { white-space: normal; line-height: 15px }",
-          )
           const cdp = await page.context().newCDPSession(page)
           for (const deviceScaleFactor of [1.5, 1.1, 2]) {
             await cdp.send("Emulation.setDeviceMetricsOverride", {
@@ -1360,6 +1356,27 @@ for (const [name, type] of engines) {
           await jump(9000)
           await assertAligned(page, `${count} columns, after a jump`)
         }
+      })
+
+      await t.test("wrapped text starts where the app draws it", async () => {
+        await open(page)
+        await page.addStyleTag({
+          content:
+            ".cell:nth-child(6) { width: 180px; white-space: normal; line-height: 15px }",
+        })
+        await page.evaluate(() => window.grid.draw())
+        await jump(9000)
+        assert.ok(await uncutRows())
+        const gaps = await page.evaluate(() => window.grid.gaps())
+        const wrapped = gaps.filter(({ value }) => value.startsWith("A long"))
+        assert.ok(wrapped.length)
+        assert.ok(wrapped.every(({ right }) => right > 20))
+        assert.deepEqual(
+          gaps.filter(
+            ({ left, right }) => Math.min(Math.abs(left), Math.abs(right)) > 1,
+          ),
+          [],
+        )
       })
 
       await t.test("a list that starts hidden", async () => {
