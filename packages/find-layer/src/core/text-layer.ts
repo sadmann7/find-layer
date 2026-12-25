@@ -6,7 +6,7 @@ import {
   addFonts,
   codeOf,
   MAX_GRID_CELLS,
-  MAX_PUSHED_CELLS,
+  MAX_APP_TEXT_CELLS,
   MAX_STEP_EMS,
   stepsOf,
   WIDE_EMS,
@@ -126,12 +126,9 @@ export interface VisibleTextHost extends SelectionHost {
   edges(): number[]
   /** The spacers of blocks in view. The others are placed again when they show. */
   shownSpacers(): Spacer[]
-  /** Moves the columns of uncut blocks. */
   setSteps(steps: number[]): void
-  /** Places the cells of uncut blocks again, now or when they show. */
   placeAgain(): void
-  /** The font settings of uncut blocks, if there can be any. */
-  fontSteps(): string | undefined
+  gridFont(): string | undefined
 }
 
 /** What `appText` returns. It's internal and can change in any release. */
@@ -144,7 +141,6 @@ export interface VisibleTextOption {
 /** What `appText` hands a layer. It's internal and can change in any release. */
 export interface VisibleText {
   place(spacers: Spacer[], isMeasured: boolean): void
-  /** Places the cells of uncut blocks from row `a` to `b` again, or only those that never were. */
   placeRows(a: number, b: number, isAgain?: boolean): void
   destroy(): void
 }
@@ -392,7 +388,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   // The app can align each row's text its own way, so every cell gets a spacer.
   const placesAll = !!options.visibleText
   const firstCell = placesAll ? 0 : 1
-  const maxGridCells = placesAll ? MAX_PUSHED_CELLS : MAX_GRID_CELLS
+  const maxGridCells = placesAll ? MAX_APP_TEXT_CELLS : MAX_GRID_CELLS
   let nestGroups = false
   // Firefox checks every open match in the same tree on each text change, so
   // blocks sit in small shadow roots of their own.
@@ -2322,7 +2318,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       for (const g of groups) if (g.isGrid) g.measured = false
       sync()
     },
-    fontSteps: () => (isGrid ? gridStyle[1]?.[1] : undefined),
+    gridFont: () => (isGrid ? gridStyle[1]?.[1] : undefined),
     rowAt: (y) => (count ? rowAt(Math.max(0, y)) : 0),
     cellsOf(i) {
       const g = groups[groupIndexOfRow(i)]

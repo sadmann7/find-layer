@@ -34,7 +34,6 @@ interface DrawnText {
 interface Cell {
   row: number
   index: number
-  /** Only in blocks the layer has cut. */
   spacer?: Spacer
   node: Text
   from: number
@@ -241,8 +240,7 @@ function keepAppText(
   const widths = new WeakMap<Spacer, number>()
   const range = doc.createRange()
   const columns: (Column | undefined)[] = []
-  // A push only moves text on, so a column's step sits this far before it.
-  const rooms: number[] = []
+  const pushRooms: number[] = []
   let steps: number[] = []
   const drifts: number[] = []
   const pushSample = makeSample("flfont", PUSHES)
@@ -698,7 +696,6 @@ function keepAppText(
     )
   }
 
-  // Read apart from the rows, so moving them doesn't lay their block out twice.
   function measureCells(cells: Cell[]): number[] {
     let end = -1
     widthSample.data = cells.map(({ data }) => data).join("\n")
@@ -708,8 +705,7 @@ function keepAppText(
     )
   }
 
-  // The push that ends at `end`, as its first offset and its distance.
-  function readPush(data: string, end: number): [number, number] {
+  function pushBefore(data: string, end: number): [number, number] {
     let from = end
     let distance = 0
     for (let k; (k = PUSHES.indexOf(data[from - 1])) >= 0; from--)
@@ -727,11 +723,10 @@ function keepAppText(
     return push
   }
 
-  // A step on a whole pixel is where its glyph ends, so pushes start from there.
   function moveSteps() {
     steps = host.edges().map((edge, c) => {
       const start = columns[c]?.anchor ?? edge
-      return rooms[c] ? Math.floor(start - rooms[c]) : start
+      return pushRooms[c] ? Math.floor(start - pushRooms[c]) : start
     })
     host.setSteps(steps.map((step, c) => step - (drifts[c] ?? 0)))
   }
@@ -740,12 +735,12 @@ function keepAppText(
     const rows = `${a}-${b}`
     if (!isAgain && !selector && rows !== lastRows) requestAlign()
     lastRows = rows
-    if (!rooms.length) return
+    if (!pushRooms.length) return
     const cells: Cell[] = []
     for (let row = a; row <= b; row++)
       for (const cell of layerCells(row)) {
         const { index, spacer, node, from, text } = cell
-        if (spacer || !text || !rooms[index]) continue
+        if (spacer || !text || !pushRooms[index]) continue
         if (isAgain || !PUSHES.includes(node.data[from - 2])) cells.push(cell)
       }
     if (!cells.length) return
@@ -761,10 +756,8 @@ function keepAppText(
     )
   }
 
-  // Edits only the characters between a cell's step and its text, so Find's
-  // matches in the text stay where they are.
   function moveCells(moves: Move[]) {
-    const settings = host.fontSteps()
+    const settings = host.gridFont()
     if (!moves.length || !settings) return
     measurePushes(settings)
     const farthest = pushWidths.reduce((sum, width) => sum + width)
@@ -774,7 +767,7 @@ function keepAppText(
     for (const { cell, start } of moves) {
       const { index, node } = cell
       const end = cell.from - 1
-      const [from, pushed] = readPush(node.data, end)
+      const [from, pushed] = pushBefore(node.data, end)
       const push = start - steps[index]
       if (isNear(push, pushed)) continue
       if (push < 0) lacks[index] = Math.max(lacks[index] ?? 0, -push)
@@ -783,7 +776,7 @@ function keepAppText(
     }
     if (lacks.length || tooFar.size) {
       lacks.forEach((lack, c) => {
-        rooms[c] = (rooms[c] ?? 0) + lack + MORE_ROOM
+        pushRooms[c] = (pushRooms[c] ?? 0) + lack + MORE_ROOM
       })
       for (const el of tooFar) host.leaveGrid(el)
       moveSteps()
@@ -919,7 +912,7 @@ function keepAppText(
     let matches = matchRows()
     const hasMoved = learnColumns(matches)
     const hasNewSteps = hasMoved || steps.length !== host.edges().length
-    if (hasNewSteps && host.fontSteps()) {
+    if (hasNewSteps && host.gridFont()) {
       moveSteps()
       host.placeAgain()
       matches = matchRows()
@@ -956,7 +949,7 @@ function keepAppText(
         const middle = ((rect.top + rect.bottom) / 2 - top) / scaleY
         if (rect.height) shifts.push(drawn.middle - middle)
         if (!spacer) {
-          const [, pushed] = readPush(node.data, from - 1)
+          const [, pushed] = pushBefore(node.data, from - 1)
           const drift = (rect.left - left) / scale - steps[index] - pushed
           if (Math.abs(drift) > 0.5) newDrifts[index] = drift
         }
