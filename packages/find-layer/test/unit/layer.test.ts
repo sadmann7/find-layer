@@ -2533,6 +2533,57 @@ for (const [name, type] of engines) {
     )
 
     await context.test(
+      "react-window rows wider than the list aren't clipped",
+      async () => {
+        await open(page)
+        const out = await page.evaluate(async () => {
+          t.layer.destroy()
+          const url = "/dist/adapters/react-window.js"
+          const {
+            createReactWindowTextLayer,
+          }: typeof import("find-layer/react-window") = await import(url)
+          const list = t.scroller as HTMLDivElement
+          const row = document.createElement("div")
+          row.style.cssText = "position:absolute;top:0;height:20px;width:1450px"
+          list.append(row)
+          const { layer, destroy } = createReactWindowTextLayer(
+            { element: list, scrollToRow() {} },
+            {
+              count: 300,
+              rowHeight: 20,
+              getText: (i) => [`near${i}`, `far${i}`],
+              columns: "1300px 150px",
+            },
+          )
+          await t.frame()
+          const box = layer.element.getBoundingClientRect()
+          const cell = textNodesOf(layer.element).find((node) =>
+            node.data.includes("far0"),
+          )!
+          const range = document.createRange()
+          range.setStart(cell, cell.data.indexOf("far0"))
+          range.setEnd(cell, cell.data.indexOf("far0") + 4)
+          const text = range.getBoundingClientRect()
+          const wide = [
+            box.width,
+            Math.round(text.left - box.left),
+            text.right <= box.right,
+          ]
+          row.style.width = "100px"
+          layer.setColumns("50px 50px")
+          const narrow = [
+            layer.element.offsetWidth - list.clientWidth,
+            list.scrollWidth - list.clientWidth,
+          ]
+          destroy()
+          row.remove()
+          return { wide, narrow }
+        })
+        assert.deepEqual(out, { wide: [1450, 1300, true], narrow: [0, 0] })
+      },
+    )
+
+    await context.test(
       "a row that brings back the list's old height in the same frame is measured",
       async () => {
         await open(page)
