@@ -466,8 +466,12 @@ for (const [name, type] of engines) {
           const left = await list.evaluate(async ({ grow }, behavior) => {
             const { scroller } = w
             const target = scroller.scrollHeight - scroller.clientHeight
+            let isScrolling = false
+            scroller.addEventListener("scroll", () => (isScrolling = true))
+            scroller.addEventListener("scrollend", () => (isScrolling = false))
             scroller.scrollTo({ top: target, behavior })
-            for (let i = 0; i < 80; i++) {
+            for (let i = 0; i < 600; i++) {
+              if (i >= 80 && !isScrolling) break
               grow(399, 2)
               // A picture loads above the match.
               if (i === 3) grow(100, 30)
