@@ -1,7 +1,7 @@
 import type { TextLayer } from "../core/text-layer"
 
 const MAX_SHIFT = 1000
-const MAX_EDITS = 1000
+const MAX_EDITS = 500
 
 export interface RowFollower {
   sample(count: number): number[]
@@ -33,12 +33,16 @@ export function followRows(layer: TextLayer, onEdit: () => void): RowFollower {
     const kept = Math.min(count, next)
     let start = 0
     while (start < kept && isSame(start, start)) start++
+    if (canShift && start < kept && shift(start, count - start, next - start)) {
+      if (sample(next).length) apply(next, false)
+      else setCount(next)
+      return
+    }
     let end = 0
     while (end < kept - start && isSame(count - 1 - end, next - 1 - end)) end++
     const removed = count - start - end
     const added = next - start - end
     if (removed && added) {
-      if (canShift && shift(start, removed, added)) return apply(next, false)
       const edited: number[] = []
       const shared = start + Math.min(removed, added)
       for (let i = start; i < shared && edited.length <= MAX_EDITS; i++)
@@ -91,8 +95,11 @@ export function followRows(layer: TextLayer, onEdit: () => void): RowFollower {
     if (!changed.length) setCount(next)
     else if (!added && changed.length === 1) update(changed[0])
     else apply(next)
-    // Text that differs on every read would edit the layer on every render.
-    if (changed.length && sample(next).length) canCompare = false
+    if (changed.length) {
+      layer.measure()
+      // Text that differs on every read would edit the layer on every render.
+      if (sample(next).length) canCompare = false
+    }
     return added !== 0 || changed.length > 0
   }
 

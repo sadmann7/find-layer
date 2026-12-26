@@ -214,7 +214,7 @@ export function bindLayer(
   function sync(next: ReturnType<typeof read>) {
     if (
       handle &&
-      (next.container !== previous?.container ||
+      (next.container !== handle.layer.element.parentNode ||
         next.scrollElement !== previous?.scrollElement)
     ) {
       handle.destroy()

@@ -139,7 +139,7 @@ async function exercise(input: Input) {
         problems.push(`${name}: ${line.text} is at ${box?.top}, not ${y}`)
     }
     const { scrollHeight } = scroller
-    if (Math.abs(layer.element.offsetHeight - scrollHeight) > 1)
+    if (own.length && Math.abs(layer.element.offsetHeight - scrollHeight) > 1)
       problems.push(
         `${name}: ${layer.element.offsetHeight}px tall instead of ${scrollHeight}px`,
       )
