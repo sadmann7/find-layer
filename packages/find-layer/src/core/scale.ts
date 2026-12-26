@@ -79,8 +79,8 @@ export function scrollAround(
   const root = win.document.scrollingElement
   for (let el = scroller; el && el !== root; el = parentOf(el)) {
     const { position, overflowY } = win.getComputedStyle(el)
-    if (position === "fixed") return
     if (el !== scroller && /auto|scroll/.test(overflowY)) center(el)
+    if (position === "fixed") return
   }
   center()
 }

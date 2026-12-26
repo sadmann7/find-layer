@@ -234,7 +234,7 @@ for (const [name, type] of engines) {
       },
     )
 
-    for (const kind of ["plain", "scaled", "slotted", "fixed"])
+    for (const kind of ["plain", "scaled", "slotted", "fixed", "dialog"])
       await context.test(
         `WebKit's find scrolls the page around a list to its match, ${kind}`,
         { skip: name !== "webkit" },
@@ -244,6 +244,8 @@ for (const [name, type] of engines) {
             t.layer.destroy()
             const pane = document.createElement("div")
             pane.style.cssText = "height:600px;overflow:auto;margin:2000px 0"
+            if (kind === "dialog")
+              pane.style.cssText += ";position:fixed;inset:0;margin:0"
             if (kind === "scaled") pane.style.transform = "scale(0.5)"
             const space = document.createElement("div")
             space.style.height = "1000px"
@@ -259,6 +261,7 @@ for (const [name, type] of engines) {
               shell.append(box)
             } else pane.append(box)
             box.append(t.scroller)
+            pane.scrollTop = 100
             const layer = window.lib.createTextLayer(t.options)
             await t.frame()
             const isFound = window.find("word1520")
@@ -270,7 +273,7 @@ for (const [name, type] of engines) {
               isFound,
               isInPane: match.top >= view.top && match.bottom <= view.bottom,
               isInWindow: match.top >= 0 && match.bottom <= innerHeight,
-              scrolled: [pane.scrollTop > 0, scrollY > 0],
+              scrolled: [pane.scrollTop !== 100, scrollY > 0],
             }
           }, kind)
           const isMoved = kind !== "fixed"
@@ -278,7 +281,7 @@ for (const [name, type] of engines) {
             isFound: true,
             isInPane: isMoved,
             isInWindow: true,
-            scrolled: [isMoved, isMoved],
+            scrolled: [isMoved, isMoved && kind !== "dialog"],
           })
         },
       )
