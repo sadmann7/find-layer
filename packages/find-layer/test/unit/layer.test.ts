@@ -243,9 +243,11 @@ for (const [name, type] of engines) {
           const result = await page.evaluate(async (kind) => {
             t.layer.destroy()
             const pane = document.createElement("div")
-            pane.style.cssText =
-              "height:600px;overflow:auto;margin:2000px 0;padding-top:1000px"
+            pane.style.cssText = "height:600px;overflow:auto;margin:2000px 0"
             if (kind === "scaled") pane.style.transform = "scale(0.5)"
+            const space = document.createElement("div")
+            space.style.height = "1000px"
+            pane.append(space)
             const box = document.createElement("div")
             if (kind === "fixed") box.style.cssText = "position:fixed;top:0"
             t.scroller.replaceWith(pane)
@@ -268,7 +270,7 @@ for (const [name, type] of engines) {
               isFound,
               isInPane: match.top >= view.top && match.bottom <= view.bottom,
               isInWindow: match.top >= 0 && match.bottom <= innerHeight,
-              hasScrolled: pane.scrollTop > 0 || scrollY > 0,
+              scrolled: [pane.scrollTop > 0, scrollY > 0],
             }
           }, kind)
           const isMoved = kind !== "fixed"
@@ -276,7 +278,7 @@ for (const [name, type] of engines) {
             isFound: true,
             isInPane: isMoved,
             isInWindow: true,
-            hasScrolled: isMoved,
+            scrolled: [isMoved, isMoved],
           })
         },
       )
