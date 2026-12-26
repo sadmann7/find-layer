@@ -227,7 +227,9 @@ export function mouseSelection(host: SelectionHost): () => void {
       range.setStart(ends.endContainer, ends.endOffset)
     else range.setStart(ends.startContainer, ends.startOffset)
     range.collapse(true)
-    return rowOf(range.startContainer) === undefined ? undefined : range
+    return rowOf(range.startContainer, range.startOffset) === undefined
+      ? undefined
+      : range
   }
 
   function stop() {
