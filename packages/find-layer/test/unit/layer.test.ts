@@ -3003,6 +3003,28 @@ for (const [name, type] of engines) {
       )
 
     await context.test(
+      "text that wraps in a one-row block keeps its line height",
+      async () => {
+        await open(page, "", { variable: true, count: 20, groupSize: 1 })
+        const [first, second] = await page.evaluate(async () => {
+          const { layer, rows } = t
+          layer.element.style.width = "100px"
+          for (const el of layer.element.querySelectorAll<HTMLElement>(
+            ".fl-group:not(.fl-ruler)",
+          ))
+            el.style.whiteSpace = "normal"
+          rows[0] = ["alpha bravo charlie delta"]
+          layer.update(0)
+          await t.frame()
+          return ["alpha", "charlie"].map(
+            (word) => t.rangeOn(word).getBoundingClientRect().top,
+          )
+        })
+        assert.ok(second - first > 10, `${first}, ${second}`)
+      },
+    )
+
+    await context.test(
       "resizing the tail leaves earlier groups in place",
       async () => {
         await open(page, "", { variable: true })

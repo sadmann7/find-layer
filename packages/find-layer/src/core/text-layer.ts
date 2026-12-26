@@ -471,7 +471,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   if (fixed) {
     layer.style.lineHeight = rowHeight + "px"
     layer.style.setProperty("--fl-row", rowHeight + "px")
-  } else layer.style.lineHeight = "0"
+  }
   const ruler = doc.createElement("div")
   ruler.className = "fl-group fl-ruler"
   ruler.setAttribute("aria-hidden", "true")
@@ -768,6 +768,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       ) || 1,
     )
     if (groupSize < 2) isGrid = false
+    // Text as tall as its row makes the line taller than its strut.
+    if (!fixed) layer.style.lineHeight = groupSize > 1 ? "0" : ""
     const before = hiddenAttribute
     // Without beforematch, cutting cells after Find scrolls loses its highlight.
     if (
