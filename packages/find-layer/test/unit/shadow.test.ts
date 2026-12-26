@@ -229,43 +229,54 @@ for (const [, engine] of engines) {
       },
     )
 
-    for (const count of [400, 60_000])
+    for (const [count, direction] of [
+      [400, "forward"],
+      [60_000, "forward"],
+      [60_000, "backward"],
+    ] as const)
       await t.test(
-        `WebKit scrolls to a match that Find reveals, and keeps it selected, ${count} rows`,
+        `WebKit scrolls to a match that Find reveals, and keeps it selected, ${count} rows, ${direction}`,
         { skip: engine.name() !== "webkit" },
         async () => {
-          const result = await page.evaluate(async (count) => {
-            const root = makeRoot()
-            const layer = mount(root, undefined, count)
-            const scroller = layer.element.parentElement!
-            const block = blocksOf(layer.element).find((el) =>
-              el.textContent!.includes("row 251"),
-            )!
-            const text = textNodesOf(block).find((node) =>
-              node.data.includes("row 251"),
-            )!
-            const start = text.data.indexOf("row 251")
-            const sel = getSelection()!
-            sel.setBaseAndExtent(text, start, text, start + 7)
-            block.dispatchEvent(new Event("beforematch", { bubbles: true }))
-            block.removeAttribute("hidden")
-            for (let i = 0; i < 10; i++)
-              await new Promise((resolve) => requestAnimationFrame(resolve))
-            const top = 251 * 24 - scroller.scrollTop
-            const [match] = sel.getComposedRanges({ shadowRoots: [root] })
-            const range = document.createRange()
-            range.setStart(match.startContainer, match.startOffset)
-            range.setEnd(match.endContainer, match.endOffset)
-            return {
-              row: layer.rowOfSelection(),
-              isInView: top >= 0 && top + 24 <= scroller.clientHeight,
-              text: range.toString(),
-            }
-          }, count)
+          const result = await page.evaluate(
+            async ([count, direction]) => {
+              const root = makeRoot()
+              const layer = mount(root, undefined, count)
+              const scroller = layer.element.parentElement!
+              const block = blocksOf(layer.element).find((el) =>
+                el.textContent!.includes("row 251"),
+              )!
+              const text = textNodesOf(block).find((node) =>
+                node.data.includes("row 251"),
+              )!
+              const start = text.data.indexOf("row 251")
+              const sel = getSelection()!
+              const ends = [start, start + 7]
+              if (direction === "backward") ends.reverse()
+              sel.setBaseAndExtent(text, ends[0], text, ends[1])
+              block.dispatchEvent(new Event("beforematch", { bubbles: true }))
+              block.removeAttribute("hidden")
+              for (let i = 0; i < 10; i++)
+                await new Promise((resolve) => requestAnimationFrame(resolve))
+              const top = 251 * 24 - scroller.scrollTop
+              const [match] = sel.getComposedRanges({ shadowRoots: [root] })
+              const range = document.createRange()
+              range.setStart(match.startContainer, match.startOffset)
+              range.setEnd(match.endContainer, match.endOffset)
+              return {
+                row: layer.rowOfSelection(),
+                isInView: top >= 0 && top + 24 <= scroller.clientHeight,
+                text: range.toString(),
+                direction: sel.direction,
+              }
+            },
+            [count, direction] as const,
+          )
           assert.deepEqual(result, {
             row: 251,
             isInView: true,
             text: "row 251",
+            direction,
           })
         },
       )

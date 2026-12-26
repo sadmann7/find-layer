@@ -1185,10 +1185,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       )
         range = undefined
     }
-    const backwards =
-      range &&
-      sel?.anchorNode === range.endContainer &&
-      sel.anchorOffset === range.endOffset
+    const backwards = sel?.direction === "backward"
     for (let i = cuts.length - 1; i >= 0; i--) {
       const cut = cuts[i]
       const tail = cut.offset > 0 ? cut.node.splitText(cut.offset) : cut.node
