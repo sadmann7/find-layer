@@ -3657,7 +3657,7 @@ for (const [name, type] of engines) {
         )
         for (const list of ["own", "tanstack", "virtua", "react-window"]) {
           await page.goto(
-            `${base}site/index.html?n=10000&safari=1&selfscroll=0&list=${list}`,
+            `${base}test/page/index.html?n=10000&safari=1&selfscroll=0&list=${list}`,
           )
           await page.waitForFunction(() => window.__test)
           await page.locator('a[href*="scenario=order"]').click()
@@ -3844,8 +3844,11 @@ for (const [name, type] of engines) {
                 const make =
                   kind === "columns"
                     ? window.lib.createTextLayer
-                    : (await import("/site/lib/find-layer-wrap.js" as string))
-                        .wrapText
+                    : (
+                        await import(
+                          "/test/page/lib/find-layer-wrap.js" as string
+                        )
+                      ).wrapText
                 const layer: TextLayer = make({
                   container,
                   scrollElement: t.scroller,

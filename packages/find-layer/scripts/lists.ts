@@ -15,7 +15,7 @@ export const svelte: Plugin = {
 
 const options: BuildOptions = {
   absWorkingDir: packageDir,
-  outdir: "site/lib",
+  outdir: "test/page/lib",
   bundle: true,
   format: "esm",
   target: "es2022",
@@ -28,14 +28,14 @@ export async function buildLists() {
   await build({
     ...options,
     entryPoints: {
-      lists: "site/src/lists.tsx",
-      "chat-list": "site/src/chat-list.tsx",
-      "chat-page": "site/src/chat-page.tsx",
-      lit: "site/src/lit.ts",
-      vue: "site/src/vue.ts",
-      svelte: "site/src/svelte.ts",
-      "solid-virtua": "site/src/solid-virtua.ts",
-      angular: "site/src/angular.ts",
+      lists: "test/page/src/lists.tsx",
+      "chat-list": "test/page/src/chat-list.tsx",
+      "chat-page": "test/page/src/chat-page.tsx",
+      lit: "test/page/src/lit.ts",
+      vue: "test/page/src/vue.ts",
+      svelte: "test/page/src/svelte.ts",
+      "solid-virtua": "test/page/src/solid-virtua.ts",
+      angular: "test/page/src/angular.ts",
     },
     jsx: "automatic",
     plugins: [svelte],
@@ -46,7 +46,7 @@ export async function buildLists() {
     ...options,
     alias: { "solid-js": "solid-js-1" },
     entryPoints: {
-      "solid-tanstack": "site/src/solid-tanstack.ts",
+      "solid-tanstack": "test/page/src/solid-tanstack.ts",
     },
   })
 }

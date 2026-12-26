@@ -1,4 +1,4 @@
-// Collects the harness results in results/find/ into site/recorded.json, so
+// Collects the harness results in results/find/ into test/page/recorded.json, so
 // the public test page shows the automated runs next to the visitor's own.
 // Usage: node bench/record-site.ts.
 import fs from "node:fs"
@@ -37,10 +37,10 @@ for (const name of fs.readdirSync(dir).sort()) {
 }
 const out = [...byBrowser.values()]
 fs.writeFileSync(
-  path.join(root, "site/recorded.json"),
+  path.join(root, "test/page/recorded.json"),
   JSON.stringify(out, null, 1) + "\n",
 )
 console.log(
-  "wrote site/recorded.json:",
+  "wrote test/page/recorded.json:",
   out.map((o) => `${o.label} ${Object.keys(o.results).join(", ")}`).join("; "),
 )

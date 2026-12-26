@@ -21,7 +21,7 @@ mkdirSync(out, { recursive: true })
 const { server, base } = await serve(root)
 
 // CHAT points the React flows at another build of the chat page.
-const chat = process.env.CHAT ?? "site/chat.html"
+const chat = process.env.CHAT ?? "test/page/chat.html"
 const plain = "bench/fixtures/chat.html?n=10000"
 const pages: Record<string, string> = {
   steps: `${chat}?n=10000`,

@@ -135,7 +135,7 @@ for (const [, engine] of engines) {
       async () => {
         const result = await page.evaluate(async () => {
           const { createAppSearch, createLocalSource } = (await import(
-            "/site/lib/find-layer-search.js" as string
+            "/test/page/lib/find-layer-search.js" as string
           )) as typeof import("find-layer/search")
           const roots = [makeRoot(), makeRoot()]
           let onScroll: (() => void) | undefined
@@ -287,7 +287,7 @@ for (const [, engine] of engines) {
         const result = await page.evaluate(async () => {
           const { createAppSearch, createLocalSource, onFindHint } =
             (await import(
-              "/site/lib/find-layer-search.js" as string
+              "/test/page/lib/find-layer-search.js" as string
             )) as typeof import("find-layer/search")
           const root = makeRoot()
           const layer = mount(root)

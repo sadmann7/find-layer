@@ -103,7 +103,7 @@ for (const [name, type] of engines) {
     await t.test(
       "react-window can supply its element a render later",
       async () => {
-        await page.goto(`${base}site/index.html?n=10000&list=react-window`)
+        await page.goto(`${base}test/page/index.html?n=10000&list=react-window`)
         await page.waitForFunction(() => window.__test?.layer, undefined, {
           timeout: 5000,
         })

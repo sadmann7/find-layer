@@ -21,7 +21,7 @@ import { scenarios } from "./scenarios.ts"
 
 const here = import.meta.dirname
 const root = path.resolve(here, "../..")
-const site = path.join(root, "site")
+const pageDir = path.join(root, "test/page")
 const args = process.argv.slice(2)
 const [rowsArg = "100000", onlyArg, list = "own", extra = ""] = args
 const N = +rowsArg
@@ -127,9 +127,9 @@ const server = http.createServer((req, res) => {
     })
     return
   }
-  const file = path.join(site, decodeURIComponent(url.pathname))
+  const file = path.join(pageDir, decodeURIComponent(url.pathname))
   if (
-    !file.startsWith(site) ||
+    !file.startsWith(pageDir) ||
     !fs.existsSync(file) ||
     fs.statSync(file).isDirectory()
   ) {

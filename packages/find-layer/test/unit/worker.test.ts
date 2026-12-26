@@ -78,7 +78,7 @@ for (const [name, type] of engines) {
     await t.test("two rapid Next clicks advance exactly twice", async () => {
       const site = await browser.newPage()
       try {
-        await site.goto(`${base}site/index.html?n=10000`)
+        await site.goto(`${base}test/page/index.html?n=10000`)
         await site.waitForFunction(() => window.__test)
         await site.locator("#as-q").fill("mangotrio")
         await site.waitForFunction(

@@ -18,7 +18,7 @@ find-layer sits under someone else's list and the browser's find bar. A mistake 
 
 ## Skip
 
-- `pnpm-lock.yaml`, `packages/find-layer/bench/fixtures/vendor`, `packages/find-layer/site/recorded.json` and anything the formatter or lint already enforces.
+- `pnpm-lock.yaml`, `packages/find-layer/bench/fixtures/vendor`, `packages/find-layer/test/page/recorded.json` and anything the formatter or lint already enforces.
 
 ## Format
 
