@@ -59,9 +59,31 @@ export function injectStyles(container: HTMLElement, id: string, css: string) {
   style.textContent = css
   const parent = shadow ?? doc.head
   parent.append(style)
-  if ((shadow ?? doc).getElementById(ORDER_ID)) return
-  const order = doc.createElement("style")
+  declareLayerFirst(shadow ?? doc, parent)
+}
+
+function declareLayerFirst(root: Document | ShadowRoot, parent: ParentNode) {
+  if (root.getElementById(ORDER_ID)) return
+  const order = (root.ownerDocument ?? (root as Document)).createElement(
+    "style",
+  )
   order.id = ORDER_ID
   order.textContent = "@layer find-layer;"
   parent.prepend(order)
+}
+
+// An adopted sheet's layers come after every style element's, and a strict CSP
+// logs an error for each style element.
+export function protectHidden(layer: HTMLElement): (() => void) | undefined {
+  const root = layer.getRootNode() as ShadowRoot
+  if (root.nodeType !== 11) return
+  const probe = layer.ownerDocument.createElement("div")
+  probe.setAttribute("hidden", "until-found")
+  layer.append(probe)
+  if (getComputedStyle(probe).display === "none") declareLayerFirst(root, root)
+  probe.remove()
+  return () => {
+    if (!root.querySelector(".fl-layer"))
+      root.getElementById(ORDER_ID)?.remove()
+  }
 }

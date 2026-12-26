@@ -5,7 +5,12 @@ import {
   viewEdgesOf,
   viewportOf,
 } from "./scale"
-import { hiddenCss, injectStyles, warnHiddenInDev } from "./styles"
+import {
+  hiddenCss,
+  injectStyles,
+  protectHidden,
+  warnHiddenInDev,
+} from "./styles"
 import { clearGhostSelection } from "./ghost-selection"
 import { extendSelection, type TextPoint } from "./extend-selection"
 import { partOf, replaceSeparators, textIn } from "./selected-text"
@@ -480,6 +485,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   const wideSample = doc.createElement("flfont")
   layer.append(ruler)
   container.append(layer)
+  const unprotect =
+    options.injectStyles !== false ? protectHidden(layer) : undefined
 
   const rowStart = (i: number) =>
     fixed ? i * rowHeight : options.getRowStart!(i)
@@ -2521,6 +2528,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       resizeObserver?.disconnect()
       doc.fonts?.removeEventListener?.("loadingdone", onFonts)
       layer.remove()
+      unprotect?.()
     },
   }
 }

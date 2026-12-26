@@ -9,7 +9,12 @@ import {
   viewEdgesOf,
   viewportOf,
 } from "../core/scale"
-import { hiddenCss, injectStyles, warnHiddenInDev } from "../core/styles"
+import {
+  hiddenCss,
+  injectStyles,
+  protectHidden,
+  warnHiddenInDev,
+} from "../core/styles"
 import { isBlinkFind, supportsUntilFound } from "../core/support"
 import type { TextLayer, TextLayerOptions } from "../core/text-layer"
 import { followDrag, selectionIn } from "./drag"
@@ -136,6 +141,8 @@ export function wrapText(options: TextLayerOptions): TextLayer {
   if (isWebKit) layer.style.webkitUserSelect = "text"
   if (options.ariaHidden) layer.setAttribute("aria-hidden", "true")
   container.append(layer)
+  const unprotect =
+    options.injectStyles !== false ? protectHidden(layer) : undefined
 
   const blockTemplate = doc.createElement("div")
   blockTemplate.className = "fl-block"
@@ -1166,6 +1173,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
       stopFollowing()
       observer?.disconnect()
       layer.remove()
+      unprotect?.()
     },
   }
 }

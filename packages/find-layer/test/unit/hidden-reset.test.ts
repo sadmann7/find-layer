@@ -45,6 +45,71 @@ for (const [name, type] of engines) {
           },
         )
 
+    for (const root of ["style", "adopted"])
+      for (const shape of ["heights", "nested", "chat"])
+        await context.test(
+          `a layered reset in a shadow root's ${root} sheet leaves a ${shape} list's rows findable`,
+          async () => {
+            const page = await browser.newPage()
+            const query = new URLSearchParams({
+              shape,
+              root,
+              reset: resets.layered,
+            })
+            await page.goto(`${base}test/unit/hidden-reset.html?${query}`)
+            const { displays, left } = await page.evaluate(() => {
+              const { layer, options, createTextLayer } = window as any
+              const root = options.container.getRootNode() as ShadowRoot
+              const hidden = () =>
+                Array.from(
+                  root.querySelectorAll(".fl-layer [hidden]"),
+                  (el) => getComputedStyle(el).display,
+                )
+              const displays = [hidden()]
+              const container = options.container.cloneNode() as HTMLElement
+              options.container.after(container)
+              const second = createTextLayer({ ...options, container })
+              displays.push(hidden())
+              layer.destroy()
+              displays.push(hidden())
+              second.destroy()
+              return {
+                displays: displays.map((all) => [
+                  all.length > 0,
+                  ...new Set(all),
+                ]),
+                left: root.querySelectorAll("#find-layer-order").length,
+              }
+            })
+            const isRooted = name === "firefox" && shape === "heights"
+            const each = isRooted ? [false] : [true, "block"]
+            assert.deepEqual(displays, [each, each, each])
+            assert.equal(left, 0)
+            await page.close()
+          },
+        )
+
+    await context.test(
+      "a shadow root without a reset gets no style of its own",
+      async () => {
+        const page = await browser.newPage()
+        const query = new URLSearchParams({
+          shape: "nested",
+          root: "adopted",
+          reset: "",
+        })
+        await page.goto(`${base}test/unit/hidden-reset.html?${query}`)
+        const styles = await page.evaluate(
+          () =>
+            (window as any).options.container
+              .getRootNode()
+              .querySelectorAll("style").length,
+        )
+        assert.equal(styles, 0)
+        await page.close()
+      },
+    )
+
     await context.test(
       "a copy can still leave out a hidden block",
       async () => {
