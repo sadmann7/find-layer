@@ -19,17 +19,22 @@ function watchLayer(
   let hasWarnedStale = false
   let hasWarnedTwice = isAppText
   let timer: ReturnType<typeof setTimeout> | undefined
+  let frame = 0
 
   // Rows the app changes and tells the layer about later look stale until then,
   // so this waits until the page has been still for a moment.
   function schedule() {
     clearTimeout(timer)
+    cancelAnimationFrame(frame)
+    // Bindings bring the layer up to date in a frame, and a background tab has none.
     timer = setTimeout(() => {
-      try {
-        check()
-      } catch {
-        // The app can be between two states, such as fewer rows and an old count.
-      }
+      frame = requestAnimationFrame(() => {
+        try {
+          check()
+        } catch {
+          // The app can be between two states, such as fewer rows and an old count.
+        }
+      })
     }, SETTLE_MS)
   }
 
@@ -58,16 +63,18 @@ function watchLayer(
     const uses = new Map<string, number>()
     for (const text of cells.flatMap((row) => Array.from(new Set(row))))
       uses.set(text, (uses.get(text) ?? 0) + 1)
-    // Only text that tells rows apart counts, since a label or filter in the
-    // list can say the same as many rows.
+    // Only words that tell rows apart count, since a filter in the list can say
+    // the same as many rows, and the app can number them.
     const own = cells
-      .map((row) => row.filter((text) => strip(text) && uses.get(text) === 1))
+      .map((row) =>
+        row.filter((text) => /\p{L}/u.test(text) && uses.get(text) === 1),
+      )
       .filter((row) => row.length)
     const drawn = visibleTexts()
     const twice = own.flatMap(
       (row) => row.find((text) => drawn.has(strip(text))) ?? [],
     )
-    if (!twice.length || twice.length * 2 < own.length) return
+    if (twice.length < 3 || twice.length * 2 < own.length) return
     hasWarnedTwice = true
     console.warn(
       `find-layer: Find counts visible text twice. Both your row and the text layer draw ${quote(twice[0])}. Hide your copy with visibility: hidden, or keep it and pass visibleText: appText() from "find-layer/app-text".`,
@@ -110,6 +117,7 @@ function watchLayer(
   schedule()
   return () => {
     clearTimeout(timer)
+    cancelAnimationFrame(frame)
     observer.disconnect()
     doc.removeEventListener("scroll", schedule, true)
   }
