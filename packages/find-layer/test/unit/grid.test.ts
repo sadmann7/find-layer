@@ -466,7 +466,7 @@ for (const [name, type] of engines) {
       },
     )
 
-    for (const input of ["right click", "menu key"])
+    for (const input of ["menu key", "right click"])
       await context.test(
         `a ${input} opens the menu on selected text while Find holds many matches`,
         async () => {
@@ -477,27 +477,21 @@ for (const [name, type] of engines) {
           })
           await scrollTo(95)
           await dragRows([1, 10], [380, 210])
-          const isOnSelection = page.evaluate(
-            () =>
-              new Promise<boolean>((resolve) =>
-                window.addEventListener("contextmenu", (event) => {
-                  const { clientX, clientY } = event
-                  const caret = document.caretPositionFromPoint(
-                    clientX,
-                    clientY,
-                  )
-                  resolve(
-                    !!caret &&
-                      getSelection()!
-                        .getRangeAt(0)
-                        .isPointInRange(caret.offsetNode, caret.offset),
-                  )
-                }),
-              ),
-          )
+          await page.evaluate(() => {
+            window.addEventListener("contextmenu", (event) => {
+              const { clientX, clientY } = event
+              const caret = document.caretPositionFromPoint(clientX, clientY)
+              window.menu = [
+                !!caret &&
+                  getSelection()!
+                    .getRangeAt(0)
+                    .isPointInRange(caret.offsetNode, caret.offset),
+              ]
+            })
+          })
           if (input === "menu key") await page.keyboard.press("ContextMenu")
           else await page.mouse.click(20, 90, { button: "right" })
-          assert.equal(await isOnSelection, true)
+          assert.deepEqual(await page.evaluate(() => window.menu), [true])
           assert.equal(await gridCount(), 10)
           assert.equal(await copyRows(), rowsOf(95, 105))
         },

@@ -146,26 +146,21 @@ test("mouse selection", { concurrency: false }, async (context) => {
         async () => {
           const text = await selectRows()
           assert.match(text, /^ID-0\t/)
-          const menu = page.evaluate(
-            () =>
-              new Promise<unknown>((resolve) =>
-                window.addEventListener("contextmenu", (event) => {
-                  const { clientX, clientY } = event
-                  const caret = document.caretPositionFromPoint(
-                    clientX,
-                    clientY,
-                  )!
-                  resolve([
-                    !(event.target as Element).closest(".fl-layer"),
-                    getSelection()!
-                      .getRangeAt(0)
-                      .isPointInRange(caret.offsetNode, caret.offset),
-                  ])
-                }),
-              ),
-          )
+          await page.evaluate(() => {
+            window.addEventListener("contextmenu", (event) => {
+              const { clientX, clientY } = event
+              const caret = document.caretPositionFromPoint(clientX, clientY)!
+              window.menu = [
+                !(event.target as Element).closest(".fl-layer"),
+                getSelection()!
+                  .getRangeAt(0)
+                  .isPointInRange(caret.offsetNode, caret.offset),
+              ]
+            })
+          })
           await press()
-          assert.deepEqual(await menu, [true, true])
+          const menu = await page.evaluate(() => window.menu)
+          assert.deepEqual(menu, [true, true])
           assert.equal(await copied(page), text)
           await page.evaluate(() => new Promise(requestAnimationFrame))
           await page.mouse.click(20, 30)
@@ -178,26 +173,21 @@ test("mouse selection", { concurrency: false }, async (context) => {
         `${label}: the menu key on a focused link opens the link's menu`,
         async () => {
           await selectRows()
-          const menu = page.evaluate(() => {
+          await page.evaluate(() => {
             const link = document.createElement("a")
             link.href = "#link"
             link.textContent = "Link"
             link.style.cssText = "position: absolute; left: 400px; top: 120px"
             document.querySelector(".fl-layer")!.parentElement!.append(link)
             link.focus()
-            return new Promise<boolean>((resolve) =>
-              window.addEventListener(
-                "contextmenu",
-                ({ clientX, clientY }) => {
-                  resolve(document.elementFromPoint(clientX, clientY) === link)
-                  link.remove()
-                },
-                { once: true },
-              ),
-            )
+            window.addEventListener("contextmenu", ({ clientX, clientY }) => {
+              window.menu = [
+                document.elementFromPoint(clientX, clientY) === link,
+              ]
+            })
           })
           await page.keyboard.press("ContextMenu")
-          assert.equal(await menu, true)
+          assert.deepEqual(await page.evaluate(() => window.menu), [true])
         },
       )
     await context.test(
