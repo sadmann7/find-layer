@@ -358,3 +358,38 @@ test("select all and copy", { concurrency: false }, async (context) => {
     await browser.close()
   }
 })
+
+test("Safari's rich text gets each hidden row once", async () => {
+  const selected = engines.filter(([name]) => name !== "firefox")
+  for (const [name, engine] of selected) {
+    fixture = "fixture.html?apple"
+    const browser = await engine.launch()
+    const page = await browser.newPage()
+    for (const kind of ["cells", "varying"] as const) {
+      await open(page, { kind, hasText: true })
+      await page.keyboard.press("ControlOrMeta+A")
+      const drawnHidden = page.evaluate(
+        () =>
+          new Promise<number[]>((resolve) =>
+            window.addEventListener("copy", () => {
+              const count = () =>
+                Array.from(
+                  window.layers[0].element.querySelectorAll("[hidden]"),
+                ).filter(
+                  (el) =>
+                    !(el as HTMLElement).style.contentVisibility &&
+                    getComputedStyle(el).display !== "none",
+                ).length
+              const during = count()
+              requestAnimationFrame(() => resolve([during, count()]))
+            }),
+          ),
+      )
+      await page.keyboard.press("ControlOrMeta+C")
+      const [during, after] = await drawnHidden
+      assert.equal(during, 0, `${name} ${kind}`)
+      assert.ok(after > 0, `${name} ${kind}`)
+    }
+    await browser.close()
+  }
+})

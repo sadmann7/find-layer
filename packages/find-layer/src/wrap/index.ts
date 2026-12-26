@@ -2,7 +2,13 @@
 // box with the app's own class, so the browser breaks its lines as it does in
 // the app. Rows sit in hidden blocks, and text nodes are never cut or joined.
 import { clearGhostSelection } from "../core/ghost-selection"
-import { scaleOf, scrollerScale, viewEdgesOf, viewportOf } from "../core/scale"
+import {
+  scaleOf,
+  scrollAround,
+  scrollerScale,
+  viewEdgesOf,
+  viewportOf,
+} from "../core/scale"
 import { injectStyles } from "../core/styles"
 import { isBlinkFind, supportsUntilFound } from "../core/support"
 import type { TextLayer, TextLayerOptions } from "../core/text-layer"
@@ -747,6 +753,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
       pinned = match.row
       revealed = undefined
       showRange(match.row, match.range)
+      if (isWebKit && !isWindow) scrollAround(scroller, match.range, win)
       return
     }
     if (isWebKit || aimed || !pinned || (revealed && !revealed.row)) return
