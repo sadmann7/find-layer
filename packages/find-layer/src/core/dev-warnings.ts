@@ -1,4 +1,5 @@
-import type { LayerRows } from "./text-layer"
+import type { LayerRows, SelectionHost } from "./text-layer"
+import { allowsSelection, INTERACTIVE } from "./user-select"
 
 declare const process: { env: { NODE_ENV?: string } }
 
@@ -118,11 +119,40 @@ function watchLayer(
   }
 }
 
+function warnOnDrag({ container }: SelectionHost) {
+  const doc = container.ownerDocument
+  let start: MouseEvent | undefined
+  const onMouseDown = (event: MouseEvent) => {
+    const isText = !(event.target as Element).closest(INTERACTIVE)
+    start = isText && !event.button ? event : undefined
+  }
+  const onMouseUp = ({ clientX, clientY }: MouseEvent) => {
+    if (!warnOnDragInDev || !start || start.defaultPrevented) return
+    if (Math.hypot(clientX - start.clientX, clientY - start.clientY) < 20)
+      return
+    if (String(doc.getSelection()).trim() || !allowsSelection(container)) return
+    warnOnDragInDev = undefined
+    console.warn(
+      "find-layer: a drag over this list selected no text. Pass `selectable: mouseSelection` from find-layer/mouse-selection so people can select and copy it, or `selectable: false` to hide this warning.",
+    )
+  }
+  container.addEventListener("mousedown", onMouseDown)
+  container.addEventListener("mouseup", onMouseUp)
+  return () => {
+    container.removeEventListener("mousedown", onMouseDown)
+    container.removeEventListener("mouseup", onMouseUp)
+  }
+}
+
 let watchInDev: typeof watchLayer | undefined
+let warnOnDragInDev: typeof warnOnDrag | undefined
 try {
-  if (process.env.NODE_ENV !== "production") watchInDev = watchLayer
+  if (process.env.NODE_ENV !== "production") {
+    watchInDev = watchLayer
+    warnOnDragInDev = warnOnDrag
+  }
 } catch {
   // Bundlers replace the expression. Without one, process doesn't exist.
 }
 
-export { watchInDev }
+export { warnOnDragInDev, watchInDev }
