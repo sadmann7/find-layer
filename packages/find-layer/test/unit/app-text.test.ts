@@ -21,7 +21,8 @@ interface GridOptions {
   mode?: "bare" | "layer"
   rtl?: boolean
   varying?: boolean
-  mouse?: boolean
+  isOff?: boolean
+  isBeside?: boolean
   zoom?: number
   count?: number
   isLoading?: boolean
@@ -64,7 +65,8 @@ async function open(page: Page, options: GridOptions = {}) {
       mode = "layer",
       rtl,
       varying,
-      mouse,
+      isOff,
+      isBeside,
       zoom,
       count = 1000,
       isLoading,
@@ -132,20 +134,25 @@ async function open(page: Page, options: GridOptions = {}) {
       }
       draw()
       scroller.addEventListener("scroll", draw)
+      const beside = document.createElement("div")
+      if (isBeside) {
+        beside.style.cssText = `position:absolute;inset:0;height:${track.style.height};pointer-events:none`
+        scroller.append(beside)
+      }
       const layer =
         mode === "bare"
           ? undefined
           : window.lib.createTextLayer({
-              container: track,
+              container: isBeside ? beside : track,
               scrollElement: scroller,
               count: rows.length,
               getText: (i) => rows[i],
               ...(varying
                 ? { getRowStart: startOf, getRowSize: sizeOf }
                 : { rowHeight: 31 }),
-              visibleText: window.appText(),
+              visibleText: window.appText(isBeside ? { cells: ".cell" } : {}),
               merge,
-              selectable: mouse ? window.mouseSelection : undefined,
+              selectable: isOff ? false : undefined,
             })
       const range = document.createRange()
       window.grid = {
@@ -1135,7 +1142,7 @@ for (const [name, type] of engines) {
     })
 
     await t.test("copies rows once, without the app's own text", async (t) => {
-      await open(page, { mouse: true })
+      await open(page)
       const box = (await page.locator("#scroller").boundingBox())!
       await page.mouse.click(box.x + 180, box.y + 5 * 31 + 15, {
         clickCount: 3,
@@ -1154,6 +1161,38 @@ for (const [name, type] of engines) {
       assert.equal(await copy(), row)
       if (name === "webkit") return t.skip("WebKit's selection isn't checked")
       assert.equal(await page.evaluate(() => String(getSelection())), row)
+    })
+
+    await t.test("a drag selects the app's text by default", async () => {
+      const drag = async (options: GridOptions) => {
+        await open(page, options)
+        const box = (await page.locator("#scroller").boundingBox())!
+        await page.mouse.move(box.x + 2, box.y + 2 * 31 + 15)
+        await page.mouse.down()
+        await page.mouse.move(box.x + 590, box.y + 4 * 31 + 15, { steps: 6 })
+        await page.mouse.up()
+        return page.evaluate(() => {
+          const event = new ClipboardEvent("copy", {
+            bubbles: true,
+            cancelable: true,
+            clipboardData: new DataTransfer(),
+          })
+          document.dispatchEvent(event)
+          return event.clipboardData!.getData("text/plain")
+        })
+      }
+      const rows = await drag({})
+      assert.equal(
+        rows,
+        await page.evaluate(() =>
+          window.grid.rows
+            .slice(2, 5)
+            .map((row, i) => row.slice(0, i < 2 ? 6 : 5).join("\t"))
+            .join("\n"),
+        ),
+      )
+      assert.equal(await drag({ isBeside: true }), rows)
+      assert.equal((await drag({ isOff: true })).trim(), "")
     })
 
     await t.test(
@@ -1430,7 +1469,7 @@ for (const [name, type] of engines) {
             return event.clipboardData!.getData("text/plain")
           })
         const run = async (isCrowded: boolean) => {
-          await open(page, { mouse: true })
+          await open(page)
           if (isCrowded)
             await page.evaluate(() => {
               const text = document.createTextNode("match")

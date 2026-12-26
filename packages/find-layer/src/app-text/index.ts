@@ -71,7 +71,7 @@ const BUTTON = "button,[role=button]"
 const CASED = /[\p{Lu}\p{Ll}\p{N}]/u
 
 const SELECTION_CSS =
-  "::selection{color:transparent;background:color-mix(in srgb,Highlight 30%,transparent)}"
+  "::selection{color:transparent;background:color-mix(in srgb,Highlight 30%,transparent);background:oklch(from Highlight min(l,.6) calc(c*max(1,l/.5)) h/30%)}"
 
 // Chromium and WebKit leave generated content out of Find. Firefox only skips
 // it when it's inert, which also hides it from screen readers, so there an inert
@@ -211,7 +211,11 @@ const isNear = (a: number, b: number) => Math.abs(a - b) < 0.75
  * alignment, as the `visibleText` option of a text layer.
  */
 export function appText({ cells }: AppTextOptions = {}): VisibleTextOption {
-  return Object.assign((host: VisibleTextHost) => keepAppText(host, cells), {
+  const keep = (host: VisibleTextHost) => {
+    host.cells = cells
+    return keepAppText(host, cells)
+  }
+  return Object.assign(keep, {
     rootCss: SELECTION_CSS,
     selectable: mouseSelection,
   })

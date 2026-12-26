@@ -122,6 +122,9 @@ test("a drag that selects nothing warns once", async (context) => {
       const prevent =
         'document.addEventListener("mousedown", (e) => e.preventDefault())'
       assert.equal(await drag(false, prevent), 0)
+      const handle =
+        'document.querySelectorAll("#track > div").forEach((row) => row.setAttribute("role", "button"))'
+      assert.equal(await drag(false, handle), 0)
       fixture = "fixture.html?apptext"
       assert.equal(await drag(false), 0)
       await browser.close()
@@ -328,7 +331,10 @@ test("mouse selection", { concurrency: false }, async (context) => {
         await page.mouse.down()
         await page.mouse.move(380, 30, { steps: 5 })
         await page.mouse.up()
-        assert.equal((await copied(page)).trim(), "", `${list} ${row}`)
+        const text = (await copied(page)).trim()
+        // The layer's own text doesn't depend on what the rows allow.
+        const isOwn = list === "text" && !file.includes("apptext")
+        assert.equal(text, isOwn ? "ID-1\tAcme Corp1\tnote" : "", list + row)
       }
     })
     await context.test(`${label}: a drag across blocks`, async () => {

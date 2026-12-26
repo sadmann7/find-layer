@@ -1,13 +1,11 @@
 import { scaleOf, viewEdgesOf } from "../core/scale"
 import type { TextPoint } from "../core/extend-selection"
 import { partOf, textIn } from "../core/selected-text"
-import { allowsSelection } from "../core/user-select"
+import { allowsSelection, INTERACTIVE } from "../core/user-select"
 import type { CellSpan, SelectionHost } from "../core/text-layer"
 
 const DRAG_THRESHOLD = 3
 const STAND_IN_SIZE = 2000
-const INTERACTIVE =
-  "a[href],button,input,textarea,select,summary,label,[contenteditable]:not([contenteditable=false]),[draggable=true],[role=button],[role=link],[role=checkbox],[role=switch],[role=slider]"
 
 const bodyOf = (group: HTMLElement) => group.querySelector("flrows") ?? group
 
@@ -289,6 +287,10 @@ export function mouseSelection(host: SelectionHost): () => void {
     extend()
   }
 
+  const isOverCells = (path: EventTarget[]) =>
+    !!(path[0] as Element).closest(host.cells!) &&
+    (isWindow || path.includes(scrollElement))
+
   function onMouseDown(event: MouseEvent) {
     stop()
     const path = event.composedPath()
@@ -297,7 +299,7 @@ export function mouseSelection(host: SelectionHost): () => void {
       event.button !== 0 ||
       event.ctrlKey ||
       event.defaultPrevented ||
-      !path.includes(container)
+      !(path.includes(container) || (host.cells && isOverCells(path)))
     )
       return
     // `closest()` stops at a shadow root, and the path doesn't.
@@ -305,8 +307,8 @@ export function mouseSelection(host: SelectionHost): () => void {
       (node): node is HTMLElement => (node as Node).nodeType === 1,
     )
     if (elements.some((el) => el.matches(INTERACTIVE))) return
-    // The layer's text is the container's, whatever a row allows for its own.
-    if (!allowsSelection(target) || !allowsSelection(container)) return
+    if (!allowsSelection(container)) return
+    if (layer.matches(".fl-app") && !allowsSelection(target)) return
     const inside = elements.slice(0, elements.indexOf(container))
     if (inside.some((el) => el.querySelector(":scope > .fl-layer"))) return
     if (target === container && isOnScrollbar(event)) return
