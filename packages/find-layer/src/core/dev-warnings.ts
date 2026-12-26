@@ -74,12 +74,12 @@ function watchLayer(
     )
   }
 
-  // What each element outside the layer shows, without spaces.
+  // What each element outside the layers shows, without spaces.
   function visibleTexts() {
     const texts = new Map<Element, string>()
     const range = doc.createRange()
     const walker = doc.createTreeWalker(root, 5, (node) =>
-      node === layer ? 2 : 1,
+      (node as Element).matches?.(".fl-layer") ? 2 : 1,
     )
     while (walker.nextNode()) {
       const node = walker.currentNode
