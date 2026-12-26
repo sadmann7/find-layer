@@ -6,6 +6,7 @@ import {
   viewportOf,
 } from "./scale"
 import { injectStyles } from "./styles"
+import { watchInDev } from "./dev-warnings"
 import { clearGhostSelection } from "./ghost-selection"
 import { extendSelection, type TextPoint } from "./extend-selection"
 import { partOf, replaceSeparators, textIn } from "./selected-text"
@@ -2541,6 +2542,17 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   doc.fonts?.addEventListener?.("loadingdone", onFonts)
   const removeSelection = options.selectable?.(host)
   sync()
+  const rows = {
+    inView: () => rowsInView,
+    heldText,
+    latestText,
+  }
+  const stopWatching = watchInDev?.(
+    layer,
+    isWindow ? container : (scrollElement as HTMLElement),
+    rows,
+    placesAll,
+  )
 
   return {
     get element() {
@@ -2572,10 +2584,11 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     select,
     focusRow,
     setColumns,
-    rows: { inView: () => rowsInView, heldText, latestText },
+    rows,
     stats,
     destroy() {
       destroyed = true
+      stopWatching?.()
       for (const range of painted)
         win.CSS.highlights.get(SELECTED)?.delete(range)
       removeSelection?.()

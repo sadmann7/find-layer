@@ -1,6 +1,7 @@
 // A text layer for rows whose text wraps, such as chat messages. Each row is a
 // box with the app's own class, so the browser breaks its lines as it does in
 // the app. Rows sit in hidden blocks, and text nodes are never cut or joined.
+import { watchInDev } from "../core/dev-warnings"
 import { clearGhostSelection } from "../core/ghost-selection"
 import {
   scaleOf,
@@ -1159,6 +1160,17 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     else observe()
   }
   sync()
+  const rows = {
+    inView: () => rowsInView,
+    heldText,
+    latestText,
+  }
+  const stopWatching = watchInDev?.(
+    layer,
+    isWindow ? container : scroller,
+    rows,
+    false,
+  )
 
   return {
     element: layer,
@@ -1187,7 +1199,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     select,
     focusRow,
     setColumns() {},
-    rows: { inView: () => rowsInView, heldText, latestText },
+    rows,
     stats() {
       return {
         groups: blocks.length,
@@ -1198,6 +1210,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     },
     destroy() {
       isDestroyed = true
+      stopWatching?.()
       clearTimeout(settleTimer)
       clearTimeout(landTimer)
       toggleListeners("removeEventListener")
