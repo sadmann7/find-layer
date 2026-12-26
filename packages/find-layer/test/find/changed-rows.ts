@@ -2,7 +2,7 @@
 // bar, without telling the layer, and checks that Find goes through the rows
 // the app has now.
 //
-// Usage: xvfb-run -a -s "-screen 0 1400x1000x24" node test/find/changed-rows.ts <chromium|firefox>
+// Usage: xvfb-run -a -s "-screen 0 1400x1000x24" node test/find/changed-rows.ts <chromium|firefox>.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join, resolve } from "node:path"
 import { build } from "esbuild"

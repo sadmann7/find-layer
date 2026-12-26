@@ -1,20 +1,13 @@
 import type { TextLayer } from "../core/text-layer"
 
-const SPREAD = 8
 const MAX_SHIFT = 1000
 const MAX_EDITS = 1000
 
 export interface RowFollower {
-  /** Compares a few rows with the app's, and returns the ones that differ. */
   sample(count: number): number[]
-  /** Applies what changed at the same count, and returns whether anything did. */
   follow(): boolean
 }
 
-/**
- * Makes `setCount` bring the layer to the app's rows, wherever they changed.
- * Rows that stayed keep their text nodes, so Find keeps its match in them.
- */
 export function followRows(layer: TextLayer, onEdit: () => void): RowFollower {
   const { rows, setCount, update, insert, remove, reset } = layer
   let canCompare = true
@@ -29,8 +22,9 @@ export function followRows(layer: TextLayer, onEdit: () => void): RowFollower {
     if (!kept || !canCompare) return []
     const [first, last] = rows.inView()
     for (let i = first; i <= last && i < kept; i++) picked.add(i)
-    for (let k = 1; k <= SPREAD; k++)
-      picked.add(Math.ceil((kept * k) / SPREAD) - 1)
+    const spread = count === layer.count ? 8 : 32
+    for (let k = 1; k <= spread; k++)
+      picked.add(Math.ceil((kept * k) / spread) - 1)
     return Array.from(picked).filter((i) => !isSame(i, i))
   }
 
@@ -94,14 +88,12 @@ export function followRows(layer: TextLayer, onEdit: () => void): RowFollower {
       return false
     }
     const added = next - layer.count
-    const isChanged = added !== 0 || changed.length > 0
-    if (added > 0 && !changed.length) setCount(next)
+    if (!changed.length) setCount(next)
     else if (!added && changed.length === 1) update(changed[0])
-    else if (isChanged && canCompare) apply(next)
-    else if (isChanged) setCount(next)
+    else apply(next)
     // Text that differs on every read would edit the layer on every render.
     if (changed.length && sample(next).length) canCompare = false
-    return isChanged
+    return added !== 0 || changed.length > 0
   }
 
   layer.setCount = follow

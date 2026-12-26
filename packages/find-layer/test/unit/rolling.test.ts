@@ -207,10 +207,10 @@ async function exercise(input: Input) {
     await change("insert rows", all.toSpliced(60, 0, ...make(3)))
     await change("move a row", all.toSpliced(60, 1).toSpliced(90, 0, all[60]))
     const edited = (line: Line) => ({ ...line, text: line.text + "ed" })
-    await change("edit the last row", all.with(-1, edited(all.at(-1)!)))
+    await change("edit the last row", all.toSpliced(-1, 1, edited(all.at(-1)!)))
     await change("edit every row", all.map(edited))
     await change("edit the last row and append", [
-      ...lines.with(-1, edited(lines.at(-1)!)),
+      ...lines.toSpliced(-1, 1, edited(lines.at(-1)!)),
       ...make(2),
     ])
     await change("put the newest first", [...make(3), ...lines.slice(0, -3)])
