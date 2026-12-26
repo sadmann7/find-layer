@@ -3104,6 +3104,20 @@ for (const [name, type] of engines) {
     )
 
     await context.test(
+      "a one-row block keeps the line height the app set after a reset",
+      async () => {
+        await open(page, "", { variable: true, count: 20, groupSize: 1 })
+        const lineHeight = await page.evaluate(() => {
+          const { layer } = t
+          layer.element.style.lineHeight = "24px"
+          layer.reset()
+          return layer.element.style.lineHeight
+        })
+        assert.equal(lineHeight, "24px")
+      },
+    )
+
+    await context.test(
       "resizing the tail leaves earlier groups in place",
       async () => {
         await open(page, "", { variable: true })
