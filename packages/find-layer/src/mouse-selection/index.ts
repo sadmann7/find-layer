@@ -289,9 +289,14 @@ export function mouseSelection(host: SelectionHost): () => void {
     extend()
   }
 
-  const isOverCells = (path: EventTarget[]) =>
-    !!(path[0] as Element).closest(host.cells!) &&
-    (isWindow || path.includes(scrollElement))
+  function isOverCells(path: EventTarget[], { clientX, clientY }: MouseEvent) {
+    if (!host.cells || !(path[0] as Element).closest(host.cells)) return false
+    if (!isWindow) return path.includes(scrollElement)
+    const { left, right, top, bottom } = layer.getBoundingClientRect()
+    return (
+      clientX >= left && clientX < right && clientY >= top && clientY < bottom
+    )
+  }
 
   function onMouseDown(event: MouseEvent) {
     stop()
@@ -301,7 +306,7 @@ export function mouseSelection(host: SelectionHost): () => void {
       event.button !== 0 ||
       event.ctrlKey ||
       event.defaultPrevented ||
-      !(path.includes(container) || (host.cells && isOverCells(path)))
+      !(path.includes(container) || isOverCells(path, event))
     )
       return
     // `closest()` stops at a shadow root, and the path doesn't.
@@ -311,7 +316,8 @@ export function mouseSelection(host: SelectionHost): () => void {
     if (elements.some((el) => el.matches(INTERACTIVE))) return
     if (!allowsSelection(container)) return
     if (layer.matches(".fl-app") && !allowsSelection(target)) return
-    const inside = elements.slice(0, elements.indexOf(container))
+    const outer = path.includes(container) ? container : scrollElement
+    const inside = elements.slice(0, elements.indexOf(outer as HTMLElement))
     if (inside.some((el) => el.querySelector(":scope > .fl-layer"))) return
     if (target === container && isOnScrollbar(event)) return
     // Text the rows draw themselves keeps the browser's own selection.
@@ -400,7 +406,7 @@ export function mouseSelection(host: SelectionHost): () => void {
     if (
       own &&
       !own.collapsed &&
-      !hostOf(own.startContainer) &&
+      !layer.contains(hostOf(own.startContainer) ?? null) &&
       !own.intersectsNode(outermost())
     )
       return undefined

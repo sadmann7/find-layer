@@ -1195,6 +1195,48 @@ for (const [name, type] of engines) {
       assert.equal((await drag({ isOff: true })).trim(), "")
     })
 
+    await t.test("a drag stays in the list it starts in", async () => {
+      await page.goto(`${base}test/unit/fixture.html`)
+      await page.waitForFunction(() => window.ready)
+      await page.evaluate(() => {
+        document.body.replaceChildren()
+        for (const name of ["a", "b"]) {
+          const list = document.createElement("div")
+          list.style.cssText =
+            "position:relative;height:90px;font:14px/30px sans-serif"
+          for (let i = 0; i < 3; i++)
+            list.insertAdjacentHTML(
+              "beforeend",
+              `<div class=cell style="height:30px">${name}${i}</div>`,
+            )
+          const beside = document.createElement("div")
+          beside.style.cssText = "position:absolute;inset:0;pointer-events:none"
+          list.append(beside)
+          document.body.append(list)
+          window.lib.createTextLayer({
+            container: beside,
+            scrollElement: window,
+            count: 3,
+            getText: (i) => `${name}${i}`,
+            rowHeight: 30,
+            visibleText: window.appText({ cells: ".cell" }),
+          })
+        }
+      })
+      for (const [name, i] of [
+        ["b", 4],
+        ["a", 1],
+      ] as const) {
+        const cell = page.locator(".cell").nth(i)
+        await cell.dblclick({ position: { x: 5, y: 15 } })
+        const block = await page.evaluate(() => {
+          const node = getSelection()!.anchorNode!
+          return (node.parentElement ?? (node as Element)).textContent
+        })
+        assert.match(block!, new RegExp(name))
+      }
+    })
+
     await t.test(
       "destroying the layer gives the app its text back",
       async () => {
@@ -1521,7 +1563,7 @@ for (const [name, type] of engines) {
       })
 
       await t.test("spacing characters stay in the layer", async () => {
-        await open(page, { mouse: true, count: 60 })
+        await open(page, { count: 60 })
         assert.ok(await hasPushes())
         const box = (await page.locator("#scroller").boundingBox())!
         await page.mouse.move(box.x + 125, box.y + 2 * 31 + 15)
