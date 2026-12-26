@@ -234,6 +234,58 @@ for (const [name, type] of engines) {
       },
     )
 
+    for (const kind of ["plain", "scaled", "slotted", "fixed", "dialog"])
+      await context.test(
+        `WebKit's find scrolls the page around a list to its match, ${kind}`,
+        { skip: name !== "webkit" },
+        async () => {
+          await open(page)
+          const result = await page.evaluate(async (kind) => {
+            t.layer.destroy()
+            const pane = document.createElement("div")
+            pane.style.cssText = "height:600px;overflow:auto;margin:2000px 0"
+            if (kind === "dialog")
+              pane.style.cssText += ";position:fixed;inset:0;margin:0"
+            if (kind === "scaled") pane.style.transform = "scale(0.5)"
+            const space = document.createElement("div")
+            space.style.height = "1000px"
+            pane.append(space)
+            const box = document.createElement("div")
+            if (kind === "fixed") box.style.cssText = "position:fixed;top:0"
+            t.scroller.replaceWith(pane)
+            if (kind === "slotted") {
+              const shell = document.createElement("div")
+              pane.replaceWith(shell)
+              shell.attachShadow({ mode: "open" }).append(pane)
+              pane.append(document.createElement("slot"))
+              shell.append(box)
+            } else pane.append(box)
+            box.append(t.scroller)
+            pane.scrollTop = 100
+            const layer = window.lib.createTextLayer(t.options)
+            await t.frame()
+            const isFound = window.find("word1520")
+            for (let i = 0; i < 10; i++) await t.frame()
+            const match = getSelection()!.getRangeAt(0).getBoundingClientRect()
+            const view = pane.getBoundingClientRect()
+            layer.destroy()
+            return {
+              isFound,
+              isInPane: match.top >= view.top && match.bottom <= view.bottom,
+              isInWindow: match.top >= 0 && match.bottom <= innerHeight,
+              scrolled: [pane.scrollTop !== 100, scrollY > 0],
+            }
+          }, kind)
+          const isMoved = kind !== "fixed"
+          assert.deepEqual(result, {
+            isFound: true,
+            isInPane: isMoved,
+            isInWindow: true,
+            scrolled: [isMoved, isMoved && kind !== "dialog"],
+          })
+        },
+      )
+
     await context.test(
       "fixed-height groups keep their offsets until the host unmounts",
       async () => {
@@ -2961,6 +3013,85 @@ for (const [name, type] of engines) {
           ]
         })
         assert.equal(left, nextLeft)
+      },
+    )
+
+    for (const variable of [false, true])
+      await context.test(
+        `filling an empty first cell keeps the row in its columns${variable ? " at varying heights" : ""}`,
+        async () => {
+          await open(page, "", { variable, isCut: true })
+          const { lefts, found } = await page.evaluate(async () => {
+            const { layer, rows, scroller } = t
+            const starts = [0, 100]
+            for (const i of starts) rows[i] = ["", `x${i}`, `y${i}`]
+            layer.reset()
+            const lefts: number[][] = []
+            const read = async (i: number, words: string[]) => {
+              scroller.scrollTop = i * 20
+              await t.frame()
+              const { left } = scroller.getBoundingClientRect()
+              lefts.push(
+                words.map((word) =>
+                  Math.round(
+                    t.rangeOn(word).getBoundingClientRect().left - left,
+                  ),
+                ),
+              )
+            }
+            for (const i of starts) {
+              await read(i, [`x${i}`, `y${i}`])
+              const match = t.rangeOn(`x${i}`)
+              rows[i] = [`first${i}`, `x${i}`, `y${i}`]
+              layer.update(i)
+              if (match.toString() !== `x${i}`) throw new Error("Lost match")
+              await read(i, rows[i])
+              await read(1500, rows[1500].slice(0, 1))
+              await read(i, rows[i])
+              rows.splice(i, 0, ["", "added", "row"])
+              layer.insert(i)
+              await read(i, ["added", "row"])
+              rows.splice(i, 1)
+              layer.remove(i)
+              await read(i, rows[i])
+            }
+            return {
+              lefts,
+              found: starts.map((i) => {
+                const { startContainer, startOffset } = t.rangeOn(`first${i}`)
+                return layer.rowOf(startContainer, startOffset)
+              }),
+            }
+          })
+          const one = [
+            [120, 240],
+            [0, 120, 240],
+            [0],
+            [0, 120, 240],
+            [120, 240],
+            [0, 120, 240],
+          ]
+          assert.deepEqual(lefts, [...one, ...one])
+          assert.deepEqual(found, [0, 100])
+        },
+      )
+
+    await context.test(
+      "right-to-left cells stay in their column when the first cell is empty",
+      async () => {
+        await open(page, "", { count: 2, isCut: true })
+        const lefts = await page.evaluate(async () => {
+          const { layer, rows } = t
+          rows[0] = ["", "שלום"]
+          rows[1] = ["one", "עולם"]
+          layer.reset()
+          await t.frame()
+          return ["שלום", "עולם"].map(
+            (word) => t.rangeOn(word).getBoundingClientRect().left,
+          )
+        })
+        for (const left of lefts)
+          assert.ok(Math.abs(left - 120) < 1.5, lefts.join())
       },
     )
 
