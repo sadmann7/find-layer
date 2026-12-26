@@ -339,6 +339,9 @@ function breakAt(g: Group, text: string, at: number) {
   return c === TAB || c === NEWLINE ? c : 0
 }
 
+const FIELDS = "textarea,input:not([type=checkbox],[type=radio],[type=hidden])"
+const CONTENT = `${FIELDS},select,img,video,audio,iframe,object,embed`
+
 const now = () => performance.now()
 
 const isSame = (a: StaticRangeInit, b: StaticRangeInit) =>
@@ -1834,10 +1837,11 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     const target = event.composedPath()[0] as Element
     if (event.defaultPrevented || !clipboardData || sel?.rangeCount !== 1)
       return
-    if (target.matches?.("input,textarea")) return
+    if (target.matches?.(FIELDS)) return
     const range = selectedRange(sel)
     const first = groupOfNode(range.startContainer)
     const last = groupOfNode(range.endContainer)
+    if (!first && !last && isBlank(sel)) return event.preventDefault()
     if (!first || !last) return
     const crossesRoots = isRooted && first.el.parentNode !== last.el.parentNode
     const hasGrid = selectedGrids().length > 0
@@ -1848,6 +1852,23 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     if (!hasGrid && !/[\t\n]/.test(text)) return
     clipboardData.setData("text/plain", text.replace(/\xa0/g, " "))
     event.preventDefault()
+  }
+
+  function isBlank(sel: Selection) {
+    if (sel.isCollapsed) return false
+    const range = sel.getRangeAt(0)
+    if (!range.intersectsNode(container) || range.intersectsNode(layer))
+      return false
+    // The text leaves out shadow roots, and a closed one can't be seen.
+    const hasContent = (el: Element) =>
+      el.matches(CONTENT) || !!el.shadowRoot || /^(?!fl-).+-/.test(el.localName)
+    const root = container.getRootNode() as ParentNode
+    return (
+      !/[^\r\n]/.test(sel.toString()) &&
+      !Array.from(root.querySelectorAll("*")).some(
+        (el) => hasContent(el) && range.intersectsNode(el),
+      )
+    )
   }
 
   function selectedText(sel: Selection) {
