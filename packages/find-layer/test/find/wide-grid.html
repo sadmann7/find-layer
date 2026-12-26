@@ -34,8 +34,8 @@
 </style>
 <div id="scroller"><div id="track"></div></div>
 <script type="module">
-  import { createTextLayer } from "/site/lib/find-layer.js"
-  import { appText } from "/site/lib/find-layer-app-text.js"
+  import { createTextLayer } from "/test/page/lib/find-layer.js"
+  import { appText } from "/test/page/lib/find-layer-app-text.js"
 
   const params = new URLSearchParams(location.search)
   const keepsText = params.get("text") === "app"
