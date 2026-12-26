@@ -683,12 +683,20 @@ for (const [name, type] of engines) {
         reply.lastElementChild!.replaceWith(render("ab"))
         list.rows[2] = render("new")
         for (let i = 0; i < 3; i++) list.layer.update(i)
+        const { rows } = list.layer
         return Array.from(
           list.layer.element.querySelectorAll(".fl-row"),
-          (row) => row.textContent,
+          (row, i) => [
+            row.textContent,
+            rows.heldText(i) === rows.latestText(i),
+          ],
         )
       })
-      assert.deepEqual(texts, ["hi mango ab", "hi mango ab", "hi mango new"])
+      assert.deepEqual(texts, [
+        ["hi mango ab", true],
+        ["hi mango ab", true],
+        ["hi mango new", true],
+      ])
     })
 
     await t.test("copy includes skipped rows in either direction", async () => {
