@@ -607,18 +607,29 @@ for (const [name, type] of engines) {
 
     await t.test("an empty first cell adds nothing on each cut", async () => {
       await open(page, { count: 1000, isLoading: true, merge: "eager" })
-      const nodes = await page.evaluate(async () => {
-        const { layer, scroller } = window.grid
-        const counts: number[] = []
-        for (let k = 0; k < 6; k++) {
-          for (const top of [0, 20000]) {
-            scroller.scrollTop = top
-            await new Promise((resolve) => setTimeout(resolve, 60))
-          }
-          counts.push(layer!.stats().nodes)
+      // Firefox cuts only the rows in view, the others the whole block.
+      const cutRows = name === "firefox" ? 1 : 100
+      const nodes: number[] = []
+      for (let k = 0; k < 6; k++) {
+        for (const top of [20000, 0]) {
+          await page.evaluate(
+            (top) =>
+              new Promise<void>((resolve) => {
+                const { scroller } = window.grid
+                scroller.addEventListener("scroll", () => resolve(), {
+                  once: true,
+                })
+                scroller.scrollTop = top
+              }),
+            top,
+          )
+          await page.waitForFunction(
+            (cutRows) => window.grid.layer!.stats().splitRows >= cutRows,
+            cutRows,
+          )
         }
-        return counts
-      })
+        nodes.push(await page.evaluate(() => window.grid.layer!.stats().nodes))
+      }
       assert.ok(nodes[5] <= nodes[1], nodes.join())
     })
 
