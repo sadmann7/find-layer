@@ -168,7 +168,11 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     const id = getRowId ? getRowId(index) + "\n" : ""
     if (readsIds()) return id
     const content = contentOf(index)
-    return id + (typeof content === "string" ? content : content.textContent)
+    if (typeof content === "string") return id + content
+    const isWaiting = content.ownerDocument === doc && !hasRendered(content)
+    return (
+      id + (isWaiting ? doc.importNode(content, true) : content).textContent
+    )
   }
 
   // Until the layer takes the app's new rows, its heights are of the old ones.
@@ -199,7 +203,8 @@ export function wrapText(options: TextLayerOptions): TextLayer {
 
   function sourceOf(row: HTMLElement, index: number) {
     const content = contentOf(index)
-    if (typeof content !== "string" && !getRowId)
+    // Reading every other row's text would slow down a long chat.
+    if (typeof content !== "string" && content.ownerDocument !== doc)
       sources.set(row, content.textContent!)
     else sources.delete(row)
     return content
