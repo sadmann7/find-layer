@@ -177,6 +177,34 @@ test("select all and copy", { concurrency: false }, async (context) => {
             }
           },
         )
+    for (const kind of ["one", "cells", "varying"] as const)
+      await context.test(
+        `${label}: ${kind}, Shift+Down goes on into a hidden block`,
+        knownIssue(
+          `${name} ${kind}`,
+          "firefox varying",
+          "Firefox can't extend a selection into an absolutely positioned block",
+        ),
+        async () => {
+          await open(page, { kind, hasText: true })
+          const next = await page.evaluate(() => {
+            const block = document.querySelector(".fl-group:not(.fl-ruler)")!
+            const texts = document.createTreeWalker(block, NodeFilter.SHOW_TEXT)
+            const first = texts.nextNode()!
+            let last = first
+            while (texts.nextNode()) last = texts.currentNode
+            const end = last.nodeValue!.trimEnd().length
+            getSelection()!.setBaseAndExtent(first, 0, last, end)
+            return block.textContent.match(/0-\d+/g)!.length
+          })
+          for (const key of ["ArrowDown", "End"])
+            await page.keyboard.press(`Shift+${key}`)
+          const rows = await page.evaluate(() =>
+            String(getSelection()).match(/0-\d+/g),
+          )
+          assert.equal(rows!.at(-1), `0-${next}`)
+        },
+      )
     await context.test(`${label}: several lists`, async () => {
       for (const hasText of [true, false]) {
         const setup = { kind: "one", lists: 2, hasText } as const

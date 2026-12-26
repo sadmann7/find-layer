@@ -1600,7 +1600,13 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     const { focusNode } = sel!
     if (sel!.isCollapsed || !focusNode || !layer.contains(focusNode)) return
     const g = groupOfNode(focusNode)
-    if (!g?.isGrid) return
+    if (!g) return
+    if (!g.isGrid) {
+      // Keys can arrive faster than the scroll events that show the next block.
+      const at = groupIndexOfRow(g.first)
+      groups.slice(Math.max(0, at - 1), at + 2).forEach(showGroup)
+      return
+    }
     if (!extender.tryMove(e, sel!))
       leaveGrids(shown.has(g) ? [g] : [g, ...shown])
     sync()
@@ -2420,9 +2426,9 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   if (canUseGrid) {
     doc.addEventListener("copy", leaveGridsBrowserCopies, true)
     doc.addEventListener("dragstart", onDragStart, true)
-    doc.addEventListener("keydown", onSelectKey)
     resizeObserver?.observe(wideSample)
   }
+  doc.addEventListener("keydown", onSelectKey)
   doc.addEventListener("selectionchange", onSelectionChange)
   if (!options.selectable) win.addEventListener("copy", queueCopy, true)
   resizeObserver?.observe(layer)
