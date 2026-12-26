@@ -771,6 +771,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       ) || 1,
     )
     if (groupSize < 2) isGrid = false
+    // Text as tall as its row makes the line taller than its strut.
+    if (!fixed && groupSize > 1) layer.style.lineHeight = "0"
     const before = hiddenAttribute
     // Without beforematch, cutting cells after Find scrolls loses its highlight.
     if (
