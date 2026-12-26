@@ -322,8 +322,8 @@ function breakAt(g: Group, text: string, at: number) {
   return c === TAB || c === NEWLINE ? c : 0
 }
 
-const CONTENT =
-  "img,video,audio,iframe,object,embed,select,textarea,input:not([type=checkbox],[type=radio])"
+const FIELDS = "textarea,input:not([type=checkbox],[type=radio])"
+const CONTENT = `${FIELDS},select,img,video,audio,iframe,object,embed`
 
 const now = () => performance.now()
 
@@ -1785,7 +1785,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     const target = event.composedPath()[0] as Element
     if (event.defaultPrevented || !clipboardData || sel?.rangeCount !== 1)
       return
-    if (target.matches?.("input,textarea")) return
+    if (target.matches?.(FIELDS)) return
     const range = selectedRange(sel)
     const first = groupOfNode(range.startContainer)
     const last = groupOfNode(range.endContainer)
