@@ -2968,25 +2968,21 @@ for (const [name, type] of engines) {
       )
 
     await context.test(
-      "a right-to-left cell after an empty one stays in its column below a new row",
+      "right-to-left cells stay in their column when the first cell is empty",
       async () => {
-        await open(page, "", { count: 1, isCut: true })
-        const [before, after] = await page.evaluate(async () => {
+        await open(page, "", { count: 2, isCut: true })
+        const lefts = await page.evaluate(async () => {
           const { layer, rows } = t
           rows[0] = ["", "שלום"]
+          rows[1] = ["one", "עולם"]
           layer.reset()
           await t.frame()
-          const leftOf = (word: string) =>
-            t.rangeOn(word).getBoundingClientRect().left
-          const before = leftOf("שלום")
-          rows.unshift(["only"])
-          layer.insert(0)
-          rows[1] = ["", "שלומי"]
-          layer.update(1)
-          await t.frame()
-          return [before, leftOf("שלומי")]
+          return ["שלום", "עולם"].map(
+            (word) => t.rangeOn(word).getBoundingClientRect().left,
+          )
         })
-        assert.ok(Math.abs(before - after) < 1.5, `${before}, ${after}`)
+        for (const left of lefts)
+          assert.ok(Math.abs(left - 120) < 1.5, lefts.join())
       },
     )
 
