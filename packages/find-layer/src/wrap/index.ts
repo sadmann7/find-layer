@@ -123,6 +123,8 @@ export function wrapText(options: TextLayerOptions): TextLayer {
   let isDestroyed = false
   let rowsInView = [0, -1]
   let hasNodes = false
+  // Custom elements can add text to the copy the layer makes.
+  const sources = new WeakMap<HTMLElement, string>()
 
   if (options.injectStyles !== false) injectStyles(container, STYLE_ID, wrapCss)
 
@@ -159,7 +161,8 @@ export function wrapText(options: TextLayerOptions): TextLayer {
 
   function heldText(index: number) {
     const row = rowElement(index)
-    return (getRowId ? row.id + "\n" : "") + (readsIds() ? "" : row.textContent)
+    const text = readsIds() ? "" : (sources.get(row) ?? row.textContent)
+    return (getRowId ? row.id + "\n" : "") + text
   }
 
   function latestText(index: number) {
@@ -195,10 +198,18 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     if (getRowId) row.id = getRowId(index)
   }
 
+  function sourceOf(row: HTMLElement, index: number) {
+    const content = contentOf(index)
+    if (typeof content !== "string" && !getRowId)
+      sources.set(row, content.textContent!)
+    else sources.delete(row)
+    return content
+  }
+
   function makeRow(index: number) {
     const row = rowTemplate.cloneNode(false) as HTMLElement
     nameRow(row, index)
-    const content = contentOf(index)
+    const content = sourceOf(row, index)
     // A node may be in use on the page, so the layer takes a copy.
     row.append(
       typeof content === "string" ? content : doc.importNode(content, true),
@@ -1002,7 +1013,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     const row = rowElement(index)
     measured.delete(row)
     nameRow(row, index)
-    const content = contentOf(index)
+    const content = sourceOf(row, index)
     const isInUse = typeof content !== "string" && hasRendered(content)
     const node =
       typeof content === "string"

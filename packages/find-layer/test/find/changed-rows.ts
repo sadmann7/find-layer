@@ -143,6 +143,11 @@ async function load() {
   original = await page.evaluate(() => window.rows)
 }
 
+await load()
+await page.bringToFront()
+x("click:300,500")
+await sleep(1000)
+
 for (const [label, apply] of Object.entries(changes)) {
   await load()
   await search(TERM)

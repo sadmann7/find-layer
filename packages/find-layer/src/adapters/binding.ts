@@ -194,12 +194,14 @@ export function bindLayer(
   // Reading rows here makes the framework call sync when they change.
   function trackRows(count: number) {
     try {
-      if (follower) return follower.sample(count).length > 0
-      for (let i = 0; i < count && i < 50; i++) source.getText(i)
+      // The layer has yet to show new rows, so they're read here too.
+      if (count !== handle?.layer.count)
+        for (let i = 0; i < count && i < 50; i++) source.getText(i)
+      return !!follower?.sample(count).length
     } catch {
       // The count can be behind the rows for a moment.
+      return false
     }
-    return false
   }
 
   function read() {
