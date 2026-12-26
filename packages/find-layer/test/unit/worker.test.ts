@@ -133,6 +133,41 @@ for (const [name, type] of engines) {
     })
 
     await t.test(
+      "search runs on the main thread when the page blocks its worker",
+      async () => {
+        const blocked = await browser.newPage()
+        try {
+          await blocked.route("**/worker-test/index.html", async (route) => {
+            const response = await route.fetch()
+            await route.fulfill({
+              response,
+              headers: {
+                ...response.headers(),
+                "content-security-policy": "worker-src 'none'",
+              },
+            })
+          })
+          await blocked.goto(`${base}bench/tmp/worker-test/index.html`)
+          await blocked.waitForFunction(() => window.ready)
+          const { count, done } = await blocked.evaluate(async (data) => {
+            const search = window.workerLib.createAppSearch({
+              source: window.workerLib.createLocalSource({
+                count: data.length,
+                getText: (i) => data[i],
+              }),
+              scrollToRow() {},
+            })
+            await search.find("tyrell")
+            return search.state
+          }, rows)
+          assert.deepEqual([count, done], [100, true])
+        } finally {
+          await blocked.close()
+        }
+      },
+    )
+
+    await t.test(
       "a failing worker rejects search, then search falls back to the main thread",
       async () => {
         const result = await page.evaluate(async (data) => {
@@ -153,7 +188,7 @@ for (const [name, type] of engines) {
           const first = await Promise.race([
             search.find("tyrell").then(
               () => "resolved",
-              () => "rejected",
+              () => (search.state.done ? "rejected" : "still searching"),
             ),
             timeout(5000),
           ])

@@ -2435,6 +2435,63 @@ for (const [name, type] of engines) {
     )
 
     await context.test(
+      "a right-to-left mark leaves the next cell's minus sign in front",
+      async () => {
+        await open(page, "", { count: 1, isCut: true })
+        const [minus, digit] = await page.evaluate(async () => {
+          t.rows[0] = ["\u200f", "-5", "note"]
+          t.layer.reset()
+          await t.frame()
+          return [0, 1].map(
+            (at) =>
+              t.layer.select(0, 1, at, at + 1)!.getBoundingClientRect().left,
+          )
+        })
+        assert.ok(minus < digit, `${minus}, ${digit}`)
+      },
+    )
+
+    await context.test(
+      "text that isn't a string throws an error that says so",
+      async () => {
+        await open(page)
+        const messages = await page.evaluate(() =>
+          [7, null, ["a", 7], ["a", null]].map((text) => {
+            try {
+              window.lib.createTextLayer({
+                ...t.options,
+                getText: () => text as unknown as string,
+              })
+            } catch (error) {
+              return (error as Error).message
+            }
+          }),
+        )
+        for (const [i, value] of ["7", "null", "7", "null"].entries())
+          assert.match(
+            messages[i] ?? "",
+            new RegExp(`getText returned .*${value}.* has to`),
+          )
+      },
+    )
+
+    await context.test("row sizes without row starts warn", async () => {
+      const page = await browser.newPage()
+      const warnings: string[] = []
+      page.on("console", (message) => warnings.push(message.text()))
+      await page.addInitScript("globalThis.process = { env: {} }")
+      await open(page)
+      await page.evaluate(() => {
+        window.lib.createTextLayer({ ...t.options, getRowSize: () => 20 })
+      })
+      assert.equal(
+        warnings.filter((text) => text.includes("needs getRowStart")).length,
+        1,
+      )
+      await page.close()
+    })
+
+    await context.test(
       "Arabic and Hebrew cells stay in the columns a plain grid gives them",
       async () => {
         const template = "120px 240px 200px"

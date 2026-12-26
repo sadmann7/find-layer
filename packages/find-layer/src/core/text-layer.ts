@@ -9,6 +9,7 @@ import { injectStyles } from "./styles"
 import { watchInDev } from "./dev-warnings"
 import { clearGhostSelection } from "./ghost-selection"
 import { extendSelection, type TextPoint } from "./extend-selection"
+import { checkText, cleanCell, warnRowSizeInDev } from "./row-options"
 import { partOf, replaceSeparators, textIn } from "./selected-text"
 import { isBlinkFind, supportsUntilFound } from "./support"
 import {
@@ -270,7 +271,7 @@ const SPACER = "fl-sp"
 const STRUT = "fl-st"
 const BIDI = "fl-bidi"
 const RTL_TEXT =
-  /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufeff\ud802\ud803\ud83a\ud83b]/
+  /[\u200f\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufeff\ud802\ud803\ud83a\ud83b]/
 const STYLE_ID = "find-layer-styles"
 const STEP_SETTLE_MS = 1000
 const ROWS_PER_PARENT = 100
@@ -308,14 +309,10 @@ flgrid,flrows{display:block;max-width:none}
 flfont>flfont{white-space:pre;text-indent:0;font-family:fl-step}flfont>flfont::before{content:"\\1f"}
 `
 
-function cleanCell(text: string): string {
-  return text.replace(/[\t\n\r]/g, " ")
-}
-
 const trimEmptyCells = (text: string) => text.replace(/\t+$/, "")
 
 const fitsGrid = (cell: string) =>
-  cell.length <= MAX_GRID_CELL_LENGTH && !NOT_PLAIN.test(cell)
+  cell?.length <= MAX_GRID_CELL_LENGTH && !NOT_PLAIN.test(cell)
 
 const isElement = (node: Node | null, className: string): node is HTMLElement =>
   !!node &&
@@ -385,6 +382,7 @@ function commonEnds(a: string, b: string): [number, number] {
 }
 
 export function createTextLayer(options: TextLayerOptions): TextLayer {
+  warnRowSizeInDev?.(options)
   if (options.wrap) return options.wrap(options)
   const {
     container,
@@ -833,6 +831,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     const text = getText(i)
     if (typeof text === "string")
       return options.searchable?.[0] === false ? "" : text
+    checkText(text, i)
     if ("nodeType" in text)
       throw new Error(
         "find-layer: getText can only return a node with the wrap option",
