@@ -37,6 +37,9 @@ export async function buildPages(worker: string) {
       bundle: true,
       format: "esm",
       target: "es2022",
+      define: outdir.startsWith("bench")
+        ? { "process.env.NODE_ENV": '"production"' }
+        : undefined,
       splitting: true,
       logLevel: "warning",
     })
