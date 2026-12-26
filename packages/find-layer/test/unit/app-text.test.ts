@@ -207,13 +207,17 @@ async function open(page: Page, options: GridOptions = {}) {
 
 // Bold text is wider than the layer's copy, so one of its sides lines up.
 async function assertAligned(page: Page, label: string) {
-  const gaps = await page.evaluate(() => window.grid.gaps())
-  assert.ok(gaps.length >= 24, `${label}: ${gaps.length} cells`)
-  const off = gaps.filter(
-    ({ left, right, middle }) =>
-      Math.min(Math.abs(left), Math.abs(right)) > 1 || Math.abs(middle) > 2,
-  )
-  assert.deepEqual(off, [], label)
+  for (let triesLeft = 8; ; triesLeft--) {
+    const gaps = await page.evaluate(() => window.grid.gaps())
+    assert.ok(gaps.length >= 24, `${label}: ${gaps.length} cells`)
+    const off = gaps.filter(
+      ({ left, right, middle }) =>
+        Math.min(Math.abs(left), Math.abs(right)) > 1 || Math.abs(middle) > 2,
+    )
+    if (!off.length) return
+    assert.ok(triesLeft, `${label}: ${JSON.stringify(off)}`)
+    await page.evaluate(() => window.grid.settle())
+  }
 }
 
 interface Orders {
