@@ -95,8 +95,11 @@ export function followRows(layer: TextLayer, onEdit: () => void): RowFollower {
     if (!changed.length) setCount(next)
     else if (!added && changed.length === 1) update(changed[0])
     else apply(next)
-    // Text that differs on every read would edit the layer on every render.
-    if (changed.length && sample(next).length) canCompare = false
+    if (changed.length) {
+      layer.measure()
+      // Text that differs on every read would edit the layer on every render.
+      if (sample(next).length) canCompare = false
+    }
     return added !== 0 || changed.length > 0
   }
 
