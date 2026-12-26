@@ -30,6 +30,13 @@ before(async () => {
     plugins: [svelte],
     define: { "process.env.NODE_ENV": '"production"', ngDevMode: "false" },
   })
+  await build({
+    absWorkingDir: root,
+    entryPoints: ["test/unit/in-place.ts"],
+    outfile: "site/lib/in-place.js",
+    bundle: true,
+    format: "esm",
+  })
   ;({ server, base } = await serve(root))
 })
 after(() => server?.close())
@@ -144,6 +151,17 @@ for (const [, engine] of engines) {
         kind: "virtua",
       })
       assert.equal(result.removed, true)
+    })
+    await t.test("Vue follows rows sorted in place", async (t) => {
+      const page = await browser.newPage()
+      t.after(() => page.close())
+      await page.goto(`${base}test/unit/fixture.html`)
+      const text = await page.evaluate(async () => {
+        const url = "/site/lib/in-place.js"
+        const fixture: typeof import("./in-place.ts") = await import(url)
+        return fixture.sortInPlace(document.getElementById("scroller")!)
+      })
+      assert.deepEqual(text, ["a", "b", "c"])
     })
     const frameworks = ["vue", "svelte", "solid", "angular"]
     for (const kind of ["react", ...frameworks, "solid-tanstack"]) {

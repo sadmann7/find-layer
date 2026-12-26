@@ -29,5 +29,6 @@ declare global {
     glide: (scroll: () => Promise<void>) => Promise<void>
     scroller: HTMLElement
     track: HTMLElement
+    show?: () => void
   }
 }
