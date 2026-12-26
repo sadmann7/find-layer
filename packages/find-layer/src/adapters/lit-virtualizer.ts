@@ -31,10 +31,6 @@ export function createLitTextLayer(
   const layer = createTextLayer({
     ...options,
     count: virtualizer.items.length,
-    scrollToRow:
-      options.scrollToRow ??
-      ((index) =>
-        virtualizer.element(index)?.scrollIntoView({ block: "center" })),
   })
 
   return {
