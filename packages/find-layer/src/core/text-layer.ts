@@ -1242,17 +1242,26 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       }
     }
     const sel = isWebKit && cuts.length ? doc.getSelection() : null
-    const range =
-      sel &&
-      !sel.isCollapsed &&
-      g.el.contains(sel.anchorNode) &&
-      g.el.contains(sel.focusNode)
-        ? sel.getRangeAt(0)
-        : undefined
-    const backwards =
-      range &&
-      sel?.anchorNode === range.endContainer &&
-      sel.anchorOffset === range.endOffset
+    let range: Range | undefined
+    let backwards = false
+    if (sel?.rangeCount) {
+      const composed = shadowSelection(sel)
+      range = composed ? doc.createRange() : sel.getRangeAt(0)
+      if (composed) {
+        range.setStart(composed.startContainer, composed.startOffset)
+        range.setEnd(composed.endContainer, composed.endOffset)
+      }
+      backwards = composed
+        ? sel.direction === "backward"
+        : sel.anchorNode === range.endContainer &&
+          sel.anchorOffset === range.endOffset
+      if (
+        range.collapsed ||
+        !g.el.contains(range.startContainer) ||
+        !g.el.contains(range.endContainer)
+      )
+        range = undefined
+    }
     for (let i = cuts.length - 1; i >= 0; i--) {
       const cut = cuts[i]
       const tail = cut.offset > 0 ? cut.node.splitText(cut.offset) : cut.node
