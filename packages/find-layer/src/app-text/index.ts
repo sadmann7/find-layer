@@ -1,6 +1,7 @@
 import { PUSHES } from "../core/grid-fonts"
 import { scaleOf } from "../core/scale"
 import { injectStyles } from "../core/styles"
+import { mouseSelection } from "../mouse-selection"
 import type {
   CellSpan,
   Spacer,
@@ -212,6 +213,7 @@ const isNear = (a: number, b: number) => Math.abs(a - b) < 0.75
 export function appText({ cells }: AppTextOptions = {}): VisibleTextOption {
   return Object.assign((host: VisibleTextHost) => keepAppText(host, cells), {
     rootCss: SELECTION_CSS,
+    selectable: mouseSelection,
   })
 }
 

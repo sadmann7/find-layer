@@ -154,6 +154,7 @@ test("select all and copy", { concurrency: false }, async (context) => {
   // Chromium keeps blocks uncut in lists hidden from screen readers.
   const runs = engines.flatMap(([name, engine]) => [
     { name, engine, label: name, file: "fixture.html" },
+    { name, engine, label: `${name} app text`, file: "fixture.html?apptext" },
     ...(name === "chromium"
       ? [{ name, engine, label: "uncut", file: "fixture.html?ariahidden" }]
       : []),
@@ -307,16 +308,19 @@ test("select all and copy", { concurrency: false }, async (context) => {
       async () => {
         await open(page, { kind: "cells", hasText: true, scroll: 0.5 })
         const state = () =>
-          page.evaluate(async (isUncut) => {
-            await new Promise((resolve) =>
-              requestAnimationFrame(() => setTimeout(resolve)),
-            )
-            const { element } = window.layers[0]
-            return [
-              document.getElementById("scroller")!.scrollTop,
-              isUncut ? textOf(element) : element.outerHTML,
-            ]
-          }, label === "uncut")
+          page.evaluate(
+            async (isUncut) => {
+              await new Promise((resolve) =>
+                requestAnimationFrame(() => setTimeout(resolve)),
+              )
+              const { element } = window.layers[0]
+              return [
+                document.getElementById("scroller")!.scrollTop,
+                isUncut ? textOf(element) : element.outerHTML,
+              ]
+            },
+            name === "chromium" && label !== name,
+          )
         await page.waitForTimeout(500)
         await page.keyboard.press("ControlOrMeta+A")
         const before = await state()

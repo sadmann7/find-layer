@@ -3,6 +3,7 @@ import { injectStyles } from "./styles"
 import { clearGhostSelection } from "./ghost-selection"
 import { extendSelection, type TextPoint } from "./extend-selection"
 import { partOf, replaceSeparators, textIn } from "./selected-text"
+import { allowsSelection } from "./user-select"
 import { isBlinkFind, supportsUntilFound } from "./support"
 import {
   MISSING_CELL,
@@ -72,8 +73,11 @@ export interface TextLayerOptions {
    * every row at build time and avoid text changes while scrolling (`"all"`).
    */
   split?: "view" | "all"
-  /** Lets people select and copy the layer's text. Pass `mouseSelection` from `find-layer/mouse-selection`. */
-  selectable?: (host: SelectionHost) => () => void
+  /**
+   * Lets people select and copy the layer's text. Pass `mouseSelection` from
+   * `find-layer/mouse-selection`. `appText()` turns it on, and `false` keeps it off.
+   */
+  selectable?: Selectable | false
   /**
    * Keeps the text the app draws in its rows. The layer is then transparent
    * and only carries the highlights. Pass `appText()` from `find-layer/app-text`.
@@ -107,11 +111,14 @@ export interface CellSpan {
   end: number
 }
 
+type Selectable = (host: SelectionHost) => () => void
+
 /** What a layer hands `mouseSelection`. It's internal and can change in any release. */
 export interface SelectionHost {
   container: HTMLElement
   scrollElement: HTMLElement | Window
   layer: HTMLElement
+  blocks(): HTMLElement[]
   rowAt(y: number): number
   cellsOf(row: number): CellSpan[] | undefined
   rowOf(node: Node, offset: number): number | undefined
@@ -145,6 +152,7 @@ export interface VisibleTextOption {
   (host: VisibleTextHost): VisibleText
   /** Styles for blocks in shadow roots, which the page's styles don't reach. */
   rootCss: string
+  selectable: Selectable
 }
 
 /** What `appText` hands a layer. It's internal and can change in any release. */
@@ -375,6 +383,34 @@ function commonEnds(a: string, b: string): [number, number] {
   return [p, s]
 }
 
+declare const process: { env: { NODE_ENV?: string } }
+
+function warnOnDrag(container: HTMLElement) {
+  const doc = container.ownerDocument
+  let start: MouseEvent | undefined
+  container.addEventListener("mousedown", (event) => {
+    start = event.button ? undefined : event
+  })
+  container.addEventListener("mouseup", ({ clientX, clientY }) => {
+    if (!warnInDev || !start || start.defaultPrevented) return
+    if (Math.hypot(clientX - start.clientX, clientY - start.clientY) < 20)
+      return
+    if (String(doc.getSelection()).trim()) return
+    if (!allowsSelection(container)) return
+    warnInDev = undefined
+    console.warn(
+      "find-layer: a drag over this list selected no text. Pass `selectable: mouseSelection` from find-layer/mouse-selection so people can select and copy it, or `selectable: false` to hide this warning.",
+    )
+  })
+}
+
+let warnInDev: typeof warnOnDrag | undefined
+try {
+  if (process.env.NODE_ENV !== "production") warnInDev = warnOnDrag
+} catch {
+  // Bundlers replace the expression. Without one, process doesn't exist.
+}
+
 export function createTextLayer(options: TextLayerOptions): TextLayer {
   if (options.wrap) return options.wrap(options)
   const {
@@ -387,6 +423,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     onReveal,
   } = options
   const getText = options.getText as (index: number) => RowText
+  const selectable = options.selectable ?? options.visibleText?.selectable
   const cutAll = split === "all"
   const merge = cutAll ? "never" : (options.merge ?? "lazy")
   const doc = container.ownerDocument
@@ -733,7 +770,12 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     if (isGrid) fontSample.append(wideSample)
     // Only Gecko has an empty vendor.
     isRooted =
-      reaches && !win.navigator.vendor && groupSize > 1 && !options.selectable
+      reaches &&
+      !win.navigator.vendor &&
+      groupSize > 1 &&
+      (!selectable ||
+        (!!options.visibleText &&
+          "getComposedRanges" in win.Selection.prototype))
     if (isRooted) styleRoots()
     const fragment = doc.createDocumentFragment()
     for (let first = 0; first < count;) {
@@ -1803,7 +1845,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
 
   function leaveGridsBrowserCopies() {
     onSelect()
-    const selected = options.selectable ? [] : selectedGrids()
+    const selected = selectable ? [] : selectedGrids()
     if (!selected.length) return
     const { startContainer, endContainer } = selectedRange(doc.getSelection()!)
     if (!layer.contains(startContainer) || !layer.contains(endContainer))
@@ -2441,6 +2483,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     container,
     scrollElement,
     layer,
+    blocks: () => groups.map((g) => g.el),
     injectStyles: options.injectStyles !== false,
     isRtl: () => isRtl,
     edges: () => columnEdges,
@@ -2479,7 +2522,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     resizeObserver?.observe(wideSample)
   }
   doc.addEventListener("selectionchange", onSelectionChange)
-  if (!options.selectable) win.addEventListener("copy", queueCopy, true)
+  if (!selectable) win.addEventListener("copy", queueCopy, true)
   resizeObserver?.observe(layer)
   resizeObserver?.observe(fontSample)
   if (!isWindow && resizeObserver) {
@@ -2491,7 +2534,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     else observe()
   }
   doc.fonts?.addEventListener?.("loadingdone", onFonts)
-  const removeSelection = options.selectable?.(host)
+  const removeSelection = selectable ? selectable(host) : undefined
+  if (selectable === undefined) warnInDev?.(container)
   sync()
 
   return {

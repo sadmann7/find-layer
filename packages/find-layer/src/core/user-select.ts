@@ -1,0 +1,17 @@
+// Firefox and WebKit can report `auto` where a parent's `none` applies.
+export function allowsSelection(el: Element) {
+  for (
+    let node: Node | null = el;
+    node;
+    node =
+      (node as Element).assignedSlot ??
+      node.parentNode ??
+      (node as ShadowRoot).host
+  ) {
+    if (node.nodeType !== 1) continue
+    const style = getComputedStyle(node as Element)
+    const value = style.userSelect || style.webkitUserSelect
+    if (value !== "auto") return value !== "none"
+  }
+  return true
+}
