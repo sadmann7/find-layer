@@ -1,5 +1,6 @@
 import { createTextLayer } from "find-layer"
 import { appText } from "find-layer/app-text"
+import { mouseSelection } from "find-layer/mouse-selection"
 import type { Example } from "@/components/comparison-data"
 
 export interface ListView {
@@ -45,6 +46,7 @@ export function mountList(
       rowHeight,
       groupSize: 250,
       getText: getCells,
+      selectable: mouseSelection,
       ...(fields
         ? { visibleText: appText() }
         : { columns: "var(--columns)", ariaHidden: true }),

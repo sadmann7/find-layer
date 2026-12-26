@@ -46,7 +46,12 @@
       "dependsOn": ["^build", "generate:content"]
     },
     "find-layer#test": {
-      "dependsOn": ["build"]
+      "dependsOn": ["build"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/apps/docs/src/components/comparison-*.ts",
+        "$TURBO_ROOT$/apps/docs/src/styles/home.css"
+      ]
     },
     "//#lint": {}
   }
