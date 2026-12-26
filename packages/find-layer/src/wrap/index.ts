@@ -3,6 +3,7 @@
 // the app. Rows sit in hidden blocks, and text nodes are never cut or joined.
 import { clearGhostSelection } from "../core/ghost-selection"
 import { scaleOf, scrollerScale, viewEdgesOf, viewportOf } from "../core/scale"
+import { checkText } from "../core/row-options"
 import { injectStyles } from "../core/styles"
 import { isBlinkFind, supportsUntilFound } from "../core/support"
 import type { TextLayer, TextLayerOptions } from "../core/text-layer"
@@ -144,9 +145,9 @@ export function wrapText(options: TextLayerOptions): TextLayer {
 
   function contentOf(index: number): string | Node {
     const text = getText(index)
-    return typeof text === "string" || "nodeType" in text
-      ? text
-      : text.join("\t")
+    if (typeof text === "string") return text
+    checkText(text, index)
+    return "nodeType" in text ? text : text.join("\t")
   }
 
   // A custom element from a template can add its text only once it's copied.
@@ -734,12 +735,19 @@ export function wrapText(options: TextLayerOptions): TextLayer {
       }
       probe.remove()
     }
+    const written = all
+      ? Array.from(layer.querySelectorAll(":scope>*>.fl-row")).filter((row) =>
+          row.textContent!.trim(),
+        )
+      : []
     const hidden = Array.from(
       layer.querySelectorAll<HTMLElement>(":scope>[hidden],:scope>*>[hidden]"),
     ).filter((el) =>
       range
         ? isClipped || range.intersectsNode(el)
-        : el.matches(":first-child,:last-child"),
+        : el.matches(":first-child,:last-child") ||
+          el.contains(written[0]) ||
+          el.contains(written.at(-1)!),
     )
     // Chromium joins the text of positioned rows without a line break.
     if (!hidden.length && !range?.intersectsNode(layer)) return
@@ -849,6 +857,11 @@ export function wrapText(options: TextLayerOptions): TextLayer {
   // Once scrolling and measuring stop, the app has drawn every row in view.
   function settle() {
     if (isDestroyed || !count) return
+    // A list can't measure its rows in a hidden tab.
+    if (doc.hidden)
+      return doc.addEventListener("visibilitychange", scheduleSettle, {
+        once: true,
+      })
     if (performance.now() - lastRevealAt < HOLD_MS) return scheduleSettle()
     anchor = undefined
     land()

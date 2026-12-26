@@ -1,3 +1,4 @@
+import { cleanCell } from "../core/row-options"
 import type { RowText, TextLayer } from "../core/text-layer"
 import { engine, type EngineMessage, type EngineReply } from "./engine"
 import { workerSource } from "./worker-source"
@@ -70,9 +71,7 @@ export interface LocalSourceOptions {
 }
 
 const lineOf = (text: RowText) =>
-  (typeof text === "string" ? [text] : text)
-    .map((cell) => cell.replace(/[\t\n\r]/g, " "))
-    .join("\t")
+  (typeof text === "string" ? [text] : text).map(cleanCell).join("\t")
 
 /** Searches rows held on the client, in a worker by default. */
 export function createLocalSource(options: LocalSourceOptions): LocalSource {
@@ -82,7 +81,11 @@ export function createLocalSource(options: LocalSourceOptions): LocalSource {
   let destroyed = false
   const waiting = new Map<
     number,
-    { onReply: (reply: EngineReply) => void; reject: (error: unknown) => void }
+    {
+      onReply: (reply: EngineReply) => void
+      reject: (error: unknown) => void
+      sendAgain: () => void
+    }
   >()
   const receiveReply = (reply: EngineReply) =>
     waiting.get(reply.id)?.onReply(reply)
@@ -105,17 +108,20 @@ export function createLocalSource(options: LocalSourceOptions): LocalSource {
     worker = undefined
   }
 
-  function failWorker(reason: string) {
+  function failWorker(reason?: string) {
     if (!worker) return
     stopWorker()
     useMainThread()
-    const error = new Error(
-      `find-layer: the search worker failed (${reason}); searching on the main thread from now on`,
-    )
-    // oxlint-disable-next-line unicorn/no-useless-spread -- reject() removes the entry.
-    for (const entry of [...waiting.values()]) entry.reject(error)
+    if (reason) {
+      const error = new Error(
+        `find-layer: the search worker failed (${reason}); searching on the main thread from now on`,
+      )
+      // oxlint-disable-next-line unicorn/no-useless-spread -- reject() removes the entry.
+      for (const entry of [...waiting.values()]) entry.reject(error)
+    }
     if (loading) restart = true
     else load()
+    for (const entry of waiting.values()) entry.sendAgain()
   }
 
   if (!options.mainThread && typeof Worker !== "undefined") {
@@ -134,7 +140,8 @@ export function createLocalSource(options: LocalSourceOptions): LocalSource {
         receiveReply(event.data)
       worker.onerror = (event) => {
         event.preventDefault()
-        failWorker(event.message || "error")
+        // A script the page can't load, as when a CSP blocks it, has no message.
+        failWorker(event.message)
       }
       worker.onmessageerror = () => failWorker("messageerror")
       send = (msg) => worker!.postMessage(msg)
@@ -238,7 +245,7 @@ export function createLocalSource(options: LocalSourceOptions): LocalSource {
       }
       if (signal.aborted) return abort()
       signal.addEventListener("abort", abort)
-      let dataset: Promise<void>
+      let dataset: Promise<void> | undefined
       function dispatch() {
         void whenReady(() => {
           if (!waiting.has(id)) return
@@ -262,6 +269,8 @@ export function createLocalSource(options: LocalSourceOptions): LocalSource {
           finish()
           reject(error)
         },
+        // A request that waits for the rows goes to the main thread by itself.
+        sendAgain: () => dataset && dispatch(),
       })
       dispatch()
     })
@@ -502,23 +511,29 @@ export function createAppSearch(options: AppSearchOptions): AppSearch {
     })
     emit()
     if (!query || signal.aborted) return
-    await runCount(signal, () =>
-      source.count(
-        query,
-        opts,
-        (p) => {
-          if (signal.aborted) return
-          Object.assign(state, {
-            count: p.count,
-            scanned: p.scanned,
-            total: p.total,
-            done: p.done,
-          })
-          emit()
-        },
-        signal,
-      ),
-    )
+    try {
+      await runCount(signal, () =>
+        source.count(
+          query,
+          opts,
+          (p) => {
+            if (signal.aborted) return
+            Object.assign(state, {
+              count: p.count,
+              scanned: p.scanned,
+              total: p.total,
+              done: p.done,
+            })
+            emit()
+          },
+          signal,
+        ),
+      )
+    } catch (error) {
+      state.done = true
+      emit()
+      throw error
+    }
   }
 
   // Finds the current match again among `count` matches.

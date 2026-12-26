@@ -5,7 +5,7 @@ import path from "node:path"
 import { after, before, test } from "node:test"
 import { build } from "esbuild"
 import type { Page } from "playwright"
-import { engines, knownIssue } from "./engines.ts"
+import { engines } from "./engines.ts"
 import { serve } from "../../bench/lib.ts"
 
 const root = path.resolve(import.meta.dirname, "../..")
@@ -868,11 +868,6 @@ for (const [name, type] of engines) {
 
     await t.test(
       "Select All copies every message when the first and last are blank",
-      knownIssue(
-        name,
-        "webkit",
-        "WebKit selects only the rows in view when a blank row ends the chat",
-      ),
       async () => {
         // One block, so a hidden row is all that's left of each end.
         for (const at of [0, 1]) {
@@ -1226,6 +1221,42 @@ for (const [name, type] of engines) {
         await page.waitForTimeout(1600)
         assert.equal(warnings.length, 1, warnings.join("\n"))
         assert.match(warnings[0], /row 1 is \d+px tall in the list but \d+px/)
+      },
+    )
+
+    await t.test(
+      "a chat created in a hidden tab waits to compare heights until it shows",
+      async () => {
+        await open(page)
+        warnings.length = 0
+        await page.evaluate(() => {
+          Object.defineProperty(document, "hidden", {
+            value: true,
+            configurable: true,
+          })
+          const sizes = [90, 90, 90]
+          const layer = w.createTextLayer({
+            container: w.track,
+            scrollElement: w.scroller,
+            count: 3,
+            wrap: w.wrapText,
+            getText: (i) => `message ${i}`,
+            getRowStart: (i) => i * 90,
+            getRowSize: (i) => sizes[i],
+          })
+          w.show = () => {
+            const row = layer.element.querySelector<HTMLElement>(".fl-row")!
+            sizes[0] = sizes[1] = row.offsetHeight + 14
+            Object.defineProperty(document, "hidden", { value: false })
+            document.dispatchEvent(new Event("visibilitychange"))
+          }
+        })
+        await page.waitForTimeout(700)
+        assert.deepEqual(warnings, [])
+        await page.evaluate(() => w.show!())
+        await page.waitForTimeout(700)
+        assert.equal(warnings.length, 1, warnings.join("\n"))
+        assert.match(warnings[0], /row 2 is 90px tall/)
       },
     )
 
