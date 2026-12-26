@@ -270,6 +270,7 @@ const RTL_TEXT =
 const STYLE_ID = "find-layer-styles"
 const STEP_SETTLE_MS = 1000
 const ROWS_PER_PARENT = 100
+const MAX_READ_GROUPS = 50
 const GROUPS_PER_ROOT = 10
 const GROUPS_PER_BREAK = 100
 const BREAK = "flbreak"
@@ -459,8 +460,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   let slowEditAt = -Infinity
   let painted: StaticRange[] = []
   let rowsInView = [0, -1]
-  let readGroup: Group | undefined
-  let readTexts: string[] = []
+  const readTexts = new Map<Group, string[]>()
   let lastTop = 0
 
   if (options.injectStyles !== false)
@@ -723,7 +723,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   function build() {
     while (ruler.nextSibling) ruler.nextSibling.remove()
     groups = []
-    readGroup = undefined
+    readTexts.clear()
     shown.clear()
     splitTotal = 0
     pinned = undefined
@@ -839,16 +839,16 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
 
   function heldText(i: number) {
     const g = groups[groupIndexOfRow(i)]
-    if (g !== readGroup) {
-      readGroup = g
+    let texts = readTexts.get(g)
+    if (!texts) {
       const text = textNodes(g.body)
         .map((node) => node.data)
         .join("")
-      readTexts = (g.isGrid ? replaceSeparators(text).slice(1) : text).split(
-        "\n",
-      )
+      texts = (g.isGrid ? replaceSeparators(text).slice(1) : text).split("\n")
+      if (readTexts.size >= MAX_READ_GROUPS) readTexts.clear()
+      readTexts.set(g, texts)
     }
-    return trimCells(readTexts[i - g.first])
+    return trimCells(texts[i - g.first])
   }
 
   const latestText = (i: number) =>
@@ -1986,7 +1986,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
 
   function update(index: number) {
     if (index < 0 || index >= count) return
-    readGroup = undefined
+    readTexts.clear()
     const g = groups[groupIndexOfRow(index)]
     const wasGrid = [isGrid, g.isGrid]
     const text = [textOf(index)].flat()
@@ -2128,7 +2128,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
 
   function insert(index: number, n = 1) {
     if (n <= 0) return
-    readGroup = undefined
+    readTexts.clear()
     index = Math.max(0, Math.min(index, count))
     if (!groups.length) {
       count += n
@@ -2218,7 +2218,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     index = Math.max(0, index)
     n = Math.min(n, count - index)
     if (n <= 0) return
-    readGroup = undefined
+    readTexts.clear()
     let left = n
     const first = groupIndexOfRow(index)
     let k = first
