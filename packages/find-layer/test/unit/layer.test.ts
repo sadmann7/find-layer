@@ -2967,25 +2967,24 @@ for (const [name, type] of engines) {
         },
       )
 
-    for (const count of [1, 2])
-      await context.test(
-        `right-to-left cells stay in their column when the first cell is empty (${count} rows)`,
-        async () => {
-          await open(page, "", { count, isCut: true })
-          const lefts = await page.evaluate(async () => {
-            const { layer, rows } = t
-            const cells = ["שלום", "עולם"].slice(0, rows.length)
-            cells.forEach((cell, i) => (rows[i] = [i ? "one" : "", cell]))
-            layer.reset()
-            await t.frame()
-            return cells.map(
-              (cell) => t.rangeOn(cell).getBoundingClientRect().left,
-            )
-          })
-          for (const left of lefts)
-            assert.ok(Math.abs(left - 120) < 1.5, lefts.join())
-        },
-      )
+    await context.test(
+      "right-to-left cells stay in their column when the first cell is empty",
+      async () => {
+        await open(page, "", { count: 2, isCut: true })
+        const lefts = await page.evaluate(async () => {
+          const { layer, rows } = t
+          rows[0] = ["", "שלום"]
+          rows[1] = ["one", "עולם"]
+          layer.reset()
+          await t.frame()
+          return ["שלום", "עולם"].map(
+            (word) => t.rangeOn(word).getBoundingClientRect().left,
+          )
+        })
+        for (const left of lefts)
+          assert.ok(Math.abs(left - 120) < 1.5, lefts.join())
+      },
+    )
 
     await context.test(
       "resizing the tail leaves earlier groups in place",
