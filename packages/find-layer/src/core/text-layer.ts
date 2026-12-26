@@ -455,6 +455,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   let painted: StaticRange[] = []
   let rowsInView = [0, -1]
   let lastTop = 0
+  let extraWidth = 0
 
   if (options.injectStyles !== false)
     injectStyles(container, STYLE_ID, textLayerCss)
@@ -835,6 +836,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     typeof cellPadding === "number" ? cellPadding : (cellPadding[c] ?? 0)
 
   function readColumns() {
+    if (extraWidth) setExtraWidth(0)
+    coverWideRows()
     const style = win.getComputedStyle(fontSample)
     const { direction, width } = style
     isRtl = direction === "rtl"
@@ -872,6 +875,17 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     )
     columnEdges = starts.map((x) => x - offset)
     if (isGrid) placeSteps(style)
+  }
+
+  function setExtraWidth(width: number) {
+    extraWidth = width
+    layer.style.insetInlineEnd = width ? -width + "px" : ""
+  }
+
+  function coverWideRows() {
+    const width = container.scrollWidth - container.clientWidth
+    // Both widths are rounded, so a pixel isn't overflow.
+    if (width > extraWidth + 1) setExtraWidth(width)
   }
 
   const hasGridStyle = (style: CSSStyleDeclaration) =>
@@ -1645,6 +1659,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     if (destroyed || !groups.length) return
     placeFrom(staleFrom)
     staleFrom = Infinity
+    coverWideRows()
     const view = viewport()
     // Rounding each block at fractional zoom can add up to a whole row.
     if (
@@ -1962,6 +1977,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   function onBeforeMatch(event: Event) {
     const g = groupOfElement(event.target as Element)
     if (!g) return
+    coverWideRows()
     if (nestGroups) measureGroup(g)
     if (completeShown) findGroups = new WeakSet([g])
     lastRevealAt = now()

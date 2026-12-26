@@ -194,6 +194,72 @@ for (const [name, type] of engines) {
         },
       )
 
+    for (const dir of ["ltr", "rtl"])
+      await context.test(
+        `the layer covers rows wider than its container (${dir})`,
+        async () => {
+          await open(page)
+          const out = await page.evaluate(
+            ({ rows, dir }) => {
+              const track = document.getElementById("track")!
+              track.dir = dir
+              const row = document.createElement("div")
+              row.style.cssText = "height:20px;width:1200px"
+              track.append(row)
+              const columns = "1fr 1fr 200px"
+              const layer = mountRows(rows, { columns })
+              const read = () => {
+                const { width } = layer.element.getBoundingClientRect()
+                return [width, track.scrollWidth, ...leftsOf(3)]
+              }
+              const out = [read()]
+              row.style.width = "700px"
+              layer.setColumns("200px 1fr 200px")
+              out.push(read())
+              row.style.width = "100%"
+              layer.measure()
+              out.push(read())
+              return out
+            },
+            { rows: list(cells(0)), dir },
+          )
+          assert.deepEqual(
+            out.map(([width, scrollWidth]) => [width, scrollWidth]),
+            [
+              [1200, 1200],
+              [700, 700],
+              [out[2][1], out[2][1]],
+            ],
+          )
+          assert.ok(out[2][1] <= 600)
+          if (dir === "ltr")
+            assert.deepEqual(
+              out.map(([, , ...lefts]) => lefts),
+              [
+                [0, 500, 1000],
+                [0, 200, 500],
+                [0, 200, 400],
+              ],
+            )
+        },
+      )
+
+    await context.test(
+      "text longer than its row doesn't widen the list",
+      async () => {
+        await open(page)
+        const out = await page.evaluate(
+          (rows) => {
+            const track = document.getElementById("track")!
+            mountRows(rows, { columns: undefined })
+            return track.scrollWidth - track.clientWidth
+          },
+          Array.from({ length: 200 }, () => "long ".repeat(400)),
+        )
+        assert.equal(out, 0)
+      },
+    )
+
     await context.test("a wider row moves rows already drawn", async () => {
       await open(page)
       const out = await page.evaluate(
