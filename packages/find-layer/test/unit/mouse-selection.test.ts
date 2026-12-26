@@ -173,6 +173,50 @@ test("mouse selection", { concurrency: false }, async (context) => {
         },
       )
     }
+    if (name === "chromium")
+      await context.test(
+        `${label}: the menu key on a focused link opens the link's menu`,
+        async () => {
+          await selectRows()
+          const menu = page.evaluate(() => {
+            const link = document.createElement("a")
+            link.href = "#link"
+            link.textContent = "Link"
+            link.style.cssText = "position: absolute; left: 400px; top: 120px"
+            document.querySelector(".fl-layer")!.parentElement!.append(link)
+            link.focus()
+            return new Promise<boolean>((resolve) =>
+              window.addEventListener(
+                "contextmenu",
+                ({ clientX, clientY }) => {
+                  resolve(document.elementFromPoint(clientX, clientY) === link)
+                  link.remove()
+                },
+                { once: true },
+              ),
+            )
+          })
+          await page.keyboard.press("ContextMenu")
+          assert.equal(await menu, true)
+        },
+      )
+    await context.test(
+      `${label}: a right click keeps the selection without caretPositionFromPoint`,
+      async () => {
+        const text = await selectRows()
+        await page.evaluate(() => {
+          Object.defineProperty(document, "caretPositionFromPoint", {
+            value: undefined,
+            configurable: true,
+          })
+        })
+        await page.mouse.click(20, 30, { button: "right" })
+        assert.equal(await copied(page), text)
+        await page.evaluate(() => {
+          delete (document as Partial<Document>).caretPositionFromPoint
+        })
+      },
+    )
     await context.test(
       `${label}: a right click outside the selection acts as on page text`,
       async () => {

@@ -346,16 +346,23 @@ export function mouseSelection(host: SelectionHost): () => void {
     const caret = doc.caretPositionFromPoint?.(clientX, clientY, {
       shadowRoots: root === doc ? [] : [root as ShadowRoot],
     })
+    const old = caret ? null : doc.caretRangeFromPoint?.(clientX, clientY)
     layer.style.pointerEvents = ""
-    return !!caret && range.isPointInRange(caret.offsetNode, caret.offset)
+    const node = caret?.offsetNode ?? old?.startContainer
+    const offset = caret?.offset ?? old?.startOffset
+    return !!node && range.isPointInRange(node, offset!)
   }
 
   // The menu only offers Copy when the selected text is under its point.
   function onContextMenu(event: MouseEvent) {
     if (event.defaultPrevented) return
     const { clientX, clientY, button, pointerType } = event as PointerEvent
-    const range =
-      button < 0 && pointerType !== "touch" ? rangeOfSelection() : undefined
+    const target = event.composedPath()[0] as Element
+    const isMenuKey =
+      button < 0 &&
+      pointerType !== "touch" &&
+      !(target.matches(INTERACTIVE) && target.matches(":focus"))
+    const range = isMenuKey ? rangeOfSelection() : undefined
     const rect =
       range && layer.contains(range.startContainer) && range.getClientRects()[0]
     if (rect) {
