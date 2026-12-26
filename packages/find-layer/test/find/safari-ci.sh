@@ -21,6 +21,7 @@ runs=(
   "chat-app 1000 order,drawn app-text"
   "chat-app 1000 order app-cells"
   "chat-app 10000 order shadow"
+  "chat-app 10000 order lit"
 )
 groups=$(printf '%s\n' "${runs[@]}" | awk '!seen[$1]++ { print $1 }')
 
