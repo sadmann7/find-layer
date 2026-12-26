@@ -86,10 +86,56 @@ test("a text layer without mouse selection doesn't bundle it", async () => {
   assert.equal(await bundle(core + select), true)
 })
 
+test("a drag that selects nothing warns once", async (context) => {
+  for (const [name, engine] of engines)
+    await context.test(name, async () => {
+      const browser = await engine.launch()
+      const page = await browser.newPage()
+      const warnings: string[] = []
+      page.on("console", (message) => {
+        if (message.text().startsWith("find-layer:"))
+          warnings.push(message.text())
+      })
+      const drag = async (selectable: boolean, setup = "") => {
+        await open(page, selectable)
+        await page.evaluate(setup)
+        await page.mouse.click(125, 30)
+        for (let i = 0; i < 2; i++) {
+          await page.mouse.move(2, 10)
+          await page.mouse.down()
+          await page.mouse.move(60, 70, { steps: 4 })
+          await page.mouse.up()
+        }
+        return warnings.splice(0).length
+      }
+      fixture = "fixture.html"
+      assert.equal(await drag(false), 1)
+      assert.equal(await drag(true), 0)
+      const style = "document.body.style"
+      assert.equal(
+        await drag(
+          false,
+          `${style}.userSelect = ${style}.webkitUserSelect = "none"`,
+        ),
+        0,
+      )
+      const prevent =
+        'document.addEventListener("mousedown", (e) => e.preventDefault())'
+      assert.equal(await drag(false, prevent), 0)
+      const handle =
+        'document.querySelectorAll("#track > div").forEach((row) => row.setAttribute("role", "button"))'
+      assert.equal(await drag(false, handle), 0)
+      fixture = "fixture.html?apptext"
+      assert.equal(await drag(false), 0)
+      await browser.close()
+    })
+})
+
 test("mouse selection", { concurrency: false }, async (context) => {
   // Chromium keeps blocks uncut in lists hidden from screen readers.
   const runs = engines.flatMap(([name, engine]) => [
     { name, engine, label: name, file: "fixture.html" },
+    { name, engine, label: `${name} app text`, file: "fixture.html?apptext" },
     ...(name === "chromium"
       ? [{ name, engine, label: "uncut", file: "fixture.html?ariahidden" }]
       : []),
@@ -124,6 +170,159 @@ test("mouse selection", { concurrency: false }, async (context) => {
         [500, 501, 502].map((i) => `ID-${i}\tAcme Corp${i}\tnote`).join("\n"),
       )
     })
+    const selectRows = async (on = page, x = 300) => {
+      await open(on, true)
+      await on.mouse.move(1, 10)
+      await on.mouse.down()
+      await on.mouse.move(x, 70, { steps: 4 })
+      await on.mouse.up()
+      return copied(on)
+    }
+    for (const [input, press] of [
+      ["right click", () => page.mouse.click(20, 30, { button: "right" })],
+      [
+        "right click between cells",
+        () => page.mouse.click(90, 30, { button: "right" }),
+      ],
+      ["menu key", () => page.keyboard.press("ContextMenu")],
+    ] as [string, () => Promise<void>][]) {
+      if (input === "menu key" && name !== "chromium") continue
+      await context.test(
+        `${label}: a ${input} opens the menu on the selected text`,
+        async () => {
+          const text = await selectRows()
+          assert.match(text, /^ID-0\t/)
+          await page.evaluate(() => {
+            window.addEventListener("contextmenu", (event) => {
+              const { clientX, clientY } = event
+              const shadowRoots = Array.from(
+                document.querySelectorAll(".fl-layer > *"),
+              ).flatMap((el) => el.shadowRoot ?? [])
+              const caret = document.caretPositionFromPoint(clientX, clientY, {
+                shadowRoots,
+              })!
+              const [selected] = getSelection()!.getComposedRanges({
+                shadowRoots,
+              })
+              const range = document.createRange()
+              range.setStart(selected.startContainer, selected.startOffset)
+              range.setEnd(selected.endContainer, selected.endOffset)
+              window.menu = [
+                !(event.target as Element).closest(".fl-layer"),
+                range.isPointInRange(caret.offsetNode, caret.offset),
+              ]
+            })
+          })
+          await press()
+          const menu = await page.evaluate(() => window.menu)
+          assert.deepEqual(menu, [true, true])
+          assert.equal(await copied(page), text)
+          await page.evaluate(() => new Promise(requestAnimationFrame))
+          await page.mouse.click(20, 30)
+          assert.deepEqual(await log(page), ["row 1"])
+        },
+      )
+    }
+    if (name === "chromium")
+      await context.test(
+        `${label}: the menu key on a focused link opens the link's menu`,
+        async () => {
+          await selectRows()
+          await page.evaluate(() => {
+            const link = document.createElement("a")
+            link.href = "#link"
+            link.textContent = "Link"
+            link.style.cssText = "position: absolute; left: 400px; top: 120px"
+            document.querySelector(".fl-layer")!.parentElement!.append(link)
+            link.focus()
+            window.addEventListener("contextmenu", ({ clientX, clientY }) => {
+              window.menu = [
+                document.elementFromPoint(clientX, clientY) === link,
+              ]
+            })
+          })
+          await page.keyboard.press("ContextMenu")
+          assert.deepEqual(await page.evaluate(() => window.menu), [true])
+        },
+      )
+    await context.test(
+      `${label}: a right click keeps the selection without caretPositionFromPoint`,
+      async () => {
+        const text = await selectRows()
+        await page.evaluate(() => {
+          Object.defineProperty(document, "caretPositionFromPoint", {
+            value: undefined,
+            configurable: true,
+          })
+        })
+        await page.mouse.click(20, 30, { button: "right" })
+        assert.equal(await copied(page), text)
+        await page.evaluate(() => {
+          delete (document as Partial<Document>).caretPositionFromPoint
+        })
+      },
+    )
+    await context.test(
+      `${label}: a right click outside the selection acts as on page text`,
+      async () => {
+        await selectRows()
+        await page.mouse.click(20, 150, { button: "right" })
+        assert.equal(!(await selection(page)), name !== "firefox")
+        await selectRows(page, 200)
+        await page.mouse.click(215, 70, { button: "right" })
+        assert.equal(!(await selection(page)), name !== "firefox")
+      },
+    )
+    await context.test(
+      `${label}: a right click on rows from two shadow roots`,
+      async () => {
+        await open(page, true)
+        await page.evaluate(() => {
+          document.getElementById("scroller")!.scrollTop = 490 * 20
+        })
+        await page.waitForTimeout(100)
+        await page.mouse.move(1, 110)
+        await page.mouse.down()
+        await page.mouse.move(300, 250, { steps: 4 })
+        await page.mouse.up()
+        const text = await copied(page)
+        assert.equal(text.split("\n").length, 8)
+        await page.evaluate(() => {
+          window.menu = []
+          window.addEventListener("mousedown", (event) =>
+            window.menu!.push(event.defaultPrevented),
+          )
+        })
+        for (const y of [130, 230]) {
+          await page.mouse.click(20, y, { button: "right" })
+          await page.evaluate(() => new Promise(requestAnimationFrame))
+        }
+        assert.equal(await copied(page), text)
+        for (const y of [90, 290])
+          await page.mouse.click(20, y, { button: "right" })
+        assert.deepEqual(await page.evaluate(() => window.menu), [
+          true,
+          true,
+          false,
+          false,
+        ])
+      },
+    )
+    await context.test(
+      `${label}: Ctrl+click keeps the selection on a Mac`,
+      async () => {
+        const mac = await browser.newPage()
+        await mac.addInitScript(() =>
+          Object.defineProperty(navigator, "platform", { value: "MacIntel" }),
+        )
+        const text = await selectRows(mac)
+        await mac.keyboard.down("Control")
+        await mac.mouse.click(20, 30)
+        await mac.keyboard.up("Control")
+        assert.equal(await copied(mac), text)
+        await mac.close()
+      },
+    )
     await context.test(`${label}: a drag selects and copies rows`, async () => {
       await open(page, true)
       await page.mouse.move(1, 10)
@@ -177,54 +376,55 @@ test("mouse selection", { concurrency: false }, async (context) => {
       await page.mouse.click(125, 50, { clickCount: 3 })
       assert.equal(await selection(page), "ID-2\tAcme Corp2\tnote")
     })
-    await context.test(
-      `${label}: wrapped rows use the line under the mouse`,
-      async () => {
-        await page.goto(`${base}test/unit/${fixture}`)
-        await page.waitForFunction(() => window.ready)
-        await page.addStyleTag({
-          content: ".fl-layer .fl-group { white-space: normal }",
-        })
-        const words = await page.evaluate(() => {
-          const container = document.getElementById("track")!
-          container.style.cssText = "height:8000px;width:200px"
-          const layer = window.lib.createTextLayer({
-            container,
-            scrollElement: document.getElementById("scroller")!,
-            count: 100,
-            getText: () =>
-              "alpha bravo  charlie delta echo foxtrot golf (hotel) india",
-            groupSize: 1,
-            getRowStart: (i) => i * 80,
-            getRowSize: () => 80,
-            selectable: window.mouseSelection,
+    if (!file.includes("apptext"))
+      await context.test(
+        `${label}: wrapped rows use the line under the mouse`,
+        async () => {
+          await page.goto(`${base}test/unit/${fixture}`)
+          await page.waitForFunction(() => window.ready)
+          await page.addStyleTag({
+            content: ".fl-layer .fl-group { white-space: normal }",
           })
-          const node = document
-            .createTreeWalker(
-              layer.element.querySelector(".fl-group:not(.fl-ruler)")!,
-              NodeFilter.SHOW_TEXT,
-            )
-            .nextNode() as Text
-          return node.data.match(/\w+/g)!.map((word) => {
-            const range = document.createRange()
-            range.setStart(node, node.data.indexOf(word))
-            range.setEnd(node, node.data.indexOf(word) + word.length)
-            const { left, right, top, bottom } = range.getBoundingClientRect()
-            return { word, left, right, y: (top + bottom) / 2 }
+          const words = await page.evaluate(() => {
+            const container = document.getElementById("track")!
+            container.style.cssText = "height:8000px;width:200px"
+            const layer = window.lib.createTextLayer({
+              container,
+              scrollElement: document.getElementById("scroller")!,
+              count: 100,
+              getText: () =>
+                "alpha bravo  charlie delta echo foxtrot golf (hotel) india",
+              groupSize: 1,
+              getRowStart: (i) => i * 80,
+              getRowSize: () => 80,
+              selectable: window.mouseSelection,
+            })
+            const node = document
+              .createTreeWalker(
+                layer.element.querySelector(".fl-group:not(.fl-ruler)")!,
+                NodeFilter.SHOW_TEXT,
+              )
+              .nextNode() as Text
+            return node.data.match(/\w+/g)!.map((word) => {
+              const range = document.createRange()
+              range.setStart(node, node.data.indexOf(word))
+              range.setEnd(node, node.data.indexOf(word) + word.length)
+              const { left, right, top, bottom } = range.getBoundingClientRect()
+              return { word, left, right, y: (top + bottom) / 2 }
+            })
           })
-        })
-        assert.ok(new Set(words.map((word) => word.y)).size > 1)
-        for (const { word, left, right, y } of words) {
-          await page.mouse.dblclick((left + right) / 2, y)
-          assert.equal(await selection(page), word)
-          await page.mouse.move(left + 1, y)
-          await page.mouse.down()
-          await page.mouse.move(right - 1, y, { steps: 4 })
-          await page.mouse.up()
-          assert.equal(await selection(page), word)
-        }
-      },
-    )
+          assert.ok(new Set(words.map((word) => word.y)).size > 1)
+          for (const { word, left, right, y } of words) {
+            await page.mouse.dblclick((left + right) / 2, y)
+            assert.equal(await selection(page), word)
+            await page.mouse.move(left + 1, y)
+            await page.mouse.down()
+            await page.mouse.move(right - 1, y, { steps: 4 })
+            await page.mouse.up()
+            assert.equal(await selection(page), word)
+          }
+        },
+      )
     await context.test(`${label}: a reset ends the drag`, async () => {
       await open(page, true)
       await page.mouse.move(1, 110)
@@ -261,6 +461,65 @@ test("mouse selection", { concurrency: false }, async (context) => {
         // Safari doesn't focus a clicked button.
         name === "webkit" ? "BODY" : "BUTTON",
       )
+    })
+    await context.test(`${label}: respects user-select`, async () => {
+      for (const [list, row] of [
+        ["none", ""],
+        ["text", "none"],
+        ["none", "text"],
+      ]) {
+        await open(page, true)
+        await page.evaluate(
+          ([list, row]) => {
+            const set = (el: HTMLElement, value: string) => {
+              el.style.setProperty("-webkit-user-select", value)
+              el.style.setProperty("user-select", value)
+            }
+            set(document.getElementById("scroller")!, list)
+            set(document.querySelectorAll<HTMLElement>("#track > div")[1], row)
+          },
+          [list, row],
+        )
+        await page.mouse.move(1, 30)
+        await page.mouse.down()
+        await page.mouse.move(380, 30, { steps: 5 })
+        await page.mouse.up()
+        const text = (await copied(page)).trim()
+        // The layer's own text doesn't depend on what the rows allow.
+        const isOwn = list === "text" && !file.includes("apptext")
+        assert.equal(text, isOwn ? "ID-1\tAcme Corp1\tnote" : "", list + row)
+      }
+    })
+    await context.test(`${label}: a drag across blocks`, async () => {
+      const line = (i: number) => `ID-${i}\tAcme Corp${i}\tnote`
+      const rows = (from: number, to: number) =>
+        Array.from({ length: to - from + 1 }, (_, i) => line(from + i)).join(
+          "\n",
+        )
+      await open(page, true)
+      const scrollTo = (row: number) =>
+        page.evaluate(async (top) => {
+          document.getElementById("scroller")!.scrollTop = top
+          await new Promise((resolve) => setTimeout(resolve, 100))
+        }, row * 20)
+      await scrollTo(495)
+      await page.mouse.move(1, 10)
+      await page.mouse.down()
+      await page.mouse.move(380, 210, { steps: 5 })
+      await page.mouse.up()
+      assert.equal(await copied(page), rows(495, 505))
+      await page.mouse.move(380, 210)
+      await page.mouse.down()
+      await page.mouse.move(1, 10, { steps: 5 })
+      await page.mouse.up()
+      assert.equal(await copied(page), rows(495, 505))
+      await scrollTo(480)
+      await page.keyboard.down("Shift")
+      await page.mouse.click(1, 10)
+      await page.keyboard.up("Shift")
+      assert.equal(await copied(page), rows(480, 505))
+      await scrollTo(0)
+      assert.equal(await copied(page), rows(480, 505))
     })
     await context.test(`${label}: a drag past the edge scrolls`, async () => {
       await open(page, true)
@@ -493,16 +752,12 @@ test("mouse selection", { concurrency: false }, async (context) => {
       await page.mouse.up()
       assert.equal(await selection(page), "row 300\nrow 301")
       const box = await page.evaluate(() => {
-        const find = document.createTreeWalker(
-          document.querySelector(".fl-layer")!,
-          NodeFilter.SHOW_TEXT,
-        )
-        while (find.nextNode()) {
-          const at = find.currentNode.textContent!.indexOf("שלום")
+        for (const node of textNodesOf(document.querySelector(".fl-layer")!)) {
+          const at = node.data.indexOf("שלום")
           if (at < 0) continue
           const range = document.createRange()
-          range.setStart(find.currentNode, at)
-          range.setEnd(find.currentNode, at + 4)
+          range.setStart(node, at)
+          range.setEnd(node, at + 4)
           const { left, right } = range.getBoundingClientRect()
           return { left, right }
         }
@@ -533,7 +788,7 @@ test("mouse selection", { concurrency: false }, async (context) => {
             }
           }
         ).list
-        const groups = document.querySelectorAll(".fl-group:not(.fl-ruler)")
+        const groups = blocksOf(document.querySelector(".fl-layer")!)
         const last = groups[2].lastChild as Text
         getSelection()!.setBaseAndExtent(
           groups[0].firstChild!,

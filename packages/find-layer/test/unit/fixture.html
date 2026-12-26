@@ -37,5 +37,15 @@
     await import("/site/lib/find-layer-mouse-selection.js")
   ).mouseSelection
   window.appText = (await import("/site/lib/find-layer-app-text.js")).appText
+  if (location.search === "?apptext")
+    window.lib = {
+      ...lib,
+      createTextLayer: ({ selectable, ...options }) =>
+        lib.createTextLayer({
+          ...options,
+          visibleText: window.appText(),
+          ...(!selectable && { selectable: false }),
+        }),
+    }
   window.ready = true
 </script>

@@ -18,6 +18,12 @@ interface ExtendHost {
 const RTL_LETTER =
   /(?=\p{L})[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufeff\u{10800}-\u{10fff}\u{1e800}-\u{1efff}]/u
 
+export const codeAt = ({ node, start }: CellSpan) =>
+  Math.max(
+    node.data.lastIndexOf("\x85", start - 1),
+    node.data.lastIndexOf("\n", start - 1),
+  ) + 1
+
 function nearestTextPoint(node: Node, offset: number): TextPoint | undefined {
   if (node.nodeType === 3) return { node: node as Text, offset }
   const next = node.childNodes[offset]
@@ -98,8 +104,8 @@ export function extendSelection({
     return point
   }
 
-  const isMissing = ({ node, start }: CellSpan) =>
-    node.data[start - 2] === MISSING_CELL
+  const isMissing = (cell: CellSpan) =>
+    cell.node.data[codeAt(cell)] === MISSING_CELL
   const textCellsOf = (row: number) =>
     (cellsOf(row) ?? []).filter((cell) => !isMissing(cell))
 

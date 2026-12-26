@@ -79,7 +79,7 @@ On a Mac, the same scenarios run in Safari, and the unit tests in Playwright's W
 
 ```shell
 node packages/find-layer/test/find/safari.ts 100000 order,drawn,edges,deep,handoff
-BROWSERS=webkit pnpm --filter=find-layer exec node --test "test/unit/*.test.ts"
+BROWSERS=webkit pnpm --filter=find-layer test:unit
 ```
 
 ### Commit your changes
