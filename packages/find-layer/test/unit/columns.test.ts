@@ -194,6 +194,175 @@ for (const [name, type] of engines) {
         },
       )
 
+    for (const dir of ["ltr", "rtl"])
+      await context.test(
+        `the layer covers rows wider than its container (${dir})`,
+        async () => {
+          await open(page)
+          const out = await page.evaluate(
+            ({ rows, dir }) => {
+              const track = document.getElementById("track")!
+              track.dir = dir
+              const row = document.createElement("div")
+              row.style.cssText = "height:20px;width:1200px"
+              track.append(row)
+              const columns = "1fr 1fr 200px"
+              const layer = mountRows(rows, { columns })
+              const read = () => {
+                const block = textNodesOf(layer.element)
+                  .find((node) => node.data.includes("state3"))!
+                  .parentElement!.closest(".fl-group")!
+                return {
+                  covered: block.getBoundingClientRect().width,
+                  scrolls: track.scrollWidth,
+                  lefts: leftsOf(3),
+                }
+              }
+              const out = [read()]
+              row.style.width = "700px"
+              layer.setColumns("200px 1fr 200px")
+              out.push(read())
+              row.style.width = "100%"
+              layer.measure()
+              out.push(read())
+              return { out, width: track.clientWidth }
+            },
+            { rows: list(cells(0)), dir },
+          )
+          assert.deepEqual(
+            out.out.map(({ covered, scrolls }) => [covered, scrolls]),
+            [
+              [1200, 1200],
+              [700, 700],
+              [out.width, out.width],
+            ],
+          )
+          if (dir === "ltr")
+            assert.deepEqual(
+              out.out.map(({ lefts }) => lefts),
+              [
+                [0, 500, 1000],
+                [0, 200, 500],
+                [0, 200, out.width - 200],
+              ],
+            )
+        },
+      )
+
+    await context.test(
+      "something past the edge for a moment leaves the list as it was",
+      async () => {
+        await open(page)
+        const out = await page.evaluate(
+          async (rows) => {
+            const track = document.getElementById("track")!
+            const layer = mountRows(rows, { columns: "1fr 1fr 100px" })
+            const before = [track.scrollWidth, ...leftsOf(3)]
+            const row = document.createElement("div")
+            row.style.cssText = "height:20px;white-space:nowrap"
+            row.textContent = "long ".repeat(400)
+            track.append(row)
+            layer.sync()
+            const during = leftsOf(3)
+            row.remove()
+            layer.sync()
+            await new Promise((resolve) => setTimeout(resolve, 200))
+            return { before, during, after: [track.scrollWidth, ...leftsOf(3)] }
+          },
+          list(cells(0)),
+        )
+        assert.deepEqual(out.during, out.before.slice(1))
+        assert.deepEqual(out.after, out.before)
+      },
+    )
+
+    await context.test("rows drawn after a scroll are covered", async () => {
+      await open(page)
+      const out = await page.evaluate(
+        async (rows) => {
+          const track = document.getElementById("track")!
+          const layer = mountRows(rows, { columns: undefined })
+          const read = () =>
+            textNodesOf(layer.element)
+              .find((node) => node.data.includes("state3"))!
+              .parentElement!.closest(".fl-group")!
+              .getBoundingClientRect().width
+          const settle = () =>
+            new Promise((resolve) => setTimeout(resolve, 200))
+          layer.sync()
+          const row = document.createElement("div")
+          row.style.cssText = "height:20px;width:1200px"
+          track.append(row)
+          await settle()
+          const out = [read()]
+          row.style.width = "700px"
+          layer.sync()
+          out.push(read())
+          await settle()
+          out.push(read())
+          return out
+        },
+        list(cells(0)),
+      )
+      assert.deepEqual(out, [1200, 1200, 700])
+    })
+
+    await context.test(
+      "a single wide child doesn't set the columns",
+      async () => {
+        await open(page)
+        const out = await page.evaluate(
+          (rows) => {
+            const track = document.getElementById("track")!
+            const plain = mountRows(rows, { columns: "1fr 1fr 100px" })
+            const before = leftsOf(0)
+            plain.destroy()
+            track.insertAdjacentHTML(
+              "beforeend",
+              '<div style="width:100%;height:20px"><div style="width:1200px;height:20px"></div></div>',
+            )
+            mountRows(rows, { columns: "1fr 1fr 100px" })
+            return [before, leftsOf(0)]
+          },
+          list(cells(0)).slice(0, 1),
+        )
+        assert.deepEqual(out[1], out[0])
+      },
+    )
+
+    await context.test("wide rows in a wrapper set the columns", async () => {
+      await open(page)
+      const out = await page.evaluate(
+        (rows) => {
+          const track = document.getElementById("track")!
+          track.insertAdjacentHTML(
+            "beforeend",
+            '<div style="width:100%"><div style="height:20px;width:1200px"></div></div>',
+          )
+          mountRows(rows, { columns: "1fr 1fr 100px" })
+          return leftsOf(3)
+        },
+        list(cells(0)),
+      )
+      assert.deepEqual(out, [0, 550, 1100])
+    })
+
+    await context.test(
+      "text longer than its row doesn't widen the list",
+      async () => {
+        await open(page)
+        const out = await page.evaluate(
+          (rows) => {
+            const track = document.getElementById("track")!
+            mountRows(rows, { columns: undefined })
+            return track.scrollWidth - track.clientWidth
+          },
+          Array.from({ length: 200 }, () => "long ".repeat(400)),
+        )
+        assert.equal(out, 0)
+      },
+    )
+
     await context.test("a wider row moves rows already drawn", async () => {
       await open(page)
       const out = await page.evaluate(

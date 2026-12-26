@@ -65,44 +65,17 @@ export function createReactWindowTextLayer(
         list.scrollToRow({ index, align: "center", behavior: "instant" })),
   })
 
-  // The list element spans only the view, and its rows can be wider.
-  const fitWidth = () => {
-    const { style } = layer.element
-    style.minWidth = ""
-    const width = element.scrollWidth
-    if (width > element.clientWidth) style.minWidth = width + "px"
-  }
-  const { measure, setColumns } = layer
-  layer.measure = () => {
-    fitWidth()
-    measure()
-  }
-  layer.setColumns = (columns) => {
-    fitWidth()
-    setColumns(columns)
-  }
-  fitWidth()
-  const resizeObserver =
-    typeof ResizeObserver === "undefined"
-      ? undefined
-      : new ResizeObserver(fitWidth)
-  resizeObserver?.observe(element)
-
   return {
     layer,
     refresh(count = layer.count) {
       offsets(count)
       if (count !== layer.count) {
         layer.setCount(count)
-        if (typeof rowHeight === "number") {
-          fitWidth()
-          return
-        }
+        if (typeof rowHeight === "number") return
       }
       layer.measure()
     },
     destroy() {
-      resizeObserver?.disconnect()
       layer.destroy()
     },
   }

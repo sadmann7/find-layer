@@ -1,0 +1,191 @@
+<!doctype html>
+<meta charset="utf-8" />
+<style>
+  body {
+    margin: 0;
+    font: 14px/20px sans-serif;
+  }
+  #scroller {
+    position: relative;
+    width: 900px;
+    height: 560px;
+    overflow: auto;
+  }
+  #track {
+    position: relative;
+  }
+  .row {
+    position: absolute;
+    top: 0;
+    display: grid;
+    height: 32px;
+  }
+  .cell {
+    padding: 0 8px;
+    line-height: 32px;
+    white-space: nowrap;
+    background: #fff;
+  }
+  .pinned {
+    position: sticky;
+    z-index: 1;
+    background: #eef;
+  }
+</style>
+<div id="scroller"><div id="track"></div></div>
+<script type="module">
+  import { createTextLayer } from "/site/lib/find-layer.js"
+  import { appText } from "/site/lib/find-layer-app-text.js"
+
+  const params = new URLSearchParams(location.search)
+  const keepsText = params.get("text") === "app"
+  const isPlain = params.get("text") === "plain"
+  const isPinned = params.has("pinned")
+  const count = Number(params.get("rows") ?? 10000)
+  const height = 32
+  const scroller = document.getElementById("scroller")
+  const track = document.getElementById("track")
+  const isRtl = params.get("dir") === "rtl"
+  if (isRtl) scroller.dir = "rtl"
+  const start = isRtl ? "right" : "left"
+  const end = isRtl ? "left" : "right"
+
+  let columns = [
+    { id: "id", width: 90 },
+    { id: "customer", width: 240 },
+    { id: "email", width: 260 },
+    { id: "note", width: 280 },
+    { id: "amount", width: 120 },
+    { id: "status", width: 100 },
+    { id: "region", width: 220 },
+    { id: "carrier", width: 140 },
+  ]
+  const isLog = params.has("log")
+  if (isLog) columns = [{ id: "line" }]
+  const found = (i, word) => (i % 1000 === 300 ? ` ${word}` : "")
+  const cell = (i, id) =>
+    ({
+      line: `Line ${i}${found(i, `${"long ".repeat(400)}quince`)}`,
+      id: `${i}${found(i, "plum")}`,
+      note: `Leave at door ${i}${found(i, "melon")}`,
+      region: `Region ${i % 9}${found(i, "quince")}`,
+      carrier: `Van ${i % 5}${found(i, "papaya")}`,
+    })[id] ?? `${id} ${i}`
+
+  const drawn = new Map()
+  function drawRow(i) {
+    const row = document.createElement("div")
+    row.className = "row"
+    row.dataset.row = i
+    if (params.has("top")) row.style.top = `${i * height}px`
+    else row.style.transform = `translateY(${i * height}px)`
+    row.style.gridTemplateColumns = template()
+    for (const { id } of columns) {
+      const el = document.createElement("div")
+      el.className = "cell"
+      el.dataset.column = id
+      el.dataset.value = cell(i, id)
+      if (keepsText || isPlain) el.textContent = cell(i, id)
+      if (isPinned && (id === "id" || id === "carrier")) {
+        el.classList.add("pinned")
+        el.style[id === "id" ? start : end] = 0
+      }
+      row.append(el)
+    }
+    return row
+  }
+  const template = () =>
+    isLog ? "auto" : columns.map(({ width }) => `${width}px`).join(" ")
+
+  function draw() {
+    const top = Math.floor(scroller.scrollTop / height) - 5
+    const first = isPlain ? 0 : Math.max(0, top)
+    const last = Math.min(count - 1, isPlain ? count : first + 28)
+    for (const [i, row] of drawn)
+      if (i < first || i > last) {
+        row.remove()
+        drawn.delete(i)
+      }
+    for (let i = first; i <= last; i++)
+      if (!drawn.has(i)) {
+        const row = drawRow(i)
+        drawn.set(i, row)
+        track.append(row)
+      }
+  }
+  function redraw() {
+    for (const row of drawn.values()) row.remove()
+    drawn.clear()
+    if (!params.has("narrow"))
+      track.style.width = `${columns.reduce((sum, c) => sum + c.width, 0)}px`
+    draw()
+  }
+
+  track.style.height = `${count * height}px`
+  redraw()
+  scroller.addEventListener("scroll", draw, { passive: true })
+  const layer = isPlain
+    ? undefined
+    : createTextLayer({
+        container: track,
+        scrollElement: scroller,
+        count,
+        rowHeight: height,
+        getText: (i) => columns.map(({ id }) => cell(i, id)),
+        columns: template(),
+        cellPadding: 8,
+        ariaHidden: params.has("ariahidden"),
+        visibleText: keepsText ? appText() : undefined,
+      })
+
+  if (params.has("top")) layer.element.style.zIndex = 2
+
+  window.grid = {
+    layer,
+    scroller,
+    resize(id, width) {
+      columns = columns.map((c) => (c.id === id ? { ...c, width } : c))
+      redraw()
+      layer?.setColumns(template())
+    },
+    move(id, to) {
+      const column = columns.find((c) => c.id === id)
+      columns = columns.filter((c) => c !== column).toSpliced(to, 0, column)
+      redraw()
+      layer?.reset()
+      layer?.setColumns(template())
+    },
+    show(row, word, fraction) {
+      const range = scroller.scrollWidth - scroller.clientWidth
+      if (fraction !== undefined)
+        scroller.scrollLeft = range * fraction * (isRtl ? -1 : 1)
+      else {
+        const { left, right } = this.boxOf(row, word)
+        scroller.scrollLeft += (left + right) / 2 - 450
+      }
+    },
+    boxOf(row, word) {
+      const cell = [
+        ...document.querySelectorAll(`[data-row="${row}"] .cell`),
+      ].find((el) => el.dataset.value.endsWith(word))
+      if (!cell) return
+      const text = document.createElement("span")
+      text.textContent = cell.dataset.value
+      text.dir = isRtl ? "rtl" : "ltr"
+      text.style.cssText =
+        "position:absolute;visibility:hidden;white-space:nowrap"
+      document.body.append(text)
+      const range = document.createRange()
+      range.setStart(text.firstChild, cell.dataset.value.length - word.length)
+      range.setEnd(text.firstChild, cell.dataset.value.length)
+      const { left, width } = range.getBoundingClientRect()
+      const whole = text.getBoundingClientRect()
+      text.remove()
+      const edge = cell.getBoundingClientRect()
+      const start = isRtl ? edge.right - 8 - whole.width : edge.left + 8
+      const at = start + left - whole.left
+      return { left: at, right: at + width, top: edge.top }
+    },
+  }
+  document.documentElement.dataset.ready = ""
+</script>

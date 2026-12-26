@@ -274,6 +274,8 @@ const RTL_TEXT =
   /[\u200f\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufeff\ud802\ud803\ud83a\ud83b]/
 const STYLE_ID = "find-layer-styles"
 const STEP_SETTLE_MS = 1000
+// Some apps draw their rows after the layer handles a scroll.
+const COVER_SETTLE_MS = 100
 const ROWS_PER_PARENT = 100
 const MAX_READ_GROUPS = 50
 const GROUPS_PER_ROOT = 10
@@ -287,7 +289,7 @@ const WEBKIT_CELL_NODES = 100_000
 // text after hidden="until-found" is removed until something inside changes.
 export const textLayerCss = `
 .fl-layer{position:absolute;top:0;left:0;right:0;z-index:1;contain:strict;pointer-events:none;overflow-anchor:none}
-.fl-group{position:absolute;left:var(--fl-left,0);right:calc(-1*var(--fl-left,0px));contain:size layout paint;white-space:pre;tab-size:0}
+.fl-group{position:absolute;left:var(--fl-left,0);right:calc(-1*var(--fl-left,0px));margin-inline-end:var(--fl-extra);contain:size layout paint;white-space:pre;tab-size:0}
 .fl-flow>.fl-group:not(.fl-ruler){position:relative;box-sizing:border-box}
 .fl-flow>.fl-group[hidden]{display:block!important}
 .fl-group[aria-hidden=true]:not(.fl-ruler){color:transparent;content-visibility:auto}
@@ -466,6 +468,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   let rowsInView = [0, -1]
   const readTexts = new Map<Group, string[]>()
   let lastTop = 0
+  let extraWidth = 0
+  let coverTimer: ReturnType<typeof setTimeout> | undefined
 
   if (options.injectStyles !== false)
     injectStyles(container, STYLE_ID, textLayerCss)
@@ -871,6 +875,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     typeof cellPadding === "number" ? cellPadding : (cellPadding[c] ?? 0)
 
   function readColumns() {
+    setExtraWidth(overflowWidth())
     const style = win.getComputedStyle(fontSample)
     const { direction, width } = style
     isRtl = direction === "rtl"
@@ -884,6 +889,9 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       const base = columns[0] ?? 0
       edges = columns.map((x) => x - base)
     } else {
+      ruler.style.marginInlineEnd = extraWidth
+        ? container.clientWidth - rowWidth() + "px"
+        : "0"
       ruler.style.gridTemplateColumns =
         columns ?? `repeat(${allCells}, minmax(0, 1fr))`
       while (ruler.childElementCount <= allCells)
@@ -908,6 +916,44 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     )
     columnEdges = starts.map((x) => x - offset)
     if (isGrid) placeSteps(style)
+  }
+
+  function overflowWidth() {
+    const width = container.scrollWidth - container.clientWidth
+    // Both widths are rounded, so a pixel isn't overflow.
+    return width > 1 ? width : 0
+  }
+
+  // Without paint containment, blocks can reach past the layer. Its layout
+  // containment still keeps them from adding to the list's scroll range.
+  function setExtraWidth(width: number) {
+    if (width === extraWidth) return
+    extraWidth = width
+    layer.style.contain = width ? "size layout style" : ""
+    layer.style.setProperty("--fl-extra", width ? -width + "px" : "")
+  }
+
+  function coverWideRows() {
+    const width = overflowWidth()
+    if (width > extraWidth) fitExtraWidth(width)
+    clearTimeout(coverTimer)
+    coverTimer = setTimeout(() => {
+      if (!destroyed) fitExtraWidth(overflowWidth())
+    }, COVER_SETTLE_MS)
+  }
+
+  function fitExtraWidth(width: number) {
+    if (width === extraWidth) return
+    setExtraWidth(width)
+    alignColumns()
+  }
+
+  function rowWidth() {
+    const rows = Array.from(container.children).filter((el) => el !== layer)
+    // Some virtualizers put their rows in a wrapper as wide as the list.
+    if (rows.length === 1 && count > 1) rows.push(...rows[0].children)
+    const widths = rows.map((el) => (el as HTMLElement).offsetWidth || 0)
+    return Math.max(container.clientWidth, ...widths)
   }
 
   const hasGridStyle = (style: CSSStyleDeclaration) =>
@@ -1681,6 +1727,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     if (destroyed || !groups.length) return
     placeFrom(staleFrom)
     staleFrom = Infinity
+    coverWideRows()
     const view = viewport()
     // Rounding each block at fractional zoom can add up to a whole row.
     if (
@@ -1998,6 +2045,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   function onBeforeMatch(event: Event) {
     const g = groupOfElement(event.target as Element)
     if (!g) return
+    coverWideRows()
     if (nestGroups) measureGroup(g)
     if (completeShown) findGroups = new WeakSet([g])
     lastRevealAt = now()
