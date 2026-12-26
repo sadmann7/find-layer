@@ -1,5 +1,40 @@
 # find-layer
 
+## 0.7.0
+
+### Minor Changes
+
+- 7275efa: Keep a grid's own look. Pass `visibleText: appText()` from `find-layer/app-text`, and your cells keep drawing their text with its own colors, fonts and alignment. The layer becomes transparent and only carries the browser's highlights, which line up with your text without `columns` or `cellPadding`. Text that `getText` leaves out, such as row buttons and headings, stays your own, so people can still find and select it. Works with every adapter and framework.
+- c397ffc: Find follows a list as it's filtered, sorted, edited or cut short. The React, Vue, Svelte, Solid and Angular bindings compare the rows in view with yours after each render and bring the layer up to date, so you no longer have to call `reset`, `insert` or `remove` yourself. When only some rows come or go, the rest keep Find's match, so a log that drops old lines or a chat that loads older messages doesn't lose it. A sort or a large filter rebuilds the text. Still call `update(i)` when you edit a row out of view, or a message whose `getText` returns a node while `getRowId` is set.
+- a3208f6: In development, the layer now warns when its text no longer matches your rows, and when your rows and the layer both draw the same text, which makes Find count each match twice. Production builds leave the checks out.
+
+### Patch Changes
+
+- 967d20e: Fix long jumps in wrapped text in Chrome on Android. Find could stop several messages, or hundreds, away from its match in a long chat, because the page scrolls there smoothly while the list measures the messages it passes. The match now ends in view.
+- 01c083c: Fix Find on Page on iPhone stopping short of a match in a wrapped list without `setRowSize` when the page was busy while Safari scrolled to it.
+- 873e064: Copy rows as plain text. When a selection stays inside the list and covers more than one cell, the clipboard gets text with a tab between cells and a line break between rows, and no longer HTML. The HTML had no rows or cells, so a paste could put everything in one spreadsheet cell. Chats that use `wrap` still copy their formatting. To add your own HTML, handle `copy` and call `preventDefault()`.
+- 81c3a1c: Fix copying a whole chat in Chromium. After Ctrl/Cmd+A, a copy held only the messages near the view unless the page had other text both before and after the chat. It now has every message.
+- 91d55de: Keep a row in its columns when its first cell starts empty and `update()` fills it later. In the first row of each block, such as rows 0, 100 and 200, the text landed in the second column and pushed the rest of the row aside.
+- fac6467: Shift+arrow keys select row by row even when they arrive faster than the page draws. The selection could jump past the list to the end of the page, or back to its start.
+- 8c76851: Keep the clipboard when a drag over a list selects no text. A list whose rows have no text of their own, such as one with `aria-label`s or `appText()`, could still end up selected, and copying then replaced the clipboard with nothing.
+- 183221e: Show columns past the right edge in react-window. When a `List`'s rows are wider than the list, the layer stopped at the list's width, so text further right was missing and Find counted matches there without showing them. The layer is now as wide as the rows.
+- 9e56a39: Fix columns overlapping in Safari when `.fl-group` has padding or a border on the side the text starts from. Every column after the first sat too far toward that side by the same amount.
+- 8ec3c62: Copy each row once as rich text in Safari when a selection covers the page around a list that uses `mouseSelection`. Pasting into an app that takes formatted text used to repeat every hidden row.
+- c9c9a02: Go to the next match on every step in Safari in lists of more than 100,000 cells inside a shadow root. Find stayed on the first match for an extra step.
+- 8e3e6aa: Bring a match into the window in Safari when the list itself is partly out of view. Find scrolled the list but not the page or pane around it.
+- df470c9: Scroll to matches in Safari in lists inside a shadow root, such as Lit lists. Find selected the right row there but left it out of view.
+- 60a70cb: Scroll to matches in Safari when a list or grid turns text selection off, as AG Grid does. Safari’s Find doesn’t scroll to text it can’t select, so the layer’s text is now selectable there whatever it inherits. In those lists, Select All and a drag across the whole list now also copy the rows near the view, or every row with `mouseSelection`. Lists that use `wrapText` copy every row, and a drag inside them still selects nothing.
+- 224c794: Fix several small bugs:
+  
+  - The first in-app search works on sites whose security policy blocks blob workers. It used to fail and keep saying it was searching.
+  - A chat created in a hidden tab no longer logs a false warning about row heights, and still warns about real ones later.
+  - In Safari, Select All in a short chat copies every message when the first or last one is blank.
+  - A cell that holds only a right-to-left mark no longer flips a minus sign in the next cell.
+  - `getText` returning a number, or a cell that isn't a string, throws an error that says what's wrong.
+  - In development, `getRowSize` without `getRowStart` logs a warning.
+- 8875cbb: Find the first match in long lists faster in Chromium, with less memory, and keep scrolling and selecting text smooth while a search has many matches. This applies to lists with rows of one height and `ariaHidden: true`. Lists that are right-to-left or have `visibleText`, letter-spacing or more than 30 columns work as before. In the faster lists, a query with a pasted tab no longer matches text in two cells. While Find holds thousands of matches, copied text is exact, but code that reads `getSelection().toString()` gets control characters between cells and rows.
+- d2c1df2: Keep text on its own row in dense lists with uneven row heights. When rows were about as tall as a line of text, the text slid further down with each row, by up to five rows, and the last rows of each block disappeared.
+
 ## 0.6.2
 
 ### Patch Changes
