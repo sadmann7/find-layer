@@ -327,40 +327,46 @@ export function mouseSelection(host: SelectionHost): () => void {
   function rangeOfSelection() {
     const selection = doc.getSelection()
     const range = selection && selectedRange(selection)
-    return range?.collapsed ? undefined : range
+    const isEmpty =
+      !range ||
+      range.collapsed ||
+      (selection.type === "None" && range.startContainer === root)
+    return isEmpty ? undefined : range
   }
 
   function isOnSelection({ clientX, clientY }: MouseEvent) {
     const range = rangeOfSelection()
-    const point = range && pointAt(clientX, clientY, true)
-    if (!point) return false
-    const { node, offset } = point
-    return (
-      range.isPointInRange(node, offset) &&
-      range.isPointInRange(node, Math.min(offset + 1, node.length))
-    )
+    if (!range) return false
+    layer.style.pointerEvents = "auto"
+    const caret = doc.caretPositionFromPoint?.(clientX, clientY, {
+      shadowRoots: root === doc ? [] : [root as ShadowRoot],
+    })
+    layer.style.pointerEvents = ""
+    return !!caret && range.isPointInRange(caret.offsetNode, caret.offset)
   }
 
   // The menu only offers Copy when the selected text is under its point.
   function onContextMenu(event: MouseEvent) {
     if (event.defaultPrevented) return
-    const { clientX, clientY } = event
-    const under = root.elementFromPoint(clientX, clientY)
-    const isOnText =
-      container.contains(under) &&
-      !under!.closest(INTERACTIVE) &&
-      isOnSelection(event)
-    if (!isOnText) {
+    const { clientX, clientY, button, pointerType } = event as PointerEvent
+    const range =
+      button < 0 && pointerType !== "touch" ? rangeOfSelection() : undefined
+    const rect =
+      range && layer.contains(range.startContainer) && range.getClientRects()[0]
+    if (rect) {
       // Chromium can open the menu key's menu a row away from the selection.
-      const range = event.button < 0 ? rangeOfSelection() : undefined
-      const rect =
-        range &&
-        layer.contains(range.startContainer) &&
-        range.getClientRects()[0]
-      if (!rect) return
-      const { left, top, height } = rect
       const scale = scaleOf(layer)
-      layer.style.translate = `${(clientX - left - 1) / scale}px ${(clientY - top - height / 2) / scale}px`
+      const x = (clientX - rect.left - 1) / scale
+      const y = (clientY - rect.top - rect.height / 2) / scale
+      layer.style.translate = `${x}px ${y}px`
+    } else {
+      const under = root.elementFromPoint(clientX, clientY)
+      if (
+        !container.contains(under) ||
+        under!.closest(INTERACTIVE) ||
+        !isOnSelection(event)
+      )
+        return
     }
     onSelect()
     layer.style.pointerEvents = "auto"

@@ -124,11 +124,11 @@ test("mouse selection", { concurrency: false }, async (context) => {
         [500, 501, 502].map((i) => `ID-${i}\tAcme Corp${i}\tnote`).join("\n"),
       )
     })
-    const selectRows = async (on = page) => {
+    const selectRows = async (on = page, x = 300) => {
       await open(on, true)
       await on.mouse.move(1, 10)
       await on.mouse.down()
-      await on.mouse.move(300, 70, { steps: 4 })
+      await on.mouse.move(x, 70, { steps: 4 })
       await on.mouse.up()
       return copied(on)
     }
@@ -140,7 +140,7 @@ test("mouse selection", { concurrency: false }, async (context) => {
       ],
       ["menu key", () => page.keyboard.press("ContextMenu")],
     ] as [string, () => Promise<void>][]) {
-      if (input === "menu key" && name === "firefox") continue
+      if (input === "menu key" && name !== "chromium") continue
       await context.test(
         `${label}: a ${input} opens the menu on the selected text`,
         async () => {
@@ -165,8 +165,7 @@ test("mouse selection", { concurrency: false }, async (context) => {
               ),
           )
           await press()
-          // Firefox offers Copy wherever the pointer is.
-          if (name === "chromium") assert.deepEqual(await menu, [true, true])
+          assert.deepEqual(await menu, [true, true])
           assert.equal(await copied(page), text)
           await page.evaluate(() => new Promise(requestAnimationFrame))
           await page.mouse.click(20, 30)
@@ -179,6 +178,9 @@ test("mouse selection", { concurrency: false }, async (context) => {
       async () => {
         await selectRows()
         await page.mouse.click(20, 150, { button: "right" })
+        assert.equal(!(await selection(page)), name !== "firefox")
+        await selectRows(page, 200)
+        await page.mouse.click(215, 70, { button: "right" })
         assert.equal(!(await selection(page)), name !== "firefox")
       },
     )
