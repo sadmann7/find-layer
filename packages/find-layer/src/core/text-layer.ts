@@ -1171,6 +1171,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     }
     const sel = isWebKit && cuts.length ? doc.getSelection() : null
     let range: Range | undefined
+    let backwards = false
     if (sel?.rangeCount) {
       const composed = shadowSelection(sel)
       range = composed ? doc.createRange() : sel.getRangeAt(0)
@@ -1178,6 +1179,10 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
         range.setStart(composed.startContainer, composed.startOffset)
         range.setEnd(composed.endContainer, composed.endOffset)
       }
+      backwards = composed
+        ? sel.direction === "backward"
+        : sel.anchorNode === range.endContainer &&
+          sel.anchorOffset === range.endOffset
       if (
         range.collapsed ||
         !g.el.contains(range.startContainer) ||
@@ -1185,7 +1190,6 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       )
         range = undefined
     }
-    const backwards = sel?.direction === "backward"
     for (let i = cuts.length - 1; i >= 0; i--) {
       const cut = cuts[i]
       const tail = cut.offset > 0 ? cut.node.splitText(cut.offset) : cut.node
