@@ -72,6 +72,8 @@ function declareLayerFirst(root: Document | ShadowRoot, parent: ParentNode) {
   parent.prepend(order)
 }
 
+const protectedLayers = new WeakMap<ShadowRoot, Set<HTMLElement>>()
+
 // An adopted sheet's layers come after every style element's, and a strict CSP
 // logs an error for each style element.
 export function protectHidden(layer: HTMLElement): (() => void) | undefined {
@@ -82,8 +84,10 @@ export function protectHidden(layer: HTMLElement): (() => void) | undefined {
   layer.append(probe)
   if (getComputedStyle(probe).display === "none") declareLayerFirst(root, root)
   probe.remove()
+  const layers = protectedLayers.get(root) ?? new Set()
+  protectedLayers.set(root, layers.add(layer))
   return () => {
-    if (!root.querySelector(".fl-layer"))
-      root.getElementById(ORDER_ID)?.remove()
+    layers.delete(layer)
+    if (!layers.size) root.getElementById(ORDER_ID)?.remove()
   }
 }

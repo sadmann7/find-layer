@@ -70,7 +70,9 @@ for (const [name, type] of engines) {
               options.container.after(container)
               const second = createTextLayer({ ...options, container })
               displays.push(hidden())
+              container.remove()
               layer.destroy()
+              options.container.after(container)
               displays.push(hidden())
               second.destroy()
               return {
