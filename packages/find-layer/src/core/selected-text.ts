@@ -11,8 +11,8 @@ export const replaceSeparators = (text: string) =>
 const plainStartOf = (text: string) =>
   replaceSeparators(text.replace(UNFINISHED_SEPARATOR, "")).slice(1)
 
-export function partOf(block: Element, range: AbstractRange): Range {
-  const part = block.ownerDocument.createRange()
+export function partOf(block: Node, range: AbstractRange): Range {
+  const part = block.ownerDocument!.createRange()
   part.selectNodeContents(block)
   if (block.contains(range.startContainer))
     part.setStart(range.startContainer, range.startOffset)
