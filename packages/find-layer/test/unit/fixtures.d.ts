@@ -32,5 +32,6 @@ declare global {
   var mount: (
     root: ShadowRoot | HTMLElement,
     injectStyles?: boolean,
+    count?: number,
   ) => TextLayer
 }
