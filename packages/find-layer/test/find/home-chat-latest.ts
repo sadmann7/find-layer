@@ -46,7 +46,7 @@ function clickLatest(delay: number) {
 let failures = 0
 for (const delay of DELAYS) {
   await page.goto(url)
-  await page.getByRole("feed").getByRole("article").first().waitFor()
+  await page.locator("[role=feed] [aria-posinset]").first().waitFor()
   await sleep(1000)
   await page.getByRole("button", { name: "Stream a sample reply" }).click()
   const clicked = clickLatest(delay)

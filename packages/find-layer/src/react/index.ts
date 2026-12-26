@@ -25,7 +25,7 @@ import {
   type ReactWindowListApi,
   type ReactWindowTextLayerOptions,
 } from "../adapters/react-window"
-import { boundRows, onEdit } from "../adapters/edits"
+import { boundRows, followRows, type RowFollower } from "../adapters/edits"
 
 const useIsomorphicLayoutEffect =
   typeof document === "undefined" ? useEffect : useLayoutEffect
@@ -54,6 +54,7 @@ function useLayer<T extends RowOptions>(
   const rowsRef = useRef(rows)
   const attached = useRef<{
     handle: Handle
+    follower: RowFollower
     scrollElement: Element | Window
     isEdited: boolean
   } | null>(null)
@@ -96,10 +97,10 @@ function useLayer<T extends RowOptions>(
       })
       const created = {
         handle,
+        follower: followRows(handle.layer, () => (created.isEdited = true)),
         scrollElement: next.scrollElement,
         isEdited: false,
       }
-      onEdit(handle.layer, () => (created.isEdited = true))
       attached.current = created
       setHandle(handle)
     }
@@ -143,12 +144,13 @@ function useLayer<T extends RowOptions>(
     },
     [],
   )
-  // On every render, since an edit can leave the layer behind an unchanged count.
+  // On every render, since rows can change behind an unchanged count.
   useEffect(() => {
     const current = attached.current
     if (!current) return
-    const { handle, isEdited } = current
-    if (!isEdited && handle.layer.count === count) return handle.follow?.()
+    const { handle, follower, isEdited } = current
+    if (handle.layer.count === count && !follower.follow() && !isEdited)
+      return handle.follow?.()
     current.isEdited = false
     if (handle.refresh) handle.refresh(count)
     else handle.layer.setCount(count)

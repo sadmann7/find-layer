@@ -1,6 +1,9 @@
+import { PUSHES } from "../core/grid-fonts"
 import { scaleOf } from "../core/scale"
 import { injectStyles } from "../core/styles"
+import { mouseSelection } from "../mouse-selection"
 import type {
+  CellSpan,
   Spacer,
   VisibleText,
   VisibleTextHost,
@@ -30,11 +33,18 @@ interface DrawnText {
 }
 
 interface Cell {
-  spacer: Spacer
+  row: number
+  index: number
+  spacer?: Spacer
   node: Text
   from: number
   data: string
   text: string
+}
+
+interface Move {
+  cell: Cell
+  start: number
 }
 
 interface Match {
@@ -49,14 +59,19 @@ const COPY = TAG + ":not([inert])"
 const ATTRIBUTE = "data-text"
 const ALTERNATIVE = `""/attr(${ATTRIBUTE})`
 const STYLE_ID = "find-layer-app-text-styles"
+const MAX_PLACES = 1000
 const SETTLE_MS = 100
 const MAX_WAIT_MS = 1000
+const MORE_ROOM = 100
 const SKIPPED =
   "input,textarea,select,script,style,svg,iframe,[contenteditable]:not([contenteditable=false]),.fl-layer," +
   TAG
 
+const BUTTON = "button,[role=button]"
+const CASED = /[\p{Lu}\p{Ll}\p{N}]/u
+
 const SELECTION_CSS =
-  "::selection{color:transparent;background:color-mix(in srgb,Highlight 30%,transparent)}"
+  "::selection{color:transparent;background:color-mix(in srgb,Highlight 30%,transparent);background:oklch(from Highlight min(l,.6) calc(c*max(1,l/.5)) h/30%)}"
 
 // Chromium and WebKit leave generated content out of Find. Firefox only skips
 // it when it's inert, which also hides it from screen readers, so there an inert
@@ -64,6 +79,7 @@ const SELECTION_CSS =
 export const appTextCss = `
 .fl-app{color:transparent;line-height:0;text-shadow:none;forced-color-adjust:none}
 .fl-app ${SELECTION_CSS}
+.fl-app .fl-grid ::selection{background:none}
 fl-text::before{content:attr(${ATTRIBUTE})}
 @supports (-moz-appearance:none) and (content:${ALTERNATIVE}){${COPY}::before{content:${ALTERNATIVE}}}
 `
@@ -75,6 +91,119 @@ const copies = new WeakMap<Text, HTMLElement>()
 // Texts just emptied here, which another layer's observer still hears about.
 const emptied = new Set<Node>()
 
+const textOf = (node: Text) =>
+  node.data || (copies.get(node)?.getAttribute(ATTRIBUTE) ?? "")
+
+// `getText` can give a raw number, where a dot is always a decimal point.
+const wordsOf = (text: string, isRaw = false): string[] =>
+  text
+    .toLowerCase()
+    .replace(
+      isRaw ? /(\d)[,'’\s](?=\d{3}(?!\d))/g : /(\d)[,.'’\s](?=\d{3}(?!\d))/g,
+      "$1",
+    )
+    .match(/[\p{L}\p{M}\p{N}]+/gu) ?? []
+
+const isInButton = (node: Text) => !!node.parentElement?.closest(BUTTON)
+
+const cutsWord = (text: string, at: number) =>
+  CASED.test(text.charAt(at - 1)) && CASED.test(text.charAt(at))
+
+function wordsLeftAfter(text: string, cell: string, words: string[]) {
+  const at = text.indexOf(cell)
+  if (
+    cell.length > 1 &&
+    at >= 0 &&
+    !cutsWord(text, at) &&
+    !cutsWord(text, at + cell.length)
+  )
+    return []
+  const pieces = text.split(/…|\.{3}/)
+  const parts = pieces.map(plain).filter(Boolean)
+  if (
+    pieces.length > 1 &&
+    parts.length &&
+    parts.every((part) => cell.includes(part))
+  )
+    return []
+  const shown = wordsOf(text)
+  const shared = words.filter((word) => shown.includes(word)).join("").length
+  const least = Math.min(shown.join("").length, words.join("").length)
+  if (!shared || shared * 2 < least) return
+  return words.filter((word) => !shown.includes(word))
+}
+
+function textsShowingCells(nodes: Text[], line: string[]): Set<Text> {
+  const own = new Set<Text>()
+  const cells = [...line]
+  const left: string[][] = []
+  const items = nodes.map((node, i) => ({
+    node,
+    i,
+    text: plain(textOf(node)),
+    isButton: isInButton(node),
+  }))
+  type Item = (typeof items)[number]
+
+  function takeExact({ text }: Item) {
+    const c = cells.indexOf(text)
+    if (c < 0) return false
+    cells[c] = ""
+    return true
+  }
+
+  function takePart({ text, i }: Item) {
+    for (const [c, cell] of cells.entries()) {
+      const at = cell.indexOf(text)
+      const end = at + text.length
+      if (
+        at < 0 ||
+        (cutsWord(cell, at) && !items[i - 1]?.text.endsWith(cell[at - 1])) ||
+        (cutsWord(cell, end) && !items[i + 1]?.text.startsWith(cell[end]))
+      )
+        continue
+      cells[c] = cell.slice(0, at) + "\0" + cell.slice(end)
+      return true
+    }
+    return false
+  }
+
+  function takeOtherForm({ text }: Item) {
+    let isShown = false
+    for (const [c, cell] of cells.entries()) {
+      const rest = wordsLeftAfter(text, cell, left[c] ?? wordsOf(cell, true))
+      if (!rest) continue
+      cells[c] = ""
+      left[c] = rest
+      isShown = true
+    }
+    return isShown
+  }
+
+  const claim = (items: Item[], take: (item: Item) => boolean) => {
+    for (const item of items)
+      if (!own.has(item.node) && take(item)) own.add(item.node)
+  }
+  const inOrder = [...items].sort(
+    (a, b) =>
+      +a.isButton - +b.isButton || +copies.has(b.node) - +copies.has(a.node),
+  )
+  claim(inOrder, takeExact)
+  if (!cells.some(Boolean)) return own
+  const byLength = inOrder.sort((a, b) => b.text.length - a.text.length)
+  claim(
+    byLength.filter(({ isButton }) => !isButton),
+    (item) => takePart(item) || takeOtherForm(item),
+  )
+  claim(
+    byLength.filter(({ isButton }) => isButton),
+    takePart,
+  )
+  return own
+}
+
+const isUncut = ({ node, start }: CellSpan) => node.data[start - 1] === "\x1f"
+
 const isNear = (a: number, b: number) => Math.abs(a - b) < 0.75
 
 /**
@@ -82,8 +211,13 @@ const isNear = (a: number, b: number) => Math.abs(a - b) < 0.75
  * alignment, as the `visibleText` option of a text layer.
  */
 export function appText({ cells }: AppTextOptions = {}): VisibleTextOption {
-  return Object.assign((host: VisibleTextHost) => keepAppText(host, cells), {
+  const keep = (host: VisibleTextHost) => {
+    host.cells = cells
+    return keepAppText(host, cells)
+  }
+  return Object.assign(keep, {
     rootCss: SELECTION_CSS,
+    selectable: mouseSelection,
   })
 }
 
@@ -99,6 +233,7 @@ function keepAppText(
   const root = selector ? (scroller ?? doc.body) : container
   const isWebKit = win.navigator.vendor === "Apple Computer, Inc."
   const template = doc.createElement(TAG)
+  const copyName = template.nodeName
   if (
     win.CSS.supports("-moz-appearance", "none") &&
     win.CSS.supports("content", ALTERNATIVE)
@@ -112,12 +247,28 @@ function keepAppText(
   const widths = new WeakMap<Spacer, number>()
   const range = doc.createRange()
   const columns: (Column | undefined)[] = []
+  const pushRooms: number[] = []
+  let steps: number[] = []
+  const drifts: number[] = []
+  const pushSample = makeSample("flfont", PUSHES)
+  let pushSettings = ""
+  let pushWidths: number[] = []
+  const widthSample = makeSample("flgrid", "")
+  widthSample.parentElement!.style.cssText = "position:absolute;white-space:pre"
+  let exactStarts = new Map<string, number>()
+  const waiting = new Set<Text>()
+  const lists = new WeakSet<Element>()
+  // Rows share a structure, so new ones go by it without a layout read.
+  const places = new Map<string, boolean>()
+  const tops = new WeakMap<Text, number>()
   let timer = 0
   let frame = 0
+  let waitFrame = 0
   let askedAt = 0
   let shift = 0
   const scrollLeft = () => (scroller ? scroller.scrollLeft : win.scrollX)
   let lastLeft = scrollLeft()
+  let lastRows = ""
 
   if (host.injectStyles) injectStyles(container, STYLE_ID, appTextCss)
   layer.classList.add("fl-app")
@@ -149,6 +300,14 @@ function keepAppText(
     queueMicrotask(() => emptied.delete(node))
   }
 
+  function release(node: Text) {
+    const copy = copies.get(node)
+    if (!copy) return
+    if (!node.data) node.data = copy.getAttribute(ATTRIBUTE)!
+    copies.delete(node)
+    copy.remove()
+  }
+
   const isSkipped = (el: Element | null) =>
     !el || !!el.closest(SKIPPED) || !!(selector && !el.closest(selector))
 
@@ -158,7 +317,10 @@ function keepAppText(
         if (!isSkipped(cell)) convertIn(cell)
       return
     }
-    // Collected first, because converting adds elements to walk into.
+    for (const text of textsIn(el)) convert(text, true)
+  }
+
+  function textsIn(el: Element): Text[] {
     const texts: Text[] = []
     const walker = el.querySelector(SKIPPED)
       ? doc.createTreeWalker(
@@ -173,16 +335,183 @@ function keepAppText(
     while (walker.nextNode())
       if (walker.currentNode.nodeType === 3)
         texts.push(walker.currentNode as Text)
-    for (const text of texts) convert(text, true)
+    return texts
+  }
+
+  function rectOf(node: Text): DOMRect {
+    const copy = copies.get(node)
+    if (!node.data && copy) return copy.getBoundingClientRect()
+    range.selectNodeContents(node)
+    return range.getBoundingClientRect()
+  }
+
+  function listReader() {
+    const box = layer.getBoundingClientRect()
+    const scale = scaleOf(layer)
+    const topOf = (y: number) => (y - box.top) / scale + shift
+    const rowAt = (y: number) => {
+      const top = topOf(y)
+      return top <= 0 || top * scale >= box.height ? -1 : host.rowAt(top)
+    }
+    return { topOf, rowAt }
+  }
+
+  function groupByRow(nodes: Iterable<Text>) {
+    const rows = new Map<number, Text[]>()
+    const moving = new Set<number>()
+    const { topOf, rowAt } = listReader()
+    for (const node of nodes) {
+      if (!textOf(node).trim()) continue
+      const rect = rectOf(node)
+      if (!rect.width || !rect.height) continue
+      const row = rowAt((rect.top + rect.bottom) / 2)
+      const texts = rows.get(row)
+      if (texts) texts.push(node)
+      else rows.set(row, [node])
+      const top = topOf(rect.top)
+      if (Math.abs((tops.get(node) ?? top) - top) > 0.5) moving.add(row)
+      tops.set(node, top)
+    }
+    return { rows, moving }
+  }
+
+  function withRestOfRows(nodes: Iterable<Text>): Set<Text> {
+    const all = new Set<Text>()
+    const { rowAt } = listReader()
+    for (const node of nodes) {
+      if (all.has(node)) continue
+      const { top, bottom } = rectOf(node)
+      const row = rowAt((top + bottom) / 2)
+      let rowEl: Element | undefined
+      let el = node.parentElement
+      for (; el && !el.contains(layer); el = el.parentElement) {
+        const { top, height } = el.getBoundingClientRect()
+        if (!height) continue
+        if (rowAt(top + height / 4) !== row) break
+        if (rowAt(top + (height * 3) / 4) !== row) break
+        rowEl = el
+      }
+      if (!rowEl) {
+        all.add(node)
+        continue
+      }
+      lists.add(rowEl.parentElement!)
+      for (const text of textsIn(rowEl)) all.add(text)
+    }
+    for (const { parentElement: owner } of root.querySelectorAll(".fl-layer"))
+      if (owner !== container)
+        for (const node of all) if (owner!.contains(node)) all.delete(node)
+    return all
+  }
+
+  function placeOf(node: Text, rows: Map<Element, string>): string | undefined {
+    let place = ""
+    for (let child: Node = node; ; child = child.parentNode!) {
+      const parent = child.parentElement
+      if (!parent || parent === container) return
+      let index = 0
+      for (let n = child.previousSibling; n; n = n.previousSibling)
+        if (n.nodeName !== copyName) index++
+      place += index + child.nodeName
+      const list = parent.parentElement
+      if (!list || !lists.has(list)) continue
+      let row = rows.get(parent)
+      if (!row) {
+        let size = 0
+        for (let n = parent.firstChild; n; n = n.nextSibling)
+          if (n.nodeName !== copyName) size++
+        row = ` ${size} ${parent.nodeName} ${parent.getAttribute("class")}`
+        rows.set(parent, row)
+      }
+      return place + row
+    }
+  }
+
+  function cellTextReader() {
+    const blocks: { first: number; lines: string[] }[] = []
+    return (row: number): string[] | undefined => {
+      if (row < 0) return []
+      let block = blocks.find(
+        ({ first, lines }) => row >= first && row < first + lines.length,
+      )
+      if (!block) {
+        const cells = host.cellsOf(row)
+        if (!cells) return
+        if (isUncut(cells[0]))
+          return cells
+            .map(({ node, start, end }) => plain(node.data.slice(start, end)))
+            .filter(Boolean)
+        const el = cells[0].node.parentNode!
+        block = {
+          first: host.rowOf(el.firstChild!, 0)!,
+          lines: el.textContent!.split("\n"),
+        }
+        blocks.push(block)
+      }
+      const line = block.lines[row - block.first]
+      return line.split("\t").map(plain).filter(Boolean)
+    }
+  }
+
+  function setOwn(node: Text, isOwn: boolean): boolean {
+    const wasOwn = copies.has(node) && !node.data
+    if (isOwn) convert(node, true)
+    else release(node)
+    return isOwn !== wasOwn
+  }
+
+  function claim(nodes: Iterable<Text>, onUnknown?: (node: Text) => void) {
+    const lineAt = cellTextReader()
+    const rowNames = new Map<Element, string>()
+    const { rows, moving } = groupByRow(withRestOfRows(nodes))
+    let shouldLookAgain = moving.size > 0
+    for (const [row, texts] of rows) {
+      const line = lineAt(row)
+      if (!line) {
+        if (onUnknown) texts.forEach(onUnknown)
+        continue
+      }
+      // A row on the move can be over another row's text.
+      if (!onUnknown && moving.has(row)) continue
+      const own = textsShowingCells(texts, line)
+      if (places.size > MAX_PLACES) places.clear()
+      for (const node of texts) {
+        const isOwn = own.has(node)
+        const place = placeOf(node, rowNames)
+        if (place) places.set(place, isOwn)
+        if (setOwn(node, isOwn)) shouldLookAgain = true
+      }
+    }
+    return shouldLookAgain
+  }
+
+  function claimByPlace(node: Text, rows: Map<Element, string>) {
+    const place = placeOf(node, rows)
+    const isOwn = place === undefined ? undefined : places.get(place)
+    if (isOwn !== undefined) {
+      setOwn(node, isOwn)
+      return
+    }
+    const isRewritten = !!node.data
+    if (isRewritten) copies.get(node)?.remove()
+    waiting.add(node)
+    waitFrame ||= win.requestAnimationFrame(claimWaiting)
+  }
+
+  function claimWaiting() {
+    waitFrame = 0
+    if (!layer.isConnected) return
+    const nodes = [...waiting].filter((node) => node.isConnected)
+    waiting.clear()
+    // The layer has no line yet for rows drawn far out of view.
+    claim(nodes, (node) => convert(node, true))
+    observer.takeRecords()
   }
 
   function restoreIn(el: Element) {
     for (const copy of el.querySelectorAll(COPY)) {
       const node = copy.previousSibling as Text | null
-      if (!node || copies.get(node) !== copy) continue
-      if (!node.data) node.data = copy.getAttribute(ATTRIBUTE)!
-      copies.delete(node)
-      copy.remove()
+      if (node && copies.get(node) === copy) release(node)
     }
   }
 
@@ -202,18 +531,27 @@ function keepAppText(
 
   function onMutations(records: MutationRecord[]) {
     let hasChanged = false
+    const changed = new Set<Text>()
+    const take = (node: Text, isAdded: boolean) => {
+      if (selector || !node.data.trim()) convert(node, isAdded)
+      if (!selector && textOf(node).trim()) changed.add(node)
+    }
+    const takeIn = (el: Element) => {
+      if (selector) convertIn(el)
+      else for (const text of textsIn(el)) take(text, true)
+    }
     for (const { type, target, addedNodes, removedNodes } of records) {
       if (type === "attributes") {
         // An editor reads and writes the text itself.
         if ((target as Element).closest(SKIPPED)) restoreIn(target as Element)
-        else convertIn(target as Element)
+        else takeIn(target as Element)
         hasChanged = true
         continue
       }
       if (type === "characterData") {
         const isOwn = emptied.has(target) && !(target as Text).data
         if (isOwn || isSkipped(target.parentElement)) continue
-        convert(target as Text, false)
+        take(target as Text, false)
         hasChanged = true
         continue
       }
@@ -229,13 +567,15 @@ function keepAppText(
           watch(node as Element)
         if (node.nodeType === 3) {
           if (isSkipped(node.parentElement)) continue
-          convert(node as Text, true)
+          take(node as Text, true)
         } else if (node.nodeType === 1 && !(node as Element).closest(SKIPPED))
-          convertIn(node as Element)
+          takeIn(node as Element)
         else continue
         hasChanged = true
       }
     }
+    const rows = new Map<Element, string>()
+    for (const node of changed) claimByPlace(node, rows)
     // The records left are this function's own changes.
     observer.takeRecords()
     if (hasChanged) requestAlign()
@@ -317,8 +657,148 @@ function keepAppText(
         if (spacer._cell && before)
           widths.set(before, isWebKit ? measureCell(before) : spacer._width)
       }
-    else requestAlign()
-    for (const row of rowsOf(spacers)) placeRow(row)
+    if (!isMeasured || !selector) requestAlign()
+    const starts = new Map<Spacer, number>()
+    if (exactStarts.size)
+      for (const spacer of spacers) {
+        const row = host.rowOf(spacer, 0)
+        const start = exactStarts.get(`${row},${spacer._cell}`)
+        if (start !== undefined) starts.set(spacer, start)
+      }
+    for (const row of rowsOf(spacers)) placeRow(row, starts)
+  }
+
+  function boxOf({ node, from, data }: Cell): DOMRect {
+    range.setStart(node, from)
+    range.setEnd(node, from + data.length)
+    return range.getBoundingClientRect()
+  }
+
+  function makeSample(tag: string, text: string) {
+    const sample = doc.createTextNode(text)
+    doc.createElement(tag).append(sample)
+    return sample
+  }
+
+  function widthsIn(sample: Text, ends: Iterable<number>): number[] {
+    const el = sample.parentElement!
+    if (!el.isConnected) layer.querySelector("flfont")!.append(el)
+    const scale = scaleOf(layer, "width")
+    let from = 0
+    return Array.from(ends, (end) => {
+      range.setStart(sample, from)
+      range.setEnd(sample, (from = end))
+      return range.getBoundingClientRect().width / scale
+    })
+  }
+
+  // Chromium rounds these widths, in a way that depends on the system.
+  function measurePushes(settings: string) {
+    if (pushSettings === settings) return
+    pushSettings = settings
+    pushSample.parentElement!.style.fontVariationSettings = settings
+    pushWidths = widthsIn(
+      pushSample,
+      Array.from(PUSHES, (_, k) => k + 1),
+    )
+  }
+
+  function measureCells(cells: Cell[]): number[] {
+    let end = -1
+    widthSample.data = cells.map(({ data }) => data).join("\n")
+    return widthsIn(
+      widthSample,
+      cells.map(({ data }) => (end += data.length + 1)),
+    )
+  }
+
+  function pushBefore(data: string, end: number): [number, number] {
+    let from = end
+    let distance = 0
+    for (let k; (k = PUSHES.indexOf(data[from - 1])) >= 0; from--)
+      distance += pushWidths[k]
+    return [from, distance]
+  }
+
+  function pushOf(distance: number): string {
+    let push = ""
+    for (let k = PUSHES.length - 1; k >= 0; k--)
+      if (distance > pushWidths[k] - 0.3) {
+        push += PUSHES[k]
+        distance -= pushWidths[k]
+      }
+    return push
+  }
+
+  function moveSteps() {
+    steps = host.edges().map((edge, c) => {
+      const start = columns[c]?.anchor ?? edge
+      return pushRooms[c] ? Math.floor(start - pushRooms[c]) : start
+    })
+    host.setSteps(steps.map((step, c) => step - (drifts[c] ?? 0)))
+  }
+
+  function placeRows(a: number, b: number, isAgain = false) {
+    const rows = `${a}-${b}`
+    if (!isAgain && !selector && rows !== lastRows) requestAlign()
+    lastRows = rows
+    if (!pushRooms.length) return
+    const cells: Cell[] = []
+    for (let row = a; row <= b; row++)
+      for (const cell of layerCells(row)) {
+        const { index, spacer, node, from, text } = cell
+        if (spacer || !text || !pushRooms[index]) continue
+        if (isAgain || !PUSHES.includes(node.data[from - 2])) cells.push(cell)
+      }
+    if (!cells.length) return
+    const widths = measureCells(cells)
+    const isHidden = !widths.some(Boolean)
+    if (isHidden) return
+    requestAlign()
+    moveCells(
+      cells.map((cell, i) => ({
+        cell,
+        start: expectedStart(cell.index, widths[i]),
+      })),
+    )
+  }
+
+  function moveCells(moves: Move[]) {
+    const settings = host.gridFont()
+    if (!moves.length || !settings) return
+    measurePushes(settings)
+    const farthest = pushWidths.reduce((sum, width) => sum + width)
+    const lacks: number[] = []
+    const tooFar = new Set<Element>()
+    const edits: { node: Text; from: number; end: number; push: string }[] = []
+    for (const { cell, start } of moves) {
+      const { index, node } = cell
+      const end = cell.from - 1
+      const [from, pushed] = pushBefore(node.data, end)
+      const push = start - steps[index]
+      if (isNear(push, pushed)) continue
+      if (push < 0) lacks[index] = Math.max(lacks[index] ?? 0, -push)
+      else if (push > farthest) tooFar.add(node.parentElement!)
+      else edits.push({ node, from, end, push: pushOf(push) })
+    }
+    if (lacks.length || tooFar.size) {
+      lacks.forEach((lack, c) => {
+        pushRooms[c] = (pushRooms[c] ?? 0) + lack + MORE_ROOM
+      })
+      for (const el of tooFar) host.leaveGrid(el)
+      moveSteps()
+      host.placeAgain()
+      return moveCells(
+        moves.flatMap(({ cell: { row, index }, start }) =>
+          layerCells(row)
+            .filter((cell) => cell.index === index && !cell.spacer)
+            .map((cell) => ({ cell, start })),
+        ),
+      )
+    }
+    edits.sort((a, b) => b.from - a.from)
+    for (const { node, from, end, push } of edits)
+      node.replaceData(from, end - from, push)
   }
 
   function drawnRows(limit = Infinity): Map<number, DrawnText[]> {
@@ -350,14 +830,19 @@ function keepAppText(
 
   function layerCells(row: number): Cell[] {
     const cells: Cell[] = []
-    for (const { node, start, end } of host.cellsOf(row) ?? []) {
-      let before = node.previousSibling
-      while (before?.nodeType === 3 && !(before as Text).data)
-        before = before.previousSibling
-      const spacer = before as Spacer | null
-      if (spacer?._cell === undefined) continue
-      const data = node.data.slice(start, end)
-      cells.push({ spacer, node, from: start, data, text: plain(data) })
+    for (const [i, span] of (host.cellsOf(row) ?? []).entries()) {
+      const { node, start: from, end } = span
+      let spacer: Spacer | undefined
+      if (!isUncut(span)) {
+        let before = node.previousSibling
+        while (before?.nodeType === 3 && !(before as Text).data)
+          before = before.previousSibling
+        spacer = before as Spacer
+        if (spacer?._cell === undefined) continue
+      }
+      const index = spacer?._cell ?? i
+      const data = node.data.slice(from, end)
+      cells.push({ row, index, spacer, node, from, data, text: plain(data) })
     }
     return cells
   }
@@ -374,9 +859,9 @@ function keepAppText(
       for (const cell of left) {
         const at = cell.text.indexOf(drawn.text)
         if (at < 0 && !drawn.text.includes(cell.text)) continue
-        const { _cell } = cell.spacer
-        const column = columns[_cell]
-        let distance = _cell > last ? _cell - last : 1000 + _cell
+        const { index } = cell
+        const column = columns[index]
+        let distance = index > last ? index - last : 1000 + index
         if (column)
           distance = Math.abs(
             column.anchor - drawn.start - column.align * drawn.width,
@@ -387,7 +872,7 @@ function keepAppText(
         found = { cell, drawn, at }
       }
       if (!found) continue
-      last = found.cell.spacer._cell
+      last = found.cell.index
       left.splice(left.indexOf(found.cell), 1)
       matches.push(found)
     }
@@ -398,10 +883,9 @@ function keepAppText(
     const samples = new Map<number, DrawnText[]>()
     for (const { cell, drawn } of matches) {
       if (cell.text !== drawn.text) continue
-      const { _cell } = cell.spacer
-      const items = samples.get(_cell)
+      const items = samples.get(cell.index)
       if (items) items.push(drawn)
-      else samples.set(_cell, [drawn])
+      else samples.set(cell.index, [drawn])
     }
     let hasMoved = false
     for (const [i, items] of samples) {
@@ -426,18 +910,30 @@ function keepAppText(
     win.clearTimeout(timer)
     timer = 0
     if (!layer.isConnected) return
-    const matches = Array.from(drawnRows(), ([row, texts]) =>
-      matchRow(row, texts),
-    ).flat()
+    if (!selector && claim(textsIn(root))) {
+      observer.takeRecords()
+      requestAlign()
+    }
+    const matchRows = () =>
+      Array.from(drawnRows(), ([row, texts]) => matchRow(row, texts)).flat()
+    let matches = matchRows()
     const hasMoved = learnColumns(matches)
+    const hasNewSteps = hasMoved || steps.length !== host.edges().length
+    if (hasNewSteps && host.gridFont()) {
+      moveSteps()
+      host.placeAgain()
+      matches = matchRows()
+    }
     const starts = new Map<Spacer, number>()
+    const moves: Move[] = []
     const shifts: number[] = []
     const scale = scaleOf(layer, "width")
     const scaleY = scaleOf(layer)
-    const { top } = layer.getBoundingClientRect()
+    const { top, left } = layer.getBoundingClientRect()
+    const newDrifts: number[] = []
     for (const { cell, drawn, at } of matches) {
-      const { spacer, node, from, data } = cell
-      let width = widths.get(spacer) ?? 0
+      const { index, spacer, node, from, data } = cell
+      let width = spacer ? (widths.get(spacer) ?? 0) : boxOf(cell).width / scale
       // WebKit rounds the box of part of a text node out to whole pixels.
       if (
         isWebKit &&
@@ -445,7 +941,7 @@ function keepAppText(
         cell.text === drawn.text
       )
         width = drawn.width
-      const side = columns[spacer._cell]?.align ?? 0
+      const side = columns[index]?.align ?? 0
       let start = drawn.start + side * (drawn.width - width)
       if (at > 0) {
         // The app draws this cell in parts, and this one starts further in.
@@ -456,14 +952,24 @@ function keepAppText(
         range.setEnd(node, from + end)
         start = drawn.start - range.getBoundingClientRect().width / scale
       } else if (shifts.length < 20) {
-        range.setStart(node, from)
-        range.setEnd(node, from + data.length)
-        const rect = range.getBoundingClientRect()
+        const rect = boxOf(cell)
         const middle = ((rect.top + rect.bottom) / 2 - top) / scaleY
         if (rect.height) shifts.push(drawn.middle - middle)
+        if (!spacer) {
+          const [, pushed] = pushBefore(node.data, from - 1)
+          const drift = (rect.left - left) / scale - steps[index] - pushed
+          if (Math.abs(drift) > 0.5) newDrifts[index] = drift
+        }
       }
-      starts.set(spacer, start)
+      if (spacer) starts.set(spacer, start)
+      else moves.push({ cell, start })
     }
+    exactStarts = new Map(
+      moves.map(({ cell, start }) => [`${cell.row},${cell.index}`, start]),
+    )
+    newDrifts.forEach((drift, c) => (drifts[c] = (drifts[c] ?? 0) + drift))
+    if (newDrifts.length) moveSteps()
+    moveCells(moves)
     const rows = rowsOf(starts.keys())
     if (hasMoved)
       for (const row of rowsOf(host.shownSpacers()))
@@ -484,8 +990,9 @@ function keepAppText(
     const matches = Array.from(drawnRows(3), ([row, texts]) =>
       matchRow(row, texts),
     ).flat()
-    if (learnColumns(matches))
-      for (const row of rowsOf(host.shownSpacers())) placeRow(row)
+    if (!learnColumns(matches)) return
+    moveSteps()
+    for (const row of rowsOf(host.shownSpacers())) placeRow(row)
   }
 
   function onScroll() {
@@ -498,7 +1005,15 @@ function keepAppText(
   }
 
   const observer = new win.MutationObserver(onMutations)
-  convertIn(root)
+  if (selector) convertIn(root)
+  // The layer has no rows in view until it's set up.
+  else
+    queueMicrotask(() => {
+      if (!layer.isConnected) return
+      onMutations(observer.takeRecords())
+      claim(textsIn(root), (node) => convert(node, true))
+      observer.takeRecords()
+    })
   if (isWebKit && selector) {
     // WebKit forgets a subgrid's columns when text in it changes, until the grid
     // around it changes too. react-data-grid's rows are subgrids of its scroller.
@@ -512,10 +1027,12 @@ function keepAppText(
 
   return {
     place,
+    placeRows,
     destroy() {
       onMutations(observer.takeRecords())
       win.clearTimeout(timer)
       win.cancelAnimationFrame(frame)
+      win.cancelAnimationFrame(waitFrame)
       observer.disconnect()
       scrollElement.removeEventListener("scroll", onScroll)
       restoreIn(root)

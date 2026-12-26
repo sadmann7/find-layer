@@ -234,6 +234,58 @@ for (const [name, type] of engines) {
       },
     )
 
+    for (const kind of ["plain", "scaled", "slotted", "fixed", "dialog"])
+      await context.test(
+        `WebKit's find scrolls the page around a list to its match, ${kind}`,
+        { skip: name !== "webkit" },
+        async () => {
+          await open(page)
+          const result = await page.evaluate(async (kind) => {
+            t.layer.destroy()
+            const pane = document.createElement("div")
+            pane.style.cssText = "height:600px;overflow:auto;margin:2000px 0"
+            if (kind === "dialog")
+              pane.style.cssText += ";position:fixed;inset:0;margin:0"
+            if (kind === "scaled") pane.style.transform = "scale(0.5)"
+            const space = document.createElement("div")
+            space.style.height = "1000px"
+            pane.append(space)
+            const box = document.createElement("div")
+            if (kind === "fixed") box.style.cssText = "position:fixed;top:0"
+            t.scroller.replaceWith(pane)
+            if (kind === "slotted") {
+              const shell = document.createElement("div")
+              pane.replaceWith(shell)
+              shell.attachShadow({ mode: "open" }).append(pane)
+              pane.append(document.createElement("slot"))
+              shell.append(box)
+            } else pane.append(box)
+            box.append(t.scroller)
+            pane.scrollTop = 100
+            const layer = window.lib.createTextLayer(t.options)
+            await t.frame()
+            const isFound = window.find("word1520")
+            for (let i = 0; i < 10; i++) await t.frame()
+            const match = getSelection()!.getRangeAt(0).getBoundingClientRect()
+            const view = pane.getBoundingClientRect()
+            layer.destroy()
+            return {
+              isFound,
+              isInPane: match.top >= view.top && match.bottom <= view.bottom,
+              isInWindow: match.top >= 0 && match.bottom <= innerHeight,
+              scrolled: [pane.scrollTop !== 100, scrollY > 0],
+            }
+          }, kind)
+          const isMoved = kind !== "fixed"
+          assert.deepEqual(result, {
+            isFound: true,
+            isInPane: isMoved,
+            isInWindow: true,
+            scrolled: [isMoved, isMoved && kind !== "dialog"],
+          })
+        },
+      )
+
     await context.test(
       "fixed-height groups keep their offsets until the host unmounts",
       async () => {
@@ -2383,6 +2435,63 @@ for (const [name, type] of engines) {
     )
 
     await context.test(
+      "a right-to-left mark leaves the next cell's minus sign in front",
+      async () => {
+        await open(page, "", { count: 1, isCut: true })
+        const [minus, digit] = await page.evaluate(async () => {
+          t.rows[0] = ["\u200f", "-5", "note"]
+          t.layer.reset()
+          await t.frame()
+          return [0, 1].map(
+            (at) =>
+              t.layer.select(0, 1, at, at + 1)!.getBoundingClientRect().left,
+          )
+        })
+        assert.ok(minus < digit, `${minus}, ${digit}`)
+      },
+    )
+
+    await context.test(
+      "text that isn't a string throws an error that says so",
+      async () => {
+        await open(page)
+        const messages = await page.evaluate(() =>
+          [7, null, ["a", 7], ["a", null]].map((text) => {
+            try {
+              window.lib.createTextLayer({
+                ...t.options,
+                getText: () => text as unknown as string,
+              })
+            } catch (error) {
+              return (error as Error).message
+            }
+          }),
+        )
+        for (const [i, value] of ["7", "null", "7", "null"].entries())
+          assert.match(
+            messages[i] ?? "",
+            new RegExp(`getText returned .*${value}.* has to`),
+          )
+      },
+    )
+
+    await context.test("row sizes without row starts warn", async () => {
+      const page = await browser.newPage()
+      const warnings: string[] = []
+      page.on("console", (message) => warnings.push(message.text()))
+      await page.addInitScript("globalThis.process = { env: {} }")
+      await open(page)
+      await page.evaluate(() => {
+        window.lib.createTextLayer({ ...t.options, getRowSize: () => 20 })
+      })
+      assert.equal(
+        warnings.filter((text) => text.includes("needs getRowStart")).length,
+        1,
+      )
+      await page.close()
+    })
+
+    await context.test(
       "Arabic and Hebrew cells stay in the columns a plain grid gives them",
       async () => {
         const template = "120px 240px 200px"
@@ -2904,6 +3013,164 @@ for (const [name, type] of engines) {
           ]
         })
         assert.equal(left, nextLeft)
+      },
+    )
+
+    for (const variable of [false, true])
+      await context.test(
+        `filling an empty first cell keeps the row in its columns${variable ? " at varying heights" : ""}`,
+        async () => {
+          await open(page, "", { variable, isCut: true })
+          const { lefts, found } = await page.evaluate(async () => {
+            const { layer, rows, scroller } = t
+            const starts = [0, 100]
+            for (const i of starts) rows[i] = ["", `x${i}`, `y${i}`]
+            layer.reset()
+            const lefts: number[][] = []
+            const read = async (i: number, words: string[]) => {
+              scroller.scrollTop = i * 20
+              await t.frame()
+              const { left } = scroller.getBoundingClientRect()
+              lefts.push(
+                words.map((word) =>
+                  Math.round(
+                    t.rangeOn(word).getBoundingClientRect().left - left,
+                  ),
+                ),
+              )
+            }
+            for (const i of starts) {
+              await read(i, [`x${i}`, `y${i}`])
+              const match = t.rangeOn(`x${i}`)
+              rows[i] = [`first${i}`, `x${i}`, `y${i}`]
+              layer.update(i)
+              if (match.toString() !== `x${i}`) throw new Error("Lost match")
+              await read(i, rows[i])
+              await read(1500, rows[1500].slice(0, 1))
+              await read(i, rows[i])
+              rows.splice(i, 0, ["", "added", "row"])
+              layer.insert(i)
+              await read(i, ["added", "row"])
+              rows.splice(i, 1)
+              layer.remove(i)
+              await read(i, rows[i])
+            }
+            return {
+              lefts,
+              found: starts.map((i) => {
+                const { startContainer, startOffset } = t.rangeOn(`first${i}`)
+                return layer.rowOf(startContainer, startOffset)
+              }),
+            }
+          })
+          const one = [
+            [120, 240],
+            [0, 120, 240],
+            [0],
+            [0, 120, 240],
+            [120, 240],
+            [0, 120, 240],
+          ]
+          assert.deepEqual(lefts, [...one, ...one])
+          assert.deepEqual(found, [0, 100])
+        },
+      )
+
+    await context.test(
+      "right-to-left cells stay in their column when the first cell is empty",
+      async () => {
+        await open(page, "", { count: 2, isCut: true })
+        const lefts = await page.evaluate(async () => {
+          const { layer, rows } = t
+          rows[0] = ["", "שלום"]
+          rows[1] = ["one", "עולם"]
+          layer.reset()
+          await t.frame()
+          return ["שלום", "עולם"].map(
+            (word) => t.rangeOn(word).getBoundingClientRect().left,
+          )
+        })
+        for (const left of lefts)
+          assert.ok(Math.abs(left - 120) < 1.5, lefts.join())
+      },
+    )
+
+    for (const [lineHeight, size] of [
+      ["20px", 20],
+      ["20px", 22],
+      ["20px", 24],
+      ["normal", 18],
+    ] as const)
+      await context.test(
+        `${size}px rows of uneven height keep their text at a line height of ${lineHeight}`,
+        async () => {
+          await open(page, "", {
+            variable: true,
+            count: 200,
+            groupSize: 100,
+          })
+          const offsets = await page.evaluate(
+            async ({ lineHeight, size }) => {
+              const { layer, options, scroller } = t
+              const sizeOf = (i: number) => (i % 10 ? size : size * 2)
+              const starts = [0]
+              for (let i = 0; i < 200; i++) starts.push(starts[i] + sizeOf(i))
+              const track = document.getElementById("track")!
+              track.style.font = `14px/${lineHeight} sans-serif`
+              track.style.height = starts[200] + "px"
+              options.getRowStart = (i) => starts[i]
+              options.getRowSize = sizeOf
+              layer.measure()
+              const offsets = []
+              for (const i of [0, 1, 49, 98, 99]) {
+                scroller.scrollTop = starts[i] - 100
+                await t.frame()
+                const text = t.rangeOn(`ID-${i}`).getBoundingClientRect()
+                const top = track.getBoundingClientRect().top + starts[i]
+                offsets.push(text.top + text.height / 2 - top - sizeOf(i) / 2)
+              }
+              return offsets
+            },
+            { lineHeight, size },
+          )
+          for (const offset of offsets)
+            assert.ok(Math.abs(offset) < 2.5, offsets.join())
+        },
+      )
+
+    await context.test(
+      "text that wraps in a one-row block keeps its line height",
+      async () => {
+        await open(page, "", { variable: true, count: 20, groupSize: 1 })
+        const [first, second] = await page.evaluate(async () => {
+          const { layer, rows } = t
+          layer.element.style.width = "100px"
+          for (const el of layer.element.querySelectorAll<HTMLElement>(
+            ".fl-group:not(.fl-ruler)",
+          ))
+            el.style.whiteSpace = "normal"
+          rows[0] = ["alpha bravo charlie delta"]
+          layer.update(0)
+          await t.frame()
+          return ["alpha", "charlie"].map(
+            (word) => t.rangeOn(word).getBoundingClientRect().top,
+          )
+        })
+        assert.ok(second - first > 10, `${first}, ${second}`)
+      },
+    )
+
+    await context.test(
+      "a one-row block keeps the line height the app set after a reset",
+      async () => {
+        await open(page, "", { variable: true, count: 20, groupSize: 1 })
+        const lineHeight = await page.evaluate(() => {
+          const { layer } = t
+          layer.element.style.lineHeight = "24px"
+          layer.reset()
+          return layer.element.style.lineHeight
+        })
+        assert.equal(lineHeight, "24px")
       },
     )
 

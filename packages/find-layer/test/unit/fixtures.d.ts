@@ -15,6 +15,7 @@ declare global {
     hydration?: { errors: string[]; loadRows: () => void }
     app: { layer: TextLayer | null; rows: number }
     find: (text: string) => boolean
+    menu?: boolean[]
   }
   var t: {
     rows: string[][]
@@ -31,5 +32,6 @@ declare global {
   var mount: (
     root: ShadowRoot | HTMLElement,
     injectStyles?: boolean,
+    count?: number,
   ) => TextLayer
 }

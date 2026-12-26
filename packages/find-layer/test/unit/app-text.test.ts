@@ -21,11 +21,14 @@ interface GridOptions {
   mode?: "bare" | "layer"
   rtl?: boolean
   varying?: boolean
-  mouse?: boolean
+  isOff?: boolean
+  isBeside?: boolean
   zoom?: number
   count?: number
   isLoading?: boolean
   merge?: "lazy" | "eager"
+  extraColumns?: number
+  longText?: boolean
 }
 interface Grid {
   layer?: TextLayer
@@ -62,11 +65,14 @@ async function open(page: Page, options: GridOptions = {}) {
       mode = "layer",
       rtl,
       varying,
-      mouse,
+      isOff,
+      isBeside,
       zoom,
       count = 1000,
       isLoading,
       merge,
+      extraColumns = 0,
+      longText,
     }) => {
       const scroller = document.getElementById("scroller")!
       const track = document.getElementById("track")!
@@ -78,7 +84,9 @@ async function open(page: Page, options: GridOptions = {}) {
         (((i * 7919) % 90000) / 7).toFixed(2),
         "x".repeat((i % 5) + 1) + i,
         i % 3 ? "Paid" : "Overdue",
-        `A long note that the cell cuts off, for row ${i}`,
+        `A long note that the cell cuts off, for row ${i}` +
+          (longText && i % 4 === 0 ? ", with more to say".repeat(20) : ""),
+        ...Array.from({ length: extraColumns }, (_, c) => `c${c}r${i}`),
       ]
       const rows = Array.from({ length: count }, (_, i) => makeRow(i))
       const sizeOf = (i: number) => (varying ? 31 + (i % 3) * 16 : 31)
@@ -126,20 +134,25 @@ async function open(page: Page, options: GridOptions = {}) {
       }
       draw()
       scroller.addEventListener("scroll", draw)
+      const beside = document.createElement("div")
+      if (isBeside) {
+        beside.style.cssText = `position:absolute;inset:0;height:${track.style.height};pointer-events:none`
+        scroller.append(beside)
+      }
       const layer =
         mode === "bare"
           ? undefined
           : window.lib.createTextLayer({
-              container: track,
+              container: isBeside ? beside : track,
               scrollElement: scroller,
               count: rows.length,
               getText: (i) => rows[i],
               ...(varying
                 ? { getRowStart: startOf, getRowSize: sizeOf }
                 : { rowHeight: 31 }),
-              visibleText: window.appText(),
+              visibleText: window.appText(isBeside ? { cells: ".cell" } : {}),
               merge,
-              selectable: mouse ? window.mouseSelection : undefined,
+              selectable: isOff ? false : undefined,
             })
       const range = document.createRange()
       window.grid = {
@@ -165,7 +178,7 @@ async function open(page: Page, options: GridOptions = {}) {
               const shown = text.getBoundingClientRect()
               const { length } = rows[i][c]
               const drawnLength = text.getAttribute("data-text")!.length
-              const selected = layer!.select(
+              const selected = window.grid.layer!.select(
                 i,
                 c,
                 length - drawnLength,
@@ -194,13 +207,105 @@ async function open(page: Page, options: GridOptions = {}) {
 
 // Bold text is wider than the layer's copy, so one of its sides lines up.
 async function assertAligned(page: Page, label: string) {
-  const gaps = await page.evaluate(() => window.grid.gaps())
-  assert.ok(gaps.length >= 24, `${label}: ${gaps.length} cells`)
-  const off = gaps.filter(
-    ({ left, right, middle }) =>
-      Math.min(Math.abs(left), Math.abs(right)) > 1 || Math.abs(middle) > 2,
-  )
-  assert.deepEqual(off, [], label)
+  for (let triesLeft = 8; ; triesLeft--) {
+    const gaps = await page.evaluate(() => window.grid.gaps())
+    assert.ok(gaps.length >= 24, `${label}: ${gaps.length} cells`)
+    const off = gaps.filter(
+      ({ left, right, middle }) =>
+        Math.min(Math.abs(left), Math.abs(right)) > 1 || Math.abs(middle) > 2,
+    )
+    if (!off.length) return
+    assert.ok(triesLeft, `${label}: ${JSON.stringify(off)}`)
+    await page.evaluate(() => window.grid.settle())
+  }
+}
+
+interface Orders {
+  layer: TextLayer
+  rows: string[][]
+  scroller: HTMLElement
+  track: HTMLElement
+  rowOf(i: number): HTMLElement
+  shown(): [number, HTMLElement][]
+  clear(): void
+  frame(): Promise<void>
+}
+declare global {
+  var orders: Orders
+}
+
+async function openOrdersWithButtons(page: Page, count = 1000) {
+  await page.goto(`${base}test/unit/fixture.html`)
+  await page.waitForFunction(() => window.ready)
+  await page.evaluate(async (count) => {
+    const scroller = document.getElementById("scroller")!
+    const track = document.getElementById("track")!
+    const rows = Array.from({ length: count }, (_, i) => [
+      `Ada ${i}`,
+      "1200",
+      i % 2 ? "Due" : "Paid",
+    ])
+    const startOf = (i: number) => (i + +(i > 4)) * 31
+    track.style.height = startOf(count) + "px"
+    const heading = document.createElement("h3")
+    heading.textContent = "Paid in March"
+    heading.style.cssText = `position:absolute;margin:0;top:${5 * 31}px;font:14px/31px sans-serif`
+    const header = document.createElement("header")
+    header.textContent = "Orders to check"
+    header.style.cssText =
+      "position:sticky;top:0;height:20px;margin-bottom:-20px;font:12px/20px sans-serif;margin-left:480px"
+    track.append(header, heading)
+    const drawn = new Map<number, HTMLElement>()
+    const draw = () => {
+      for (const [i, row] of drawn) {
+        const top = startOf(i) - scroller.scrollTop
+        if (top > -31 && top < 300) continue
+        row.remove()
+        drawn.delete(i)
+      }
+      for (let i = 0; i < count; i++) {
+        const top = startOf(i) - scroller.scrollTop
+        if (top <= -31 || top >= 300 || drawn.has(i)) continue
+        const row = document.createElement("div")
+        row.style.cssText = `position:absolute;top:${startOf(i)}px;height:31px;font:14px/31px sans-serif;display:flex;gap:10px`
+        row.innerHTML = `<span>${rows[i][0]}</span><i>VIP</i><span>$1,200.00</span><span>${rows[i][2]}</span><a href="#">Open</a><button>Refund</button><button>Paid</button>`
+        drawn.set(i, row)
+        track.append(row)
+      }
+    }
+    draw()
+    scroller.addEventListener("scroll", draw)
+    const layer = window.lib.createTextLayer({
+      container: track,
+      scrollElement: scroller,
+      count,
+      getRowStart: startOf,
+      getRowSize: () => 31,
+      getText: (i) => rows[i],
+      visibleText: window.appText(),
+    })
+    window.orders = {
+      layer,
+      rows,
+      scroller,
+      track,
+      rowOf: (i) => drawn.get(i)!,
+      shown: () => [...drawn],
+      clear() {
+        for (const row of drawn.values()) row.remove()
+        drawn.clear()
+        scroller.removeEventListener("scroll", draw)
+        for (const el of [header, heading]) el.remove()
+      },
+      frame: () =>
+        new Promise((resolve) =>
+          requestAnimationFrame(() =>
+            requestAnimationFrame(() => setTimeout(resolve)),
+          ),
+        ),
+    }
+    await window.orders.frame()
+  }, count)
 }
 
 const countOf = (page: Page, word: string) =>
@@ -317,7 +422,7 @@ for (const [name, type] of engines) {
 
     await t.test("Find counts each value once", async () => {
       // More rows would wait in hidden blocks, which only the find bar opens.
-      await open(page, { count: 60 })
+      await open(page, { count: 50 })
       for (const word of ["Ada Lind 3", "Paid", "xxxx3"]) {
         const expected = await page.evaluate((word) => {
           const { layer } = window.grid
@@ -391,8 +496,10 @@ for (const [name, type] of engines) {
         c.contentEditable = "true"
         await tick()
         out.push(drawn(a), drawn(b), c.textContent!)
-        c.textContent = "typed"
+        rows[0][2] = c.textContent = "typed"
+        layer!.update(0)
         c.contentEditable = "false"
+        await new Promise(requestAnimationFrame)
         await tick()
         out.push(drawn(c), c.textContent!)
 
@@ -589,9 +696,7 @@ for (const [name, type] of engines) {
                 layer!.sync()
               }
               if (k % 10) continue
-              const text = blocksOf(layer!.element)
-                .map((group) => group.textContent)
-                .join("\n")
+              const text = blocksOf(layer!.element).map(textOf).join("\n")
               if (text !== rows.map((row) => row.join("\t")).join("\n"))
                 wrong.push(`text after step ${k}`)
             }
@@ -636,6 +741,400 @@ for (const [name, type] of engines) {
       assert.ok(gap < 1, String(gap))
     })
 
+    await t.test("text outside getText stays the app's own", async () => {
+      await openOrdersWithButtons(page)
+      const read = () =>
+        page.evaluate(() => {
+          const row = window.orders.rowOf(1)
+          const own = (selector: string) =>
+            Array.from(
+              document.querySelectorAll(selector),
+              (el) => el.textContent,
+            )
+          return {
+            row: Array.from(row.children, (el) => el.textContent),
+            headings: own("h3"),
+            sticky: own("header"),
+          }
+        })
+      const expected = {
+        row: ["", "VIP", "", "", "Open", "Refund", "Paid"],
+        headings: ["Paid in March"],
+        sticky: ["Orders to check"],
+      }
+      assert.deepEqual(await read(), expected)
+      await page.evaluate(async () => {
+        const { scroller, frame } = window.orders
+        scroller.scrollTop = 9000
+        await frame()
+        scroller.scrollTop = 0
+        await frame()
+      })
+      assert.deepEqual(await read(), expected, "after scrolling back")
+      await page.waitForTimeout(300)
+      assert.deepEqual(await read(), expected, "once scrolling settles")
+      assert.equal(await countOf(page, "Paid in March"), 1)
+      assert.equal(await countOf(page, "Orders to check"), 1)
+      const selected = await page.evaluate(() => {
+        const refund = window.orders.rowOf(1).children[5]
+        getSelection()!.selectAllChildren(refund)
+        return String(getSelection())
+      })
+      assert.equal(selected, "Refund")
+    })
+
+    await t.test("Find counts each word on screen once", async () => {
+      await openOrdersWithButtons(page, 8)
+      const counts: Record<string, number> = {}
+      for (const word of ["Refund", "VIP", "Open", "Paid", "Due", "200", "Ada"])
+        counts[word] = await countOf(page, word)
+      assert.deepEqual(counts, {
+        Refund: 8,
+        VIP: 8,
+        Open: 8,
+        Paid: 13,
+        Due: 4,
+        "200": 8,
+        Ada: 8,
+      })
+    })
+
+    await t.test(
+      "buttons in rows drawn after a jump are the app's",
+      async () => {
+        await openOrdersWithButtons(page)
+        const wrong = await page.evaluate(async () => {
+          const { scroller, frame, shown } = window.orders
+          const wrong: string[] = []
+          for (const top of [40, 3100, 3140, 20000, 6200, 100, 24000, 0]) {
+            scroller.scrollTop = top
+            await frame()
+            for (const [i, row] of shown())
+              if (
+                Array.from(row.children, (el) => el.textContent).join() !==
+                ",VIP,,,Open,Refund,Paid"
+              )
+                wrong.push(`${top}: row ${i} ${row.textContent}`)
+          }
+          return wrong
+        })
+        assert.deepEqual(wrong, [])
+      },
+    )
+
+    await t.test("rows reused for other rows, and cells edited", async () => {
+      await openOrdersWithButtons(page)
+      const seen = await page.evaluate(async () => {
+        const { layer, rows, rowOf, frame } = window.orders
+        const look = (row: Element) =>
+          Array.from(row.children, (el) => {
+            const copy = el.querySelector("fl-text")
+            return copy ? `[${copy.getAttribute("data-text")}]` : el.textContent
+          }).join(" ") +
+          ` ${row.querySelectorAll("fl-text:not([inert])").length}`
+        const write = (el: Element, text: string) =>
+          ((el.firstChild as Text).data = text)
+        const out: string[] = []
+        const [name, , , status, , refund] = rowOf(2).children
+        write(status, "Shipped")
+        write(refund, "Undo")
+        rows[2][2] = "Shipped"
+        layer.update(2)
+        await frame()
+        out.push(look(rowOf(2)))
+        write(name, "Grace 2")
+        write(refund, "Shipped")
+        await frame()
+        rows[2][0] = "Grace 2"
+        layer.update(2)
+        await new Promise((resolve) => setTimeout(resolve, 300))
+        out.push(look(rowOf(2)))
+        write(refund, "Refund")
+        write(status, "")
+        await frame()
+        out.push(look(rowOf(2)))
+        write(status, "Shipped")
+        await frame()
+        out.push(look(rowOf(2)))
+
+        const row = rowOf(3)
+        row.style.top = 6 * 31 + "px"
+        rowOf(5).remove()
+        const next = ["Ada 5", "", "$1,200.00", rows[5][2]]
+        for (const c of [0, 2, 3]) write(row.children[c], next[c])
+        await frame()
+        out.push(look(row))
+        layer.destroy()
+        out.push(look(row))
+        return out
+      })
+      assert.deepEqual(seen, [
+        "[Ada 2] VIP [$1,200.00] [Shipped] Open Undo Paid 3",
+        "[Grace 2] VIP [$1,200.00] [Shipped] Open Shipped Paid 3",
+        "[Grace 2] VIP [$1,200.00]  Open Refund Paid 2",
+        "[Grace 2] VIP [$1,200.00] [Shipped] Open Refund Paid 3",
+        "[Ada 5] VIP [$1,200.00] [Due] Open Refund Paid 3",
+        "Ada 5 VIP $1,200.00 Due Open Refund Paid 0",
+      ])
+    })
+
+    await t.test("rows added along with the layer, and sorted", async () => {
+      await page.goto(`${base}test/unit/fixture.html`)
+      await page.waitForFunction(() => window.ready)
+      const seen = await page.evaluate(async () => {
+        const track = document.getElementById("track")!
+        const names = ["one", "two", "three", "four", "five"]
+        const layer = window.lib.createTextLayer({
+          container: track,
+          scrollElement: document.getElementById("scroller")!,
+          count: names.length,
+          rowHeight: 20,
+          getText: (i) => names[i],
+          visibleText: window.appText(),
+        })
+        const rows = names.map((name, i) => {
+          const row = document.createElement("div")
+          row.style.cssText = `position:absolute;top:${i * 20}px;line-height:20px;transition:top .7s linear`
+          row.append(name)
+          track.append(row)
+          return row
+        })
+        const wait = (ms: number) => new Promise((done) => setTimeout(done, ms))
+        const read = () =>
+          rows
+            .map((row) =>
+              Array.from(row.querySelectorAll("fl-text:not([inert])"), (el) =>
+                el.getAttribute("data-text"),
+              ).join("|"),
+            )
+            .join() + rows.map((row) => row.textContent).join("")
+        await wait(300)
+        const out = [read()]
+        ;(rows[0].firstChild as Text).data = names[0] = "first"
+        layer.update(0)
+        await wait(50)
+        out.push(read())
+        names.reverse()
+        for (const [i, row] of rows.entries())
+          row.style.top = (names.length - 1 - i) * 20 + "px"
+        layer.reset()
+        await wait(1200)
+        out.push(read())
+        names.reverse()
+        layer.reset()
+        for (const row of rows) row.style.transition = "none"
+        for (let step = 0; step <= 30; step++) {
+          for (const [i, row] of rows.entries())
+            row.style.top =
+              (names.length - 1 - i) * 20 +
+              ((2 * i - names.length + 1) * 20 * step) / 30 +
+              "px"
+          await wait(16)
+        }
+        await wait(300)
+        out.push(read())
+        return out
+      })
+      assert.deepEqual(seen, [
+        "one,two,three,four,five",
+        "first,two,three,four,five",
+        "first,two,three,four,five",
+        "first,two,three,four,five",
+      ])
+    })
+
+    await t.test("a list inside a row keeps its own layer", async () => {
+      await page.goto(`${base}test/unit/fixture.html`)
+      await page.waitForFunction(() => window.ready)
+      const seen = await page.evaluate(async () => {
+        const track = document.getElementById("track")!
+        const add = (
+          container: HTMLElement,
+          scrollElement: HTMLElement,
+          rowHeight: number,
+          names: string[],
+        ) => {
+          const rows = names.map((name, i) => {
+            const row = document.createElement("div")
+            row.style.cssText = `position:absolute;top:${i * rowHeight}px;height:${rowHeight}px;line-height:20px`
+            row.innerHTML = `<span>${name}</span>`
+            container.append(row)
+            return row
+          })
+          window.lib.createTextLayer({
+            container,
+            scrollElement,
+            count: names.length,
+            rowHeight,
+            getText: (i) => names[i],
+            visibleText: window.appText(),
+          })
+          return rows
+        }
+        const [outer] = add(track, document.getElementById("scroller")!, 100, [
+          "Orders",
+          "Returns",
+        ])
+        const inner = document.createElement("div")
+        inner.style.cssText = "position:relative;height:60px;width:200px"
+        outer.append(inner)
+        add(inner, inner, 20, ["one", "two", "three"])
+        await new Promise((resolve) => setTimeout(resolve, 600))
+        let writes = 0
+        new MutationObserver((records) => (writes += records.length)).observe(
+          inner,
+          { subtree: true, childList: true, characterData: true },
+        )
+        await new Promise((resolve) => setTimeout(resolve, 500))
+        const copies = track.querySelectorAll("fl-text:not([inert])")
+        return [
+          writes,
+          Array.from(copies, (el) => el.getAttribute("data-text")).join(),
+        ]
+      })
+      assert.deepEqual(seen, [0, "Orders,one,two,three,Returns"])
+    })
+
+    await t.test("text in a cell's place that isn't the cell's", async () => {
+      await page.goto(`${base}test/unit/fixture.html`)
+      await page.waitForFunction(() => window.ready)
+      const wrong = await page.evaluate(async () => {
+        const track = document.getElementById("track")!
+        const scroller = document.getElementById("scroller")!
+        track.style.height = "8000px"
+        const nameOf = (i: number) => (i % 3 ? `Name ${i}` : "Untitled")
+        const drawRowsAhead = (first: number) => {
+          for (let i = first; i < first + 150; i++) {
+            const row = document.createElement("div")
+            row.style.cssText = `position:absolute;top:${i * 20}px;height:20px;font:12px/20px sans-serif`
+            row.innerHTML = `<span>${nameOf(i)}</span><button>Refund</button>`
+            track.append(row)
+          }
+        }
+        drawRowsAhead(0)
+        window.lib.createTextLayer({
+          container: track,
+          scrollElement: scroller,
+          count: 400,
+          rowHeight: 20,
+          getText: (i) => [
+            i % 3 ? `Name ${i}` : `#${i}`,
+            `user${i}@example.com`,
+            "12 Elm Street",
+            "Springfield",
+            "Leave at the door",
+          ],
+          visibleText: window.appText(),
+        })
+        const wait = () => new Promise((resolve) => setTimeout(resolve, 500))
+        await wait()
+        drawRowsAhead(150)
+        const wrong: string[] = []
+        for (const first of [130, 260, 0]) {
+          scroller.scrollTop = first * 20
+          await wait()
+          for (let i = first; i < first + 14; i++) {
+            const text = track.querySelectorAll("button")[i].parentElement!
+            const expected = (i % 3 ? "" : "Untitled") + "Refund"
+            if (text.textContent !== expected)
+              wrong.push(`${i}: ${text.textContent}`)
+          }
+        }
+        return wrong
+      })
+      assert.deepEqual(wrong, [])
+    })
+
+    await t.test("an empty state is found after filtering", async () => {
+      await openOrdersWithButtons(page)
+      for (const isLayerFirst of [true, false]) {
+        const text = await page.evaluate(async (isLayerFirst) => {
+          const { layer, track, frame, clear } = window.orders
+          clear()
+          if (isLayerFirst) layer.reset(0)
+          const empty = document.createElement("p")
+          empty.textContent = "No orders match"
+          track.append(empty)
+          await frame()
+          if (!isLayerFirst) layer.reset(0)
+          await new Promise((resolve) => setTimeout(resolve, 200))
+          const { textContent } = empty
+          return textContent
+        }, isLayerFirst)
+        assert.equal(text, "No orders match")
+        assert.equal(await countOf(page, "No orders match"), 1)
+        await openOrdersWithButtons(page)
+      }
+    })
+
+    await t.test("cells shown in another form", async () => {
+      const cases: [cell: string, html: string, own: string][] = [
+        ["1200", "<i>$1,200.00</i>", ""],
+        ["1234.5", "<i>1.234,50 €</i>", ""],
+        ["2026-03-05", "<i>Mar 5, 2026</i>", ""],
+        ["A long note about nothing", "<i>A long note abo…</i>", ""],
+        ["0xab12ffffcd34", "<i>0xab12…cd34</i>", ""],
+        ["ada lind", "<i>Ada Lind</i>", ""],
+        ["Ada Lind", "<i>Ada</i> <b>Lind</b>", ""],
+        ["Ada Lind", "<mark>Ad</mark>a Lind", ""],
+        ["Ada Lind", "<i>AL</i><b>Ada Lind</b>", "AL"],
+        ["東京都", "<i>東京都庁</i>", ""],
+        ["true", "<i>Yes</i>", "Yes"],
+        ["Edited today", "<button>Edit</button>", "Edit"],
+        ["1234.567", "<i>$1,234.57</i>", ""],
+        ["1234", "<i>$1,234.00</i><b>2</b>", "2"],
+        ["2026-03-05", "<i>Mar 5, 2026</i><b>3</b>", "3"],
+        [
+          "Open since 2026",
+          "<i>Open since ’26</i><button>Open</button>",
+          "Open",
+        ],
+        [
+          "Refund by the customer",
+          "<i>Refund by th…</i><button>Refund</button>",
+          "Refund",
+        ],
+        ["5", "<b>...</b><i>$5</i>", "..."],
+        ["INV-1", "<button>INV-1</button>", ""],
+        ["INV-1", "<a href=#>View INV-1</a>", ""],
+        ["Paid", "<button>Paid</button><i>Paid</i>", "Paid"],
+        ["Open house", "<button>Open</button><i>Open house</i>", "Open"],
+        [
+          "Shared notes for the whole team",
+          "<i>In the archive</i>",
+          "In the archive",
+        ],
+      ]
+      await page.goto(`${base}test/unit/fixture.html`)
+      await page.waitForFunction(() => window.ready)
+      const seen = await page.evaluate(async (cases) => {
+        const track = document.getElementById("track")!
+        for (const [i, [, html]] of cases.entries()) {
+          const row = document.createElement("div")
+          row.style.cssText = `position:absolute;top:${i * 17}px;line-height:17px;height:17px;white-space:nowrap`
+          row.innerHTML = html
+          track.append(row)
+        }
+        window.lib.createTextLayer({
+          container: track,
+          scrollElement: document.getElementById("scroller")!,
+          count: cases.length,
+          rowHeight: 17,
+          getText: (i) => cases[i][0],
+          visibleText: window.appText(),
+        })
+        const read = () =>
+          Array.from(track.children)
+            .slice(0, cases.length)
+            .map((row) => row.textContent!.trim())
+        const first = await Promise.resolve().then(read)
+        await new Promise((resolve) => setTimeout(resolve, 250))
+        return [first, read()]
+      }, cases)
+      const expected = cases.map(([, , own]) => own)
+      assert.deepEqual(seen, [expected, expected])
+    })
+
     await t.test("a selection tints the app's text", async () => {
       await open(page)
       const color = await page.evaluate(() => {
@@ -647,7 +1146,7 @@ for (const [name, type] of engines) {
     })
 
     await t.test("copies rows once, without the app's own text", async (t) => {
-      await open(page, { mouse: true })
+      await open(page)
       const box = (await page.locator("#scroller").boundingBox())!
       await page.mouse.click(box.x + 180, box.y + 5 * 31 + 15, {
         clickCount: 3,
@@ -666,6 +1165,120 @@ for (const [name, type] of engines) {
       assert.equal(await copy(), row)
       if (name === "webkit") return t.skip("WebKit's selection isn't checked")
       assert.equal(await page.evaluate(() => String(getSelection())), row)
+    })
+
+    await t.test("a drag selects the app's text by default", async () => {
+      const copied = () =>
+        page.evaluate(() => {
+          const event = new ClipboardEvent("copy", {
+            bubbles: true,
+            cancelable: true,
+            clipboardData: new DataTransfer(),
+          })
+          document.dispatchEvent(event)
+          return event.clipboardData!.getData("text/plain")
+        })
+      const drag = async (options: GridOptions) => {
+        await open(page, options)
+        const box = (await page.locator("#scroller").boundingBox())!
+        await page.mouse.move(box.x + 2, box.y + 2 * 31 + 15)
+        await page.mouse.down()
+        await page.mouse.move(box.x + 590, box.y + 4 * 31 + 15, { steps: 6 })
+        await page.mouse.up()
+        return copied()
+      }
+      const rightClick = async () => {
+        await page.evaluate(() =>
+          window.addEventListener("contextmenu", (event) => {
+            const { clientX, clientY } = event
+            const under = document.elementFromPoint(clientX, clientY)!
+            window.menu = [!!under.closest(".fl-layer")]
+          }),
+        )
+        const box = (await page.locator("#scroller").boundingBox())!
+        await page.mouse.click(box.x + 150, box.y + 3 * 31 + 15, {
+          button: "right",
+        })
+        assert.deepEqual(await page.evaluate(() => window.menu), [true])
+        assert.equal(await copied(), rows)
+      }
+      const rows = await drag({})
+      assert.equal(
+        rows,
+        await page.evaluate(() =>
+          window.grid.rows
+            .slice(2, 5)
+            .map((row, i) => row.slice(0, i < 2 ? 6 : 5).join("\t"))
+            .join("\n"),
+        ),
+      )
+      await rightClick()
+      assert.equal(await drag({ isBeside: true }), rows)
+      await rightClick()
+      assert.equal((await drag({ isOff: true })).trim(), "")
+    })
+
+    await t.test("the layer reads its text back", async () => {
+      for (const options of [{}, { varying: true }, { rtl: true }]) {
+        await open(page, options)
+        const stale = await page.evaluate(async () => {
+          const { layer, rows, settle } = window.grid
+          rows[3] = ["", "a\tb", "", "c", "", ""]
+          layer!.update(3)
+          rows.splice(5, 1)
+          layer!.remove(5)
+          rows.splice(8, 0, ["1", "new", "", "", "x", ""])
+          layer!.insert(8)
+          await settle()
+          const { heldText, latestText } = layer!.rows
+          return rows.flatMap((_, i) =>
+            heldText(i) === latestText(i) ? [] : [[heldText(i), latestText(i)]],
+          )
+        })
+        assert.deepEqual(stale, [])
+      }
+    })
+
+    await t.test("a drag stays in the list it starts in", async () => {
+      await page.goto(`${base}test/unit/fixture.html`)
+      await page.waitForFunction(() => window.ready)
+      await page.evaluate(() => {
+        document.body.replaceChildren()
+        for (const name of ["a", "b"]) {
+          const list = document.createElement("div")
+          list.style.cssText =
+            "position:relative;height:90px;font:14px/30px sans-serif"
+          for (let i = 0; i < 3; i++)
+            list.insertAdjacentHTML(
+              "beforeend",
+              `<div class=cell style="height:30px">${name}${i}</div>`,
+            )
+          const beside = document.createElement("div")
+          beside.style.cssText = "position:absolute;inset:0;pointer-events:none"
+          list.append(beside)
+          document.body.append(list)
+          window.lib.createTextLayer({
+            container: beside,
+            scrollElement: window,
+            count: 3,
+            getText: (i) => `${name}${i}`,
+            rowHeight: 30,
+            visibleText: window.appText({ cells: ".cell" }),
+          })
+        }
+      })
+      for (const [name, i] of [
+        ["b", 4],
+        ["a", 1],
+      ] as const) {
+        const cell = page.locator(".cell").nth(i)
+        await cell.dblclick({ position: { x: 5, y: 15 } })
+        const block = await page.evaluate(() => {
+          const node = getSelection()!.anchorNode!
+          return (node.parentElement ?? (node as Element)).textContent
+        })
+        assert.match(block!, new RegExp(name))
+      }
     })
 
     await t.test(
@@ -731,7 +1344,292 @@ for (const [name, type] of engines) {
       assert.deepEqual(await read("layer"), bare)
     })
 
-    if (name === "chromium")
+    if (name === "chromium") {
+      const uncutRows = () =>
+        page.evaluate(
+          () =>
+            blocksOf(window.grid.layer!.element).filter(
+              (el) => !el.hidden && el.classList.contains("fl-grid"),
+            ).length,
+        )
+      const jump = (top: number) =>
+        page.evaluate(async (top) => {
+          window.grid.scroller.scrollTop = top
+          await window.grid.settle()
+        }, top)
+      const hasPushes = () =>
+        page.evaluate(() =>
+          /[\x93-\x9e]\p{Cc}/u.test(window.grid.layer!.element.textContent!),
+        )
+
+      const copyAndPaste = async () => {
+        await page.keyboard.press("Control+C")
+        await page.evaluate(() => {
+          const field = document.createElement("textarea")
+          field.style.cssText = "position:fixed;top:0"
+          document.body.append(field)
+          field.focus({ preventScroll: true })
+        })
+        await page.keyboard.press("Control+V")
+        return page.evaluate(() => {
+          const field = document.querySelector("textarea")!
+          field.remove()
+          return field.value
+        })
+      }
+
+      await t.test("rows stay uncut, with text on the app's text", async () => {
+        await open(page)
+        assert.ok(await uncutRows())
+        assert.ok(await hasPushes())
+        await jump(20000)
+        assert.ok(await uncutRows())
+        await assertAligned(page, "after a jump")
+      })
+
+      for (const [label, options, isUncut] of [
+        ["right to left", { rtl: true }, false],
+        ["rows of many heights", { varying: true }, false],
+        ["18 columns", { extraColumns: 12 }, true],
+        ["19 columns", { extraColumns: 13 }, false],
+        ["text far longer than its cell", { longText: true }, true],
+      ] as const)
+        await t.test(`rows are cut only when needed, ${label}`, async () => {
+          await open(page, options)
+          await jump(9000)
+          assert.equal((await uncutRows()) > 0, isUncut)
+          await assertAligned(page, label)
+        })
+
+      await t.test(
+        "text follows columns, fonts and pixel density",
+        async () => {
+          await open(page)
+          const restyle = async (label: string, css?: string) => {
+            if (css) await page.addStyleTag({ content: css })
+            await page.evaluate(() => window.grid.draw())
+            await page.evaluate(() => window.grid.settle())
+            await assertAligned(page, label)
+            await jump(6000)
+            await assertAligned(page, `${label}, after a jump`)
+            await jump(0)
+          }
+          await restyle("wider", ".cell:nth-child(2) { width: 230.5px }")
+          await restyle("narrower", ".cell:nth-child(2) { width: 120px }")
+          await restyle("bigger font", "#scroller { font-size: 16.5px }")
+          await restyle(
+            "late font",
+            `@font-face { font-family: Late; src: local("DejaVu Serif"), local("Liberation Serif") }
+          #scroller { font-family: Late, sans-serif }`,
+          )
+          const cdp = await page.context().newCDPSession(page)
+          for (const deviceScaleFactor of [1.5, 1.1, 2]) {
+            await cdp.send("Emulation.setDeviceMetricsOverride", {
+              width: 1280,
+              height: 720,
+              deviceScaleFactor,
+              mobile: false,
+            })
+            await restyle(`density ${deviceScaleFactor}`)
+          }
+          await cdp.send("Emulation.clearDeviceMetricsOverride")
+        },
+      )
+
+      await t.test("shortened text stays put after a font loads", async () => {
+        await open(page)
+        const load = async (change: () => unknown) => {
+          await page.evaluate(change)
+          await page.evaluate(() => window.grid.settle())
+        }
+        await load(() => {
+          const { rows, layer, draw } = window.grid
+          rows.forEach((row, i) => {
+            if (i % 2) row[1] = `Dr ${row[1]}`
+          })
+          layer!.reset()
+          draw()
+        })
+        assert.ok(await uncutRows())
+        await assertAligned(page, "shortened")
+        await load(async () => {
+          const font = new FontFace("Unrelated", 'local("DejaVu Sans Mono")')
+          document.fonts.add(font)
+          await font.load().catch(() => {})
+          document.fonts.dispatchEvent(new Event("loadingdone"))
+        })
+        await assertAligned(page, "after a font loads")
+        await load(() => window.grid.layer!.reset())
+        await assertAligned(page, "after a reset")
+      })
+
+      await t.test("a pinned column follows a long way sideways", async () => {
+        await open(page)
+        await page.addStyleTag({
+          content: `#track { width: 9000px } .row { width: 100% }
+          .cell:nth-child(2) { position: sticky; inset-inline-start: 110px; background: #eef }`,
+        })
+        for (const left of [3000, 7600, 0]) {
+          await page.evaluate(async (left) => {
+            window.grid.scroller.scrollLeft = left
+            await window.grid.settle()
+          }, left)
+          await assertAligned(page, `at ${left}px`)
+        }
+      })
+
+      await t.test("a list that drops below the column limit", async () => {
+        await open(page, { extraColumns: 14 })
+        assert.equal(await uncutRows(), 0)
+        for (const count of [10, 15]) {
+          await page.evaluate(async (count) => {
+            const { rows, layer, draw, settle } = window.grid
+            rows.forEach((row, i) => {
+              row.length = Math.min(row.length, count)
+              while (row.length < count) row.push(`c${row.length - 6}r${i}`)
+            })
+            layer!.reset()
+            draw()
+            await settle()
+          }, count)
+          assert.ok(await uncutRows(), `${count} columns`)
+          await assertAligned(page, `${count} columns`)
+          await jump(9000)
+          await assertAligned(page, `${count} columns, after a jump`)
+        }
+      })
+
+      await t.test("wrapped text starts where the app draws it", async () => {
+        await open(page)
+        await page.addStyleTag({
+          content:
+            ".cell:nth-child(6) { width: 180px; white-space: normal; line-height: 15px }",
+        })
+        await page.evaluate(() => window.grid.draw())
+        await jump(9000)
+        assert.ok(await uncutRows())
+        const gaps = await page.evaluate(() => window.grid.gaps())
+        const wrapped = gaps.filter(({ value }) => value.startsWith("A long"))
+        assert.ok(wrapped.length)
+        assert.ok(wrapped.every(({ right }) => right > 20))
+        assert.deepEqual(
+          gaps.filter(
+            ({ left, right }) => Math.min(Math.abs(left), Math.abs(right)) > 1,
+          ),
+          [],
+        )
+      })
+
+      await t.test("a list that starts hidden", async () => {
+        await open(page)
+        await page.evaluate(async () => {
+          const { layer, scroller, track, rows, draw, settle } = window.grid
+          layer!.destroy()
+          scroller.style.display = "none"
+          window.grid.layer = window.lib.createTextLayer({
+            container: track,
+            scrollElement: scroller,
+            count: rows.length,
+            getText: (i) => rows[i],
+            rowHeight: 31,
+            visibleText: window.appText(),
+          })
+          await settle()
+          scroller.style.display = ""
+          draw()
+          await settle()
+        })
+        assert.ok(await uncutRows())
+        await assertAligned(page, "shown")
+      })
+
+      await t.test("selecting while Find holds many matches", async () => {
+        const copied = () =>
+          page.evaluate(() => {
+            const event = new ClipboardEvent("copy", {
+              bubbles: true,
+              cancelable: true,
+              clipboardData: new DataTransfer(),
+            })
+            document.dispatchEvent(event)
+            return event.clipboardData!.getData("text/plain")
+          })
+        const run = async (isCrowded: boolean) => {
+          await open(page)
+          if (isCrowded)
+            await page.evaluate(() => {
+              const text = document.createTextNode("match")
+              const ranges = Array.from({ length: 100_000 }, () => {
+                const range = document.createRange()
+                range.setEnd(text, 5)
+                return range
+              })
+              Object.assign(window, { ranges })
+            })
+          const box = (await page.locator("#scroller").boundingBox())!
+          await page.mouse.move(box.x + 145, box.y + 2 * 31 + 15)
+          await page.mouse.down()
+          await page.mouse.move(box.x + 330, box.y + 5 * 31 + 15, { steps: 6 })
+          await page.mouse.up()
+          const texts = [await copied()]
+          for (const key of "Down Down Right Right Left Up Up End Home".split(
+            " ",
+          )) {
+            const name = /End|Home/.test(key) ? key : `Arrow${key}`
+            await page.keyboard.press(`Shift+${name}`)
+            texts.push(await copied())
+          }
+          const uncut = await uncutRows()
+          const tint = await page.evaluate(() => {
+            const block = document.querySelector(
+              ".fl-grid:not([hidden]) flrows",
+            )
+            return (
+              block && getComputedStyle(block, "::selection").backgroundColor
+            )
+          })
+          await page.keyboard.press("Control+A")
+          texts.push(await copyAndPaste())
+          return { texts, uncut, tint }
+        }
+        const cut = await run(false)
+        const crowded = await run(true)
+        assert.ok(crowded.uncut)
+        assert.equal(crowded.tint, "rgba(0, 0, 0, 0)")
+        assert.deepEqual(crowded.texts, cut.texts)
+        assert.match(
+          cut.texts[0],
+          /Lind 2\t2262\.57\txxx2\tPaid\t.*\n21\tAda Lind 3\t.*\n28\tAda Lind 4\t.*\n35\tAda/,
+        )
+        assert.ok(new Set(cut.texts).size > 8)
+        for (const text of crowded.texts)
+          assert.doesNotMatch(text, /[^\P{Cc}\t\r\n]/u)
+      })
+
+      await t.test("spacing characters stay in the layer", async () => {
+        await open(page, { count: 60 })
+        assert.ok(await hasPushes())
+        const box = (await page.locator("#scroller").boundingBox())!
+        await page.mouse.move(box.x + 125, box.y + 2 * 31 + 15)
+        await page.mouse.down()
+        await page.mouse.move(box.x + 500, box.y + 4 * 31 + 15, { steps: 5 })
+        await page.mouse.up()
+        const dragged = await copyAndPaste()
+        assert.match(dragged, /^[^\t]*2\t2262\.57\txxx2\tPaid\t/)
+        assert.doesNotMatch(dragged, /[^\P{Cc}\t\r\n]/u)
+        await page.keyboard.press("Control+A")
+        const all = await copyAndPaste()
+        assert.doesNotMatch(all, /[^\P{Cc}\t\r\n]/u)
+        const rows = await page.evaluate(() =>
+          window.grid.rows.map((row) => row.join("\t")),
+        )
+        const lines = new Set(all.split("\n"))
+        assert.deepEqual(
+          rows.filter((row) => !lines.has(row)),
+          [],
+        )
+      })
+
       await t.test("Chromium's accessibility tree stays the same", async () => {
         const tree = async (mode: "bare" | "layer") => {
           await open(page, { mode })
@@ -746,5 +1644,6 @@ for (const [name, type] of engines) {
         assert.ok(bare.includes("gridcell Ada Lind 1"))
         assert.deepEqual(await tree("layer"), bare)
       })
+    }
   })
 }

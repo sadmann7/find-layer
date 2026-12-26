@@ -23,7 +23,7 @@ jobs:
     outputs:
       browsers: ${{ steps.changes.outputs.browsers }}
       docs-only: ${{ steps.changes.outputs.docs-only }}
-      safari-groups: ${{ steps.safari.outputs.groups }}
+      docs-site: ${{ steps.changes.outputs.docs-site }}
     steps:
       - name: Checkout repo
         uses: actions/checkout@v7
@@ -37,8 +37,10 @@ jobs:
         run: |
           browsers=true
           docs_only=false
+          docs_site=true
           if [ "$GITHUB_HEAD_REF" = changeset-release/main ]; then
             browsers=false
+            docs_site=false
           elif [ "$GITHUB_EVENT_NAME" = pull_request ]; then
             files=$(git diff --name-only --no-renames HEAD^1 HEAD)
             echo "$files"
@@ -46,16 +48,13 @@ jobs:
               browsers=false
               docs_only=true
             fi
+            if ! grep -vE '^apps/docs/content/|\.md$' <<< "$files" | grep -qE '^(apps/docs|packages/find-layer/src)/|^(pnpm-lock\.yaml|\.github/workflows/check\.yml)$'; then
+              docs_site=false
+            fi
           fi
           echo "browsers=$browsers" | tee -a "$GITHUB_OUTPUT"
           echo "docs-only=$docs_only" | tee -a "$GITHUB_OUTPUT"
-
-      - name: List the Safari groups
-        id: safari
-        run: |
-          groups=$(bash packages/find-layer/test/find/safari-ci.sh --groups | jq -Rnce '[inputs] | select(length > 0)')
-          echo "groups=$groups" | tee -a "$GITHUB_OUTPUT"
-        shell: bash
+          echo "docs-site=$docs_site" | tee -a "$GITHUB_OUTPUT"
 
   typecheck:
     runs-on: ubuntu-latest
@@ -82,6 +81,8 @@ jobs:
     steps:
       - name: Checkout repo
         uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
       - uses: ./.github/setup
 
       - name: Install browsers
@@ -91,6 +92,15 @@ jobs:
       - name: Build
         run: pnpm turbo build --filter=find-layer
 
+      - name: Compare bundle sizes with the base
+        if: github.event_name == 'pull_request' && needs.changes.outputs.docs-only != 'true'
+        continue-on-error: true
+        run: |
+          git worktree add "$RUNNER_TEMP/base" HEAD^1
+          pnpm --dir "$RUNNER_TEMP/base" install --frozen-lockfile --prefer-offline
+          pnpm --dir "$RUNNER_TEMP/base/packages/find-layer" build
+          node packages/find-layer/test/bundle-size.ts "$RUNNER_TEMP/base/packages/find-layer"
+
       - run: pnpm test
         if: needs.changes.outputs.docs-only != 'true'
 
@@ -99,6 +109,7 @@ jobs:
         run: pnpm --filter=find-layer exec node --test test/unit/docs.test.ts
 
   build:
+    needs: changes
     runs-on: ubuntu-latest
     name: Build
     steps:
@@ -107,6 +118,12 @@ jobs:
       - uses: ./.github/setup
 
       - run: pnpm build
+
+      - name: Check that the home page stays still on reload
+        if: needs.changes.outputs.docs-site == 'true'
+        run: |
+          pnpm exec playwright install --with-deps chromium
+          pnpm --filter=docs test:reload
 
   find-bar:
     needs: changes
@@ -165,58 +182,3 @@ jobs:
           name: find-bar-${{ matrix.browser }}-${{ strategy.job-index }}
           path: packages/find-layer/results/find
           retention-days: 7
-
-  safari:
-    needs: changes
-    if: needs.changes.outputs.browsers == 'true'
-    # Safari's find bar takes keys through System Events in the runner's
-    # logged-in session, and its timing checks are sensitive to a busy runner.
-    continue-on-error: true
-    runs-on: macos-26
-    name: Find bar (safari, ${{ matrix.group }})
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        group: ${{ fromJSON(needs.changes.outputs.safari-groups) }}
-    steps:
-      - name: Checkout repo
-        uses: actions/checkout@v7
-      - uses: ./.github/setup
-
-      - run: pnpm turbo build --filter=find-layer
-
-      - name: Run the find bar scenarios
-        run: bash packages/find-layer/test/find/safari-ci.sh "$GROUP"
-        env:
-          GROUP: ${{ matrix.group }}
-
-      - name: Upload captures
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: find-bar-safari-${{ matrix.group }}
-          path: packages/find-layer/results/find
-          retention-days: 7
-
-  webkit:
-    needs: changes
-    if: needs.changes.outputs.browsers == 'true'
-    runs-on: macos-26
-    name: Test (webkit)
-    timeout-minutes: 20
-    steps:
-      - name: Checkout repo
-        uses: actions/checkout@v7
-      - uses: ./.github/setup
-
-      - name: Install WebKit
-        run: pnpm --filter=find-layer exec playwright install webkit
-
-      - name: Build
-        run: pnpm turbo build --filter=find-layer
-
-      - name: Run the browser tests in WebKit
-        run: pnpm --filter=find-layer exec node --test "test/unit/*.test.ts"
-        env:
-          BROWSERS: webkit

@@ -4,6 +4,7 @@ import * as React from "react"
 import { Dialog } from "@base-ui/react/dialog"
 import { Check, Copy, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { ButtonGroup } from "@/components/ui/button-group"
 import {
   Select,
   SelectContent,
@@ -43,7 +44,7 @@ export function HomeInstall({ className }: { className?: string }) {
             {name}
           </InstallTab>
         ))}
-        <InstallTab value="agent">Agent prompt</InstallTab>
+        <InstallTab value="prompt">Prompt</InstallTab>
       </TabsList>
       {Object.entries(commands).map(([name, command]) => (
         <TabsContent
@@ -62,11 +63,11 @@ export function HomeInstall({ className }: { className?: string }) {
         </TabsContent>
       ))}
       <TabsContent
-        value="agent"
+        value="prompt"
         tabIndex={-1}
         className="flex h-11 flex-none items-center gap-2"
       >
-        <AgentPrompt />
+        <InstallPrompt />
       </TabsContent>
     </Tabs>
   )
@@ -84,7 +85,7 @@ function InstallTab(props: React.ComponentProps<typeof TabsTrigger>) {
   )
 }
 
-function AgentPrompt() {
+function InstallPrompt() {
   const [index, setIndex] = React.useState(0)
   const [isOpen, setIsOpen] = React.useState(false)
   const prompt = installPrompts[index]
@@ -118,13 +119,26 @@ function AgentPrompt() {
         </SelectContent>
       </Select>
       <Dialog.Root open={isOpen} onOpenChange={setIsOpen}>
-        <Dialog.Trigger
-          render={
-            <Button variant="ghost" className={cn("h-11 px-3", focusRing)} />
-          }
-        >
-          View
-        </Dialog.Trigger>
+        <ButtonGroup aria-label="Prompt actions" className="shrink-0">
+          <CopyButton
+            text={prompt.text}
+            label="Copy"
+            subject="prompt"
+            className="min-w-24 justify-start bg-clip-border pe-2.5 active:not-aria-[haspopup]:translate-y-0"
+            onError={() => setIsOpen(true)}
+          />
+          <Dialog.Trigger
+            aria-label="View prompt"
+            render={
+              <Button
+                variant="outline"
+                className={cn("h-11 bg-clip-border px-3.5", focusRing)}
+              />
+            }
+          >
+            View
+          </Dialog.Trigger>
+        </ButtonGroup>
         <Dialog.Portal>
           <Dialog.Backdrop className="fixed inset-0 z-50 bg-black/45" />
           <Dialog.Popup
@@ -165,11 +179,6 @@ function AgentPrompt() {
           </Dialog.Popup>
         </Dialog.Portal>
       </Dialog.Root>
-      <CopyButton
-        text={prompt.text}
-        label="Copy prompt"
-        onError={() => setIsOpen(true)}
-      />
     </>
   )
 }
@@ -177,12 +186,16 @@ function AgentPrompt() {
 function CopyButton({
   text,
   label,
+  subject,
   isIcon = false,
+  className,
   onError,
 }: {
   text: string
   label: string
+  subject?: string
   isIcon?: boolean
+  className?: string
   onError?: () => void
 }) {
   const [isCopied, setIsCopied] = React.useState(false)
@@ -202,6 +215,8 @@ function CopyButton({
     }
   }
 
+  const visibleLabel = isCopied ? "Copied" : label
+
   return (
     <>
       <Button
@@ -210,12 +225,15 @@ function CopyButton({
         className={cn(
           isIcon ? "pointer-coarse:size-11" : "h-11 min-w-34 px-3.5",
           focusRing,
+          className,
         )}
-        aria-label={isIcon ? label : undefined}
+        aria-label={
+          isIcon ? label : subject ? `${visibleLabel} ${subject}` : undefined
+        }
         onClick={onCopy}
       >
         {isCopied ? <Check aria-hidden /> : <Copy aria-hidden />}
-        {!isIcon && (isCopied ? "Copied" : label)}
+        {!isIcon && visibleLabel}
       </Button>
       <span role="status" className="sr-only">
         {isCopied ? "Copied" : ""}
