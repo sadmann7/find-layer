@@ -1613,15 +1613,29 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     }
   }
 
+  // Keys can arrive faster than the scroll events that draw the next rows.
+  function drawNear(row: number) {
+    const from = groupIndexOfRow(Math.max(0, row - 1))
+    const to = groupIndexOfRow(Math.min(count - 1, row + 1))
+    const spacers: Spacer[] = []
+    for (const g of groups.slice(from, to + 1)) {
+      showGroup(g)
+      ensureMeasured(g, spacers)
+      layoutRows(g, row - 1 - g.first, row + 1 - g.first, spacers)
+    }
+    measureSpacers(spacers)
+  }
+
   function onSelectKey(e: KeyboardEvent) {
     if (e.defaultPrevented || !e.shiftKey || !/^(Arrow|Home|End)/.test(e.key))
       return
     const root = layer.getRootNode() as Document
     const sel = root.getSelection?.() ?? doc.getSelection()
     const { focusNode } = sel!
-    if (sel!.isCollapsed || !focusNode || !layer.contains(focusNode)) return
-    const g = groupOfNode(focusNode)
-    if (!g?.isGrid) return
+    const g = focusNode && groupOfNode(focusNode)
+    if (!g) return
+    if (!g.isGrid) return drawNear(rowOf(focusNode, sel!.focusOffset)!)
+    if (sel!.isCollapsed) return
     if (!extender.tryMove(e, sel!))
       leaveGrids(shown.has(g) ? [g] : [g, ...shown])
     sync()
@@ -2470,9 +2484,9 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   if (canUseGrid) {
     doc.addEventListener("copy", leaveGridsBrowserCopies, true)
     doc.addEventListener("dragstart", onDragStart, true)
-    doc.addEventListener("keydown", onSelectKey)
     resizeObserver?.observe(wideSample)
   }
+  doc.addEventListener("keydown", onSelectKey)
   doc.addEventListener("selectionchange", onSelectionChange)
   if (!options.selectable) win.addEventListener("copy", queueCopy, true)
   resizeObserver?.observe(layer)
