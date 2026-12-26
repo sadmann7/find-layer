@@ -1856,11 +1856,12 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
 
   function selectedMatch(g: Group): number | undefined {
     const sel = doc.getSelection()
+    if (!sel?.rangeCount) return
+    const range = shadowSelection(sel) ?? sel.getRangeAt(0)
     if (
-      !sel ||
-      sel.isCollapsed ||
-      !g.el.contains(sel.anchorNode) ||
-      !g.el.contains(sel.focusNode)
+      range.collapsed ||
+      !g.el.contains(range.startContainer) ||
+      !g.el.contains(range.endContainer)
     )
       return
     return rowOfSelection()
