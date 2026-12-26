@@ -2,6 +2,7 @@ import type { TextLayer } from "../core/text-layer"
 
 const MAX_SHIFT = 1000
 const MAX_EDITS = 500
+const MAX_DIFF = 2000
 
 export interface RowFollower {
   sample(count: number): number[]
@@ -28,31 +29,90 @@ export function followRows(layer: TextLayer, onEdit: () => void): RowFollower {
     return Array.from(picked).filter((i) => !isSame(i, i))
   }
 
+  // Fixes a list whose sampled rows show at most one edit, in place.
+  function settle(next: number) {
+    const changed = sample(next)
+    const last = Math.min(layer.count, next) - 1
+    if (changed.length > 1) return false
+    if (changed.length) {
+      const isLastOnly =
+        next > layer.count &&
+        changed[0] === last &&
+        (!last || isSame(last - 1, last - 1))
+      if (next !== layer.count && !isLastOnly) return false
+      update(changed[0])
+    }
+    setCount(next)
+    return true
+  }
+
   function apply(next: number, canShift = true) {
     const { count } = layer
     const kept = Math.min(count, next)
     let start = 0
     while (start < kept && isSame(start, start)) start++
     if (canShift && start < kept && shift(start, count - start, next - start)) {
-      if (sample(next).length) apply(next, false)
-      else setCount(next)
+      if (!settle(next)) apply(next, false)
       return
     }
     let end = 0
     while (end < kept - start && isSame(count - 1 - end, next - 1 - end)) end++
     const removed = count - start - end
     const added = next - start - end
-    if (removed && added) {
-      const edited: number[] = []
-      const shared = start + Math.min(removed, added)
-      for (let i = start; i < shared && edited.length <= MAX_EDITS; i++)
-        if (!isSame(i, i)) edited.push(i)
-      if (edited.length > MAX_EDITS) return reset(next)
-      edited.forEach(update)
-      start = shared
+    const gaps =
+      !removed || !added
+        ? [[start, removed, added]]
+        : Math.max(removed, added) <= MAX_DIFF
+          ? diff(start, removed, added)
+          : editsByIndex(start, removed, added)
+    const edits = gaps.reduce((sum, [, a, b]) => sum + Math.min(a, b), 0)
+    if (edits > MAX_EDITS) return reset(next)
+    for (const [at, removed, added] of gaps) {
+      const shared = Math.min(removed, added)
+      for (let i = 0; i < shared; i++) update(at + i)
+      remove(at + shared, removed - shared)
+      insert(at + shared, added - shared)
     }
-    remove(start, count - end - start)
-    insert(start, next - end - start)
+  }
+
+  function editsByIndex(start: number, removed: number, added: number) {
+    const shared = Math.min(removed, added)
+    const gaps: number[][] = []
+    for (let i = start; i < start + shared && gaps.length <= MAX_EDITS; i++)
+      if (!isSame(i, i)) gaps.push([i, 1, 1])
+    return [...gaps, [start + shared, removed - shared, added - shared]]
+  }
+
+  // Lines up rows whose text the layer holds once, so rows that stayed keep
+  // their text nodes and Find's match.
+  function diff(start: number, removed: number, added: number) {
+    const held = Array.from({ length: removed }, (_, i) => rows.held(start + i))
+    const latest = Array.from({ length: added }, (_, i) =>
+      rows.latest(start + i),
+    )
+    const places = new Map<string, number>()
+    held.forEach((text, i) => places.set(text, places.has(text) ? -1 : i))
+    const gaps: number[][] = []
+    let from = 0
+    let to = 0
+    function close(heldEnd: number, latestEnd: number) {
+      while (from < heldEnd && to < latestEnd && held[from] === latest[to]) {
+        from++
+        to++
+      }
+      if (from < heldEnd || to < latestEnd)
+        gaps.push([start + to, heldEnd - from, latestEnd - to])
+      from = heldEnd
+      to = latestEnd
+    }
+    latest.forEach((text, k) => {
+      const place = places.get(text) ?? -1
+      const next = places.get(latest[k + 1]) ?? -1
+      // A row that moved ahead of its neighbors would cost them their place.
+      if (place >= from && !(next >= from && next < place)) close(place, k)
+    })
+    close(removed, added)
+    return gaps
   }
 
   // A log with a size limit drops rows at one end as it gains them at the other.
@@ -60,7 +120,7 @@ export function followRows(layer: TextLayer, onEdit: () => void): RowFollower {
     const held = rows.held(start)
     const latest = rows.latest(start)
     const isAligned = (from: number, to: number, n: number) =>
-      isSame(from + n - 1, to + n - 1) && isSame(from + (n >> 1), to + (n >> 1))
+      [1, n >> 1, (n >> 1) + 1].every((k) => k >= n || isSame(from + k, to + k))
     for (let n = 1; n <= MAX_SHIFT; n++) {
       if (
         n < removed &&
@@ -83,24 +143,23 @@ export function followRows(layer: TextLayer, onEdit: () => void): RowFollower {
   }
 
   function follow(next = layer.count) {
-    let changed: number[]
+    const isNewCount = next !== layer.count
+    let hasChanged: boolean
     try {
-      changed = sample(next)
+      hasChanged = sample(next).length > 0
     } catch {
       // Until a virtualizer has the new count, getText can fail for rows that are gone.
-      if (next !== layer.count) setCount(next)
+      if (isNewCount) setCount(next)
       return false
     }
-    const added = next - layer.count
-    if (!changed.length) setCount(next)
-    else if (!added && changed.length === 1) update(changed[0])
-    else apply(next)
-    if (changed.length) {
+    if (!hasChanged) setCount(next)
+    else {
+      if (!settle(next)) apply(next)
       layer.measure()
       // Text that differs on every read would edit the layer on every render.
       if (sample(next).length) canCompare = false
     }
-    return added !== 0 || changed.length > 0
+    return isNewCount || hasChanged
   }
 
   layer.setCount = follow

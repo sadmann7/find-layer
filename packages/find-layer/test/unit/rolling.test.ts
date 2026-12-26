@@ -224,6 +224,12 @@ async function exercise(input: Input) {
       ["roll", [...lines.slice(2), ...make(2)], index - 2],
       ["delete above", lines.toSpliced(5, 1), index - 1],
       ["load older", [...make(3), ...lines], index + 3],
+      ["delete two", lines.toSpliced(60, 1).toSpliced(5, 1), index - 2],
+      [
+        "load older and edit the last",
+        [...make(3), ...lines.toSpliced(-1, 1, edited(lines.at(-1)!))],
+        index + 3,
+      ],
     ] as const) {
       const before = lines
       await change(name, [...next])

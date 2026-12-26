@@ -149,7 +149,7 @@ export interface VisibleText {
   destroy(): void
 }
 
-/** What the adapters and hooks read from a layer. It's internal and can change in any release. */
+/** What the adapters and hooks read from a layer, which can change in any release. */
 export interface LayerRows {
   /** The first and last row in view. */
   inView(): number[]
@@ -856,7 +856,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       [getText(i)]
         .flat()
         .filter((_, c) => options.searchable?.[c] !== false)
-        .map(cleanCell)
+        .map((cell) => cleanCell(cell ?? ""))
         .join("\t"),
     )
 
