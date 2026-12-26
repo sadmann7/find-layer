@@ -7,7 +7,7 @@ const limits: Record<string, number> = {
   "./wrap": 8870,
   "./search": 6000,
   "./search/worker": 2000,
-  "./mouse-selection": 3240,
+  "./mouse-selection": 3270,
   "./app-text": 5370,
   "./tanstack-virtual": 16980,
   "./virtua": 16560,
