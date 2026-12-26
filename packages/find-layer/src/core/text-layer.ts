@@ -1170,13 +1170,21 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       }
     }
     const sel = isWebKit && cuts.length ? doc.getSelection() : null
-    const range =
-      sel &&
-      !sel.isCollapsed &&
-      g.el.contains(sel.anchorNode) &&
-      g.el.contains(sel.focusNode)
-        ? sel.getRangeAt(0)
-        : undefined
+    let range: Range | undefined
+    if (sel?.rangeCount) {
+      const composed = shadowSelection(sel)
+      range = composed ? doc.createRange() : sel.getRangeAt(0)
+      if (composed) {
+        range.setStart(composed.startContainer, composed.startOffset)
+        range.setEnd(composed.endContainer, composed.endOffset)
+      }
+      if (
+        range.collapsed ||
+        !g.el.contains(range.startContainer) ||
+        !g.el.contains(range.endContainer)
+      )
+        range = undefined
+    }
     const backwards =
       range &&
       sel?.anchorNode === range.endContainer &&
