@@ -214,13 +214,14 @@ export function mouseSelection(host: SelectionHost): () => void {
     sync()
   }
 
-  // Firefox reports a selection across the blocks' shadow roots only here.
-  function composedRange(selection: Selection) {
-    const shadowRoots = Array.from(layer.children, (el) => el.shadowRoot)
+  const shadowRoots = () =>
+    Array.from(layer.children, (el) => el.shadowRoot)
       .concat(root === doc ? null : (root as ShadowRoot))
       .filter((root) => root !== null)
-    return selection.getComposedRanges?.({ shadowRoots })[0]
-  }
+
+  // Firefox reports a selection across the blocks' shadow roots only here.
+  const composedRange = (selection: Selection) =>
+    selection.getComposedRanges?.({ shadowRoots: shadowRoots() })[0]
 
   // A reset leaves the old selection on the layer itself.
   function selectedAnchor(): Range | undefined {
@@ -295,9 +296,10 @@ export function mouseSelection(host: SelectionHost): () => void {
     extend()
   }
 
-  function isOverCells(path: EventTarget[], { clientX, clientY }: MouseEvent) {
-    if (!host.cells || !(path[0] as Element).closest(host.cells)) return false
-    if (!isWindow) return path.includes(scrollElement)
+  function isOverRows(el: Element | null, { clientX, clientY }: MouseEvent) {
+    if (container.contains(el)) return true
+    if (!host.cells || !el?.closest(host.cells)) return false
+    if (!isWindow) return (scrollElement as HTMLElement).contains(el)
     const { left, right, top, bottom } = layer.getBoundingClientRect()
     return (
       clientX >= left && clientX < right && clientY >= top && clientY < bottom
@@ -312,7 +314,7 @@ export function mouseSelection(host: SelectionHost): () => void {
     if (
       (!opensMenu && (event.button !== 0 || event.ctrlKey)) ||
       event.defaultPrevented ||
-      !(path.includes(container) || isOverCells(path, event))
+      !(path.includes(container) || isOverRows(target, event))
     )
       return
     // `closest()` stops at a shadow root, and the path doesn't.
@@ -383,13 +385,20 @@ export function mouseSelection(host: SelectionHost): () => void {
     if (!range) return false
     layer.style.pointerEvents = "auto"
     const caret = doc.caretPositionFromPoint?.(clientX, clientY, {
-      shadowRoots: root === doc ? [] : [root as ShadowRoot],
+      shadowRoots: shadowRoots(),
     })
     const old = caret ? null : doc.caretRangeFromPoint?.(clientX, clientY)
     layer.style.pointerEvents = ""
     const node = caret?.offsetNode ?? old?.startContainer
     const offset = caret?.offset ?? old?.startOffset
-    return !!node && range.isPointInRange(node, offset!)
+    if (!node) return false
+    const own = hostOf(node)
+    if (!own) return range.isPointInRange(node, offset!)
+    const composed = composedRange(doc.getSelection()!)!
+    return (
+      range.intersectsNode(own) &&
+      partOf(node.getRootNode(), composed).isPointInRange(node, offset!)
+    )
   }
 
   // The menu only offers Copy when the selected text is under its point.
@@ -413,7 +422,7 @@ export function mouseSelection(host: SelectionHost): () => void {
     } else {
       const under = root.elementFromPoint(clientX, clientY)
       if (
-        !container.contains(under) ||
+        !isOverRows(under, event) ||
         under!.closest(INTERACTIVE) ||
         !isOnSelection(event)
       )
