@@ -322,7 +322,7 @@ function breakAt(g: Group, text: string, at: number) {
   return c === TAB || c === NEWLINE ? c : 0
 }
 
-const FIELDS = "textarea,input:not([type=checkbox],[type=radio])"
+const FIELDS = "textarea,input:not([type=checkbox],[type=radio],[type=hidden])"
 const CONTENT = `${FIELDS},select,img,video,audio,iframe,object,embed`
 
 const now = () => performance.now()

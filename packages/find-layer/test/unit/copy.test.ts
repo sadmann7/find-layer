@@ -286,6 +286,7 @@ for (const [name, type] of engines) {
         for (const html of [
           "<i></i>",
           "\n  <i></i>\n",
+          "<input type=hidden value=a>",
           "<input type=checkbox><svg><path d='M0 0h9v9z' /></svg>",
         ]) {
           await selectRows(html)
