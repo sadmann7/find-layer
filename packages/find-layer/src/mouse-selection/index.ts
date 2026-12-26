@@ -178,6 +178,11 @@ export function mouseSelection(host: SelectionHost): () => void {
         box = makeBox()
         hidden.before(box)
       }
+      if (isWebKit) {
+        // Safari's rich text has the text of hidden blocks too.
+        hidden.style.setProperty("display", "none", "important")
+        drawn.add(hidden)
+      }
       const text = textIn(group, range)
       lines.push(text)
       size += text.length
