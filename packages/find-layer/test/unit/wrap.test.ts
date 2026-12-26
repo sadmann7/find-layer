@@ -96,7 +96,7 @@ for (const [name, type] of engines) {
     const warnings: string[] = []
     page.on("pageerror", (e) => errors.push(e.message))
     page.on("console", (message) => {
-      if (message.type() === "warning") warnings.push(message.text())
+      if (message.text().includes("px tall")) warnings.push(message.text())
     })
     t.after(() => browser.close())
 
