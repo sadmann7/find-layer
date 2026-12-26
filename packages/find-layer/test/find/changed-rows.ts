@@ -103,9 +103,15 @@ const changes: Record<string, (rows: Row[]) => Row[]> = {
   "edit a row": (rows) =>
     rows.with(8, { ...rows[8], text: "Order 8 marigold" }),
   "delete a row": (rows) => rows.toSpliced(3, 1),
+  "delete two rows": (rows) => rows.toSpliced(900, 1).toSpliced(3, 1),
 }
 // The rows Find is in keep their text, so it goes on from its match.
-const KEEPS_PLACE = new Set(["append", "edit a row", "delete a row"])
+const KEEPS_PLACE = new Set([
+  "append",
+  "edit a row",
+  "delete a row",
+  "delete two rows",
+])
 
 async function change(apply: (rows: Row[]) => Row[]) {
   const all = await page.evaluate(() => window.rows)

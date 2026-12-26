@@ -194,18 +194,19 @@ export function bindLayer(
   // Reading rows here makes the framework call sync when they change.
   function trackRows(count: number) {
     try {
-      if (follower) follower.sample(count)
-      else for (let i = 0; i < count && i < 50; i++) source.getText(i)
+      if (follower) return follower.sample(count).length > 0
+      for (let i = 0; i < count && i < 50; i++) source.getText(i)
     } catch {
       // The count can be behind the rows for a moment.
     }
+    return false
   }
 
   function read() {
     const count = source.count()
-    trackRows(count)
     return {
       count,
+      hasNewRows: trackRows(count),
       container: source.container(),
       scrollElement: source.scrollElement(),
     }
@@ -223,8 +224,9 @@ export function bindLayer(
     }
     const { count } = next
     if (handle && count === previous?.count) {
-      if (handle.layer.count !== count || !follower?.follow())
-        return handle.follow?.()
+      if (handle.layer.count === count && next.hasNewRows) handleEdit()
+      else handle.follow?.()
+      return
     }
     previous = next
     if (!handle) {
