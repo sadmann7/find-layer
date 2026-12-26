@@ -2968,6 +2968,29 @@ for (const [name, type] of engines) {
       )
 
     await context.test(
+      "a right-to-left cell after an empty one stays in its column below a new row",
+      async () => {
+        await open(page, "", { count: 1, isCut: true })
+        const [before, after] = await page.evaluate(async () => {
+          const { layer, rows } = t
+          rows[0] = ["", "שלום"]
+          layer.reset()
+          await t.frame()
+          const leftOf = (word: string) =>
+            t.rangeOn(word).getBoundingClientRect().left
+          const before = leftOf("שלום")
+          rows.unshift(["only"])
+          layer.insert(0)
+          rows[1] = ["", "שלומי"]
+          layer.update(1)
+          await t.frame()
+          return [before, leftOf("שלומי")]
+        })
+        assert.ok(Math.abs(before - after) < 1.5, `${before}, ${after}`)
+      },
+    )
+
+    await context.test(
       "resizing the tail leaves earlier groups in place",
       async () => {
         await open(page, "", { variable: true })
