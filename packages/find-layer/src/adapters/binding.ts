@@ -13,7 +13,7 @@ import {
   type VirtuaHandle,
   type VirtuaTextLayerOptions,
 } from "./virtua"
-import { boundRows, onEdit } from "./edits"
+import { boundRows, followRows, type RowFollower } from "./edits"
 
 type Getter<T> = () => T | null | undefined
 
@@ -53,6 +53,7 @@ interface Handle {
 
 export interface Source {
   count(): number
+  getText: TextLayerOptions["getText"]
   container: Getter<HTMLElement>
   scrollElement: Getter<Element | Window>
   mount(): Handle | undefined
@@ -61,6 +62,7 @@ export interface Source {
 export function textSource(options: LayerOptions): Source {
   return {
     count: options.count,
+    getText: options.getText,
     container: options.container,
     scrollElement: options.scrollElement,
     mount() {
@@ -96,6 +98,7 @@ export function tanstackSource(
   }
   return {
     count: () => virtualizer().options.count,
+    getText: options.getText,
     container: options.container,
     scrollElement,
     mount() {
@@ -131,6 +134,7 @@ export function tanstackSource(
 export function virtuaSource(options: VirtuaOptions): Source {
   return {
     count: options.count,
+    getText: options.getText,
     container: options.container,
     scrollElement: options.scrollElement,
     mount() {
@@ -162,6 +166,7 @@ export function bindLayer(
   afterUpdate: Schedule = onNextFrame,
 ) {
   let handle: Handle | undefined
+  let follower: RowFollower | undefined
   let previous: ReturnType<typeof read> | undefined
   let frame = 0
   let cancelEdit: (() => void) | undefined
@@ -181,13 +186,27 @@ export function bindLayer(
     cancelEdit?.()
     cancelEdit = undefined
     if (!handle) return
+    if (count === handle.layer.count) follower?.follow()
     if (handle.refresh) handle.refresh(count)
     else if (count !== handle.layer.count) handle.layer.setCount(count)
   }
 
+  function trackRows(count: number) {
+    try {
+      // Vue, Svelte, Solid and Angular call sync again only when a row read here changes.
+      if (count !== handle?.layer.count)
+        for (let i = 0; i < count && i < 50; i++) source.getText(i)
+      return !!follower?.changedSamples(count).length
+    } catch {
+      return false
+    }
+  }
+
   function read() {
+    const count = source.count()
     return {
-      count: source.count(),
+      count,
+      hasNewRows: trackRows(count),
       container: source.container(),
       scrollElement: source.scrollElement(),
     }
@@ -196,15 +215,19 @@ export function bindLayer(
   function sync(next: ReturnType<typeof read>) {
     if (
       handle &&
-      (next.container !== previous?.container ||
+      (next.container !== handle.layer.element.parentNode ||
         next.scrollElement !== previous?.scrollElement)
     ) {
       handle.destroy()
-      handle = undefined
+      handle = follower = undefined
       publish(null)
     }
     const { count } = next
-    if (handle && count === previous?.count) return handle.follow?.()
+    if (handle && count === previous?.count) {
+      if (handle.layer.count === count && next.hasNewRows) handleEdit()
+      else handle.follow?.()
+      return
+    }
     previous = next
     if (!handle) {
       handle = source.mount()
@@ -213,7 +236,7 @@ export function bindLayer(
         previous = read()
         if (frame) cancelAnimationFrame(frame)
         frame = 0
-        onEdit(handle.layer, handleEdit)
+        follower = followRows(handle.layer, handleEdit)
         publish(handle.layer)
       } else if (!frame) {
         // Virtualizers can fill their scroll element a frame after mount.
