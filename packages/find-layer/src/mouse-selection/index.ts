@@ -294,13 +294,6 @@ export function mouseSelection(host: SelectionHost): () => void {
     if (container.contains(el)) return true
     const { appCells } = host
     if (!appCells || !el?.closest(appCells)) return false
-    const holdsLayer = (list: Element) =>
-      Array.from(list.querySelectorAll(".fl-layer")).some(
-        (own) => !own.closest(appCells),
-      )
-    let list: Element | null = el
-    while (list && !holdsLayer(list)) list = list.parentElement
-    if (!list?.contains(layer)) return false
     const { left, right, top, bottom } = layer.getBoundingClientRect()
     return (
       clientY >= top &&
@@ -309,6 +302,23 @@ export function mouseSelection(host: SelectionHost): () => void {
         ? clientX >= left && clientX < right
         : (scrollElement as Element).contains(el))
     )
+  }
+
+  function isOverNestedList(el: Element, { clientX, clientY }: MouseEvent) {
+    let part = el
+    while (part.parentElement && !part.parentElement.contains(layer))
+      part = part.parentElement
+    const isInView = (own: Element) => {
+      for (let node = own; node !== part; node = node.parentElement!) {
+        const clips = win.getComputedStyle(node).overflowY !== "visible"
+        if (node !== own && !clips) continue
+        const { left, right, top, bottom } = node.getBoundingClientRect()
+        if (clientX < left || clientX >= right) return false
+        if (clientY < top || clientY >= bottom) return false
+      }
+      return own !== layer
+    }
+    return Array.from(part.querySelectorAll(".fl-layer")).some(isInView)
   }
 
   function onMouseDown(event: MouseEvent) {
@@ -332,6 +342,7 @@ export function mouseSelection(host: SelectionHost): () => void {
     const outer = path.includes(container) ? container : scrollElement
     const inside = elements.slice(0, elements.indexOf(outer as HTMLElement))
     if (inside.some((el) => el.querySelector(":scope > .fl-layer"))) return
+    if (isOverNestedList(target, event)) return
     if (target === container && isOnScrollbar(event)) return
     // Text the rows draw themselves keeps the browser's own selection.
     if (

@@ -1286,6 +1286,83 @@ for (const [name, type] of engines) {
       }
     })
 
+    await t.test("a drag in a list inside another list", async () => {
+      const all = ["outer0", "inner0", "outer2"]
+      const expected = {
+        cell: all,
+        detail: all,
+        "tall detail": all,
+        "other table": ["inner0"],
+      }
+      const found: Record<string, string[]> = {}
+      for (const [place, texts] of Object.entries(expected)) {
+        found[place] = []
+        await page.goto(`${base}test/unit/fixture.html`)
+        await page.waitForFunction(() => window.ready)
+        await page.evaluate((place) => {
+          const scroller = document.createElement("div")
+          scroller.style.cssText =
+            "height:400px;overflow:auto;font:14px/30px sans-serif"
+          document.body.replaceChildren(scroller)
+          const addList = (parent: Element, name: string, count: number) => {
+            const list = document.createElement("div")
+            list.style.cssText = "position:relative"
+            list.innerHTML = `<div class=rows></div><div style="position:absolute;inset:0;pointer-events:none"></div>`
+            for (let i = 0; i < count; i++)
+              list.firstElementChild!.insertAdjacentHTML(
+                "beforeend",
+                `<div style="height:30px;display:flex"><div class=cell data-name=${name}${i} style="flex:1">${name}${i}</div></div>`,
+              )
+            parent.append(list)
+            return list
+          }
+          const addLayer = (list: Element, scrollElement: Element) => {
+            const rows = Array.from(
+              list.firstElementChild!.children,
+              (row) =>
+                row.querySelector<HTMLElement>(":scope > .cell")?.dataset
+                  .name ?? "",
+            )
+            window.lib.createTextLayer({
+              container: list.lastElementChild as HTMLElement,
+              scrollElement: scrollElement as HTMLElement,
+              count: rows.length,
+              getText: (i) => rows[i],
+              rowHeight: 30,
+              visibleText: window.appText({ cells: ".cell" }),
+            })
+          }
+          const outer = addList(scroller, "outer", 4)
+          const row = outer.firstElementChild!.children[1]
+          const holder = document.createElement("div")
+          holder.style.cssText = "height:30px;flex:1"
+          if (/cell|table/.test(place)) holder.className = "cell"
+          row.replaceChildren(holder)
+          const isTall = place === "tall detail"
+          if (isTall) holder.style.overflow = "auto"
+          const inner = addList(holder, "inner", isTall ? 9 : 1)
+          if (place !== "other table") addLayer(outer, scroller)
+          addLayer(inner, isTall ? holder : scroller)
+        }, place)
+        for (const text of texts) {
+          const box = (await page.locator(`[data-name=${text}]`).boundingBox())!
+          await page.mouse.dblclick(box.x + 5, box.y + 15)
+          const selected = await page.evaluate(() => {
+            const event = new ClipboardEvent("copy", {
+              bubbles: true,
+              cancelable: true,
+              clipboardData: new DataTransfer(),
+            })
+            document.dispatchEvent(event)
+            getSelection()!.removeAllRanges()
+            return event.clipboardData!.getData("text/plain")
+          })
+          found[place].push(selected)
+        }
+      }
+      assert.deepEqual(found, expected)
+    })
+
     await t.test(
       "rowOfSelection after a drag up between sections",
       async () => {
