@@ -24,6 +24,7 @@ interface Setup {
   scroll?: number
   isShadow?: boolean
   emptyEvery?: number
+  isPlain?: boolean
 }
 
 const COUNT = 2000
@@ -46,6 +47,7 @@ async function open(page: Page, setup: Setup) {
         scroll = 0,
         isShadow,
         emptyEvery,
+        isPlain,
       } = setup
       const first = document.getElementById("scroller")!
       const layers: TextLayer[] = []
@@ -89,7 +91,7 @@ async function open(page: Page, setup: Setup) {
               ? { getRowStart: (i) => i * 20, getRowSize: () => 20 }
               : { rowHeight: 20 }),
             groupSize: kind === "single" ? 1 : undefined,
-            selectable: window.mouseSelection,
+            selectable: isPlain ? undefined : window.mouseSelection,
           }),
         )
         scroller.scrollTop = scroll * count * 20
@@ -177,34 +179,34 @@ test("select all and copy", { concurrency: false }, async (context) => {
             }
           },
         )
-    for (const kind of ["one", "cells", "varying"] as const)
-      await context.test(
-        `${label}: ${kind}, Shift+Down goes on into a hidden block`,
-        knownIssue(
-          `${name} ${kind}`,
-          "firefox varying",
-          "Firefox can't extend a selection into an absolutely positioned block",
-        ),
-        async () => {
-          await open(page, { kind, hasText: true })
-          const next = await page.evaluate(() => {
-            const block = document.querySelector(".fl-group:not(.fl-ruler)")!
-            const texts = document.createTreeWalker(block, NodeFilter.SHOW_TEXT)
-            const first = texts.nextNode()!
-            let last = first
-            while (texts.nextNode()) last = texts.currentNode
-            const end = last.nodeValue!.trimEnd().length
-            getSelection()!.setBaseAndExtent(first, 0, last, end)
-            return block.textContent.match(/0-\d+/g)!.length
-          })
-          for (const key of ["ArrowDown", "End"])
-            await page.keyboard.press(`Shift+${key}`)
-          const rows = await page.evaluate(() =>
-            String(getSelection()).match(/0-\d+/g),
-          )
-          assert.equal(rows!.at(-1), `0-${next}`)
-        },
-      )
+    for (const kind of ["cells", "single"] as const)
+      for (const isPlain of [false, true])
+        await context.test(
+          `${label}: ${kind}${isPlain ? " without mouse selection" : ""}, Shift+Down keeps to rows before a scroll event`,
+          knownIssue(
+            `${name} ${kind}`,
+            "firefox single",
+            "Firefox can't extend a selection into an absolutely positioned block",
+          ),
+          async () => {
+            await open(page, { kind, hasText: true, isPlain, emptyEvery: 10 })
+            await page.evaluate(() => {
+              window.addEventListener(
+                "scroll",
+                (event) => event.stopImmediatePropagation(),
+                true,
+              )
+              window.layers[0].select(90, 0, 0, 1)
+            })
+            for (let i = 0; i < 25; i++)
+              await page.keyboard.press("Shift+ArrowDown")
+            const row = await page.evaluate(() => {
+              const { focusNode, focusOffset } = getSelection()!
+              return window.layers[0].rowOf(focusNode!, focusOffset)
+            })
+            assert.equal(row, 115)
+          },
+        )
     await context.test(`${label}: several lists`, async () => {
       for (const hasText of [true, false]) {
         const setup = { kind: "one", lists: 2, hasText } as const

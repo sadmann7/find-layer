@@ -1592,21 +1592,28 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     }
   }
 
+  // Keys can arrive faster than the scroll events that draw the next rows.
+  function drawNear({ first }: Group, row: number) {
+    const at = groupIndexOfRow(first)
+    const spacers: Spacer[] = []
+    for (const g of groups.slice(Math.max(0, at - 1), at + 2)) {
+      showGroup(g)
+      ensureMeasured(g, spacers)
+      layoutRows(g, row - 1 - g.first, row + 1 - g.first, spacers)
+    }
+    measureSpacers(spacers)
+  }
+
   function onSelectKey(e: KeyboardEvent) {
     if (e.defaultPrevented || !e.shiftKey || !/^(Arrow|Home|End)/.test(e.key))
       return
     const root = layer.getRootNode() as Document
     const sel = root.getSelection?.() ?? doc.getSelection()
     const { focusNode } = sel!
-    if (sel!.isCollapsed || !focusNode || !layer.contains(focusNode)) return
-    const g = groupOfNode(focusNode)
+    const g = focusNode && groupOfNode(focusNode)
     if (!g) return
-    if (!g.isGrid) {
-      // Keys can arrive faster than the scroll events that show the next block.
-      const at = groupIndexOfRow(g.first)
-      groups.slice(Math.max(0, at - 1), at + 2).forEach(showGroup)
-      return
-    }
+    if (!g.isGrid) return drawNear(g, rowOf(focusNode, sel!.focusOffset)!)
+    if (sel!.isCollapsed) return
     if (!extender.tryMove(e, sel!))
       leaveGrids(shown.has(g) ? [g] : [g, ...shown])
     sync()
