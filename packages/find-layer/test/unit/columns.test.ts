@@ -275,6 +275,23 @@ for (const [name, type] of engines) {
       },
     )
 
+    await context.test("wide rows in a wrapper set the columns", async () => {
+      await open(page)
+      const out = await page.evaluate(
+        (rows) => {
+          const track = document.getElementById("track")!
+          track.insertAdjacentHTML(
+            "beforeend",
+            '<div style="width:100%"><div style="height:20px;width:1200px"></div></div>',
+          )
+          mountRows(rows, { columns: "1fr 1fr 100px" })
+          return leftsOf(3)
+        },
+        list(cells(0)),
+      )
+      assert.deepEqual(out, [0, 550, 1100])
+    })
+
     await context.test(
       "text longer than its row doesn't widen the list",
       async () => {

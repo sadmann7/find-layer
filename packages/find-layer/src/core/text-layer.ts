@@ -932,15 +932,16 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
 
   function coverWideRows() {
     const width = overflowWidth()
-    if (width <= extraWidth) return
+    if (width === extraWidth) return
     setExtraWidth(width)
     alignColumns()
   }
 
   function rowWidth() {
-    const widths = Array.from(container.children, (el) =>
-      el === layer ? 0 : (el as HTMLElement).offsetWidth || 0,
-    )
+    const rows = Array.from(container.children).filter((el) => el !== layer)
+    // Some virtualizers put their rows in a wrapper as wide as the list.
+    if (rows.length === 1) rows.push(...rows[0].children)
+    const widths = rows.map((el) => (el as HTMLElement).offsetWidth || 0)
     return Math.max(container.clientWidth, ...widths)
   }
 
