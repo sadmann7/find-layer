@@ -678,6 +678,8 @@ function currentMatch(query: string) {
     const row = layer.rowOfSelection()
     if (row !== undefined) return { row, via: "selection" }
   }
+  // Safari counts from the tab before an app's match until Find selects a word.
+  if (/^\s+$/.test(sel.toString())) return { row: undefined, via: "none" }
   const [a, b] = visibleRows()
   const hits = []
   if (list.chat) {
