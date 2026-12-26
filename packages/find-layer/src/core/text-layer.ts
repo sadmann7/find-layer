@@ -322,7 +322,8 @@ function breakAt(g: Group, text: string, at: number) {
   return c === TAB || c === NEWLINE ? c : 0
 }
 
-const HAS_CONTENT = /^(img|video|canvas|svg|(?!fl-).+-.+)$/
+const CONTENT =
+  "img,video,audio,iframe,object,embed,select,textarea,input:not([type=checkbox],[type=radio])"
 
 const now = () => performance.now()
 
@@ -1801,17 +1802,20 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     event.preventDefault()
   }
 
-  // The browser's text leaves out what custom elements draw in their roots.
   function isBlank(sel: Selection) {
     if (sel.isCollapsed) return false
     const range = sel.getRangeAt(0)
+    if (!range.intersectsNode(container) || range.intersectsNode(layer))
+      return false
+    // The text leaves out shadow roots, and a closed one can't be seen.
+    const hasContent = (el: Element) =>
+      el.matches(CONTENT) || !!el.shadowRoot || /^(?!fl-).+-/.test(el.localName)
+    const root = container.getRootNode() as ParentNode
     return (
-      range.intersectsNode(container) &&
-      !range.intersectsNode(layer) &&
-      !range.toString().trim() &&
-      !Array.from(
-        (container.getRootNode() as ParentNode).querySelectorAll("*"),
-      ).some((el) => HAS_CONTENT.test(el.localName) && range.intersectsNode(el))
+      !/[^\r\n]/.test(sel.toString()) &&
+      !Array.from(root.querySelectorAll("*")).some(
+        (el) => hasContent(el) && range.intersectsNode(el),
+      )
     )
   }
 
