@@ -24,6 +24,7 @@ interface Setup {
   scroll?: number
   isShadow?: boolean
   emptyEvery?: number
+  isPlain?: boolean
 }
 
 const COUNT = 2000
@@ -46,6 +47,7 @@ async function open(page: Page, setup: Setup) {
         scroll = 0,
         isShadow,
         emptyEvery,
+        isPlain,
       } = setup
       const first = document.getElementById("scroller")!
       const layers: TextLayer[] = []
@@ -89,7 +91,7 @@ async function open(page: Page, setup: Setup) {
               ? { getRowStart: (i) => i * 20, getRowSize: () => 20 }
               : { rowHeight: 20 }),
             groupSize: kind === "single" ? 1 : undefined,
-            selectable: window.mouseSelection,
+            selectable: isPlain ? undefined : window.mouseSelection,
           }),
         )
         scroller.scrollTop = scroll * count * 20
@@ -175,6 +177,34 @@ test("select all and copy", { concurrency: false }, async (context) => {
               const { text } = await copyAll(page, { ...setup, scroll })
               assertSame(text, all.text, `scrolled ${scroll}`)
             }
+          },
+        )
+    for (const kind of ["cells", "varying", "single"] as const)
+      for (const isPlain of [false, true])
+        await context.test(
+          `${label}: ${kind}${isPlain ? " without mouse selection" : ""}, Shift+Down keeps to rows before a scroll event`,
+          knownIssue(
+            `${name} ${kind === "cells"}`,
+            "firefox false",
+            "Firefox can't extend a selection into an absolutely positioned block",
+          ),
+          async () => {
+            await open(page, { kind, hasText: true, isPlain, emptyEvery: 10 })
+            await page.evaluate(() => {
+              window.addEventListener(
+                "scroll",
+                (event) => event.stopImmediatePropagation(),
+                true,
+              )
+              window.layers[0].select(90, 0, 0, 1)
+            })
+            for (let i = 0; i < 25; i++)
+              await page.keyboard.press("Shift+ArrowDown")
+            const row = await page.evaluate(() => {
+              const { focusNode, focusOffset } = getSelection()!
+              return window.layers[0].rowOf(focusNode!, focusOffset)
+            })
+            assert.equal(row, 115)
           },
         )
     await context.test(`${label}: several lists`, async () => {
