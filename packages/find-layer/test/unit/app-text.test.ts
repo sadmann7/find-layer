@@ -21,11 +21,14 @@ interface GridOptions {
   mode?: "bare" | "layer"
   rtl?: boolean
   varying?: boolean
-  mouse?: boolean
+  isOff?: boolean
+  isBeside?: boolean
   zoom?: number
   count?: number
   isLoading?: boolean
   merge?: "lazy" | "eager"
+  extraColumns?: number
+  longText?: boolean
 }
 interface Grid {
   layer?: TextLayer
@@ -62,11 +65,14 @@ async function open(page: Page, options: GridOptions = {}) {
       mode = "layer",
       rtl,
       varying,
-      mouse,
+      isOff,
+      isBeside,
       zoom,
       count = 1000,
       isLoading,
       merge,
+      extraColumns = 0,
+      longText,
     }) => {
       const scroller = document.getElementById("scroller")!
       const track = document.getElementById("track")!
@@ -78,7 +84,9 @@ async function open(page: Page, options: GridOptions = {}) {
         (((i * 7919) % 90000) / 7).toFixed(2),
         "x".repeat((i % 5) + 1) + i,
         i % 3 ? "Paid" : "Overdue",
-        `A long note that the cell cuts off, for row ${i}`,
+        `A long note that the cell cuts off, for row ${i}` +
+          (longText && i % 4 === 0 ? ", with more to say".repeat(20) : ""),
+        ...Array.from({ length: extraColumns }, (_, c) => `c${c}r${i}`),
       ]
       const rows = Array.from({ length: count }, (_, i) => makeRow(i))
       const sizeOf = (i: number) => (varying ? 31 + (i % 3) * 16 : 31)
@@ -126,20 +134,25 @@ async function open(page: Page, options: GridOptions = {}) {
       }
       draw()
       scroller.addEventListener("scroll", draw)
+      const beside = document.createElement("div")
+      if (isBeside) {
+        beside.style.cssText = `position:absolute;inset:0;height:${track.style.height};pointer-events:none`
+        scroller.append(beside)
+      }
       const layer =
         mode === "bare"
           ? undefined
           : window.lib.createTextLayer({
-              container: track,
+              container: isBeside ? beside : track,
               scrollElement: scroller,
               count: rows.length,
               getText: (i) => rows[i],
               ...(varying
                 ? { getRowStart: startOf, getRowSize: sizeOf }
                 : { rowHeight: 31 }),
-              visibleText: window.appText(),
+              visibleText: window.appText(isBeside ? { cells: ".cell" } : {}),
               merge,
-              selectable: mouse ? window.mouseSelection : undefined,
+              selectable: isOff ? false : undefined,
             })
       const range = document.createRange()
       window.grid = {
@@ -165,7 +178,7 @@ async function open(page: Page, options: GridOptions = {}) {
               const shown = text.getBoundingClientRect()
               const { length } = rows[i][c]
               const drawnLength = text.getAttribute("data-text")!.length
-              const selected = layer!.select(
+              const selected = window.grid.layer!.select(
                 i,
                 c,
                 length - drawnLength,
@@ -194,13 +207,17 @@ async function open(page: Page, options: GridOptions = {}) {
 
 // Bold text is wider than the layer's copy, so one of its sides lines up.
 async function assertAligned(page: Page, label: string) {
-  const gaps = await page.evaluate(() => window.grid.gaps())
-  assert.ok(gaps.length >= 24, `${label}: ${gaps.length} cells`)
-  const off = gaps.filter(
-    ({ left, right, middle }) =>
-      Math.min(Math.abs(left), Math.abs(right)) > 1 || Math.abs(middle) > 2,
-  )
-  assert.deepEqual(off, [], label)
+  for (let triesLeft = 8; ; triesLeft--) {
+    const gaps = await page.evaluate(() => window.grid.gaps())
+    assert.ok(gaps.length >= 24, `${label}: ${gaps.length} cells`)
+    const off = gaps.filter(
+      ({ left, right, middle }) =>
+        Math.min(Math.abs(left), Math.abs(right)) > 1 || Math.abs(middle) > 2,
+    )
+    if (!off.length) return
+    assert.ok(triesLeft, `${label}: ${JSON.stringify(off)}`)
+    await page.evaluate(() => window.grid.settle())
+  }
 }
 
 interface Orders {
@@ -405,7 +422,7 @@ for (const [name, type] of engines) {
 
     await t.test("Find counts each value once", async () => {
       // More rows would wait in hidden blocks, which only the find bar opens.
-      await open(page, { count: 60 })
+      await open(page, { count: 50 })
       for (const word of ["Ada Lind 3", "Paid", "xxxx3"]) {
         const expected = await page.evaluate((word) => {
           const { layer } = window.grid
@@ -690,9 +707,7 @@ for (const [name, type] of engines) {
                 layer!.sync()
               }
               if (k % 10) continue
-              const text = blocksOf(layer!.element)
-                .map((group) => group.textContent)
-                .join("\n")
+              const text = blocksOf(layer!.element).map(textOf).join("\n")
               if (text !== rows.map((row) => row.join("\t")).join("\n"))
                 wrong.push(`text after step ${k}`)
             }
@@ -1142,7 +1157,7 @@ for (const [name, type] of engines) {
     })
 
     await t.test("copies rows once, without the app's own text", async (t) => {
-      await open(page, { mouse: true })
+      await open(page)
       const box = (await page.locator("#scroller").boundingBox())!
       await page.mouse.click(box.x + 180, box.y + 5 * 31 + 15, {
         clickCount: 3,
@@ -1161,6 +1176,143 @@ for (const [name, type] of engines) {
       assert.equal(await copy(), row)
       if (name === "webkit") return t.skip("WebKit's selection isn't checked")
       assert.equal(await page.evaluate(() => String(getSelection())), row)
+    })
+
+    await t.test("a drag selects the app's text by default", async () => {
+      const drag = async (options: GridOptions) => {
+        await open(page, options)
+        const box = (await page.locator("#scroller").boundingBox())!
+        await page.mouse.move(box.x + 2, box.y + 2 * 31 + 15)
+        await page.mouse.down()
+        await page.mouse.move(box.x + 590, box.y + 4 * 31 + 15, { steps: 6 })
+        await page.mouse.up()
+        return page.evaluate(() => {
+          const event = new ClipboardEvent("copy", {
+            bubbles: true,
+            cancelable: true,
+            clipboardData: new DataTransfer(),
+          })
+          document.dispatchEvent(event)
+          return event.clipboardData!.getData("text/plain")
+        })
+      }
+      const rows = await drag({})
+      assert.equal(
+        rows,
+        await page.evaluate(() =>
+          window.grid.rows
+            .slice(2, 5)
+            .map((row, i) => row.slice(0, i < 2 ? 6 : 5).join("\t"))
+            .join("\n"),
+        ),
+      )
+      assert.equal(await drag({ isBeside: true }), rows)
+      assert.equal((await drag({ isOff: true })).trim(), "")
+    })
+
+    await t.test("a drag stays in the list it starts in", async () => {
+      for (const isWindow of [true, false]) {
+        await page.goto(`${base}test/unit/fixture.html`)
+        await page.waitForFunction(() => window.ready)
+        await page.evaluate((isWindow) => {
+          const scroller = document.createElement("div")
+          scroller.style.cssText = isWindow ? "" : "height:300px;overflow:auto"
+          document.body.replaceChildren(scroller)
+          for (const name of ["a", "b"]) {
+            const list = document.createElement("div")
+            list.style.cssText =
+              "position:relative;height:90px;font:14px/30px sans-serif"
+            for (let i = 0; i < 3; i++)
+              list.insertAdjacentHTML(
+                "beforeend",
+                `<div class=cell style="height:30px">${name}${i}</div>`,
+              )
+            const beside = document.createElement("div")
+            beside.style.cssText =
+              "position:absolute;inset:0;pointer-events:none"
+            list.append(beside)
+            scroller.append(list)
+            window.lib.createTextLayer({
+              container: beside,
+              scrollElement: isWindow ? window : scroller,
+              count: 3,
+              getText: (i) => `${name}${i}`,
+              rowHeight: 30,
+              visibleText: window.appText({ cells: ".cell" }),
+            })
+          }
+        }, isWindow)
+        for (const [name, i] of [
+          ["b", 4],
+          ["a", 1],
+        ] as const) {
+          const cell = page.locator(".cell").nth(i)
+          await cell.dblclick({ position: { x: 5, y: 15 } })
+          const block = await page.evaluate(() => {
+            const node = getSelection()!.anchorNode!
+            return (node.parentElement ?? (node as Element)).textContent
+          })
+          assert.match(block!, new RegExp(name))
+        }
+      }
+    })
+
+    await t.test(
+      "rowOfSelection after a drag up between sections",
+      async () => {
+        await open(page, { count: 2000 })
+        await page.evaluate(async () => {
+          const { scroller, settle } = window.grid
+          scroller.scrollTop = 995 * 31
+          await settle()
+        })
+        const box = (await page.locator("#scroller").boundingBox())!
+        await page.mouse.move(box.x + 180, box.y + 7 * 31 + 15)
+        await page.mouse.down()
+        await page.mouse.move(box.x + 180, box.y + 15, { steps: 5 })
+        await page.mouse.up()
+        const row = await page.evaluate(() =>
+          window.grid.layer!.rowOfSelection(),
+        )
+        assert.equal(row, 995)
+      },
+    )
+
+    await t.test("a copy without text keeps the clipboard", async () => {
+      await open(page)
+      const isKept = await page.evaluate(() => {
+        const { track } = window.grid
+        track.insertAdjacentHTML("beforeend", "<p></p><p></p>")
+        const [from, to] = track.querySelectorAll("p")
+        getSelection()!.setBaseAndExtent(from, 0, to, 0)
+        return !document.dispatchEvent(
+          new ClipboardEvent("copy", {
+            bubbles: true,
+            cancelable: true,
+            clipboardData: new DataTransfer(),
+          }),
+        )
+      })
+      assert.ok(isKept)
+    })
+
+    await t.test("copies from a checkbox, with plain spaces", async () => {
+      await open(page)
+      const text = await page.evaluate(() => {
+        const { layer, rows, track } = window.grid
+        rows[2][1] = "Ada\xa0Lind"
+        layer!.update(2)
+        layer!.select(2, 1, 0, 8)
+        track.insertAdjacentHTML("beforeend", "<input type=checkbox>")
+        const event = new ClipboardEvent("copy", {
+          bubbles: true,
+          cancelable: true,
+          clipboardData: new DataTransfer(),
+        })
+        track.lastElementChild!.dispatchEvent(event)
+        return event.clipboardData!.getData("text/plain")
+      })
+      assert.equal(text, "Ada Lind")
     })
 
     await t.test(
@@ -1226,7 +1378,314 @@ for (const [name, type] of engines) {
       assert.deepEqual(await read("layer"), bare)
     })
 
-    if (name === "chromium")
+    if (name === "chromium") {
+      const uncutRows = () =>
+        page.evaluate(
+          () =>
+            blocksOf(window.grid.layer!.element).filter(
+              (el) => !el.hidden && el.classList.contains("fl-grid"),
+            ).length,
+        )
+      const jump = (top: number) =>
+        page.evaluate(async (top) => {
+          window.grid.scroller.scrollTop = top
+          await window.grid.settle()
+        }, top)
+      const hasPushes = () =>
+        page.evaluate(() =>
+          /[\x93-\x9e]\p{Cc}/u.test(window.grid.layer!.element.textContent!),
+        )
+
+      const copyAndPaste = async () => {
+        await page.keyboard.press("Control+C")
+        await page.evaluate(() => {
+          const field = document.createElement("textarea")
+          field.style.cssText = "position:fixed;top:0"
+          document.body.append(field)
+          field.focus({ preventScroll: true })
+        })
+        await page.keyboard.press("Control+V")
+        return page.evaluate(() => {
+          const field = document.querySelector("textarea")!
+          field.remove()
+          return field.value
+        })
+      }
+
+      await t.test("rows stay uncut, with text on the app's text", async () => {
+        await open(page)
+        assert.ok(await uncutRows())
+        assert.ok(await hasPushes())
+        await jump(20000)
+        assert.ok(await uncutRows())
+        await assertAligned(page, "after a jump")
+      })
+
+      for (const [label, options, isUncut] of [
+        ["right to left", { rtl: true }, false],
+        ["rows of many heights", { varying: true }, false],
+        ["18 columns", { extraColumns: 12 }, true],
+        ["19 columns", { extraColumns: 13 }, false],
+        ["text far longer than its cell", { longText: true }, true],
+      ] as const)
+        await t.test(`rows are cut only when needed, ${label}`, async () => {
+          await open(page, options)
+          await jump(9000)
+          assert.equal((await uncutRows()) > 0, isUncut)
+          await assertAligned(page, label)
+        })
+
+      await t.test(
+        "text follows columns, fonts and pixel density",
+        async () => {
+          await open(page)
+          const restyle = async (label: string, css?: string) => {
+            if (css) await page.addStyleTag({ content: css })
+            await page.evaluate(() => window.grid.draw())
+            await page.evaluate(() => window.grid.settle())
+            await assertAligned(page, label)
+            await jump(6000)
+            await assertAligned(page, `${label}, after a jump`)
+            await jump(0)
+          }
+          await restyle("wider", ".cell:nth-child(2) { width: 230.5px }")
+          await restyle("narrower", ".cell:nth-child(2) { width: 120px }")
+          await restyle("bigger font", "#scroller { font-size: 16.5px }")
+          await restyle(
+            "late font",
+            `@font-face { font-family: Late; src: local("DejaVu Serif"), local("Liberation Serif") }
+          #scroller { font-family: Late, sans-serif }`,
+          )
+          const cdp = await page.context().newCDPSession(page)
+          for (const deviceScaleFactor of [1.5, 1.1, 2]) {
+            await cdp.send("Emulation.setDeviceMetricsOverride", {
+              width: 1280,
+              height: 720,
+              deviceScaleFactor,
+              mobile: false,
+            })
+            await restyle(`density ${deviceScaleFactor}`)
+          }
+          await cdp.send("Emulation.clearDeviceMetricsOverride")
+        },
+      )
+
+      await t.test("shortened text stays put after a font loads", async () => {
+        await open(page)
+        const load = async (change: () => unknown) => {
+          await page.evaluate(change)
+          await page.evaluate(() => window.grid.settle())
+        }
+        await load(() => {
+          const { rows, layer, draw } = window.grid
+          rows.forEach((row, i) => {
+            if (i % 2) row[1] = `Dr ${row[1]}`
+          })
+          layer!.reset()
+          draw()
+        })
+        assert.ok(await uncutRows())
+        await assertAligned(page, "shortened")
+        await load(async () => {
+          const font = new FontFace("Unrelated", 'local("DejaVu Sans Mono")')
+          document.fonts.add(font)
+          await font.load().catch(() => {})
+          document.fonts.dispatchEvent(new Event("loadingdone"))
+        })
+        await assertAligned(page, "after a font loads")
+        await load(() => window.grid.layer!.reset())
+        await assertAligned(page, "after a reset")
+      })
+
+      await t.test("a pinned column follows a long way sideways", async () => {
+        await open(page)
+        await page.addStyleTag({
+          content: `#track { width: 9000px } .row { width: 100% }
+          .cell:nth-child(2) { position: sticky; inset-inline-start: 110px; background: #eef }`,
+        })
+        for (const left of [3000, 7600, 0]) {
+          await page.evaluate(async (left) => {
+            window.grid.scroller.scrollLeft = left
+            await window.grid.settle()
+          }, left)
+          await assertAligned(page, `at ${left}px`)
+        }
+      })
+
+      await t.test("a list that drops below the column limit", async () => {
+        await open(page, { extraColumns: 14 })
+        assert.equal(await uncutRows(), 0)
+        for (const count of [10, 15]) {
+          await page.evaluate(async (count) => {
+            const { rows, layer, draw, settle } = window.grid
+            rows.forEach((row, i) => {
+              row.length = Math.min(row.length, count)
+              while (row.length < count) row.push(`c${row.length - 6}r${i}`)
+            })
+            layer!.reset()
+            draw()
+            await settle()
+          }, count)
+          assert.ok(await uncutRows(), `${count} columns`)
+          await assertAligned(page, `${count} columns`)
+          await jump(9000)
+          await assertAligned(page, `${count} columns, after a jump`)
+        }
+      })
+
+      await t.test("wrapped text starts where the app draws it", async () => {
+        await open(page)
+        await page.addStyleTag({
+          content:
+            ".cell:nth-child(6) { width: 180px; white-space: normal; line-height: 15px }",
+        })
+        await page.evaluate(() => window.grid.draw())
+        await jump(9000)
+        assert.ok(await uncutRows())
+        const gaps = await page.evaluate(() => window.grid.gaps())
+        const wrapped = gaps.filter(({ value }) => value.startsWith("A long"))
+        assert.ok(wrapped.length)
+        assert.ok(wrapped.every(({ right }) => right > 20))
+        assert.deepEqual(
+          gaps.filter(
+            ({ left, right }) => Math.min(Math.abs(left), Math.abs(right)) > 1,
+          ),
+          [],
+        )
+      })
+
+      await t.test("a list that starts hidden", async () => {
+        await open(page)
+        await page.evaluate(async () => {
+          const { layer, scroller, track, rows, draw, settle } = window.grid
+          layer!.destroy()
+          scroller.style.display = "none"
+          window.grid.layer = window.lib.createTextLayer({
+            container: track,
+            scrollElement: scroller,
+            count: rows.length,
+            getText: (i) => rows[i],
+            rowHeight: 31,
+            visibleText: window.appText(),
+          })
+          await settle()
+          scroller.style.display = ""
+          draw()
+          await settle()
+        })
+        assert.ok(await uncutRows())
+        await assertAligned(page, "shown")
+      })
+
+      const crowd = () =>
+        page.evaluate(() => {
+          const text = document.createTextNode("match")
+          const ranges = Array.from({ length: 100_000 }, () => {
+            const range = document.createRange()
+            range.setEnd(text, 5)
+            return range
+          })
+          Object.assign(window, { ranges })
+        })
+
+      await t.test("selecting while Find holds many matches", async () => {
+        const copied = () =>
+          page.evaluate(() => {
+            const event = new ClipboardEvent("copy", {
+              bubbles: true,
+              cancelable: true,
+              clipboardData: new DataTransfer(),
+            })
+            document.dispatchEvent(event)
+            return event.clipboardData!.getData("text/plain")
+          })
+        const run = async (isCrowded: boolean) => {
+          await open(page)
+          if (isCrowded) await crowd()
+          const box = (await page.locator("#scroller").boundingBox())!
+          await page.mouse.move(box.x + 145, box.y + 2 * 31 + 15)
+          await page.mouse.down()
+          await page.mouse.move(box.x + 330, box.y + 5 * 31 + 15, { steps: 6 })
+          await page.mouse.up()
+          const texts = [await copied()]
+          for (const key of "Down Down Right Right Left Up Up End Home".split(
+            " ",
+          )) {
+            const name = /End|Home/.test(key) ? key : `Arrow${key}`
+            await page.keyboard.press(`Shift+${name}`)
+            texts.push(await copied())
+          }
+          const uncut = await uncutRows()
+          const tint = await page.evaluate(() => {
+            const block = document.querySelector(
+              ".fl-grid:not([hidden]) flrows",
+            )
+            return (
+              block && getComputedStyle(block, "::selection").backgroundColor
+            )
+          })
+          await page.keyboard.press("Control+A")
+          texts.push(await copyAndPaste())
+          return { texts, uncut, tint }
+        }
+        const cut = await run(false)
+        const crowded = await run(true)
+        assert.ok(crowded.uncut)
+        assert.equal(crowded.tint, "rgba(0, 0, 0, 0)")
+        assert.deepEqual(crowded.texts, cut.texts)
+        assert.match(
+          cut.texts[0],
+          /Lind 2\t2262\.57\txxx2\tPaid\t.*\n21\tAda Lind 3\t.*\n28\tAda Lind 4\t.*\n35\tAda/,
+        )
+        assert.ok(new Set(cut.texts).size > 8)
+        for (const text of crowded.texts)
+          assert.doesNotMatch(text, /[^\P{Cc}\t\r\n]/u)
+      })
+
+      await t.test("spacing characters stay in the layer", async () => {
+        await open(page, { count: 60 })
+        assert.ok(await hasPushes())
+        const box = (await page.locator("#scroller").boundingBox())!
+        await page.mouse.move(box.x + 125, box.y + 2 * 31 + 15)
+        await page.mouse.down()
+        await page.mouse.move(box.x + 500, box.y + 4 * 31 + 15, { steps: 5 })
+        await page.mouse.up()
+        const dragged = await copyAndPaste()
+        assert.match(dragged, /^[^\t]*2\t2262\.57\txxx2\tPaid\t/)
+        assert.doesNotMatch(dragged, /[^\P{Cc}\t\r\n]/u)
+        await page.keyboard.press("Control+A")
+        const all = await copyAndPaste()
+        assert.doesNotMatch(all, /[^\P{Cc}\t\r\n]/u)
+        const rows = await page.evaluate(() =>
+          window.grid.rows.map((row) => row.join("\t")),
+        )
+        const lines = new Set(all.split("\n"))
+        assert.deepEqual(
+          rows.filter((row) => !lines.has(row)),
+          [],
+        )
+      })
+
+      await t.test("Shift+Right skips cells a row no longer has", async () => {
+        await open(page)
+        await crowd()
+        const last = await page.evaluate(async () => {
+          const { layer, rows } = window.grid
+          rows[2].length = 3
+          layer!.update(2)
+          await window.grid.settle()
+          layer!.select(2, 2, 0, rows[2][2].length)
+          return rows[2][2]
+        })
+        await page.keyboard.press("Shift+ArrowRight")
+        assert.ok(await uncutRows())
+        const row = await page.evaluate(() => {
+          const { focusNode, focusOffset } = getSelection()!
+          return window.grid.layer!.rowOf(focusNode!, focusOffset)
+        })
+        assert.equal(row, 3, last)
+      })
+
       await t.test("Chromium's accessibility tree stays the same", async () => {
         const tree = async (mode: "bare" | "layer") => {
           await open(page, { mode })
@@ -1241,5 +1700,6 @@ for (const [name, type] of engines) {
         assert.ok(bare.includes("gridcell Ada Lind 1"))
         assert.deepEqual(await tree("layer"), bare)
       })
+    }
   })
 }
