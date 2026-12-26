@@ -2435,6 +2435,63 @@ for (const [name, type] of engines) {
     )
 
     await context.test(
+      "a right-to-left mark leaves the next cell's minus sign in front",
+      async () => {
+        await open(page, "", { count: 1, isCut: true })
+        const [minus, digit] = await page.evaluate(async () => {
+          t.rows[0] = ["\u200f", "-5", "note"]
+          t.layer.reset()
+          await t.frame()
+          return [0, 1].map(
+            (at) =>
+              t.layer.select(0, 1, at, at + 1)!.getBoundingClientRect().left,
+          )
+        })
+        assert.ok(minus < digit, `${minus}, ${digit}`)
+      },
+    )
+
+    await context.test(
+      "text that isn't a string throws an error that says so",
+      async () => {
+        await open(page)
+        const messages = await page.evaluate(() =>
+          [7, null, ["a", 7], ["a", null]].map((text) => {
+            try {
+              window.lib.createTextLayer({
+                ...t.options,
+                getText: () => text as unknown as string,
+              })
+            } catch (error) {
+              return (error as Error).message
+            }
+          }),
+        )
+        for (const [i, value] of ["7", "null", "7", "null"].entries())
+          assert.match(
+            messages[i] ?? "",
+            new RegExp(`getText returned .*${value}.* has to`),
+          )
+      },
+    )
+
+    await context.test("row sizes without row starts warn", async () => {
+      const page = await browser.newPage()
+      const warnings: string[] = []
+      page.on("console", (message) => warnings.push(message.text()))
+      await page.addInitScript("globalThis.process = { env: {} }")
+      await open(page)
+      await page.evaluate(() => {
+        window.lib.createTextLayer({ ...t.options, getRowSize: () => 20 })
+      })
+      assert.equal(
+        warnings.filter((text) => text.includes("needs getRowStart")).length,
+        1,
+      )
+      await page.close()
+    })
+
+    await context.test(
       "Arabic and Hebrew cells stay in the columns a plain grid gives them",
       async () => {
         const template = "120px 240px 200px"
@@ -3035,6 +3092,85 @@ for (const [name, type] of engines) {
         })
         for (const left of lefts)
           assert.ok(Math.abs(left - 120) < 1.5, lefts.join())
+      },
+    )
+
+    for (const [lineHeight, size] of [
+      ["20px", 20],
+      ["20px", 22],
+      ["20px", 24],
+      ["normal", 18],
+    ] as const)
+      await context.test(
+        `${size}px rows of uneven height keep their text at a line height of ${lineHeight}`,
+        async () => {
+          await open(page, "", {
+            variable: true,
+            count: 200,
+            groupSize: 100,
+          })
+          const offsets = await page.evaluate(
+            async ({ lineHeight, size }) => {
+              const { layer, options, scroller } = t
+              const sizeOf = (i: number) => (i % 10 ? size : size * 2)
+              const starts = [0]
+              for (let i = 0; i < 200; i++) starts.push(starts[i] + sizeOf(i))
+              const track = document.getElementById("track")!
+              track.style.font = `14px/${lineHeight} sans-serif`
+              track.style.height = starts[200] + "px"
+              options.getRowStart = (i) => starts[i]
+              options.getRowSize = sizeOf
+              layer.measure()
+              const offsets = []
+              for (const i of [0, 1, 49, 98, 99]) {
+                scroller.scrollTop = starts[i] - 100
+                await t.frame()
+                const text = t.rangeOn(`ID-${i}`).getBoundingClientRect()
+                const top = track.getBoundingClientRect().top + starts[i]
+                offsets.push(text.top + text.height / 2 - top - sizeOf(i) / 2)
+              }
+              return offsets
+            },
+            { lineHeight, size },
+          )
+          for (const offset of offsets)
+            assert.ok(Math.abs(offset) < 2.5, offsets.join())
+        },
+      )
+
+    await context.test(
+      "text that wraps in a one-row block keeps its line height",
+      async () => {
+        await open(page, "", { variable: true, count: 20, groupSize: 1 })
+        const [first, second] = await page.evaluate(async () => {
+          const { layer, rows } = t
+          layer.element.style.width = "100px"
+          for (const el of layer.element.querySelectorAll<HTMLElement>(
+            ".fl-group:not(.fl-ruler)",
+          ))
+            el.style.whiteSpace = "normal"
+          rows[0] = ["alpha bravo charlie delta"]
+          layer.update(0)
+          await t.frame()
+          return ["alpha", "charlie"].map(
+            (word) => t.rangeOn(word).getBoundingClientRect().top,
+          )
+        })
+        assert.ok(second - first > 10, `${first}, ${second}`)
+      },
+    )
+
+    await context.test(
+      "a one-row block keeps the line height the app set after a reset",
+      async () => {
+        await open(page, "", { variable: true, count: 20, groupSize: 1 })
+        const lineHeight = await page.evaluate(() => {
+          const { layer } = t
+          layer.element.style.lineHeight = "24px"
+          layer.reset()
+          return layer.element.style.lineHeight
+        })
+        assert.equal(lineHeight, "24px")
       },
     )
 

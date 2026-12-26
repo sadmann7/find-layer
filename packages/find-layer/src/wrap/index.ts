@@ -1,6 +1,7 @@
 // A text layer for rows whose text wraps, such as chat messages. Each row is a
 // box with the app's own class, so the browser breaks its lines as it does in
 // the app. Rows sit in hidden blocks, and text nodes are never cut or joined.
+import { watchInDev } from "../core/dev-warnings"
 import { clearGhostSelection } from "../core/ghost-selection"
 import {
   scaleOf,
@@ -9,6 +10,7 @@ import {
   viewEdgesOf,
   viewportOf,
 } from "../core/scale"
+import { checkText } from "../core/row-options"
 import { injectStyles } from "../core/styles"
 import { isBlinkFind, supportsUntilFound } from "../core/support"
 import type { TextLayer, TextLayerOptions } from "../core/text-layer"
@@ -126,6 +128,10 @@ export function wrapText(options: TextLayerOptions): TextLayer {
   let warn = warnInDev
   let width = 0
   let isDestroyed = false
+  let rowsInView = [0, -1]
+  let hasNodes = false
+  // Custom elements can add text to the copy the layer makes.
+  const templateTexts = new WeakMap<HTMLElement, string>()
 
   if (options.injectStyles !== false) injectStyles(container, STYLE_ID, wrapCss)
 
@@ -150,9 +156,40 @@ export function wrapText(options: TextLayerOptions): TextLayer {
 
   function contentOf(index: number): string | Node {
     const text = getText(index)
-    return typeof text === "string" || "nodeType" in text
-      ? text
-      : text.join("\t")
+    if (typeof text === "string") return text
+    checkText(text, index)
+    if (!("nodeType" in text)) return text.join("\t")
+    hasNodes = true
+    return text
+  }
+
+  const comparesIdsOnly = () => !!getRowId && hasNodes
+
+  function heldText(index: number) {
+    const row = rowElement(index)
+    const text = comparesIdsOnly()
+      ? ""
+      : (templateTexts.get(row) ?? row.textContent)
+    return (getRowId ? row.id + "\n" : "") + text
+  }
+
+  function latestText(index: number) {
+    const id = getRowId ? getRowId(index) + "\n" : ""
+    if (comparesIdsOnly()) return id
+    const content = contentOf(index)
+    if (typeof content === "string") return id + content
+    const isWaiting = content.ownerDocument === doc && !hasRendered(content)
+    return (
+      id + (isWaiting ? doc.importNode(content, true) : content).textContent
+    )
+  }
+
+  function hasLatestText(index: number) {
+    try {
+      return heldText(index) === latestText(index)
+    } catch {
+      return false
+    }
   }
 
   // A custom element from a template can add its text only once it's copied.
@@ -172,10 +209,18 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     if (getRowId) row.id = getRowId(index)
   }
 
+  function readContent(row: HTMLElement, index: number) {
+    const content = contentOf(index)
+    if (typeof content !== "string" && content.ownerDocument !== doc)
+      templateTexts.set(row, content.textContent!)
+    else templateTexts.delete(row)
+    return content
+  }
+
   function makeRow(index: number) {
     const row = rowTemplate.cloneNode(false) as HTMLElement
     nameRow(row, index)
-    const content = contentOf(index)
+    const content = readContent(row, index)
     // A node may be in use on the page, so the layer takes a copy.
     row.append(
       typeof content === "string" ? content : doc.importNode(content, true),
@@ -390,6 +435,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     const view = viewport()
     const from = Math.max(0, rowAt(view.top) - overscan)
     const to = Math.min(count - 1, lastRowAt(view.top + view.height) + overscan)
+    rowsInView = [from, to]
     if (pinned && !revealed) {
       const index = indexOf(pinned)
       if (index >= from && index <= to) pinned = undefined
@@ -444,6 +490,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     for (let j = rows.length - 1; j >= 0; j--) {
       if (measured.has(rows[j])) continue
       if (Math.abs(sizes[j] - rowSize(first + j)) < 1) continue
+      if (!hasLatestText(first + j)) continue
       setRowSize(first + j, sizes[j])
       hasChanged = true
     }
@@ -741,12 +788,19 @@ export function wrapText(options: TextLayerOptions): TextLayer {
       }
       probe.remove()
     }
+    const written = all
+      ? Array.from(layer.querySelectorAll(":scope>*>.fl-row")).filter((row) =>
+          row.textContent!.trim(),
+        )
+      : []
     const hidden = Array.from(
       layer.querySelectorAll<HTMLElement>(":scope>[hidden],:scope>*>[hidden]"),
     ).filter((el) =>
       range
         ? isClipped || range.intersectsNode(el)
-        : el.matches(":first-child,:last-child"),
+        : el.matches(":first-child,:last-child") ||
+          el.contains(written[0]) ||
+          el.contains(written.at(-1)!),
     )
     // Chromium joins the text of positioned rows without a line break.
     if (!hidden.length && !range?.intersectsNode(layer)) return
@@ -856,6 +910,11 @@ export function wrapText(options: TextLayerOptions): TextLayer {
   // Once scrolling and measuring stop, the app has drawn every row in view.
   function settle() {
     if (isDestroyed || !count) return
+    // A list can't measure its rows in a hidden tab.
+    if (doc.hidden)
+      return doc.addEventListener("visibilitychange", scheduleSettle, {
+        once: true,
+      })
     if (performance.now() - lastRevealAt < HOLD_MS) return scheduleSettle()
     anchor = undefined
     land()
@@ -978,7 +1037,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     const row = rowElement(index)
     measured.delete(row)
     nameRow(row, index)
-    const content = contentOf(index)
+    const content = readContent(row, index)
     const isInUse = typeof content !== "string" && hasRendered(content)
     const node =
       typeof content === "string"
@@ -1115,6 +1174,17 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     else observe()
   }
   sync()
+  const rows = {
+    inView: () => rowsInView,
+    heldText,
+    latestText,
+  }
+  const stopWatching = watchInDev?.(
+    layer,
+    isWindow ? container : scroller,
+    rows,
+    false,
+  )
 
   return {
     element: layer,
@@ -1143,6 +1213,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     select,
     focusRow,
     setColumns() {},
+    rows,
     stats() {
       return {
         groups: blocks.length,
@@ -1153,6 +1224,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     },
     destroy() {
       isDestroyed = true
+      stopWatching?.()
       clearTimeout(settleTimer)
       clearTimeout(landTimer)
       toggleListeners("removeEventListener")
