@@ -1593,10 +1593,11 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   }
 
   // Keys can arrive faster than the scroll events that draw the next rows.
-  function drawNear({ first }: Group, row: number) {
-    const at = groupIndexOfRow(first)
+  function drawNear(row: number) {
+    const from = groupIndexOfRow(Math.max(0, row - 1))
+    const to = groupIndexOfRow(Math.min(count - 1, row + 1))
     const spacers: Spacer[] = []
-    for (const g of groups.slice(Math.max(0, at - 1), at + 2)) {
+    for (const g of groups.slice(from, to + 1)) {
       showGroup(g)
       ensureMeasured(g, spacers)
       layoutRows(g, row - 1 - g.first, row + 1 - g.first, spacers)
@@ -1612,7 +1613,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     const { focusNode } = sel!
     const g = focusNode && groupOfNode(focusNode)
     if (!g) return
-    if (!g.isGrid) return drawNear(g, rowOf(focusNode, sel!.focusOffset)!)
+    if (!g.isGrid) return drawNear(rowOf(focusNode, sel!.focusOffset)!)
     if (sel!.isCollapsed) return
     if (!extender.tryMove(e, sel!))
       leaveGrids(shown.has(g) ? [g] : [g, ...shown])

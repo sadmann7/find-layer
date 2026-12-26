@@ -179,13 +179,13 @@ test("select all and copy", { concurrency: false }, async (context) => {
             }
           },
         )
-    for (const kind of ["cells", "single"] as const)
+    for (const kind of ["cells", "varying", "single"] as const)
       for (const isPlain of [false, true])
         await context.test(
           `${label}: ${kind}${isPlain ? " without mouse selection" : ""}, Shift+Down keeps to rows before a scroll event`,
           knownIssue(
-            `${name} ${kind}`,
-            "firefox single",
+            `${name} ${kind === "cells"}`,
+            "firefox false",
             "Firefox can't extend a selection into an absolutely positioned block",
           ),
           async () => {
