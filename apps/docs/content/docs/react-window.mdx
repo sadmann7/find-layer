@@ -1,33 +1,11 @@
 ---
 title: react-window
-description: Use a react-window 2 List as both the scroller and the text container.
+description: Make a react-window list searchable.
 ---
 
-## Connect a list
+## Draw a list
 
-Install `find-layer` alongside `react-window`. Pass the mounted list API to
-the adapter. It reads `list.element` and uses `list.scrollToRow` to center
-matches. You don’t need a separate track.
-
-```ts
-import { createReactWindowTextLayer } from "find-layer/react-window"
-
-const adapter = createReactWindowTextLayer(list, {
-  count: rows.length,
-  rowHeight: 32,
-  getText: (i) => rows[i].name,
-})
-```
-
-Call `adapter.refresh(newCount)` after appending or dropping rows and
-`adapter.destroy()` on unmount.
-
-## Use the React hook
-
-Give `List` and the hook the same ref, count, and height. Keep each row’s
-positioning styles and let the layer draw the text. The rows carry the text as
-labels for screen readers. Use the [CSS for labels](/docs/react#label-rows-and-cells)
-so NVDA can read each name in Chrome and Firefox.
+Give `List` and the hook the same ref, count and height.
 
 ```tsx
 import { useRef } from "react"
@@ -70,9 +48,107 @@ export function Names({ rows }: { rows: string[] }) {
 }
 ```
 
+The rows carry the names as labels for screen readers, so
+[add this CSS](/docs/screen-readers#label-rows-and-cells) too. The layer draws the names.
+
 ## Use variable heights
 
-The adapter accepts a number or a function of the row index. For known
-variable heights, pass `rowHeight: (i) => heights[i]` and call
-`adapter.refresh()` when the heights change. This rebuilds the offsets.
-Use the imperative adapter for changing heights at a fixed count.
+Pass a function: `rowHeight: (i) => heights[i]`. The hook reads it again when the count
+changes. If heights change while the count stays the same, use the adapter below and call
+`adapter.refresh()`.
+
+## Use the adapter
+
+Outside React, or when heights change at a fixed count, use this instead of the hook. Create it after the list mounts. In React, `list` is `listRef.current`.
+
+```ts
+import { createReactWindowTextLayer } from "find-layer/react-window"
+
+const adapter = createReactWindowTextLayer(list, {
+  count: rows.length,
+  rowHeight: 32,
+  getText: (i) => rows[i].name,
+})
+```
+
+Call `adapter.refresh(count)` when rows are added or dropped at the end, and
+`adapter.destroy()` when the list unmounts.
+
+## Scroll sideways
+
+Rows can be wider than the list. The layer takes their width, so Find reaches the
+columns off to the side. If the rows change width later, call `measure()` or
+`setColumns(columns)` on the layer the hook returns, once they have the new width.
+
+## Use react-window 1
+
+There is no adapter for react-window 1. Connect it with `useTextLayer`: the list’s outer
+element scrolls, and its inner element holds the layer.
+
+```tsx
+import { forwardRef, useRef, type ComponentPropsWithoutRef } from "react"
+import { FixedSizeList, type ListChildComponentProps } from "react-window"
+import { useTextLayer } from "find-layer/react"
+
+const rowHeight = 32
+
+const Track = forwardRef<HTMLDivElement, ComponentPropsWithoutRef<"div">>(
+  function Track({ style, ...props }, ref) {
+    return (
+      <div
+        ref={ref}
+        role="list"
+        style={{ ...style, position: "relative" }}
+        {...props}
+      />
+    )
+  },
+)
+
+function Row({ index, style, data }: ListChildComponentProps<string[]>) {
+  return (
+    <div
+      role="listitem"
+      aria-posinset={index + 1}
+      aria-setsize={data.length}
+      aria-label={data[index]}
+      style={style}
+    />
+  )
+}
+
+export function Names({ rows }: { rows: string[] }) {
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const containerRef = useRef<HTMLDivElement>(null)
+  useTextLayer({
+    scrollRef,
+    containerRef,
+    count: rows.length,
+    rowHeight,
+    getText: (i) => rows[i],
+    ariaHidden: true,
+  })
+
+  return (
+    <FixedSizeList
+      outerRef={scrollRef}
+      innerRef={containerRef}
+      innerElementType={Track}
+      itemData={rows}
+      itemCount={rows.length}
+      itemSize={rowHeight}
+      height={360}
+      width="100%"
+    >
+      {Row}
+    </FixedSizeList>
+  )
+}
+```
+
+- **Rows wider than the list:** also set `width` on `Track` to the width of a row.
+  Otherwise the layer cuts off the columns further to the right.
+- **`VariableSizeList`:** pass `getRowStart` and `getRowSize` instead of `rowHeight`,
+  from the same sizes you give `itemSize`.
+
+Everything else works as in a [custom list](/docs/react#connect-a-custom-list).

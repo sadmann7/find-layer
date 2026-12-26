@@ -1,7 +1,10 @@
 ---
 title: Core API
-description: Add a text layer to a scrollable element with createTextLayer.
+description: Add a text layer to any scrolling list, and look up every option and method.
 ---
+
+Use the core when there is no [adapter](/docs#does-it-work-for-my-app) for your list,
+or to look up an option. Adapters and framework bindings take the same options.
 
 ## Create a layer
 
@@ -18,21 +21,16 @@ const layer = createTextLayer({
 })
 ```
 
-Use a positioned `container` that starts at row zero and spans the list.
-The `scrollElement` can be that same element, a parent, or `window`.
-`count` includes offscreen rows. Every index is zero-based.
-
-`getText(index)` returns a string or an array of cell strings. Tabs and line
-breaks inside a cell become spaces. The layer joins cells with tabs and rows
-with line breaks. Each block of rows starts as a single text node inside
-`hidden="until-found"`. The layer splits that text into cells as rows come into view.
-In Safari 26.2 and later, blocks start already split at the cell edges until the
-list has more than 100,000 searchable cells.
+- `container` is a positioned element that starts at the first row and spans the list.
+- `scrollElement` is the element that scrolls: the container, a parent or `window`.
+- `count` includes rows that aren’t on screen. Row and cell numbers start at zero.
+- `getText(i)` returns a string, or one string per cell. Tabs and line breaks become
+  spaces.
 
 ## Size rows and columns
 
-For equal heights, set `rowHeight` in pixels. The default is 24.
-For variable heights, pass both of these functions instead.
+If every row has the same height, set `rowHeight` in pixels. The default is 24. Otherwise, pass both of
+these functions. Measure from the top of the container.
 
 ```ts
 const layout = {
@@ -41,25 +39,19 @@ const layout = {
 }
 ```
 
-Measure offsets from the top of the container. Call `layer.measure()` when
-heights change. Use `layer.sync()` to read the scroll position immediately.
-Scrolling already triggers a sync.
+Call `layer.measure()` when heights change.
 
-Give `columns` a CSS grid template or the left edge of each cell in pixels,
-such as `[0, 140, 320]`. In a right-to-left list, count from the right side. Match the column widths in your grid. Change them
-with `layer.setColumns(columns)`.
+Set `columns` to the same widths as your grid. Use a CSS grid template, or the left
+edge of each cell in pixels, such as `[0, 140, 320]`. In a right-to-left list, measure
+from the right. When a column is resized, call `layer.setColumns(columns)` and change the track’s width to match.
 
-If your cells have left padding, pass the same number of pixels as
-`cellPadding` so the text and its highlights line up. Use one number for
-every cell, or an array with one number per cell, such as `[12, 8, 8]`.
-This option requires find-layer 0.5.0 or later.
+If your cells have left padding, pass it as `cellPadding`: one number, or one per cell,
+such as `[12, 8, 8]`.
 
 ## Choose searchable columns
 
-The `searchable` option requires find-layer 0.2.0 or later.
-By default the layer includes every cell. For a large grid, leave out
-columns that readers don’t need to search. Give `searchable` one boolean
-per cell, in the same order as `getText`.
+In a large grid, leave out the columns people don’t search. This makes the first search
+faster and uses less memory. Pass one boolean per cell.
 
 ```ts
 const layer = createTextLayer({
@@ -73,136 +65,92 @@ const layer = createTextLayer({
 })
 ```
 
-Here the virtualizer draws the ID. The layer draws the customer and note in
-their original columns. Find can reach those two values even offscreen. An
-ID rendered as regular text can still match while its row is on screen.
-
-Keep the original column numbers when calling `layer.select`. The customer
-is still cell `1`. The mask only affects the text layer. [App search](/docs/app-search)
-uses the values you return from its own source.
+Your rows draw the ID, and the layer draws the other two. Find can only match an ID
+while its row is on screen. The customer is still cell `1` in `layer.select()`.
+[App search](/docs/app-search) has its own data, so this option doesn’t change it.
 
 ## Connect a grid or canvas
 
-Use the element whose `scrollTop` changes as you move through the rows
-as `scrollElement`. Inside it, use a positioned track for `container`.
-Make it as tall as all the data rows and as wide as all the columns.
-Start the track below any headers, at the left edge of the first column.
+Put a positioned track inside the element that scrolls. Make it as tall as all the rows
+and as wide as all the columns. Start it below any header, at the first column.
 
-[Draw each value once](/docs#draw-each-value-once). Keep the grid lines,
-backgrounds and controls in the grid. Let the layer draw the searchable
-text. Match the font, column widths and padding. When a user resizes a
-column, pass the new grid template or column left edges to
-`layer.setColumns()` and adjust the track width.
+- **A grid with its own look:** [keep your cells’ text](/docs/app-text). Otherwise,
+  [draw each value once](/docs#draw-each-value-once) and match the font, widths and
+  padding.
+- **A canvas:** put the track over it. Set `pointer-events: none` on the track so clicks
+  reach the canvas, and `pointer-events: auto` on any editors inside it.
+- **A cell editor:** open it above the layer. Return an empty string for that cell while
+  it’s open, and call `layer.update(i)` when it opens and when it closes, also on
+  cancel. If a double-click opens the editor, leave `selectable` off and keep the grid’s own selection and copy.
+- **`user-select: none` in the grid:** Safari needs no extra setup in find-layer 0.7.0
+  or later, unless `wrapText` rows set it themselves. Find can’t scroll to those. In
+  Chrome, set `layer.element.style.webkitUserSelect = "text"` so a match from app search
+  can show as selected.
+- **A hidden table for screen readers:** if Find counts values twice, the table is the
+  likely cause. Keep it, and use [app search](/docs/app-search) instead of the layer.
+- **A code editor:** use its own search, or show the layer in a separate read-only view. If both show at once, Find can count a line twice.
+- **No scrolling element, or an editor that cancels Cmd+F:** use app search.
 
-If the canvas stays the size of the viewport, put the track over it in
-the scrolling area. Set `pointer-events: none` on the track so it doesn’t
-block clicks on the canvas. Give editors inside that track
-`pointer-events: auto` so they can receive clicks.
-
-For an editable grid, keep the grid’s own cell selection and copy handler.
-Leave `selectable` off if a double-click opens the editor. If app search
-selects a match but you can’t see the selection, check whether the grid
-sets `user-select: none`. Set `layer.element.style.webkitUserSelect = "text"`
-to let the browser show the selection.
-
-Open the editor above the layer. To avoid matching
-both the editor and the saved value, have `getText` return an empty string
-for that cell while editing. Call `layer.update(i)` when the editor opens.
-When it closes, restore the cell’s text from the saved data and call
-`layer.update(i)` again, even on cancel.
-
-Search for a unique value in a visible row, then one far offscreen. Each
-should match once. Check the last column after scrolling sideways, too.
-
-A canvas can also contain a table of visible cells for assistive technology.
-If Find counts a value twice or lands on an invisible match, check that
-table. Keep the accessible cells. If the grid needs both copies, use app
-search for the grid. For a code editor, use its own search or show the
-layer in a separate read-only view. Showing both views at once can count
-a visible line twice.
-
-If the grid handles scrolling without a DOM track, use
-[app search](/docs/app-search) without a layer and draw each result
-yourself. If your editor cancels **Cmd+F** or **Ctrl+F**, the browser
-won’t open Find for that shortcut. App search can tell you the row and
-cell of each match. Native Find doesn’t always tell you which row it found.
-
-## Style the text
-
-Set fonts, colors and other inherited styles on `layer.element`, on the
-`.fl-layer` class or on any element around the list. Padding on `.fl-group`
-moves the text of every row.
-
-In Firefox, the layer keeps its blocks of rows in small shadow roots so that
-far jumps stay fast while Find has many matches open. That changes three things there:
-
-- Other styles on `.fl-group`, such as a background or an opacity, don’t reach
-  the text. Selectors for elements inside a block don’t match, and selected text
-  gets Firefox’s own colors instead of your `::selection` styles.
-- `layer.element.textContent` and `querySelector` don’t see the rows. Pass a node
-  from `layer.select()` or the page’s selection to `layer.rowOf()`. Pressing
-  Ctrl+A or Cmd+A still copies the rows near the view, but
-  `getSelection().toString()` leaves them out.
-- A `beforematch` listener on the page still runs once per reveal, after `onReveal`,
-  with an element around several blocks as its target. Use `onReveal` for the row.
-
-Lists with `selectable`, one row per block (`groupSize: 1`) or [wrapped
-text](#wrap-long-text) don’t use shadow roots, and neither do other browsers.
+To check it, search for a value on screen and one far away. Each should match once.
+Scroll sideways and check the last column too.
 
 ## Wrap long text
 
-Rows are one line by default. For messages, transcripts and logs, pass
-`wrapText` from `find-layer/wrap` as the `wrap` option.
+Rows are one line by default. For messages and logs, pass `wrapText` from
+`find-layer/wrap` as `wrap`. [Chats and logs](/docs/chat) has a full example.
 
-| Option                | What it does                                                             |
-| --------------------- | ------------------------------------------------------------------------ |
-| `getText(i)`          | Can also return a node with the markup the app draws.                    |
-| `getRowClass(i)`      | Returns a stable class from the item for font, padding and width.        |
-| `getRowId(i)`         | Returns a stable ID from the item for `aria-owns`.                       |
-| `setRowSize(i, size)` | Tells your list a row’s real height just before Find scrolls to the row. |
-
-[Chats and logs](/docs/chat) shows a full example with Markdown and streaming.
+| Option                | What it does                                                        |
+| --------------------- | ------------------------------------------------------------------- |
+| `getText(i)`          | Can also return a node with the markup your app draws.              |
+| `getRowClass(i)`      | Returns the class for a message’s font, padding and width.          |
+| `getRowId(i)`         | Returns a stable ID for `aria-owns`.                                |
+| `setRowSize(i, size)` | Tells your list a row’s real height just before Find scrolls to it. |
 
 ## Update the data
 
-Change the underlying rows first. Keep the track height in sync with the data.
+Change your rows and the track’s height, then call the method that matches the edit.
 
-Edits made in the same task share one layout update, so changing rows in many
-places at once stays fast. For each edit, change the rows and call the method
-before moving on to the next, because an edit can read the rows around it. The
-layer’s text, height and drawn rows change right away. Rows that come into view
-get their columns in a microtask, or as soon as you read `layer.element` or call
-`sync()`, `measure()` or `select()`.
+| Method                | When to call it                                                                      |
+| --------------------- | ------------------------------------------------------------------------------------ |
+| `update(i)`           | The text of row `i` changed.                                                         |
+| `insert(i, n)`        | You added `n` rows before row `i`.                                                   |
+| `remove(i, n)`        | You removed `n` rows, starting at row `i`.                                           |
+| `setCount(n)`         | You added or dropped rows at the end.                                                |
+| `reset(n?)`           | You sorted or filtered. Pass the new count if it changed. Find loses its match.      |
+| `measure()`           | Row heights changed. With [`appText()`](/docs/app-text), also after a column resize. |
+| `setColumns(columns)` | Column widths changed, and you pass `columns`.                                       |
+| `sync()`              | You need the rows in view laid out now. Scrolling does this for you.                 |
+| `destroy()`           | The list unmounted.                                                                  |
 
-| Method         | When to call it                                                                         |
-| -------------- | --------------------------------------------------------------------------------------- |
-| `update(i)`    | Text changed in row `i`. The layer edits the changed text in place.                     |
-| `insert(i, n)` | You inserted `n` rows before `i`.                                                       |
-| `remove(i, n)` | You removed `n` rows starting at `i`.                                                   |
-| `setCount(n)`  | You added or dropped rows at the end.                                                   |
-| `reset(n?)`    | You sorted or filtered the data. This rebuilds the text and loses the find bar’s place. |
-| `destroy()`    | The list unmounted. This removes the layer and its listeners.                           |
+For several edits, change the rows and call the method for one edit before the next.
+Edits made together share one layout update, so this stays fast.
+
+If a log drops its oldest rows as new ones arrive, call `remove(0, dropped)`, then
+`setCount`. The [framework bindings](/docs/react#drop-old-rows) call `setCount` for you.
+
+The bindings read the latest `getText` and follow the row count. You still call `update`
+after an edit, `insert` or `remove` for changes that aren’t at the end, and `reset`
+after a sort.
 
 ## Handle a match
 
-`onReveal({ row, groupStart, groupCount })` runs when Find or a text fragment
-reveals a block. Chromium can scroll there without exposing the selected row.
-In that case `row` is undefined. The browser keeps the query private.
+`onReveal({ row, groupStart, groupCount })` runs when Find or a link to text opens a hidden group of rows. It can skip a match whose group is already open. Chrome doesn’t always say which row matched. `row` is then
+`undefined`, and the match is somewhere in the group. The page never sees the query.
 
-Pass `scrollToRow(index)` to use your own scroll method if a revealed match
-stays offscreen. The default centers the row.
+The layer scrolls to the match if the browser doesn’t, and centers the row. To use your
+own scroll method, pass `scrollToRow(i)`.
 
-- `rowOf(node, offset?)` and `rowOfSelection()` return a row index or `undefined`.
-- `select(row, cell, start, end)` selects a range of characters in a cell.
-- `focusRow(row)` focuses the block so the next search can start there. [App search](/docs/app-search) handles this for you.
-  In Chromium, an `ariaHidden` layer isn’t focused, because Find starts from the selection.
+- `rowOf(node, offset?)` and `rowOfSelection()` return a row number or `undefined`.
+- `select(row, cell, start, end)` selects characters in a cell.
+- `focusRow(row)` makes the next search start at that row. With
+  [app search](/docs/app-search), you don’t need to call it. In Chrome,
+  Find starts from the selection, so a layer with `ariaHidden` doesn’t take focus.
 
 ## Let people select text
 
-Clicks pass through the layer to your rows, so its text can't be selected
-with the mouse by default. Pass `mouseSelection` as `selectable` to let people
-drag over text, double-click a word or triple-click a row, then copy it.
-The adapters take the same option, and read it once when the layer is created. It requires find-layer 0.5.0 or later.
+Clicks pass through the layer to your rows, so people can’t select its text by default.
+Pass `mouseSelection` to let them drag, double-click a word or triple-click a row, and
+copy.
 
 ```ts
 import { createTextLayer } from "find-layer"
@@ -218,30 +166,85 @@ const layer = createTextLayer({
 })
 ```
 
-Pressing Ctrl+A or Cmd+A and copying then gives every row, along with the page’s
-text around the list. Without `mouseSelection`, that copy only has the rows near
-the view, and nothing tells people the rest is missing.
+**Ctrl+A** or **Cmd+A** then copies every row. Without `mouseSelection`, it only copies
+the rows near the view, and nothing tells people the rest is missing. In Safari, that
+includes grids that set `user-select: none`. Lists that use `wrapText` copy every row.
 
-Your own `copy` handler still wins if it sets the clipboard and calls
-`preventDefault()`.
+- Links, buttons and clicks in your rows keep working.
+- Your own `copy` handler wins if it sets the clipboard and calls `preventDefault()`.
+- If people drag rows to reorder them, call `preventDefault()` on `mousedown`.
+- To turn selection off on `.fl-layer` itself in Safari, use
+  `-webkit-user-select: none !important`.
+- Touch selection isn’t supported. Neither is a list in a shadow root in Safari.
 
-Clicks, links and buttons in your rows keep working. Rows that people drag to
-reorder should call `preventDefault()` on `mousedown`. Touch selection isn't
-supported, and neither is a list in a shadow root in Safari.
+## Copy rows as plain text
+
+When a selection stays inside the list and covers more than one cell, it copies
+as plain text, with a tab between cells and a line break between rows. Fonts,
+colors and links aren’t copied. Text inside one cell, or a selection that also
+has text outside the list, copies as the browser would copy it. So does a list
+that uses [`wrap`](#wrap-long-text), so chat messages keep their formatting.
+
+To copy HTML too, such as a table, set both formats in your own `copy` handler:
+
+```ts
+document.addEventListener("copy", (event) => {
+  const selection = getSelection()
+  const text = selection?.toString()
+  const isInRows = [selection?.anchorNode, selection?.focusNode].every(
+    (node) => node && layer.rowOf(node) !== undefined,
+  )
+  if (!text || !isInRows) return
+  const table = document.createElement("table")
+  for (const line of text.split("\n")) {
+    const row = table.insertRow()
+    for (const cell of line.split("\t")) row.insertCell().textContent = cell
+  }
+  event.clipboardData?.setData("text/plain", text)
+  event.clipboardData?.setData("text/html", table.outerHTML)
+  event.preventDefault()
+})
+```
+
+Unless the list uses `mouseSelection`, Firefox keeps its rows in blocks of about
+1,000, and `selection.toString()` is empty when a selection crosses two of them.
+The handler above then leaves the copy to the layer, which copies plain text.
+
+## Style the text
+
+Set the font and color on `.fl-layer`, `layer.element` or any element around the list.
+Padding on `.fl-group` moves the text of every row.
+
+In Firefox, rows sit in small shadow roots so that Find stays fast. There:
+
+- Other styles on `.fl-group`, `::selection` styles and selectors for elements inside a
+  group don’t reach the text.
+- `layer.element.textContent`, `querySelector` and `getSelection().toString()` after
+  **Ctrl+A** leave the rows out. `rowOf` works with a node from `layer.select()` or the
+  page’s selection.
+- A `beforematch` listener on the page gets an element around several groups. Use
+  `onReveal` to get the row.
+
+This doesn’t apply to lists with `selectable`, `groupSize: 1` or wrapped text.
+
+In Chrome, `textContent` can include control characters in
+[lists with `ariaHidden`](/docs/performance#lists-with-ariahidden). Copied text doesn’t.
 
 ## Tune the layer
 
-| Option         | Default  | What it controls                                                                                                                                |
-| -------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `groupSize`    | `100`    | Rows per hidden block. Rows with more than 20 cells default to smaller blocks, down to 10 rows, to scroll faster.                               |
-| `overscan`     | `3`      | Extra rows to lay out beyond the viewport. With `wrap`, the TanStack adapter defaults to the virtualizer’s.                                     |
-| `split`        | `"view"` | Use `"all"` to split every row up front. This uses more memory and avoids cuts while scrolling.                                                 |
-| `merge`        | `"lazy"` | Join hidden blocks at idle time. Use `"eager"` to join sooner or `"never"` to keep the cuts.                                                    |
-| `maxSplitRows` | `1500`   | Rows to keep split before lazy merging starts.                                                                                                  |
-| `injectStyles` | `true`   | Style the document or shadow root. With `false`, include the exported `textLayerCss` yourself, or `wrapCss` from `find-layer/wrap` with `wrap`. |
-| `ariaHidden`   | `false`  | Hide the layer from assistive technology when your [rows or cells](/docs/react#label-rows-and-cells) already expose the text.                   |
+The defaults suit most lists.
 
-`layer.element` is the layer’s root. `layer.count` is the current row count.
-`layer.stats()` reports groups, shown groups, split rows, and nodes.
-After rows load, use `layer.reachesHiddenRows` to check whether the
-[browser can find offscreen rows](/docs/browser-support).
+| Option         | Default  | What it controls                                                                                                                                                                                                                     |
+| -------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `groupSize`    | `100`    | Rows per hidden block. Rows with many cells default to smaller blocks, down to 10 rows, to scroll faster.                                                                                                                            |
+| `overscan`     | `3`      | Extra rows to lay out above and below the view. With `wrap`, the TanStack Virtual adapter uses the virtualizer’s value.                                                                                                              |
+| `split`        | `"view"` | `"all"` splits every row into cells up front. Scrolling does less work, but it uses more memory.                                                                                                                                     |
+| `merge`        | `"lazy"` | When to clean up rows that left the view: when idle, `"eager"` for right away, or `"never"`.                                                                                                                                         |
+| `maxSplitRows` | `1500`   | How many rows can stay split into cells before the idle cleanup starts.                                                                                                                                                              |
+| `injectStyles` | `true`   | With `false`, include `textLayerCss` from `find-layer` yourself, in the same shadow root if there is one. Use `wrapCss` from `find-layer/wrap` with `wrap`.                                                                          |
+| `ariaHidden`   | `false`  | Hide the layer from assistive technology when your [rows or cells](/docs/react#label-rows-and-cells) already expose the text. In Chrome, Find is also [faster](/docs/performance#lists-with-ariahidden) if all rows have one height. |
+| `visibleText`  | none     | Pass `appText()` to [keep the text your cells draw](/docs/app-text).                                                                                                                                                                 |
+
+`layer.element` is the layer’s root, and `layer.count` is its row count. After rows load,
+`layer.reachesHiddenRows` says whether [this browser](/docs/browser-support) can find rows
+that aren’t on screen. `layer.stats()` returns node and group counts for debugging.

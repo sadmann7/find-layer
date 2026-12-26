@@ -1,33 +1,16 @@
 ---
 title: Search worker
-description: Run app search off the main thread or supply your own source.
+description: Serve the search worker yourself, or search rows on a server.
 ---
 
-## Use the bundled worker
-
-`createLocalSource` reads your rows in chunks. It sends their text to a
-worker bundled inside `find-layer/search`. The worker starts from a blob URL.
-No separate worker entry is needed for the default setup.
-
-```ts
-import { createLocalSource } from "find-layer/search"
-
-const source = createLocalSource({
-  count: rows.length,
-  getText: (i) => rows[i].name,
-})
-```
-
-The worker searches the data you pass to it. It can’t load missing rows or
-change which rows the browser’s Find bar can reach.
+[App search](/docs/app-search) runs in a worker so typing stays smooth. The worker is
+built in, so most apps can skip this page.
 
 ## Serve a worker file
 
-If your Content Security Policy blocks blob workers, bundle
-`find-layer/search/worker` into a single classic script. The package entry
-imports a shared chunk, so copying just the entry file won’t work.
-
-With esbuild installed, run this in your app’s build.
+If your Content Security Policy blocks `blob:` workers, build the worker into one file.
+Copying it out of the package won’t work, because it imports another file. With esbuild
+installed, run:
 
 ```sh
 pnpm exec esbuild find-layer/search/worker \
@@ -35,7 +18,7 @@ pnpm exec esbuild find-layer/search/worker \
   --outfile=public/find-worker.js
 ```
 
-Serve that file from your own origin and pass its public URL.
+Serve the file from your own origin and pass its URL.
 
 ```ts
 const source = createLocalSource({
@@ -45,15 +28,14 @@ const source = createLocalSource({
 })
 ```
 
-If the worker throws, pending queries reject. Catch the error and retry.
-Later searches run on the main thread. Set `mainThread: true` to run there
-from the start.
+If the worker fails, the current search rejects, so catch the error and search again. Later
+searches run on the main thread. To always run there, pass `mainThread: true`.
 
 ## Search data on a server
 
-For rows that haven’t loaded, implement `SearchSource` from
-`find-layer/search` and pass it to [createAppSearch](/docs/app-search).
-Keep matches in reading order across all three methods.
+The built-in source only searches rows you pass to it. For rows that haven’t loaded, write
+your own `SearchSource`, a type from `find-layer/search`, and pass it to `createAppSearch`. The browser’s Find bar still
+can’t reach those rows.
 
 | Method                                      | Result                                                                                             |
 | ------------------------------------------- | -------------------------------------------------------------------------------------------------- |
@@ -61,6 +43,7 @@ Keep matches in reading order across all three methods.
 | `at(query, options, n, signal)`             | Resolve with match `n` or `undefined`. The first match is zero.                                    |
 | `indexAtRow(query, options, row, signal)`   | Resolve with the number of matches before the row.                                                 |
 
-Forward the abort signal to your requests. Use an async `scrollToRow` to
-load the target row before the layer selects its text. Implement `destroy()`
-if your source needs cleanup.
+Use the same match order in all three. Pass `signal` to your requests so old searches stop.
+
+If a match’s row hasn’t loaded, load it in an async `scrollToRow`. If your source needs
+cleanup, add a `destroy()` method.

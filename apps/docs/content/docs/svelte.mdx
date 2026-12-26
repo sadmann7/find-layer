@@ -1,11 +1,11 @@
 ---
 title: Svelte
-description: Use Svelte 5 getters and stores to follow the rows in a virtual list.
+description: Add a text layer to a virtual list in a Svelte component.
 ---
 
-## Install
-
-Use Svelte 5.61 or later in the 5.x series. Install the package for your list.
+Svelte 5.61 or later is required. Call the function in your component’s script. It
+returns a store with the [text layer](/docs/core), which is `null` until the list has
+mounted. Use `$state` for the elements, as below. Svelte removes the layer on unmount.
 
 ```sh
 pnpm add find-layer @tanstack/svelte-virtual
@@ -13,15 +13,9 @@ pnpm add find-layer @tanstack/svelte-virtual
 pnpm add find-layer virtua
 ```
 
-Call the binding in the component script. It returns a readable store that
-starts at `null`. Use `$state` for the container and scroll element so the
-store provides a new layer when either element changes. Svelte removes the
-layer on unmount.
-
 ## TanStack Virtual
 
-Pass the virtualizer store itself. Keep its count in sync with the rows.
-`untrack` keeps the effect from subscribing to its own store update.
+Pass the virtualizer store itself. The effect keeps its count in step with your rows.
 
 ```svelte
 <script lang="ts">
@@ -58,8 +52,7 @@ Pass the virtualizer store itself. Keep its count in sync with the rows.
 
 ## virtua
 
-Bind the handle with `bind:this`. The empty rows give virtua a height to
-measure. The layer draws their text.
+Bind the handle with `bind:this`. Leave the rows empty, because the layer draws the text.
 
 ```svelte
 <script lang="ts">
@@ -95,25 +88,16 @@ measure. The layer draws their text.
 </div>
 ```
 
+## Other lists
+
+Call `createTextLayer` with the virtua options, without `handle`, and add `rowHeight`. Set the
+track’s height yourself.
+
 ## Update rows
 
-For a custom list, call `createTextLayer` with the virtua options, omit
-`handle`, and add `rowHeight: 32`. Size the track yourself.
+The layer follows the row count and always reads the latest `getText`. After you edit a
+row, call `$layer?.update(i)`. If you add or remove rows anywhere but the end, call
+`insert` or `remove` before the count updates. The [core API](/docs/core#update-the-data) lists every method.
 
-The layer follows the count and reads the latest `getText`. Call
-`$layer?.update(i)` after editing a row. Call `insert` or `remove` for middle
-edits before the count update runs. See the [core API](/docs/core).
-
-In a log that drops old lines as new ones arrive, call
-`$layer?.remove(0, dropped)` in the function that sets the rows, or in an
-`$effect.pre` that reads them. The layer adds the new lines by the next frame,
-even when the count stays the same.
-
-## What was tested
-
-Svelte 5.61.1 with `@tanstack/svelte-virtual` 3.14.3 and virtua 0.56.0.
-
-On Linux, Chromium 160 and Firefox 162 ran both lists with 100,000 rows.
-The checks covered match order and wrap, a visible match, first and last
-rows, a text fragment, and handoff from app search. Separate tests covered
-mount, edits, inserts, removals, and cleanup. Safari and iOS weren’t tested.
+If a log drops old lines as new ones arrive, call `$layer?.remove(0, dropped)`
+in the function that sets the rows, or in an `$effect.pre` that reads them. The layer adds the new lines by the next frame.

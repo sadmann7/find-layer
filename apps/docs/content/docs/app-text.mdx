@@ -1,0 +1,270 @@
+---
+title: Keep your grid’s look
+description: Let your cells draw their own text while the browser’s Find highlights it.
+---
+
+Use this when your cells already have their own colors, fonts or alignment.
+
+By default, the layer draws the text and your cells stay empty. With `appText()`,
+your cells draw their text as they do now. The layer turns transparent and only
+shows Find’s highlights.
+
+```tsx
+import { appText } from "find-layer/app-text"
+
+useTanstackTextLayer(virtualizer, {
+  containerRef,
+  getText: (i) => [rows[i].id, rows[i].customer, rows[i].total],
+  rowHeight: 32,
+  visibleText: appText(),
+})
+```
+
+`visibleText` works with [`createTextLayer`](/docs/core), every adapter and every
+framework binding. The layer reads it once, when it’s created.
+
+- Return the text people see, one string per cell, in the same order as the cells.
+  If a cell shows `$1,200`, return `$1,200`, so people can search for what they see.
+- Leave out `columns` and `cellPadding`. The layer measures where your text is.
+- Leave out `ariaHidden` and the label CSS. Screen readers read your cells.
+
+`appText()` takes over only the text that shows a row’s `getText` cells, including
+formatted or shortened values. Row buttons, badges, headings and empty states stay your
+own, so people can still find and select them while they’re on screen. If a cell shows a
+value in a different form, such as “Yes” for `true`, return the shown text from `getText`.
+
+## Add it to a data grid
+
+Most data grids make their own elements, so you have to add an empty track. Put it in the
+element that holds the rows, start it below the header, and make it as tall as all the
+rows. AG Grid doesn’t need a track, as the table below shows.
+
+This example uses react-data-grid.
+
+```tsx
+import { useEffect, useLayoutEffect, useRef, useState } from "react"
+import { DataGrid, type Column, type DataGridHandle } from "react-data-grid"
+import { appText } from "find-layer/app-text"
+import { useTextLayer } from "find-layer/react"
+import "react-data-grid/lib/styles.css"
+
+interface Order {
+  id: string
+  customer: string
+}
+
+const columns: Column<Order>[] = [
+  { key: "id", name: "ID", width: 120 },
+  { key: "customer", name: "Customer", width: 240 },
+]
+const rowHeight = 35
+const headerHeight = 35
+
+export function Orders({ rows }: { rows: Order[] }) {
+  const gridRef = useRef<DataGridHandle>(null)
+  const scrollRef = useRef<HTMLElement>(null)
+  const containerRef = useRef<HTMLElement>(null)
+  const [, setIsReady] = useState(false)
+
+  useEffect(() => {
+    const grid = gridRef.current?.element
+    if (!grid) return
+    const track = document.createElement("div")
+    track.style.cssText = `position: absolute; top: ${headerHeight}px; left: 0; width: 360px; pointer-events: none`
+    grid.append(track)
+    scrollRef.current = grid
+    containerRef.current = track
+    setIsReady(true)
+    return () => track.remove()
+  }, [])
+
+  useLayoutEffect(() => {
+    if (containerRef.current)
+      containerRef.current.style.height = `${rows.length * rowHeight}px`
+  })
+
+  useTextLayer({
+    scrollRef,
+    containerRef,
+    count: rows.length,
+    rowHeight,
+    getText: (i) => [rows[i].id, rows[i].customer],
+    visibleText: appText({ cells: "[role=gridcell]" }),
+  })
+
+  return (
+    <DataGrid
+      ref={gridRef}
+      columns={columns}
+      rows={rows}
+      rowHeight={rowHeight}
+      headerRowHeight={headerHeight}
+      style={{ height: 400 }}
+    />
+  )
+}
+```
+
+Pass `cells` only when the layer’s container doesn’t hold the rows, as with this track.
+It’s a selector for your cells inside the element that scrolls. `appText` then takes over
+all the text in those cells, including buttons and badges.
+
+| Grid                 | Element that scrolls           | Container                                        | `cells`             |
+| -------------------- | ------------------------------ | ------------------------------------------------ | ------------------- |
+| react-data-grid      | The grid                       | A track in the grid                              | `[role=gridcell]`   |
+| MUI X Pro            | `.MuiDataGrid-virtualScroller` | A track in `.MuiDataGrid-virtualScrollerContent` | `.MuiDataGrid-cell` |
+| AG Grid 36 and later | `.ag-grid-viewport`            | `.ag-grid-scrolling-container` itself            | Leave out           |
+| AG Grid 35           | `.ag-body-viewport`            | `.ag-center-cols-container` itself               | Leave out           |
+
+- **MUI X:** the free grid shows up to 100 rows per page, and Find only reaches the
+  current page.
+- **AG Grid in Safari:** Find scrolls to each match with no extra setup in find-layer
+  0.7.0 or later. In older versions, turn on the grid’s `enableCellTextSelection`, or set
+  `layer.element.style.webkitUserSelect = "text"`.
+- **Ant Design:** its virtual table needs [a few more steps](#add-it-to-ant-design).
+
+## Add it to Ant Design
+
+Ant Design’s virtual table scrolls itself, so Find can’t scroll it. Scroll the table
+when Find reveals a match, and add a box that Find can scroll sideways.
+
+```tsx
+import { useEffect, useRef, useState } from "react"
+import { Table, type TableColumnsType, type TableRef } from "antd"
+import { appText } from "find-layer/app-text"
+import { useTextLayer } from "find-layer/react"
+
+export interface Order {
+  id: string
+  customer: string
+  note: string
+  tag: string
+}
+
+const columns: TableColumnsType<Order> = [
+  { dataIndex: "id", title: "ID", width: 150 },
+  { dataIndex: "customer", title: "Customer", width: 300 },
+  { dataIndex: "note", title: "Note", width: 700 },
+  { dataIndex: "tag", title: "Tag", width: 300 },
+]
+const width = 1450
+const rowHeight = 55
+
+export function Orders({ rows }: { rows: Order[] }) {
+  const tableRef = useRef<TableRef>(null)
+  const scrollRef = useRef<HTMLElement>(null)
+  const containerRef = useRef<HTMLElement>(null)
+  const [, setIsReady] = useState(false)
+  const hasRows = rows.length > 0
+
+  useEffect(() => {
+    const table = tableRef.current
+    const holder = table?.nativeElement.querySelector<HTMLElement>(
+      ".ant-table-tbody-virtual-holder",
+    )
+    const inner = holder?.querySelector<HTMLElement>(
+      ".ant-table-tbody-virtual-holder-inner",
+    )
+    if (!table || !holder || !inner?.parentElement) return
+
+    const side = document.createElement("div")
+    side.style.cssText =
+      "position: absolute; inset: 0; overflow: auto hidden; scrollbar-width: none; pointer-events: none"
+    const track = document.createElement("div")
+    track.style.cssText = `position: relative; width: ${width}px; height: 100%`
+    side.append(track)
+    inner.parentElement.append(side)
+
+    const tableLeft = () => -parseFloat(inner.style.marginLeft) || 0
+    const onTableScroll = () => {
+      side.scrollLeft = tableLeft()
+    }
+    const onFindScroll = () => {
+      if (Math.abs(side.scrollLeft - tableLeft()) <= 1) return
+      const left = { left: side.scrollLeft }
+      table.scrollTo(left as Parameters<TableRef["scrollTo"]>[0])
+    }
+    const observer = new MutationObserver(onTableScroll)
+    observer.observe(inner, { attributes: true, attributeFilter: ["style"] })
+    side.addEventListener("scroll", onFindScroll)
+    onTableScroll()
+
+    scrollRef.current = holder
+    containerRef.current = track
+    setIsReady(true)
+    return () => {
+      observer.disconnect()
+      side.remove()
+    }
+  }, [hasRows])
+
+  useTextLayer({
+    scrollRef,
+    containerRef,
+    count: rows.length,
+    rowHeight,
+    getText: (i) => [rows[i].id, rows[i].customer, rows[i].note, rows[i].tag],
+    visibleText: appText({ cells: ".ant-table-cell" }),
+    groupSize: 1,
+    onReveal: ({ row, groupStart }) =>
+      tableRef.current?.scrollTo({ index: row ?? groupStart }),
+  })
+
+  return (
+    <Table
+      ref={tableRef}
+      virtual
+      rowKey="id"
+      columns={columns}
+      dataSource={rows}
+      pagination={false}
+      scroll={{ x: width, y: 420 }}
+    />
+  )
+}
+```
+
+- **Up and down:** `groupSize: 1` tells `onReveal` which row holds the match, and the
+  table’s `scrollTo` shows it.
+- **Sideways:** the track sits in a box that scrolls sideways. The box and the table
+  follow each other.
+- **Sizes:** `width` is the table’s `scroll.x`, and `rowHeight` is the height of its rows.
+- **Types:** the table’s `scrollTo` accepts `left`, but its types don’t list it yet.
+
+Tested with antd 6.7 in Chromium 160 and Firefox 162 on Linux. Not tested: Safari,
+pinned columns and right-to-left tables.
+
+## What changes in your cells
+
+The layer empties each text node it takes over and draws the same text with CSS, so
+Find counts it once. Your framework can still update the text as usual.
+
+- `textContent`, Testing Library’s `getByText` and the browser’s page translation
+  don’t see that text.
+- The layer adds elements that count for `:nth-child` and `:last-child`. Color
+  alternate rows by their index instead.
+- Inputs, SVG and `contenteditable` cells are left alone. A cell gets its text back when it becomes editable.
+- If React hydrates rows in a `<Suspense>` boundary after the layer is created, it
+  reports a recoverable error and renders them again. To avoid it, call the hook
+  inside the same boundary.
+- With `injectStyles: false`, also include `appTextCss` from `find-layer/app-text`.
+
+## Select and copy
+
+People can’t select text that your cells draw this way. Pass
+[`mouseSelection`](/docs/core#let-people-select-text) as `selectable` to let them
+select and copy it. Without it, **Ctrl+A** and copy only include the rows near the
+view.
+
+## Know the limits
+
+- Each cell holds one line. For text that wraps, use [`wrapText`](/docs/chat)
+  instead.
+- Highlights use one font for the whole list. On bold or larger text, an edge can be
+  a few pixels off. Safari also shows the current match in that font.
+- If a cell cuts its text off with “…”, a match in the hidden part is highlighted
+  over the next cell, or past the edge of the list.
+- A match under a pinned column is highlighted on top of that column. Scroll
+  sideways to see its text.
+- After a column resize that doesn’t change the list’s width, call `layer.measure()`.
+- Scrolling does more work than with empty cells, most of all in Firefox.

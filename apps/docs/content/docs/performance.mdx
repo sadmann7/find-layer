@@ -7,7 +7,8 @@ With a million 16 px rows, Chromium took 426 ms to build the layer in
 [the benchmark](#how-to-compare-your-list). The first match took 10.48 seconds
 to appear. Building the layer puts the text in the page. The browser still
 has to search it and can lay out hidden text before it tells the layer
-which block to reveal.
+which block to reveal. [Lists with `ariaHidden`](#lists-with-ariahidden) are
+faster.
 
 ## Check the scroll height
 
@@ -70,6 +71,54 @@ At one million fixed rows, the first visible match took 10.13–11.66 seconds
 across the four runs. The first `beforematch` event alone took a median
 of 10.08 seconds.
 
+#### Lists with `ariaHidden`
+
+Find is faster and uses less memory in Chrome and Edge 145 or later when the layer
+has [`ariaHidden: true`](/docs/core#tune-the-layer) and all rows have one height.
+[Label your rows](/docs/screen-readers#label-rows-and-cells) when you turn it on.
+
+These are medians from four runs per build, before and after the change that made
+these lists faster, with three columns:
+
+| Rows | First before | After | MiB before | After |
+| ---- | -----------: | ----: | ---------: | ----: |
+| 10k  |          200 |   163 |        214 |   191 |
+| 100k |        1,147 |   445 |        558 |   257 |
+| 1M   |       10,180 | 3,421 |      3,794 |   606 |
+
+Build and Next times barely changed. With a match in each of 100,000 rows, a jump to a
+distant row went from 333 to 49 ms, and a frame while scrolling from 53 to 17 ms.
+Lists with [mouse selection](/docs/core#let-people-select-text) are just as fast.
+
+Some things are slower:
+
+- With no search open, a jump to a distant row takes 8 ms instead of 7 with 3 columns,
+  and 60 instead of 53 with 30.
+- Counting a word on most of 100,000 rows takes 9.0 seconds instead of 8.0 when Find
+  starts near the end of the list.
+- Moving a column takes about 5 ms instead of 2.
+- With a match in each of 100,000 rows, dragging to select stalls for about 1.1 seconds
+  at each new block of rows.
+
+Some things work differently:
+
+- A pasted query with a tab in it doesn’t match text in two cells.
+- After people select text while Find is open, its other highlights in the selected
+  blocks return at the next match.
+- `textContent` and `Range.toString()` can include the layer’s own control characters.
+  `getSelection().toString()` and copied text don’t.
+- A character that no font can draw takes no space instead of showing an empty box.
+- `window.find()` selects a match in a hidden row but doesn’t scroll to it.
+  The browser’s own Find does.
+
+These lists don’t get faster:
+
+- Rows of different heights, `split: "all"` or `groupSize: 1`
+- [`visibleText`](/docs/app-text) or [wrapped text](/docs/chat)
+- Right-to-left text, or text aligned to the center or end
+- Letter-spacing, or more than 30 searchable columns
+- A column that starts more than 500 times the font size from the first one
+
 ### Firefox
 
 | Rows       | Build | First | Next | MiB |
@@ -96,8 +145,8 @@ with a match in each row:
 | Previous match            |  2,970 |    34 |
 | Frame while scrolling     |    223 |    17 |
 
-Lists with [mouse selection](/docs/core#let-people-select-text) and lists with
-one row per group work as before, so their times haven’t changed.
+In Firefox, lists with [mouse selection](/docs/core#let-people-select-text) and lists
+with one row per group work as before, so their times haven’t changed.
 
 ## Streaming a wrapped reply
 

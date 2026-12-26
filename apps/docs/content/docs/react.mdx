@@ -1,28 +1,26 @@
 ---
 title: React
-description: Mount a layer with a hook in React 18 or later.
+description: Add a text layer to a list or grid with one hook.
 ---
 
-## Choose a hook
+Import a hook from `find-layer/react`. React 18 or later is required.
 
-Import the hooks from `find-layer/react`. Use a client component if your
-framework renders on the server.
+| Your list                                               | Hook                      |
+| ------------------------------------------------------- | ------------------------- |
+| [TanStack Virtual](/docs/tanstack-virtual)              | `useTanstackTextLayer`    |
+| [virtua](/docs/virtua)                                  | `useVirtuaTextLayer`      |
+| [react-window 2](/docs/react-window)                    | `useReactWindowTextLayer` |
+| [react-window 1](/docs/react-window#use-react-window-1) | `useTextLayer`            |
+| [react-virtuoso](/docs/react-virtuoso)                  | `useTextLayer`            |
+| Any other list or grid                                  | `useTextLayer`            |
 
-| Hook                                           | List                        |
-| ---------------------------------------------- | --------------------------- |
-| `useTextLayer(options)`                        | A custom list or grid       |
-| [useTanstackTextLayer](/docs/tanstack-virtual) | A TanStack Virtual instance |
-| [useVirtuaTextLayer](/docs/virtua)             | A virtua handle             |
-| [useReactWindowTextLayer](/docs/react-window)  | A react-window 2 list       |
-
-Each hook returns `null` until the refs are ready, then a [text layer](/docs/core).
-The hook keeps the layer across renders, replaces it when the container or
-scroll element changes, and removes it on unmount.
+Each hook returns the [text layer](/docs/core), or `null` until the list has mounted. It
+removes the layer on unmount. With server rendering, use it in a client component.
 
 ## Connect a custom list
 
-Give `useTextLayer` a ref to the scrolling element and a ref to the inner
-track. Use `scrollRef: "window"` when the page itself scrolls.
+Pass a ref to the element that scrolls and a ref to the track inside it. If the page
+itself scrolls, use `scrollRef: "window"`.
 
 ```tsx
 import { useRef } from "react"
@@ -51,105 +49,27 @@ export function Names({ rows }: { rows: string[] }) {
 }
 ```
 
-## Label rows and cells
-
-If your virtualizer draws list items or grid cells, pass `ariaHidden: true`
-to the hook. Give each item or cell an `aria-label` with its text. Keep
-the virtualizer’s attributes and positioning styles. The layer draws the
-values and lets the browser find them. Keep controls inside their rows
-and give each button a name that identifies its row, such as
-`aria-label="Edit Name 3"`.
-
-If you copied the old `::before` rule, replace it with this CSS.
-NVDA in Chrome reads the label as inline generated text. Firefox can find
-that text twice, so give it the label as alternative text instead.
-Keep the generated text inline. With absolute positioning, NVDA said
-“blank” between grid cells in Chrome.
-
-```css
-:is([role="gridcell"], [role="listitem"])[aria-label] {
-  overflow: hidden;
-  white-space: nowrap;
-}
-
-:is([role="gridcell"], [role="listitem"])[aria-label]::before {
-  content: attr(aria-label);
-  opacity: 0;
-  pointer-events: none;
-  user-select: none;
-}
-
-@supports (-moz-appearance: none) {
-  :is([role="gridcell"], [role="listitem"])[aria-label]::before {
-    content: "" / attr(aria-label);
-  }
-}
-```
-
-Scope the rule to your virtualized list or grid. The invisible label takes up
-space in Chrome. Position row buttons separately so a long name can’t
-push them out of view. Render menus in a portal outside the row so
-`overflow: hidden` doesn’t clip them.
-
-If the virtualizer doesn’t supply list attributes, put `role="list"`
-on the container. Give each row `role="listitem"`, a one-based
-`aria-posinset` and the total `aria-setsize`.
-
-In the [react-window example](/docs/react-window), NVDA 2026.3 in browse
-mode on Windows read names 0–12 once each in Chrome 159 and Firefox 162.
-With a button in row 3, it read “Name 3”, “button Edit Name 3”, then
-“Name 4”. It counted the 15 mounted items and skipped item positions.
-NVDA’s own Find missed an undrawn name. Browser Ctrl+F scrolled to it,
-but after Escape NVDA resumed on an earlier row.
-[VoiceOver can repeat positions](/docs/browser-support#screen-readers-and-find).
-
-For a grid, give the outer element an accessible name and `aria-rowcount`. Use a one-based
-`aria-rowindex` on each visible row. Keep the virtualizer’s styles.
-
-```tsx
-<div
-  role="row"
-  aria-rowindex={index + 1}
-  aria-label={`Order ${index + 1}`}
-  style={style}
->
-  <div role="gridcell" aria-label={order.id} />
-  <div role="gridcell" aria-label={order.customer} />
-</div>
-```
-
-Return those two values from `getText` in the same order and give the layer
-the same `columns` as the grid. In a three-column grid, NVDA read all 30
-visible cells with row and column positions in Chrome and Firefox.
-[VoiceOver repeated the sampled values](/docs/browser-support#screen-readers-and-find)
-in Safari and Chrome on Mac.
-
 ## Update rows
 
-The hooks track the count and keep the latest `getText` callback.
-When you append rows, `useTextLayer` reads the latest `getRowStart` and
-`getRowSize` callbacks. The react-window hook does the same for a
-`rowHeight` function. These callbacks can read from React state. If heights
-change without a count change, call `layer?.measure()` with `useTextLayer`
-or use the [imperative react-window adapter](/docs/react-window#use-variable-heights)
-and call `adapter.refresh()`.
+The hook follows the row count and always reads the latest `getText`, `getRowStart` and
+`getRowSize`. Rows added or dropped at the end need nothing from you. For the rest:
 
-A new callback alone won’t rewrite existing text. After React commits an
-edit, call `layer?.update(index)`. Use `reset` after sorting.
+- **You edited a row:** call `layer?.update(i)` in an effect, after React has the new
+  text.
+- **You added or removed rows anywhere else:** call `layer?.insert(i, n)` or
+  `layer?.remove(i, n)` in `useLayoutEffect`. In `useEffect` it’s too late, and in an
+  event handler the layer can still read the old rows.
+- **You sorted or filtered:** call `layer?.reset(rows.length)` in an effect.
+- **Heights changed:** call `layer?.measure()`. TanStack Virtual does this for you. For react-window, see
+  [variable heights](/docs/react-window#use-variable-heights).
+- **Columns changed:** call `layer?.setColumns(columns)`.
 
-Call `insert` or `remove` when rows change anywhere but the end. Do it in
-`useLayoutEffect`, which runs after React commits the rows and before the hook
-applies their count. `useEffect` is too late, and in an event handler the layer
-can read the old rows. Leave rows added or dropped at the end to the hook.
+To change any other option, remount the list.
 
-Use `layer?.setColumns(columns)` for a new column layout. Remount the list
-to change the other options.
+## Drop old rows
 
-### Drop old rows
-
-A log with a size limit drops its oldest lines as new ones arrive. Remove the
-dropped lines from the layer. The hook adds the new ones, even when the count
-stays the same, so you don’t need `setCount`.
+If a log drops its oldest lines as new ones arrive, remove them from the layer too. The
+hook adds the new lines. This example numbers its lines in order.
 
 ```tsx
 const firstId = useRef(lines[0]?.id ?? 0)
@@ -162,17 +82,15 @@ useLayoutEffect(() => {
 }, [layer, lines])
 ```
 
-This example numbers the lines in order. With TanStack Virtual, also
-[give each row a key](/docs/tanstack-virtual#drop-old-rows).
+With TanStack Virtual, also [give each row a key](/docs/tanstack-virtual#drop-old-rows).
 
 ## Read current rows in a reveal handler
 
-The hook keeps the `onReveal` callback it received when it created the layer.
-If the callback reads `rows` from that render, it won’t see rows you append
-later. Keep the latest rows in a ref and read `rowsRef.current` inside
-the callback. Update the ref after each commit with `useLayoutEffect`
-in the browser. For server rendering, use `useEffect` on the server.
+The hook keeps the first `onReveal` you pass. To read current rows in it, keep them in a
+ref that you update in `useLayoutEffect`, or in `useEffect` on the server. `row` can be
+[`undefined`](/docs/core#handle-a-match), so check it first.
 
-Check that [the browser reported a row](/docs/core#handle-a-match) before
-looking it up. When `row` is undefined, `groupStart` tells you where the
-block begins. The match can be anywhere in that block.
+## Label rows and cells
+
+If you draw list items or grid cells under the layer, give them
+[labels for screen readers](/docs/screen-readers#label-rows-and-cells).

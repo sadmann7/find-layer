@@ -3,12 +3,12 @@ title: Chats and logs
 description: Let Find reach text that wraps, such as messages, transcripts and agent logs.
 ---
 
+Use this for text that wraps. By default, each row is one line of plain text.
+
 ## Turn on wrapping
 
-By default, each row is one line of plain text. When rows wrap, import
-`wrapText` and pass it as the `wrap` option. It works with `createTextLayer`,
-every adapter and every framework hook. Apps that don’t import it don’t load it.
-It requires find-layer 0.6.0 or later.
+Import `wrapText` and pass it as `wrap`. It works with `createTextLayer`, every
+adapter and every framework binding.
 
 ```tsx
 import { useTanstackTextLayer } from "find-layer/react"
@@ -24,14 +24,15 @@ const layer = useTanstackTextLayer(virtualizer, {
 })
 ```
 
-The layer draws its own copy of each message, and the browser wraps both
-copies the same way. Find highlights the layer’s copy.
+The layer draws a copy of each message on top of yours, and Find highlights the
+copy. Both need the same markup, font and width so their lines break in the same
+places.
 
 ## Match the app’s text
 
-Keep your own text in each row so the row keeps its height, and hide it with
-`visibility: hidden`. Find then counts each word once. Keep the bubble’s
-background on a wrapper, so it stays visible.
+Keep your own text in the row so the row keeps its height, but hide it with
+`visibility: hidden`. Find then counts each word once. Put the bubble’s background
+on a wrapper, so it stays visible.
 
 ```tsx
 <article className="message">
@@ -72,25 +73,21 @@ The layer’s copy is one element with both classes, `bubble` and `message-text`
 }
 ```
 
-`getRowClass(i)` returns the classes that set the font, padding and width.
-Your rules win over the layer’s, apart from `position`, `top`, `left` and
-`right`. Use margins to move the text. If the font comes from an outer element,
-put it on the class too.
+- `getRowClass` returns the classes that set the font, padding and width. If the
+  font comes from an outer element, put it on the class too.
+- Use margins to move the copy. The layer sets `position`, `top`, `left` and `right`.
+- Put side padding on the scrolling element, not on each message. Otherwise a
+  percentage width can make the copy wider than the bubble.
+- Base `getRowClass` and `getRowId` on the message, not its index. Rows keep their
+  class and ID when other messages are added or removed.
 
-If you insert or remove messages, use the index only to look up the message.
-Derive both `getRowId` and `getRowClass` from that message. Existing rows keep
-their IDs and classes when they shift, so an index-based ID can point to two
-messages and an odd/even class can end up on the wrong row.
-
-In development, the console warns once when a row’s height in the layer
-differs from its height in the list. The usual cause is missing markup or a
-missing font rule.
+In development, the console warns once if a row’s height differs between the two
+copies. The usual cause is missing markup or a missing font rule.
 
 ## Draw Markdown
 
-For bold text, code, links and lists, return a node with the same markup as
-your row. The layer copies the node, so it can come from a cache or the page.
-Strings are always plain text and are never parsed as HTML.
+For bold text, code, links and lists, return a node with the same markup as your
+row. The layer copies it. Strings are always plain text, never HTML.
 
 ```ts
 const template = document.createElement("template")
@@ -101,17 +98,13 @@ function toNode(text: string) {
 }
 ```
 
-Pass it as `getText: (i) => toNode(messages[i].text)`.
-
-Sanitize the HTML as you would for the row itself. Leave out parts that need
-JavaScript, such as a copy button, and keep their space with an empty element.
+Pass it as `getText: (i) => toNode(messages[i].text)`. Sanitize the HTML as you
+would for the row. Replace parts that need JavaScript, such as a copy button, with
+an empty element of the same size.
 
 ## Stream a reply
 
-Call `layer.update(i)` after React commits the new text. Appending text to
-the same text node preserves a Find match. When Markdown closes and a word moves
-into a new element such as `<strong>`, a match on that word can disappear just
-as it can on a fully rendered page.
+Call `layer.update(i)` after React commits the new text.
 
 ```tsx
 useLayoutEffect(() => {
@@ -119,24 +112,20 @@ useLayoutEffect(() => {
 }, [layer, lastMessage.text])
 ```
 
-For a long Markdown reply, keep one element from `document.createElement`, change
-only its last block and return that same element from `getText`. The layer then
-copies just the part that changed. With a template’s `content` it copies
-everything. Building a new node for every update of a 100,000-character reply
-left Firefox 162 holding about 1.1 GB until it next collected garbage. Reusing
-the element kept it at 166 MB.
+A Find match stays in place while text is added after it. It can disappear when
+Markdown moves its word into a new element, such as `<strong>`.
 
-Use `insert` and `remove` for messages added or removed above the end, as in
-[Update rows](/docs/react#update-rows). If a log or chat drops its oldest
-messages to stay under a limit, [remove only those](/docs/react#drop-old-rows).
-The new ones at the end are added for you.
+For long Markdown replies, keep one element from `document.createElement`, change
+only its last block, and return that same element from `getText`. Returning a new
+node each time can use a lot of memory in Firefox.
+
+For other changes, see [updating rows](/docs/core#update-the-data) and
+[dropping old messages](/docs/react#drop-old-rows).
 
 ### Split very long plain text
 
-A browser lays out a text node again when it grows, which gets slow near
-100,000 characters. Split long plain text into inline blocks after every
-2,000 characters or so, always between two lines. Only the last piece changes
-as the reply grows.
+Updates get slow as one piece of text nears 100,000 characters. Split plain text
+into inline blocks of about 2,000 characters, always between two lines.
 
 ```tsx
 function splitText(text: string) {
@@ -187,17 +176,14 @@ Draw `MessageText` in your row and pass `getText: (i) => toNode(messages[i].text
 }
 ```
 
-Keep the line break between the pieces, and don’t use a `<div>` or
-`display: block`. Firefox then stops matching a phrase that runs from one
-piece into the next. In Chromium 160 and Firefox 162, Find, copying and
-wrapping work as they do on unsplit text. Safari hasn’t been tested. Text
-without line breaks stays in one piece, so it doesn’t get faster.
+Keep the line break between pieces, and don’t use a `<div>` or `display: block`.
+Otherwise Firefox can’t match a phrase that runs from one piece into the next. Text
+without line breaks stays in one piece. This hasn’t been tested in Safari.
 
 ## Keep rows clickable
 
-People can select the layer’s text and follow its links. The row underneath
-then gets no hover, click or right-click while the pointer is over the text.
-To handle those, listen on the list and look the row up.
+People can select the layer’s text and follow its links. Your row gets no hover,
+click or right-click while the pointer is over that text. To handle those too, also listen on the list.
 
 ```ts
 scrollElement.addEventListener("click", (event) => {
@@ -208,35 +194,27 @@ scrollElement.addEventListener("click", (event) => {
 })
 ```
 
-A drag, or a click followed by Shift+click, can start or end on a name or in
-the empty space around a bubble. The selection then starts or ends at the
-nearest text of that message, much as it would without the layer.
+Keep the class as narrow as the text, or it also covers the row’s buttons. To send
+the pointer to your rows instead, add `pointer-events: none` to the class. People
+then can’t select the text or follow its links.
 
-A selection across messages includes only their text. Names, times and
-anything else your rows draw aren’t highlighted or copied, because they’re in a
-separate part of the page. People can still select a name by itself.
+When people select across messages:
 
-A drag that starts in the chat stays in it: past the edge of the list, it
-selects up to the last message in view. A selection that starts above the chat
-also includes every earlier message and the names of every drawn row.
+- Only message text is copied. Names, times and anything else in your rows are left
+  out. People can still select a name by itself.
+- A drag that ends outside the chat selects up to the last message in view.
+- A selection that starts above the chat includes every earlier message, and the
+  names in every drawn row.
+- If your `copy` handler runs before the layer’s, `getSelection().toString()` only
+  has the visible rows.
 
-This covers a mouse or trackpad. Selection handles on touch screens haven’t
-been tested.
-
-If your `copy` handler runs before the layer’s handler, `getSelection().toString()`
-only includes visible rows.
-
-To send the pointer to your rows instead, add `pointer-events: none` to the
-class. Text can’t be selected then, and links in the message stop working.
-
-Keep the class as narrow as the text. A class that fills the row also covers
-its buttons.
+Selection handles on touch screens haven’t been tested.
 
 ## Support screen readers
 
-Your own copy is hidden, so a screen reader reads the layer’s. Give each row’s
-text an ID with `getRowId`, then point to it from the row. The text is then
-read between the author and the buttons instead of apart from them.
+Your own text is hidden, so a screen reader reads the layer’s copy. Give each copy
+an ID with `getRowId`, then point to it from the row. The text is then read between
+the author and the buttons.
 
 ```tsx
 <article aria-labelledby={`author-${message.id}`}>
@@ -246,32 +224,37 @@ read between the author and the buttons instead of apart from them.
 </article>
 ```
 
-Text the layer shows without a matching row is read on its own, and a row
-drawn without its text sounds empty. The TanStack Virtual adapter uses the
-virtualizer’s `overscan` to avoid both. With another list, set the layer’s
-`overscan` to the number of extra rows your list draws.
+The layer and your list must draw the same rows, or some text is read on its own and
+some rows sound empty. The TanStack Virtual adapter does this for you. With another
+list, set the layer’s `overscan` to the number of extra rows your list draws.
 
 ## Use other lists
 
-The TanStack Virtual adapter tells the virtualizer a message’s real height
-just before Find scrolls to it. This needs `@tanstack/virtual-core` 3.7 or later.
-With your own list, pass `getRowStart`, `getRowSize` and
-`setRowSize(index, size)`. Without `setRowSize`, as with virtua, the match can
-take a few frames to settle while the list measures it.
+The layer tells your list a message’s real height just before Find scrolls to it.
 
-Mount the hook in the component that renders the scroll element, or wait for
-that element before you render the list. A virtualizer reads it before a
-parent’s ref is set.
+- **TanStack Virtual:** this is built in with `@tanstack/virtual-core` 3.7 or later.
+- **Your own list:** pass `getRowStart`, `getRowSize` and `setRowSize(index, size)`.
+- **virtua:** it has no way to set a height, so a match can take a few frames to
+  settle.
+- **react-virtuoso:** follow [its recipe](/docs/react-virtuoso), or Find can stop just
+  short of the message after a jump elsewhere in the chat.
+- **vue-virtual-scroller:** follow [its recipe](/docs/vue#connect-a-chat), or Find can
+  stop just short of the last match in Chrome.
+
+Call the hook in the component that renders the scroll element, or wait for that
+element before you render the list.
 
 ## Know the limits
 
-- `columns`, `searchable`, `split`, `merge`, `groupSize` and `selectable` don’t
-  apply. People can already [select the text](#keep-rows-clickable).
+- `columns`, `cellPadding`, `searchable`, `split`, `merge`, `maxSplitRows`, `groupSize`,
+  `visibleText` and `selectable` don’t apply. People can already [select the text](#keep-rows-clickable).
 - If the window narrows while a match is deep in a very tall message, the word
   can leave the view. The next Enter brings it back.
 - Images and late content need the same size in both copies.
 - On iPhone with TanStack Virtual, a step can stop short if a message above the
   view changes height, or the chat changes width, while Find scrolls to a match.
+- In Chrome on Android, long jumps were tested with TanStack Virtual and virtua on an
+  emulator, but not with react-virtuoso. Desktop site mode only has a unit test.
 - In Safari, the find bar’s count sometimes runs one match behind. Find still
   goes to the right message.
 - In Safari, a link with a [text fragment](/docs/browser-support#text-fragments)

@@ -1,11 +1,11 @@
 ---
 title: Vue
-description: Connect template refs and a reactive row count to the browser’s Find bar.
+description: Add a text layer to a virtual list with a composable.
 ---
 
-## Install
-
-Use Vue 3.5 or later in the 3.x series. Install the package for your list.
+Vue 3.5 or later is required. Each composable returns a ref to the
+[text layer](/docs/core). It’s `null` until the list has mounted, and Vue removes the
+layer on unmount.
 
 ```sh
 pnpm add find-layer @tanstack/vue-virtual
@@ -13,14 +13,9 @@ pnpm add find-layer @tanstack/vue-virtual
 pnpm add find-layer virtua
 ```
 
-Each composable returns a shallow ref. Its value is `null` until the elements
-are ready. Replacing the container or scroll element creates a new layer.
-Read the current layer from the ref. Vue removes it on unmount.
-
 ## TanStack Virtual
 
-Pass the ref from `useVirtualizer` directly. The layer reads the count from it.
-The track holds the text, so the list doesn’t need to draw the names again.
+Pass the ref from `useVirtualizer`. The layer draws the text, so the track stays empty.
 
 ```vue
 <script setup lang="ts">
@@ -58,8 +53,8 @@ useTanstackTextLayer(list, {
 
 ## virtua
 
-Use a ref for the handle and a getter for the row count. The empty rows
-let virtua measure the list.
+Pass a ref for the handle and a getter for the count. Leave the rows empty, because the
+layer draws the text.
 
 ```vue
 <script setup lang="ts">
@@ -95,25 +90,172 @@ const layer = useVirtuaTextLayer({
 </template>
 ```
 
+## Other lists
+
+Call `useTextLayer` with the virtua options, without `handle`, and add `rowHeight`. Set the
+track’s height yourself.
+
+## vue-virtual-scroller
+
+There is no adapter for vue-virtual-scroller. Use `useTextLayer`: the scroller’s own
+element scrolls, and its item wrapper holds the layer.
+
+```vue
+<script setup lang="ts">
+import { onMounted, ref, shallowRef } from "vue"
+import { RecycleScroller } from "vue-virtual-scroller"
+import "vue-virtual-scroller/dist/vue-virtual-scroller.css"
+import { useTextLayer } from "find-layer/vue"
+
+interface Order {
+  id: string
+  customer: string
+  note: string
+  tag: string
+}
+
+const props = defineProps<{ rows: Order[] }>()
+const columns = "150px 300px 700px 300px"
+const width = 1450
+const list = ref()
+const viewport = shallowRef<HTMLElement>()
+const track = shallowRef<HTMLElement>()
+
+onMounted(() => {
+  viewport.value = list.value?.$el
+  track.value =
+    viewport.value?.querySelector<HTMLElement>(
+      ".vue-recycle-scroller__item-wrapper",
+    ) ?? undefined
+  if (track.value) track.value.style.width = `${width}px`
+})
+
+useTextLayer({
+  container: track,
+  scrollElement: viewport,
+  count: () => props.rows.length,
+  rowHeight: 40,
+  getText: (i) => {
+    const { id, customer, note, tag } = props.rows[i]
+    return [id, customer, note, tag]
+  },
+  columns,
+})
+</script>
+
+<template>
+  <RecycleScroller
+    ref="list"
+    :items="props.rows"
+    :item-size="40"
+    key-field="id"
+    style="height: 480px"
+    v-slot="{ item }"
+  >
+    <div :style="{ width: `${width}px`, height: '40px' }" />
+  </RecycleScroller>
+</template>
+```
+
+The item wrapper hides anything wider than the list. If your rows are wider, give it
+their width, as here, so Find reaches the columns off to the side.
+
+### Connect a chat
+
+Add [`wrapText`](/docs/chat), and read each message’s place and height from the list.
+
+```vue
+<script setup lang="ts">
+import { onMounted, ref, shallowRef } from "vue"
+import { DynamicScroller, DynamicScrollerItem } from "vue-virtual-scroller"
+import "vue-virtual-scroller/dist/vue-virtual-scroller.css"
+import { useTextLayer } from "find-layer/vue"
+import { wrapText } from "find-layer/wrap"
+
+interface Message {
+  id: string
+  text: string
+}
+
+const props = defineProps<{ messages: Message[] }>()
+const list = ref()
+const viewport = shallowRef<HTMLElement>()
+const track = shallowRef<HTMLElement>()
+
+onMounted(() => {
+  viewport.value = list.value?.$el
+  track.value =
+    viewport.value?.querySelector<HTMLElement>(
+      ".vue-recycle-scroller__item-wrapper",
+    ) ?? undefined
+})
+
+const layer = useTextLayer({
+  container: track,
+  scrollElement: viewport,
+  count: () => props.messages.length,
+  wrap: wrapText,
+  getText: (i) => props.messages[i].text,
+  getRowClass: () => "bubble message-text",
+  getRowStart: (i) => list.value?.getItemOffset(i) ?? 0,
+  getRowSize: (i) => list.value?.getItemSize(props.messages[i], i) || 60,
+  scrollToRow: (i) => list.value?.scrollToItem(i, { align: "center" }),
+  onReveal: measureWhileFindScrolls,
+})
+
+let measureUntil = 0
+
+function measureWhileFindScrolls() {
+  layer.value?.measure()
+  const isMeasuring = performance.now() < measureUntil
+  measureUntil = performance.now() + 1500
+  if (isMeasuring) return
+  function step() {
+    layer.value?.measure()
+    if (performance.now() < measureUntil) requestAnimationFrame(step)
+  }
+  requestAnimationFrame(step)
+}
+</script>
+
+<template>
+  <DynamicScroller
+    ref="list"
+    :items="props.messages"
+    :min-item-size="40"
+    key-field="id"
+    style="height: 480px"
+    @resize="layer?.measure()"
+  >
+    <template #default="{ item, index, active }">
+      <DynamicScrollerItem :item="item" :active="active" :data-index="index">
+        <article class="message">
+          <div class="bubble">
+            <div class="message-text">{{ item.text }}</div>
+          </div>
+        </article>
+      </DynamicScrollerItem>
+    </template>
+  </DynamicScroller>
+</template>
+```
+
+- **Heights:** `getItemOffset` and `getItemSize` return what the list has measured.
+  Call `layer.measure()` on its `resize` event.
+- **`onReveal`:** measure as soon as Find reveals a match, then on each frame while the
+  list measures the rows it draws there. Without this, Find can stop just short of the
+  last match in Chrome.
+
+Hide your own text and style the copy as in [Chats and logs](/docs/chat).
+
+Both examples were tested with vue-virtual-scroller 3.0 in Chromium 160 and Firefox 162
+on Linux. Not tested: Safari.
+
 ## Update rows
 
-For a custom list, call `useTextLayer` with the same options as the virtua
-example, omit `handle`, and add `rowHeight: 32`. Size the track yourself.
+The layer follows the row count and always reads the latest `getText`. After you edit a
+row, call `layer.value?.update(i)`. If you add or remove rows anywhere but the end, call
+`insert` or `remove` before Vue updates the count. The [core API](/docs/core#update-the-data) lists every method.
 
-The layer follows the count and reads the latest `getText`. After editing a
-row, call `layer.value?.update(i)`. For middle edits, call `insert` or
-`remove` before Vue flushes the new count. See the [core API](/docs/core).
-
-In a log that drops old lines as new ones arrive, call
-`layer.value?.remove(0, dropped)` in the function that sets the rows, or in a
-`watch` on them. The layer adds the new lines by the next frame, even when the
-count stays the same.
-
-## What was tested
-
-Vue 3.5.47 with `@tanstack/vue-virtual` 3.14.3 and virtua 0.56.0.
-
-On Linux, Chromium 160 and Firefox 162 ran both lists with 100,000 rows.
-The checks covered match order and wrap, a visible match, first and last
-rows, a text fragment, and handoff from app search. Separate tests covered
-mount, edits, inserts, removals, and cleanup. Safari and iOS weren’t tested.
+If a log drops old lines as new ones arrive, call `layer.value?.remove(0, dropped)`
+in the function that sets the rows, or in a `watch` on them. The layer adds the new lines by the next frame.

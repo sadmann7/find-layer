@@ -1,44 +1,14 @@
 ---
 title: TanStack Virtual
-description: Use the virtualizer’s row count, measurements, and scroll position.
+description: Make a TanStack Virtual list or grid searchable.
 ---
 
-For a component that owns the layer, see [React](/docs/react),
-[Vue](/docs/vue), [Svelte](/docs/svelte), [Solid](/docs/solid),
-or [Angular](/docs/angular).
+find-layer works with TanStack Virtual 3. These examples use React. There are also pages for [Vue](/docs/vue),
+[Svelte](/docs/svelte), [Solid](/docs/solid) and [Angular](/docs/angular).
 
-## Connect a virtualizer
+## Draw a list
 
-Install `find-layer` alongside TanStack Virtual 3. Create the adapter after
-mount, when the virtualizer has a scroll element. Use the inner element
-sized to `virtualizer.getTotalSize()` as the track.
-
-```ts
-import { createTanstackTextLayer } from "find-layer/tanstack-virtual"
-
-const adapter = createTanstackTextLayer(virtualizer, {
-  container: track,
-  getText: (i) => rows[i].name,
-  rowHeight: 32,
-})
-```
-
-The adapter works with `@tanstack/virtual-core` and framework bindings.
-It calls `scrollToIndex` to center a match when the browser needs help.
-
-## Follow measured heights
-
-Omit `rowHeight` for variable rows. The adapter reads the measurements cache
-and subtracts `scrollMargin` from each start. It watches the track for resizes.
-
-Call `adapter.refresh()` when the count changes without a resize, or when
-individual heights change but the total stays the same. The framework
-bindings do both whenever they update. Call `adapter.destroy()` on unmount.
-
-## Use the React hook
-
-With `@tanstack/react-virtual`, pass the result of `useVirtualizer` or
-`useWindowVirtualizer` and a ref to the track.
+Pass the virtualizer and a ref to the track. `useWindowVirtualizer` works too.
 
 ```tsx
 import { useRef } from "react"
@@ -71,13 +41,100 @@ export function Names({ rows }: { rows: string[] }) {
 }
 ```
 
-If you draw backgrounds or controls, keep them inside the track. The layer
-already draws the names. [Label and style the rows or cells](/docs/react#label-rows-and-cells)
-you draw, and pass `ariaHidden: true`.
+The layer draws the names, so the track is empty. If you draw row backgrounds or buttons,
+put them in the track without the names, and [label each row](/docs/screen-readers#label-rows-and-cells).
+
+If heights vary, leave out `rowHeight`. The layer uses the virtualizer’s measurements.
+
+## Draw a grid
+
+Return one string per cell and pass the same `columns` as your grid. The cells carry
+labels for screen readers, so [add this CSS](/docs/screen-readers#label-rows-and-cells)
+too.
+
+```tsx
+import { useRef } from "react"
+import { useVirtualizer } from "@tanstack/react-virtual"
+import { useTanstackTextLayer } from "find-layer/react"
+
+const columns = "120px 1fr"
+
+export function Orders({ rows }: { rows: { id: string; customer: string }[] }) {
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const containerRef = useRef<HTMLDivElement>(null)
+  const virtualizer = useVirtualizer({
+    count: rows.length,
+    getScrollElement: () => scrollRef.current,
+    estimateSize: () => 32,
+  })
+
+  useTanstackTextLayer(virtualizer, {
+    containerRef,
+    getText: (i) => [rows[i].id, rows[i].customer],
+    rowHeight: 32,
+    columns,
+    cellPadding: 8,
+    ariaHidden: true,
+  })
+
+  return (
+    <div
+      ref={scrollRef}
+      role="grid"
+      aria-label="Orders"
+      aria-rowcount={rows.length}
+      style={{ height: 360, overflow: "auto" }}
+    >
+      <div
+        ref={containerRef}
+        style={{ position: "relative", height: virtualizer.getTotalSize() }}
+      >
+        {virtualizer.getVirtualItems().map(({ index, key, start }) => (
+          <div
+            key={key}
+            role="row"
+            aria-rowindex={index + 1}
+            style={{
+              position: "absolute",
+              top: start,
+              width: "100%",
+              height: 32,
+              display: "grid",
+              gridTemplateColumns: columns,
+              borderBottom: "1px solid #ddd",
+            }}
+          >
+            <div role="gridcell" aria-label={rows[index].id} />
+            <div role="gridcell" aria-label={rows[index].customer} />
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+```
+
+If your cells already draw their text, [use `appText()`](/docs/app-text) instead.
 
 ## Drop old rows
 
-If you remove rows from the start and measure row heights, return a stable ID
-from the virtualizer’s `getItemKey`. The default key is the index, so each
-measured height would stay behind for the next row. In React, then
-[remove the dropped rows](/docs/react#drop-old-rows) from the layer.
+If you remove rows from the start and measure heights, return a stable ID from the
+virtualizer’s `getItemKey`. Otherwise each measured height stays behind for the next row.
+Then [remove the rows from the layer](/docs/react#drop-old-rows).
+
+## Without a framework
+
+Create the adapter after the virtualizer has its scroll element.
+
+```ts
+import { createTanstackTextLayer } from "find-layer/tanstack-virtual"
+
+const adapter = createTanstackTextLayer(virtualizer, {
+  container: track,
+  getText: (i) => rows[i].name,
+  rowHeight: 32,
+})
+```
+
+Call `adapter.refresh()` when the count or any row height changes, and
+`adapter.destroy()` when the list unmounts. The framework bindings do both for you.
