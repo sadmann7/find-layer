@@ -491,6 +491,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   let lastTop = 0
   let extraWidth = 0
   let coverTimer: ReturnType<typeof setTimeout> | undefined
+  let needsRefit = false
 
   if (options.injectStyles !== false)
     injectStyles(container, STYLE_ID, textLayerCss)
@@ -968,8 +969,16 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   }
 
   function queueFit() {
-    coverTimer ??= setTimeout(() => {
+    if (coverTimer !== undefined) {
+      needsRefit = true
+      return
+    }
+    coverTimer = setTimeout(() => {
       coverTimer = undefined
+      if (needsRefit) {
+        needsRefit = false
+        queueFit()
+      }
       const width = overflowWidth()
       if (destroyed || width === extraWidth) return
       fitExtraWidth(width)

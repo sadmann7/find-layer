@@ -316,13 +316,15 @@ for (const [name, type] of engines) {
           row.style.cssText = "height:20px;width:100%"
           track.append(row)
           const layer = mountRows(rows, { columns: undefined })
-          const settle = () =>
-            new Promise((resolve) => setTimeout(resolve, 200))
-          await settle()
+          const wait = (ms: number) =>
+            new Promise((resolve) => setTimeout(resolve, ms))
+          layer.sync()
+          await wait(60)
           rows[3] = ["id3", "name3", "state3 " + "long ".repeat(100)]
           layer.update(3)
+          await wait(60)
           row.style.width = "1200px"
-          await settle()
+          await wait(300)
           return textNodesOf(layer.element)
             .find((node) => node.data.includes("state3"))!
             .parentElement!.closest(".fl-group")!

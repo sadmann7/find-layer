@@ -129,15 +129,8 @@ async function checkSelection(label: string, params: string) {
   await page.goto(`${base}test/find/wide-grid.html?${params}`)
   await page.waitForSelector("html[data-ready]")
   const isLog = params.includes("log")
-  const [from, to] = isLog
-    ? ([
-        [300, "quince"],
-        [300, "quince"],
-      ] as const)
-    : ([
-        [301, "Region 4"],
-        [302, "Van 2"],
-      ] as const)
+  const from = isLog ? ([300, "quince"] as const) : ([301, "Region 4"] as const)
+  const to = isLog ? from : ([302, "Van 2"] as const)
   await page.evaluate(async (row) => {
     const { scroller } = (window as unknown as GridWindow).grid
     scroller.scrollTop = row * 32 - 200
