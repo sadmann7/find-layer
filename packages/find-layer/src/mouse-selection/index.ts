@@ -1,7 +1,7 @@
 import { scaleOf, viewEdgesOf } from "../core/scale"
 import type { TextPoint } from "../core/extend-selection"
 import { partOf, textIn } from "../core/selected-text"
-import { allowsSelection, INTERACTIVE } from "../core/user-select"
+import { allowsSelection, FIELDS, INTERACTIVE } from "../core/user-select"
 import type { CellSpan, SelectionHost } from "../core/text-layer"
 
 const DRAG_THRESHOLD = 3
@@ -25,6 +25,8 @@ export function mouseSelection(host: SelectionHost): () => void {
     onStart,
     onSelect,
     leaveGrid,
+    composedRange,
+    isBlank,
     nearestIn,
   } = host
   const doc = container.ownerDocument
@@ -213,14 +215,6 @@ export function mouseSelection(host: SelectionHost): () => void {
     sync()
   }
 
-  // Firefox reports a selection across the blocks' shadow roots only here.
-  function composedRange(selection: Selection) {
-    const shadowRoots = Array.from(layer.children, (el) => el.shadowRoot)
-      .concat(root === doc ? null : (root as ShadowRoot))
-      .filter((root) => root !== null)
-    return selection.getComposedRanges?.({ shadowRoots })[0]
-  }
-
   // A reset leaves the old selection on the layer itself.
   function selectedAnchor(): Range | undefined {
     const selection = doc.getSelection()
@@ -294,12 +288,23 @@ export function mouseSelection(host: SelectionHost): () => void {
     extend()
   }
 
-  function isOverCells(path: EventTarget[], { clientX, clientY }: MouseEvent) {
-    if (!host.cells || !(path[0] as Element).closest(host.cells)) return false
-    if (!isWindow) return path.includes(scrollElement)
+  function isOverCells(el: Element, { clientX, clientY }: MouseEvent) {
+    const { appCells } = host
+    if (!appCells || !el.closest(appCells)) return false
+    const holdsLayer = (list: Element) =>
+      Array.from(list.querySelectorAll(".fl-layer")).some(
+        (own) => !own.closest(appCells),
+      )
+    let list: Element | null = el
+    while (list && !holdsLayer(list)) list = list.parentElement
+    if (!list?.contains(layer)) return false
     const { left, right, top, bottom } = layer.getBoundingClientRect()
     return (
-      clientX >= left && clientX < right && clientY >= top && clientY < bottom
+      clientY >= top &&
+      clientY < bottom &&
+      (isWindow
+        ? clientX >= left && clientX < right
+        : (scrollElement as Element).contains(el))
     )
   }
 
@@ -311,7 +316,7 @@ export function mouseSelection(host: SelectionHost): () => void {
       event.button !== 0 ||
       event.ctrlKey ||
       event.defaultPrevented ||
-      !(path.includes(container) || isOverCells(path, event))
+      !(path.includes(container) || isOverCells(target, event))
     )
       return
     // `closest()` stops at a shadow root, and the path doesn't.
@@ -439,9 +444,10 @@ export function mouseSelection(host: SelectionHost): () => void {
 
   function onCopy(event: ClipboardEvent) {
     // Firefox keeps a field's selection apart from the document's.
-    if ((event.composedPath()[0] as Element).matches?.("input,textarea")) return
+    if ((event.composedPath()[0] as Element).matches?.(FIELDS)) return
     const selection = doc.getSelection()
     if (event.defaultPrevented || !event.clipboardData || !selection) return
+    if (isBlank(selection)) return event.preventDefault()
     if (drawFrame) restore()
     const groups = blocks()
     if (!groups.length) return
@@ -481,7 +487,7 @@ export function mouseSelection(host: SelectionHost): () => void {
     // Hidden groups don't render, so the browser would leave them out of a copy.
     if (ends.length === 2) {
       const text = covered.map((group) => textIn(group, exact)).join("\n")
-      event.clipboardData.setData("text/plain", text)
+      event.clipboardData.setData("text/plain", text.replace(/\xa0/g, " "))
       event.preventDefault()
       return
     }
