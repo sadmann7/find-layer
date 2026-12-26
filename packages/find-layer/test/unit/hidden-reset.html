@@ -1,0 +1,39 @@
+<!doctype html>
+<meta charset="utf-8" />
+<style>
+  #scroller {
+    height: 300px;
+    overflow: auto;
+  }
+  #track {
+    position: relative;
+    height: 6000px;
+    line-height: 20px;
+  }
+</style>
+<div id="scroller"><div id="track"></div></div>
+<script type="module">
+  import { createTextLayer } from "/site/lib/find-layer.js"
+  import { wrapText } from "/site/lib/find-layer-wrap.js"
+
+  const params = new URLSearchParams(location.search)
+  const style = document.createElement("style")
+  style.textContent = params.get("reset")
+  document.head.append(style)
+  const text = (i) => (i === 200 ? "zebracrossing" : "ordinary")
+  const heights = { getRowStart: (i) => i * 20, getRowSize: () => 20 }
+  const shapes = {
+    fixed: { rowHeight: 20 },
+    heights: { ...heights, getText: (i) => [String(i), text(i)] },
+    nested: { ...heights, groupSize: 1 },
+    chat: { ...heights, wrap: wrapText },
+  }
+  window.layer = createTextLayer({
+    container: document.getElementById("track"),
+    scrollElement: document.getElementById("scroller"),
+    count: 300,
+    getText: text,
+    injectStyles: !params.has("unstyled"),
+    ...shapes[params.get("shape")],
+  })
+</script>

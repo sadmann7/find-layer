@@ -5,7 +5,7 @@ import {
   viewEdgesOf,
   viewportOf,
 } from "./scale"
-import { injectStyles } from "./styles"
+import { hiddenCss, injectStyles, warnHiddenInDev } from "./styles"
 import { clearGhostSelection } from "./ghost-selection"
 import { extendSelection, type TextPoint } from "./extend-selection"
 import { partOf, replaceSeparators, textIn } from "./selected-text"
@@ -274,11 +274,10 @@ const WEBKIT_CELL_NODES = 100_000
 // The layer sits above the rows so their backgrounds never cover the text.
 // Groups skip style containment: with it, Firefox 162 doesn't lay out a group's
 // text after hidden="until-found" is removed until something inside changes.
-export const textLayerCss = `
+export const textLayerCss = `${hiddenCss}
 .fl-layer{position:absolute;top:0;left:0;right:0;z-index:1;contain:strict;pointer-events:none;overflow-anchor:none}
 .fl-group{position:absolute;left:var(--fl-left,0);right:calc(-1*var(--fl-left,0px));contain:size layout paint;white-space:pre;tab-size:0}
 .fl-flow>.fl-group:not(.fl-ruler){position:relative;box-sizing:border-box}
-.fl-flow>.fl-group[hidden]{display:block!important}
 .fl-group[aria-hidden=true]:not(.fl-ruler){color:transparent;content-visibility:auto}
 .fl-layer [hidden]>.fl-group{position:static;text-wrap:nowrap}
 .fl-group[hidden]{-webkit-text-size-adjust:100%;text-size-adjust:100%}
@@ -487,6 +486,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   const rowSize = (i: number) => (fixed ? rowHeight : options.getRowSize!(i))
   let height = 0
   let warned = false
+  let warnHidden = reaches ? warnHiddenInDev : undefined
 
   function totalSize() {
     height = count ? rowStart(count - 1) + rowSize(count - 1) : 0
@@ -1694,6 +1694,11 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     scheduleComplete()
     scheduleMerge()
     paintSelectionInView()
+    const hidden = warnHidden && groups.find((g) => !shown.has(g))
+    if (hidden) {
+      warnHidden!(hidden.el)
+      warnHidden = undefined
+    }
   }
 
   function onScroll() {
