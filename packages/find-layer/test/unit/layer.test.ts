@@ -234,38 +234,52 @@ for (const [name, type] of engines) {
       },
     )
 
-    await context.test(
-      "WebKit's find scrolls the page around a list to its match",
-      { skip: name !== "webkit" },
-      async () => {
-        await open(page)
-        const result = await page.evaluate(async () => {
-          t.layer.destroy()
-          const pane = document.createElement("div")
-          pane.style.cssText =
-            "height:300px;overflow:auto;margin:2000px 0;padding-top:1000px"
-          t.scroller.replaceWith(pane)
-          pane.append(t.scroller)
-          const layer = window.lib.createTextLayer(t.options)
-          await t.frame()
-          const isFound = window.find("word1520")
-          for (let i = 0; i < 10; i++) await t.frame()
-          const match = getSelection()!.getRangeAt(0).getBoundingClientRect()
-          const view = pane.getBoundingClientRect()
-          layer.destroy()
-          return {
-            isFound,
-            isInPane: match.top >= view.top && match.bottom <= view.bottom,
-            isInWindow: match.top >= 0 && match.bottom <= innerHeight,
-          }
-        })
-        assert.deepEqual(result, {
-          isFound: true,
-          isInPane: true,
-          isInWindow: true,
-        })
-      },
-    )
+    for (const kind of ["plain", "scaled", "slotted", "fixed"])
+      await context.test(
+        `WebKit's find scrolls the page around a list to its match, ${kind}`,
+        { skip: name !== "webkit" },
+        async () => {
+          await open(page)
+          const result = await page.evaluate(async (kind) => {
+            t.layer.destroy()
+            const pane = document.createElement("div")
+            pane.style.cssText =
+              "height:600px;overflow:auto;margin:2000px 0;padding-top:1000px"
+            if (kind === "scaled") pane.style.transform = "scale(0.5)"
+            const box = document.createElement("div")
+            if (kind === "fixed") box.style.cssText = "position:fixed;top:0"
+            t.scroller.replaceWith(pane)
+            if (kind === "slotted") {
+              const shell = document.createElement("div")
+              pane.replaceWith(shell)
+              shell.attachShadow({ mode: "open" }).append(pane)
+              pane.append(document.createElement("slot"))
+              shell.append(box)
+            } else pane.append(box)
+            box.append(t.scroller)
+            const layer = window.lib.createTextLayer(t.options)
+            await t.frame()
+            const isFound = window.find("word1520")
+            for (let i = 0; i < 10; i++) await t.frame()
+            const match = getSelection()!.getRangeAt(0).getBoundingClientRect()
+            const view = pane.getBoundingClientRect()
+            layer.destroy()
+            return {
+              isFound,
+              isInPane: match.top >= view.top && match.bottom <= view.bottom,
+              isInWindow: match.top >= 0 && match.bottom <= innerHeight,
+              hasScrolled: pane.scrollTop > 0 || scrollY > 0,
+            }
+          }, kind)
+          const isMoved = kind !== "fixed"
+          assert.deepEqual(result, {
+            isFound: true,
+            isInPane: isMoved,
+            isInWindow: true,
+            hasScrolled: isMoved,
+          })
+        },
+      )
 
     await context.test(
       "fixed-height groups keep their offsets until the host unmounts",

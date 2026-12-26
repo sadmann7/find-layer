@@ -71,16 +71,22 @@ export function scrollAround(
     const [start, end] = viewEdgesOf(pane, win)
     return top < start || bottom > end ? (top + bottom - start - end) / 2 : 0
   }
-  if (distance(scroller)) return
-  for (let el = parentOf(scroller); el; el = parentOf(el)) {
-    if (el === win.document.scrollingElement) break
-    if (/auto|scroll/.test(win.getComputedStyle(el).overflowY))
-      el.scrollBy({ top: distance(el), behavior: "instant" })
+  function center(pane?: HTMLElement) {
+    const top = distance(pane) / (pane ? scaleOf(pane) : 1)
+    if (top) (pane ?? win).scrollBy({ top, behavior: "instant" })
   }
-  win.scrollBy({ top: distance(), behavior: "instant" })
+  if (distance(scroller)) return
+  const root = win.document.scrollingElement
+  for (let el = scroller; el && el !== root; el = parentOf(el)) {
+    const { position, overflowY } = win.getComputedStyle(el)
+    if (position === "fixed") return
+    if (el !== scroller && /auto|scroll/.test(overflowY)) center(el)
+  }
+  center()
 }
 
 function parentOf(el: HTMLElement) {
-  return (el.parentElement ??
-    (el.getRootNode() as ShadowRoot).host) as HTMLElement | null
+  return (el.assignedSlot ??
+    el.parentElement ??
+    (el.getRootNode() as ShadowRoot).host) as HTMLElement
 }
