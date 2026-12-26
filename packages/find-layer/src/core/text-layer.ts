@@ -306,13 +306,6 @@ const isElement = (node: Node | null, className: string): node is HTMLElement =>
 
 const rowBreakOf = (g: Group) => (g.isGrid ? GRID_ROW_END : "\n")
 
-function startsBlock(spacer: Spacer) {
-  let before = spacer.previousSibling
-  while (before?.nodeType === 3 && !(before as Text).length)
-    before = before.previousSibling
-  return !before
-}
-
 const breaksIn = (text: string, rowBreak = "\n") =>
   text.split(rowBreak).length - 1
 
@@ -1271,7 +1264,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     // A tab that starts its block measures zero.
     const drawsTab =
       isWebKit &&
-      spacers.find((spacer) => spacer._drawsTab && !startsBlock(spacer))
+      spacers.find((spacer) => spacer._drawsTab && spacer.previousSibling)
     if (drawsTab) {
       range.setStart(drawsTab.nextSibling!, 0)
       range.setEnd(drawsTab.nextSibling!, 1)
