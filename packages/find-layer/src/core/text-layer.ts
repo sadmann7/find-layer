@@ -1,4 +1,10 @@
-import { scaleOf, scrollerScale, viewEdgesOf, viewportOf } from "./scale"
+import {
+  scaleOf,
+  scrollAround,
+  scrollerScale,
+  viewEdgesOf,
+  viewportOf,
+} from "./scale"
 import { injectStyles } from "./styles"
 import { clearGhostSelection } from "./ghost-selection"
 import { extendSelection, type TextPoint } from "./extend-selection"
@@ -1854,7 +1860,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       )
   }
 
-  function selectedMatch(g: Group): number | undefined {
+  function matchIn(g: Group): AbstractRange | undefined {
     const sel = doc.getSelection()
     if (!sel?.rangeCount) return
     const range = shadowSelection(sel) ?? sel.getRangeAt(0)
@@ -1864,7 +1870,11 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       !g.el.contains(range.endContainer)
     )
       return
-    return rowOfSelection()
+    return range
+  }
+
+  function selectedMatch(g: Group): number | undefined {
+    return matchIn(g) && rowOfSelection()
   }
 
   function scrollToMatch(g: Group) {
@@ -1876,6 +1886,12 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     // WebKit can get here before its rows are cut, so the word's place isn't final.
     if (!isWebKit && rowSize(row) > viewport().height) showMatchInTallRow()
     else if (!rowInView(row)) scrollToRow(row)
+    if (!isWebKit || isWindow) return
+    // Virtua and Lit scroll the list a moment later.
+    win.requestAnimationFrame(() => {
+      const match = matchIn(g)
+      if (match) scrollAround(scrollElement as HTMLElement, match, win)
+    })
   }
 
   function onSelectionChange() {
