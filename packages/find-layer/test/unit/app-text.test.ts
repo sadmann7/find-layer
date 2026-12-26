@@ -616,7 +616,13 @@ for (const [name, type] of engines) {
     })
 
     await t.test("an empty first cell adds nothing on each cut", async () => {
-      await open(page, { count: 1000, isLoading: true, merge: "eager" })
+      // Chromium leaves an even, left-to-right list uncut.
+      await open(page, {
+        rtl: true,
+        count: 1000,
+        isLoading: true,
+        merge: "eager",
+      })
       // Firefox cuts only the rows in view, the others the whole block.
       const cutRows = name === "firefox" ? 1 : 100
       const nodes: number[] = []
