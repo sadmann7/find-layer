@@ -21,7 +21,7 @@ The library, tests, and benchmarks live in `packages/find-layer`. Paths below ar
 - `src/core`: the text layer. `src/wrap`: the layer for text that wraps, in its own export so other apps don't load it. `src/search`: app search and its worker. `src/mouse-selection`: selecting text with the mouse. `src/app-text`: keeping the text an app draws itself. `src/adapters`: TanStack Virtual, virtua and react-window. React, Vue, Svelte, Solid and Angular each have a folder under `src`.
 - `test/unit`: unit tests in headless Chromium and Firefox (`pnpm test`). `test/types`: type tests for the integration examples.
 - `test/find/run.ts`: drives the real find bar through XTEST on an X server. `test/find/safari.ts`: drives Safari's find bar through System Events on a Mac. `test/find/home-chat.ts`: drives the find bar over the chat on the docs home page, and `home-chat-latest.ts` checks its Latest button right after a jump. `bench`: benchmarks and capture scripts.
-- `site`: the test page, and `chat.html`, a React chat with Markdown and streaming. `bench/fixtures`: pages used by the benchmarks, including the Apache-2.0 UI SDK comparison in `bench/fixtures/vendor`.
+- `test/page`: the test page, and `chat.html`, a React chat with Markdown and streaming. `bench/fixtures`: pages used by the benchmarks, including the Apache-2.0 UI SDK comparison in `bench/fixtures/vendor`.
 
 Long browser sweeps can run on GitHub Actions: push a branch named `agent-jobs/<topic>` with an `.agent-jobs.json`, as `.github/workflows/agent-jobs.yml` describes. For Safari, add `"mac": true` to the job instead of changing `safari-ci.sh` on a PR. The branch and its logs are public. Timings don't belong there, because runner speed varies.
 

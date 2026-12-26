@@ -6,7 +6,7 @@ import {
   type VirtualizerHandle,
   type VirtualizerProps,
 } from "virtua/solid"
-import { createVirtuaTextLayer } from "../../src/solid/index.ts"
+import { createVirtuaTextLayer } from "../../../src/solid/index.ts"
 import { dot, layerOptions, mountListApp } from "./shared.ts"
 
 export function mountList(

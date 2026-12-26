@@ -188,7 +188,7 @@ for (const [name, type] of engines) {
       await t.test(
         `a chat at message ${row} shows text only in the messages it draws`,
         async () => {
-          await page.goto(`${base}site/chat.html?n=200&plain=1`)
+          await page.goto(`${base}test/page/chat.html?n=200&plain=1`)
           await page.waitForSelector("html[data-ready]")
           const { drawn, silent, stray } = await page.evaluate(async (row) => {
             const chat = window.__chat

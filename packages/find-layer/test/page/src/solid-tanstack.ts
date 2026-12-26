@@ -5,7 +5,7 @@ import { createVirtualizer } from "@tanstack/solid-virtual"
 import {
   createTanstackTextLayer,
   createTextLayer,
-} from "../../src/solid/index.ts"
+} from "../../../src/solid/index.ts"
 import { dot, layerOptions, mountListApp } from "./shared.ts"
 
 export function mountList(

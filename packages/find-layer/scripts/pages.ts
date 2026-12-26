@@ -7,7 +7,7 @@ const pageEntries: Record<string, Record<string, string>> = {
     data: "bench/fixtures/data.ts",
     probe: "bench/fixtures/probe.ts",
   },
-  "site/lib": { app: "site/app.ts" },
+  "test/page/lib": { app: "test/page/app.ts" },
 }
 
 export async function buildPages(worker: string) {

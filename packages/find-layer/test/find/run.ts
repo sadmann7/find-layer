@@ -33,7 +33,7 @@ const outDir = path.join(
 )
 fs.mkdirSync(outDir, { recursive: true })
 
-const { server, base } = await serve(path.join(root, "site"))
+const { server, base } = await serve(path.join(root, "test/page"))
 const { browser, page, version } = await launch(browserName)
 page.on("pageerror", (e) => console.log("pageerror:", e.message))
 const isChrome = browserName === "chromium"

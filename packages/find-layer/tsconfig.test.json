@@ -8,12 +8,12 @@
     "lib": ["DOM", "DOM.Iterable", "ES2023"],
     "noEmit": true
   },
-  "include": ["test", "bench", "site", "scripts", "tsdown.config.ts"],
+  "include": ["test", "bench", "scripts", "tsdown.config.ts"],
   "exclude": [
     "bench/tmp",
     "bench/fixtures/vendor",
     "bench/fixtures/lib",
     "bench/fixtures/lib-base",
-    "site/lib"
+    "test/page/lib"
   ]
 }

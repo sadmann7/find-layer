@@ -11,7 +11,7 @@ const [
   n = "100000",
   lists = "own,tanstack,virtua,react-window",
 ] = process.argv.slice(2)
-const { server, base } = await serve(path.join(root, "site"))
+const { server, base } = await serve(path.join(root, "test/page"))
 const browser = await (name === "firefox" ? firefox : chromium).launch()
 const page = await browser.newPage({ viewport: { width: 1400, height: 1000 } })
 const errors: string[] = []

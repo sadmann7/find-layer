@@ -10,8 +10,8 @@
     "packages/find-layer/dist/**",
     "packages/find-layer/bench/fixtures/lib/**",
     "packages/find-layer/bench/fixtures/vendor/**",
-    "packages/find-layer/site/lib/**",
-    "packages/find-layer/site/dist/**",
+    "packages/find-layer/test/page/lib/**",
+    "packages/find-layer/test/page/dist/**",
     "packages/find-layer/results/**",
     "packages/find-layer/bench/tmp/**",
     "**/.turbo/**",
@@ -49,17 +49,17 @@
     {
       "files": [
         "apps/docs/src/components/chat-list.tsx",
-        "packages/find-layer/site/**",
         "packages/find-layer/test/**"
       ],
       "rules": { "react/incompatible-library": "off" }
     },
     {
       "files": ["packages/find-layer/{bench,src,test}/**"],
+      "excludeFiles": ["packages/find-layer/test/page/**"],
       "rules": { "unicorn/consistent-function-scoping": "off" }
     },
     {
-      "files": ["packages/find-layer/{bench,site,src,test/find}/**"],
+      "files": ["packages/find-layer/{bench,src,test/find,test/page}/**"],
       "rules": { "unicorn/no-array-sort": "off" }
     },
     {
