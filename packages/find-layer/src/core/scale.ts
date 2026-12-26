@@ -55,3 +55,32 @@ export function viewEdgesOf(
   const top = scroller.getBoundingClientRect().top + scroller.clientTop * scale
   return [top, top + scroller.clientHeight * scale]
 }
+
+// Safari scrolls before it reveals a match, so what scrolls around the list
+// is still where it was.
+export function scrollAround(
+  scroller: HTMLElement,
+  { startContainer, startOffset, endContainer, endOffset }: AbstractRange,
+  win: Window,
+) {
+  const range = win.document.createRange()
+  range.setStart(startContainer, startOffset)
+  range.setEnd(endContainer, endOffset)
+  function distance(pane?: HTMLElement) {
+    const { top, bottom } = range.getBoundingClientRect()
+    const [start, end] = viewEdgesOf(pane, win)
+    return top < start || bottom > end ? (top + bottom - start - end) / 2 : 0
+  }
+  if (distance(scroller)) return
+  for (let el = parentOf(scroller); el; el = parentOf(el)) {
+    if (el === win.document.scrollingElement) break
+    if (/auto|scroll/.test(win.getComputedStyle(el).overflowY))
+      el.scrollBy({ top: distance(el), behavior: "instant" })
+  }
+  win.scrollBy({ top: distance(), behavior: "instant" })
+}
+
+function parentOf(el: HTMLElement) {
+  return (el.parentElement ??
+    (el.getRootNode() as ShadowRoot).host) as HTMLElement | null
+}

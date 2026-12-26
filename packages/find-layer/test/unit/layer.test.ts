@@ -235,6 +235,39 @@ for (const [name, type] of engines) {
     )
 
     await context.test(
+      "WebKit's find scrolls the page around a list to its match",
+      { skip: name !== "webkit" },
+      async () => {
+        await open(page)
+        const result = await page.evaluate(async () => {
+          t.layer.destroy()
+          const pane = document.createElement("div")
+          pane.style.cssText =
+            "height:300px;overflow:auto;margin:2000px 0;padding-top:1000px"
+          t.scroller.replaceWith(pane)
+          pane.append(t.scroller)
+          const layer = window.lib.createTextLayer(t.options)
+          await t.frame()
+          const isFound = window.find("word1520")
+          for (let i = 0; i < 10; i++) await t.frame()
+          const match = getSelection()!.getRangeAt(0).getBoundingClientRect()
+          const view = pane.getBoundingClientRect()
+          layer.destroy()
+          return {
+            isFound,
+            isInPane: match.top >= view.top && match.bottom <= view.bottom,
+            isInWindow: match.top >= 0 && match.bottom <= innerHeight,
+          }
+        })
+        assert.deepEqual(result, {
+          isFound: true,
+          isInPane: true,
+          isInWindow: true,
+        })
+      },
+    )
+
+    await context.test(
       "fixed-height groups keep their offsets until the host unmounts",
       async () => {
         await open(page, "", { groupSize: 1 })
