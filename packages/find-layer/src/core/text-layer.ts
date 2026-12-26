@@ -1201,6 +1201,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
           if (empty?.nodeType === 3 && !empty.length) empty.before(spacer)
           else next.before(spacer, doc.createTextNode(""))
         }
+        if (cut.cell && !spacer.previousSibling) spacer.before("")
         spacers.push(spacer)
         if (fixed && cut.cell === firstCell) {
           g.splitRows++
