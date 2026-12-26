@@ -65,16 +65,9 @@ export function DemoPane({
             <span role="status">{result}</span>
           </p>
         </div>
-        <label className="flex h-9 shrink-0 cursor-pointer items-center gap-2.5 rounded-lg border bg-card px-3 text-sm font-medium has-focus-visible:border-transparent has-focus-visible:ring-2 has-focus-visible:ring-ring pointer-coarse:h-11">
+        <label className="flex h-9 shrink-0 cursor-pointer items-center gap-2.5 text-sm font-medium pointer-coarse:h-11">
           <span translate="no">find-layer</span>
-          <span className="w-5 text-(--subtle) max-[359px]:hidden" aria-hidden>
-            {isOn ? "on" : "off"}
-          </span>
-          <Switch
-            className="focus-visible:border-transparent focus-visible:ring-0"
-            checked={isOn}
-            onCheckedChange={onSwitch}
-          />
+          <Switch checked={isOn} onCheckedChange={onSwitch} />
         </label>
       </div>
       <div className="flex min-h-0 flex-1">
