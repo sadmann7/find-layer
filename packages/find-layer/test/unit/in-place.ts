@@ -28,5 +28,5 @@ export async function sortInPlace(host: HTMLElement) {
   await nextFrame()
   rows.sort()
   await nextFrame()
-  return rows.map((_, i) => layer.value!.rows.held(i))
+  return rows.map((_, i) => layer.value!.rows.heldText(i))
 }

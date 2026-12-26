@@ -191,15 +191,13 @@ export function bindLayer(
     else if (count !== handle.layer.count) handle.layer.setCount(count)
   }
 
-  // Reading rows here makes the framework call sync when they change.
   function trackRows(count: number) {
     try {
-      // The layer has yet to show new rows, so they're read here too.
+      // Vue, Svelte, Solid and Angular call sync again only when a row read here changes.
       if (count !== handle?.layer.count)
         for (let i = 0; i < count && i < 50; i++) source.getText(i)
-      return !!follower?.sample(count).length
+      return !!follower?.changedSamples(count).length
     } catch {
-      // The count can be behind the rows for a moment.
       return false
     }
   }

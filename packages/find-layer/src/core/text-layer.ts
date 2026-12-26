@@ -157,12 +157,9 @@ export interface VisibleText {
 
 /** What the adapters and hooks read from a layer, which can change in any release. */
 export interface LayerRows {
-  /** The first and last row in view. */
   inView(): number[]
-  /** A row's text or ID as the layer holds it. */
-  held(index: number): string
-  /** The same row as the app has it now. */
-  latest(index: number): string
+  heldText(index: number): string
+  latestText(index: number): string
 }
 
 export interface TextLayerStats {
@@ -212,7 +209,7 @@ export interface TextLayer {
   focusRow(index: number): void
   /** Changes where cells sit. */
   setColumns(columns: string | readonly number[] | undefined): void
-  readonly rows: LayerRows
+  rows: LayerRows
   stats(): TextLayerStats
   destroy(): void
 }
@@ -314,8 +311,7 @@ function cleanCell(text: string): string {
   return text.replace(/[\t\n\r]/g, " ")
 }
 
-// A row with fewer cells than the others can hold empty ones at its end.
-const trimCells = (text: string) => text.replace(/\t+$/, "")
+const trimEmptyCells = (text: string) => text.replace(/\t+$/, "")
 
 const fitsGrid = (cell: string) =>
   cell.length <= MAX_GRID_CELL_LENGTH && !NOT_PLAIN.test(cell)
@@ -854,11 +850,11 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       if (readTexts.size >= MAX_READ_GROUPS) readTexts.clear()
       readTexts.set(g, texts)
     }
-    return trimCells(texts[i - g.first])
+    return trimEmptyCells(texts[i - g.first])
   }
 
   const latestText = (i: number) =>
-    trimCells(
+    trimEmptyCells(
       [getText(i)]
         .flat()
         .filter((_, c) => options.searchable?.[c] !== false)
@@ -2539,7 +2535,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     select,
     focusRow,
     setColumns,
-    rows: { inView: () => rowsInView, held: heldText, latest: latestText },
+    rows: { inView: () => rowsInView, heldText, latestText },
     stats,
     destroy() {
       destroyed = true

@@ -70,7 +70,6 @@ interface Input {
   mode: ListProps["mode"]
   /** Rows as tall as the virtualizer's estimate, so only a resize moves them. */
   isEstimated?: boolean
-  /** The app changes its rows and never tells the layer. */
   isUntold?: boolean
 }
 
