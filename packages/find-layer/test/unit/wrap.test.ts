@@ -1303,6 +1303,34 @@ for (const [name, type] of engines) {
     )
 
     await t.test(
+      "WebKit's find scrolls the page around a list to its match",
+      { skip: name !== "webkit" },
+      async () => {
+        await open(page)
+        const result = await page.evaluate(async () => {
+          w.scroller.style.margin = "2000px 0"
+          const { layer } = w.makeList(
+            Array.from({ length: 1000 }, (_, i) => `message ${i}.`),
+          )
+          const isFound = window.find("message 700.")
+          for (let i = 0; i < 10; i++) await w.frame()
+          const match = w.rangeOn(layer.element, "message 700.")
+          const { top, bottom } = match.getBoundingClientRect()
+          return {
+            isFound,
+            isInList: w.isInView(match),
+            isInWindow: top >= 0 && bottom <= innerHeight,
+          }
+        })
+        assert.deepEqual(result, {
+          isFound: true,
+          isInList: true,
+          isInWindow: true,
+        })
+      },
+    )
+
+    await t.test(
       "a drag in WebKit follows the app's own user-select",
       { skip: name !== "webkit" },
       async () => {
