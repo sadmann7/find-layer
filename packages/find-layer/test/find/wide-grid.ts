@@ -93,7 +93,7 @@ async function check(label: string, row: number, word: string) {
 }
 
 async function open(params: string, word: string) {
-  x("key:Escape")
+  x("key:Escape", "sleep:200")
   await page.goto(`${base}test/find/wide-grid.html?${params}`)
   await page.waitForSelector("html[data-ready]")
   await sleep(300)
@@ -108,6 +108,91 @@ const show = (row: number, word: string, fraction?: number) =>
     [row, word, fraction] as const,
   )
 
+async function paste() {
+  await page.keyboard.press("Control+C")
+  await page.evaluate(() => {
+    const field = document.createElement("textarea")
+    field.style.cssText = "position:fixed;top:600px"
+    document.body.append(field)
+    field.focus({ preventScroll: true })
+  })
+  await page.keyboard.press("Control+V")
+  return page.evaluate(() => {
+    const field = document.querySelector("textarea")!
+    field.remove()
+    return field.value
+  })
+}
+
+async function checkSelection(label: string, params: string) {
+  x("key:Escape", "sleep:200")
+  await page.goto(`${base}test/find/wide-grid.html?${params}`)
+  await page.waitForSelector("html[data-ready]")
+  const isLog = params.includes("log")
+  const [from, to] = isLog
+    ? ([
+        [300, "quince"],
+        [300, "quince"],
+      ] as const)
+    : ([
+        [301, "Region 4"],
+        [302, "Van 2"],
+      ] as const)
+  await page.evaluate(async (row) => {
+    const { scroller } = (window as unknown as GridWindow).grid
+    scroller.scrollTop = row * 32 - 200
+    await new Promise((resolve) => setTimeout(resolve, 300))
+  }, from[0])
+  await show(...from)
+  await sleep(400)
+  const boxes = await page.evaluate(
+    (points) =>
+      points.map(([row, word]) =>
+        (window as unknown as GridWindow).grid.boxOf(row, word),
+      ),
+    [from, to],
+  )
+  const [first, last] = boxes.map((box) => box!)
+  const clip = {
+    x: last.left,
+    y: last.top + 6,
+    width: last.right - last.left,
+    height: 20,
+  }
+  const before = PNG.sync.read(await page.screenshot({ clip }))
+  await page.mouse.move(first.left + 1, first.top + 16)
+  await page.mouse.down()
+  await page.mouse.move(last.right - 1, last.top + 16, { steps: 8 })
+  await page.mouse.up()
+  await sleep(200)
+  const after = PNG.sync.read(await page.screenshot({ clip }))
+  let tinted = 0
+  for (let i = 0; i < after.data.length; i += 4)
+    if (before.data[i] - after.data[i] > 20) tinted++
+  const share = tinted / (after.data.length / 4)
+  const text = await paste()
+  const expected = await page.evaluate((isLog) => {
+    const rowOf = (row: number) =>
+      Array.from(
+        document.querySelectorAll<HTMLElement>(`[data-row="${row}"] .cell`),
+        (el) => el.dataset.value!,
+      )
+    return isLog
+      ? "quince"
+      : [rowOf(301).slice(-2), rowOf(302)]
+          .map((cells) => cells.join("\t"))
+          .join("\n")
+  }, isLog)
+  const isPass = share > 0.5 && text === expected
+  if (!isPass) failures++
+  capture(join(out, `${name}-${label.replace(/\W+/g, "-")}.png`))
+  console.log(
+    isPass ? "PASS" : "FAIL",
+    label,
+    isPass ? "" : JSON.stringify({ share, text, expected }),
+  )
+}
+
 for (const id of only?.split(",") ?? Object.keys(CASES)) {
   const params = CASES[id]
   // Find can stop with a match under a pinned column, as on a plain page.
@@ -119,7 +204,11 @@ for (const id of only?.split(",") ?? Object.keys(CASES)) {
   await sleep(500)
   if (isPinned) await show(1300, "quince")
   await check(`${id}: the next match`, 1300, "quince")
-  if (params.includes("log")) continue
+  const selects = params.includes("text=app")
+  if (params.includes("log")) {
+    await checkSelection(`${id}: a selection past the edge`, params)
+    continue
+  }
 
   await page.evaluate(() =>
     (window as unknown as GridWindow).grid.resize("customer", 300),
@@ -127,6 +216,7 @@ for (const id of only?.split(",") ?? Object.keys(CASES)) {
   await sleep(200)
   await show(1300, "quince")
   await check(`${id}: a column resized`, 1300, "quince")
+  if (selects) await checkSelection(`${id}: a selection past the edge`, params)
 
   await open(params, "quince")
   await page.evaluate(() =>
