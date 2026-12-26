@@ -1,4 +1,4 @@
-import { cleanCell } from "../core/row-options"
+import { checkText, cleanCell } from "../core/row-options"
 import type { RowText, TextLayer } from "../core/text-layer"
 import { engine, type EngineMessage, type EngineReply } from "./engine"
 import { workerSource } from "./worker-source"
@@ -64,14 +64,17 @@ export interface LocalSourceOptions {
   mainThread?: boolean
   /**
    * A worker script that runs `find-layer/search/worker`, for pages whose CSP
-   * blocks blob workers. If the worker fails, pending searches reject and
-   * later ones run on the main thread.
+   * blocks blob workers. If it can't load, searches run on the main thread. If
+   * it throws, pending searches reject first.
    */
   workerUrl?: string | URL
 }
 
-const lineOf = (text: RowText) =>
-  (typeof text === "string" ? [text] : text).map(cleanCell).join("\t")
+function lineOf(text: RowText, index: number) {
+  if (typeof text === "string") return cleanCell(text)
+  checkText(text, index)
+  return text.map(cleanCell).join("\t")
+}
 
 /** Searches rows held on the client, in a worker by default. */
 export function createLocalSource(options: LocalSourceOptions): LocalSource {
@@ -156,7 +159,7 @@ export function createLocalSource(options: LocalSourceOptions): LocalSource {
   const lines = (from: number, n: number) => {
     // oxlint-disable-next-line unicorn/no-new-array -- Array.from is slower here.
     const out: string[] = new Array(n)
-    for (let i = 0; i < n; i++) out[i] = lineOf(getText(from + i))
+    for (let i = 0; i < n; i++) out[i] = lineOf(getText(from + i), from + i)
     return out
   }
 
@@ -530,8 +533,10 @@ export function createAppSearch(options: AppSearchOptions): AppSearch {
         ),
       )
     } catch (error) {
-      state.done = true
-      emit()
+      if (!signal.aborted) {
+        state.done = true
+        emit()
+      }
       throw error
     }
   }
