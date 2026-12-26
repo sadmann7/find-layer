@@ -1,12 +1,11 @@
 import { scaleOf, viewEdgesOf } from "../core/scale"
 import type { TextPoint } from "../core/extend-selection"
-import { textIn } from "../core/selected-text"
+import { partOf, textIn } from "../core/selected-text"
+import { allowsSelection, FIELDS, INTERACTIVE } from "../core/user-select"
 import type { CellSpan, SelectionHost } from "../core/text-layer"
 
 const DRAG_THRESHOLD = 3
 const STAND_IN_SIZE = 2000
-const INTERACTIVE =
-  "a[href],button,input,textarea,select,summary,label,[contenteditable]:not([contenteditable=false]),[draggable=true],[role=button],[role=link],[role=checkbox],[role=switch],[role=slider]"
 
 const bodyOf = (group: HTMLElement) => group.querySelector("flrows") ?? group
 
@@ -18,6 +17,7 @@ export function mouseSelection(host: SelectionHost): () => void {
     container,
     scrollElement,
     layer,
+    blocks,
     rowAt,
     cellsOf,
     rowOf,
@@ -25,6 +25,9 @@ export function mouseSelection(host: SelectionHost): () => void {
     onStart,
     onSelect,
     leaveGrid,
+    shadowRoots,
+    composedRange,
+    isBlank,
     nearestIn,
   } = host
   const doc = container.ownerDocument
@@ -32,6 +35,7 @@ export function mouseSelection(host: SelectionHost): () => void {
   const isWindow =
     scrollElement === win || scrollElement === doc.scrollingElement
   const isWebKit = win.navigator.vendor === "Apple Computer, Inc."
+  const isMac = win.navigator.platform.startsWith("Mac")
   // A closed shadow root hides its nodes from listeners outside it.
   const root =
     container.getRootNode() instanceof win.ShadowRoot
@@ -106,12 +110,14 @@ export function mouseSelection(host: SelectionHost): () => void {
     return true
   }
 
-  // Hidden groups don't render, so the browser would leave them out of a copy.
-  const textOf = (range: Range) =>
-    groupsOf()
-      .filter((group) => range.intersectsNode(group))
-      .map((group) => textIn(group, range))
-      .join("\n")
+  const hostOf = (node: Node) => {
+    const own = node.getRootNode()
+    return own !== root && own instanceof win.ShadowRoot
+      ? (own.host as HTMLElement)
+      : undefined
+  }
+
+  const hasRoots = () => !!hostOf(blocks()[0] ?? layer)
 
   const isHidden = (el: HTMLElement) => el.hidden && !el.style.contentVisibility
 
@@ -136,7 +142,7 @@ export function mouseSelection(host: SelectionHost): () => void {
 
   // Drawing every group is slow in long lists, so plain blocks hold the text of
   // the hidden ones for a frame.
-  function standIn(groups: HTMLElement[], range: Range) {
+  function standIn(groups: HTMLElement[], range: AbstractRange) {
     drawFrame ||= win.requestAnimationFrame(restore)
     const makeBox = () => {
       const made = doc.createElement("div")
@@ -157,9 +163,14 @@ export function mouseSelection(host: SelectionHost): () => void {
       size = 0
     }
     for (const group of groups) {
-      let hidden: HTMLElement | undefined
-      for (let el = group; el !== layer; el = el.parentElement!)
+      const own = hostOf(group)
+      let hidden = own
+      for (let el = hidden ?? group; el !== layer; el = el.parentElement!)
         if (isHidden(el)) hidden = el
+      if (own) {
+        own.style.display = "none"
+        positioned.add(own)
+      }
       if (!hidden) {
         flush()
         box = undefined
@@ -175,7 +186,8 @@ export function mouseSelection(host: SelectionHost): () => void {
       if (box?.parentElement !== hidden.parentElement) {
         flush()
         box = makeBox()
-        hidden.before(box)
+        if (hostOf(range.startContainer)) hidden.after(box)
+        else hidden.before(box)
       }
       if (isWebKit) {
         // Safari's rich text has the text of hidden blocks too.
@@ -194,7 +206,10 @@ export function mouseSelection(host: SelectionHost): () => void {
     win.cancelAnimationFrame(drawFrame)
     drawFrame = 0
     for (const box of boxes) box.remove()
-    for (const el of positioned) el.style.position = el.style.contain = ""
+    for (const el of positioned) {
+      el.style.position = el.style.contain = ""
+      if (el.shadowRoot) el.style.display = "contents"
+    }
     for (const el of drawn) el.style.contentVisibility = el.style.display = ""
     boxes = []
     positioned.clear()
@@ -202,14 +217,20 @@ export function mouseSelection(host: SelectionHost): () => void {
     sync()
   }
 
-  const groupsOf = () =>
-    Array.from(layer.querySelectorAll<HTMLElement>(".fl-group:not(.fl-ruler)"))
-
-  const selected = () => {
+  // A reset leaves the old selection on the layer itself.
+  function selectedAnchor(): Range | undefined {
     const selection = doc.getSelection()
-    return selection?.rangeCount && layer.contains(selection.anchorNode)
-      ? selection
-      : undefined
+    if (!selection?.rangeCount) return
+    const range = doc.createRange()
+    const ends = hasRoots() && composedRange(selection)
+    if (!ends) range.setStart(selection.anchorNode!, selection.anchorOffset)
+    else if (selection.direction === "backward")
+      range.setStart(ends.endContainer, ends.endOffset)
+    else range.setStart(ends.startContainer, ends.startOffset)
+    range.collapse(true)
+    return rowOf(range.startContainer, range.startOffset) === undefined
+      ? undefined
+      : range
   }
 
   function stop() {
@@ -222,13 +243,19 @@ export function mouseSelection(host: SelectionHost): () => void {
   }
 
   function extend() {
+    if (!anchor) return
     // A reset removes the text the drag started in.
-    if (anchor?.startContainer === layer) return stop()
-    const point = anchor && pointAt(last.x, last.y, unit === "word")
-    if (!anchor || !point) return
+    const row = rowOf(anchor.startContainer, anchor.startOffset)
+    if (row === undefined) return stop()
+    const point = pointAt(last.x, last.y, unit === "word")
+    if (!point) return
     const [from, to] = (unit && spanAt(point, unit)) ?? [point, point]
     const selection = doc.getSelection()
-    if (anchor.comparePoint(from.node, from.offset) < 0)
+    const isBefore =
+      hostOf(anchor.startContainer) === hostOf(from.node)
+        ? anchor.comparePoint(from.node, from.offset) < 0
+        : rowOf(from.node, from.offset)! < row
+    if (isBefore)
       selection?.setBaseAndExtent(
         anchor.endContainer,
         anchor.endOffset,
@@ -263,15 +290,36 @@ export function mouseSelection(host: SelectionHost): () => void {
     extend()
   }
 
+  function isOverRows(el: Element | null, { clientX, clientY }: MouseEvent) {
+    if (container.contains(el)) return true
+    const { appCells } = host
+    if (!appCells || !el?.closest(appCells)) return false
+    const holdsLayer = (list: Element) =>
+      Array.from(list.querySelectorAll(".fl-layer")).some(
+        (own) => !own.closest(appCells),
+      )
+    let list: Element | null = el
+    while (list && !holdsLayer(list)) list = list.parentElement
+    if (!list?.contains(layer)) return false
+    const { left, right, top, bottom } = layer.getBoundingClientRect()
+    return (
+      clientY >= top &&
+      clientY < bottom &&
+      (isWindow
+        ? clientX >= left && clientX < right
+        : (scrollElement as Element).contains(el))
+    )
+  }
+
   function onMouseDown(event: MouseEvent) {
     stop()
     const path = event.composedPath()
     const target = path[0] as Element
+    const opensMenu = event.button === 2 || (isMac && event.ctrlKey)
     if (
-      event.button !== 0 ||
-      event.ctrlKey ||
+      (!opensMenu && (event.button !== 0 || event.ctrlKey)) ||
       event.defaultPrevented ||
-      !path.includes(container)
+      !(path.includes(container) || isOverRows(target, event))
     )
       return
     // `closest()` stops at a shadow root, and the path doesn't.
@@ -279,7 +327,10 @@ export function mouseSelection(host: SelectionHost): () => void {
       (node): node is HTMLElement => (node as Node).nodeType === 1,
     )
     if (elements.some((el) => el.matches(INTERACTIVE))) return
-    const inside = elements.slice(0, elements.indexOf(container))
+    if (!allowsSelection(container)) return
+    if (layer.matches(".fl-app") && !allowsSelection(target)) return
+    const outer = path.includes(container) ? container : scrollElement
+    const inside = elements.slice(0, elements.indexOf(outer as HTMLElement))
     if (inside.some((el) => el.querySelector(":scope > .fl-layer"))) return
     if (target === container && isOnScrollbar(event)) return
     // Text the rows draw themselves keeps the browser's own selection.
@@ -289,6 +340,11 @@ export function mouseSelection(host: SelectionHost): () => void {
       )
     )
       return
+    if (opensMenu) {
+      if (!isOnSelection(event)) return
+      event.preventDefault()
+      return moveFocus(elements)
+    }
     const press = () =>
       pointAt(event.clientX, event.clientY, event.detail === 2)
     if (!press()) return
@@ -299,14 +355,10 @@ export function mouseSelection(host: SelectionHost): () => void {
     const point = press()
     if (!point) return
     onStart()
-    const selection = event.shiftKey ? selected() : undefined
-    // A reset leaves the old selection on the layer itself.
-    const extended = selection?.anchorNode === layer ? undefined : selection
+    const extended = event.shiftKey ? selectedAnchor() : undefined
     unit = undefined
-    anchor = doc.createRange()
-    if (extended) anchor.setStart(extended.anchorNode!, extended.anchorOffset)
-    else anchor.setStart(point.node, point.offset)
-    anchor.collapse(true)
+    anchor = extended ?? doc.createRange()
+    if (!extended) anchor.setStart(point.node, point.offset)
     start = last = { x: event.clientX, y: event.clientY }
     doc.addEventListener("mousemove", onMouseMove)
     doc.addEventListener("mouseup", stop)
@@ -321,6 +373,71 @@ export function mouseSelection(host: SelectionHost): () => void {
     anchor.setStart(span[0].node, span[0].offset)
     anchor.setEnd(span[1].node, span[1].offset)
     extend()
+  }
+
+  function rangeOfSelection() {
+    const selection = doc.getSelection()
+    const range = selection && selectedRange(selection)
+    const isEmpty =
+      !range ||
+      range.collapsed ||
+      (selection.type === "None" && range.startContainer === root)
+    return isEmpty ? undefined : range
+  }
+
+  function isOnSelection({ clientX, clientY }: MouseEvent) {
+    const range = rangeOfSelection()
+    if (!range) return false
+    layer.style.pointerEvents = "auto"
+    const caret = doc.caretPositionFromPoint?.(clientX, clientY, {
+      shadowRoots: shadowRoots(),
+    })
+    const old = caret ? null : doc.caretRangeFromPoint?.(clientX, clientY)
+    layer.style.pointerEvents = ""
+    const node = caret?.offsetNode ?? old?.startContainer
+    const offset = caret?.offset ?? old?.startOffset
+    if (!node) return false
+    const own = hostOf(node)
+    if (!own) return range.isPointInRange(node, offset!)
+    const composed = composedRange(doc.getSelection()!)!
+    return (
+      range.intersectsNode(own) &&
+      partOf(node.getRootNode(), composed).isPointInRange(node, offset!)
+    )
+  }
+
+  // The menu only offers Copy when the selected text is under its point.
+  function onContextMenu(event: MouseEvent) {
+    if (event.defaultPrevented) return
+    const { clientX, clientY, button, pointerType } = event as PointerEvent
+    const target = event.composedPath()[0] as Element
+    const isMenuKey =
+      button < 0 &&
+      pointerType !== "touch" &&
+      !(target.matches(INTERACTIVE) && target.matches(":focus"))
+    const range = isMenuKey ? rangeOfSelection() : undefined
+    const rect =
+      range && layer.contains(range.startContainer) && range.getClientRects()[0]
+    if (rect) {
+      // Chromium can open the menu key's menu a row away from the selection.
+      const scale = scaleOf(layer)
+      const x = (clientX - rect.left - 1) / scale
+      const y = (clientY - rect.top - rect.height / 2) / scale
+      layer.style.translate = `${x}px ${y}px`
+    } else {
+      const under = root.elementFromPoint(clientX, clientY)
+      if (
+        !isOverRows(under, event) ||
+        under!.closest(INTERACTIVE) ||
+        !isOnSelection(event)
+      )
+        return
+    }
+    onSelect()
+    layer.style.pointerEvents = "auto"
+    win.requestAnimationFrame(
+      () => (layer.style.pointerEvents = layer.style.translate = ""),
+    )
   }
 
   function isOnScrollbar(event: MouseEvent) {
@@ -359,28 +476,40 @@ export function mouseSelection(host: SelectionHost): () => void {
     const own = selection.rangeCount
       ? selection.getRangeAt(0).cloneRange()
       : undefined
-    if (root === doc || (own && root.contains(own.commonAncestorContainer)))
+    if (
+      !hasRoots() &&
+      (root === doc || (own && root.contains(own.commonAncestorContainer)))
+    )
       return own
-    if (selection.type === "Caret") return undefined
+    const ends = composedRange(selection)
+    if (hasRoots() ? !ends || ends.collapsed : selection.type === "Caret")
+      return undefined
     // Blink reports a selection that ends in a shadow root as collapsed, and
     // one with both ends in shadow roots as none.
-    if (own && !own.collapsed && !own.intersectsNode(outermost()))
+    if (
+      own &&
+      !own.collapsed &&
+      !layer.contains(hostOf(own.startContainer) ?? null) &&
+      !own.intersectsNode(outermost())
+    )
       return undefined
     const range = doc.createRange()
     range.selectNodeContents(root)
-    const ends = selection.getComposedRanges?.({
-      shadowRoots: [root as ShadowRoot],
-    })[0]
-    if (ends && root.contains(ends.startContainer))
+    if (!ends) return range
+    const from = hostOf(ends.startContainer)
+    const to = hostOf(ends.endContainer)
+    if (from) range.setStartBefore(from)
+    else if (root.contains(ends.startContainer))
       range.setStart(ends.startContainer, ends.startOffset)
-    if (ends && root.contains(ends.endContainer))
+    if (to) range.setEndAfter(to)
+    else if (root.contains(ends.endContainer))
       range.setEnd(ends.endContainer, ends.endOffset)
     return range
   }
 
   // WebKit keeps the ends it found when it selected the page.
   function onSelectStart(event: Event) {
-    const groups = groupsOf()
+    const groups = blocks()
     if (event.target !== doc.body || !groups.length) return
     draw(groups[0])
     draw(groups[groups.length - 1])
@@ -388,15 +517,17 @@ export function mouseSelection(host: SelectionHost): () => void {
 
   function onCopy(event: ClipboardEvent) {
     // Firefox keeps a field's selection apart from the document's.
-    if ((event.composedPath()[0] as Element).matches?.("input,textarea")) return
+    if ((event.composedPath()[0] as Element).matches?.(FIELDS)) return
     const selection = doc.getSelection()
     if (event.defaultPrevented || !event.clipboardData || !selection) return
+    if (isBlank(selection)) return event.preventDefault()
     if (drawFrame) restore()
-    const groups = groupsOf()
+    const groups = blocks()
     if (!groups.length) return
+    const composed = hasRoots() ? composedRange(selection) : undefined
     const range = selectedRange(selection)
     if (!range || range.collapsed || !range.intersectsNode(layer)) return
-    if (root === doc) {
+    if (root === doc && !composed) {
       const first = groups[0]
       const last = groups[groups.length - 1]
       // Blink takes an end in a hidden uncut block for one in the block after it.
@@ -416,19 +547,27 @@ export function mouseSelection(host: SelectionHost): () => void {
       if (isClipped(bodyOf(last).lastChild))
         range.setEnd(last, last.childNodes.length)
     }
-    const ends = [range.startContainer, range.endContainer].filter((node) =>
-      layer.contains(node),
+    const exact = composed ?? range
+    const ends = [exact.startContainer, exact.endContainer].filter(
+      (node) => layer.contains(node) || hostOf(node),
     )
+    const covered = groups.filter(
+      (group) =>
+        range.intersectsNode(hostOf(group) ?? group) &&
+        (!composed ||
+          partOf(group.getRootNode(), composed).intersectsNode(group)),
+    )
+    // Hidden groups don't render, so the browser would leave them out of a copy.
     if (ends.length === 2) {
-      event.clipboardData.setData("text/plain", textOf(range))
+      const text = covered.map((group) => textIn(group, exact)).join("\n")
+      event.clipboardData.setData("text/plain", text.replace(/\xa0/g, " "))
       event.preventDefault()
       return
     }
     // The browser copies the rest, so the page around the list keeps its format.
-    const covered = groups.filter((group) => range.intersectsNode(group))
-    for (const group of covered)
+    for (const group of composed ? [] : covered)
       if (ends.some((node) => group.contains(node))) draw(group)
-    standIn(covered, range)
+    standIn(covered, exact)
     // Blink copies nothing from a page that is all shadow root if the selection
     // is read here.
     if (!isWebKit || root !== doc || !ends.length) return
@@ -438,11 +577,13 @@ export function mouseSelection(host: SelectionHost): () => void {
 
   // On the root, so handlers in the rows run first and can prevent this.
   root.addEventListener("mousedown", onMouseDown as EventListener)
+  doc.addEventListener("contextmenu", onContextMenu)
   doc.addEventListener("copy", onCopy)
   if (isWebKit) doc.addEventListener("selectstart", onSelectStart)
   return () => {
     stop()
     root.removeEventListener("mousedown", onMouseDown as EventListener)
+    doc.removeEventListener("contextmenu", onContextMenu)
     doc.removeEventListener("copy", onCopy)
     doc.removeEventListener("selectstart", onSelectStart)
   }
