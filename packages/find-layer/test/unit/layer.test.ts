@@ -2756,11 +2756,16 @@ for (const [name, type] of engines) {
           row.style.cssText = "position:absolute;top:0;height:20px;width:1450px"
           list.append(row)
           refresh(300)
-          const fitted = layer.element.offsetWidth
-          function farText() {
-            const cell = textNodesOf(layer.element).find((node) =>
+          const farCell = () =>
+            textNodesOf(layer.element).find((node) =>
               node.data.includes("far0"),
             )
+          const blockWidth = () =>
+            farCell()?.parentElement!.closest<HTMLElement>(".fl-group")!
+              .offsetWidth
+          const fitted = blockWidth()
+          function farText() {
+            const cell = farCell()
             if (!cell) return
             const range = document.createRange()
             range.setStart(cell, cell.data.indexOf("far0"))
@@ -2776,22 +2781,21 @@ for (const [name, type] of engines) {
           const wide = [
             fitted,
             text && Math.round(text.left - box.left),
-            text && text.right <= box.right,
+            text && text.right <= box.left + blockWidth()!,
           ]
           row.style.width = "100px"
           layer.setColumns("50px 50px")
           const narrow = [
-            layer.element.offsetWidth - list.clientWidth,
+            blockWidth()! - list.clientWidth,
             list.scrollWidth - list.clientWidth,
           ]
           row.style.width = "1450px"
           refresh()
-          const measured = layer.element.offsetWidth
+          const measured = blockWidth()
           await t.frame()
           row.style.width = "200%"
           list.style.width = "300px"
-          const isFitted = () =>
-            layer.element.offsetWidth === 2 * list.clientWidth
+          const isFitted = () => blockWidth() === 2 * list.clientWidth
           for (let i = 0; i < 10 && !isFitted(); i++) await t.frame()
           const resized = isFitted()
           list.style.width = ""

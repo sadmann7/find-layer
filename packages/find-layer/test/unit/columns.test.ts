@@ -209,8 +209,14 @@ for (const [name, type] of engines) {
               const columns = "1fr 1fr 200px"
               const layer = mountRows(rows, { columns })
               const read = () => {
-                const { width } = layer.element.getBoundingClientRect()
-                return [width, track.scrollWidth, ...leftsOf(3)]
+                const block = textNodesOf(layer.element)
+                  .find((node) => node.data.includes("state3"))!
+                  .parentElement!.closest(".fl-group")!
+                return {
+                  covered: block.getBoundingClientRect().width,
+                  scrolls: track.scrollWidth,
+                  lefts: leftsOf(3),
+                }
               }
               const out = [read()]
               row.style.width = "700px"
@@ -219,30 +225,55 @@ for (const [name, type] of engines) {
               row.style.width = "100%"
               layer.measure()
               out.push(read())
-              return out
+              return { out, width: track.clientWidth }
             },
             { rows: list(cells(0)), dir },
           )
           assert.deepEqual(
-            out.map(([width, scrollWidth]) => [width, scrollWidth]),
+            out.out.map(({ covered, scrolls }) => [covered, scrolls]),
             [
               [1200, 1200],
               [700, 700],
-              [out[2][1], out[2][1]],
+              [out.width, out.width],
             ],
           )
-          assert.ok(out[2][1] <= 600)
           if (dir === "ltr")
             assert.deepEqual(
-              out.map(([, , ...lefts]) => lefts),
+              out.out.map(({ lefts }) => lefts),
               [
                 [0, 500, 1000],
                 [0, 200, 500],
-                [0, 200, 400],
+                [0, 200, out.width - 200],
               ],
             )
         },
       )
+
+    await context.test(
+      "something past the edge for a moment leaves the list as it was",
+      async () => {
+        await open(page)
+        const out = await page.evaluate(
+          (rows) => {
+            const track = document.getElementById("track")!
+            const layer = mountRows(rows, { columns: "1fr 1fr 100px" })
+            const before = [track.scrollWidth, ...leftsOf(3)]
+            const row = document.createElement("div")
+            row.style.cssText = "height:20px;white-space:nowrap"
+            row.textContent = "long ".repeat(400)
+            track.append(row)
+            layer.sync()
+            const during = leftsOf(3)
+            row.remove()
+            layer.sync()
+            return { before, during, after: [track.scrollWidth, ...leftsOf(3)] }
+          },
+          list(cells(0)),
+        )
+        assert.deepEqual(out.during, out.before.slice(1))
+        assert.deepEqual(out.after, out.before)
+      },
+    )
 
     await context.test(
       "text longer than its row doesn't widen the list",
