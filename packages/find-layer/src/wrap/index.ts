@@ -120,6 +120,8 @@ export function wrapText(options: TextLayerOptions): TextLayer {
   let warn = warnInDev
   let width = 0
   let isDestroyed = false
+  let rowsInView = [0, -1]
+  let hasNodes = false
 
   if (options.injectStyles !== false) injectStyles(container, STYLE_ID, wrapCss)
 
@@ -144,9 +146,26 @@ export function wrapText(options: TextLayerOptions): TextLayer {
 
   function contentOf(index: number): string | Node {
     const text = getText(index)
-    return typeof text === "string" || "nodeType" in text
-      ? text
-      : text.join("\t")
+    if (typeof text === "string") return text
+    if (!("nodeType" in text)) return text.join("\t")
+    hasNodes = true
+    return text
+  }
+
+  // Making a row's Markdown again on every render would be slow, so its ID
+  // stands in for it.
+  const readsIds = () => !!getRowId && hasNodes
+
+  function heldText(index: number) {
+    const row = rowElement(index)
+    return (getRowId ? row.id + "\n" : "") + (readsIds() ? "" : row.textContent)
+  }
+
+  function latestText(index: number) {
+    const id = getRowId ? getRowId(index) + "\n" : ""
+    if (readsIds()) return id
+    const content = contentOf(index)
+    return id + (typeof content === "string" ? content : content.textContent)
   }
 
   // A custom element from a template can add its text only once it's copied.
@@ -384,6 +403,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     const view = viewport()
     const from = Math.max(0, rowAt(view.top) - overscan)
     const to = Math.min(count - 1, lastRowAt(view.top + view.height) + overscan)
+    rowsInView = [from, to]
     if (pinned && !revealed) {
       const index = indexOf(pinned)
       if (index >= from && index <= to) pinned = undefined
@@ -1136,6 +1156,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     select,
     focusRow,
     setColumns() {},
+    rows: { inView: () => rowsInView, held: heldText, latest: latestText },
     stats() {
       return {
         groups: blocks.length,

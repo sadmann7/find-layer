@@ -70,9 +70,12 @@ interface Input {
   mode: ListProps["mode"]
   /** Rows as tall as the virtualizer's estimate, so only a resize moves them. */
   isEstimated?: boolean
+  /** The app changes its rows and never tells the layer. */
+  isUntold?: boolean
 }
 
-async function exercise({ bundle, kind, mode, isEstimated }: Input) {
+async function exercise(input: Input) {
+  const { bundle, kind, mode, isEstimated, isUntold } = input
   const { mountLog }: { mountLog: MountLog } = await import(`./${bundle}.js`)
   const host = document.getElementById("host")!
   let id = 0
@@ -155,6 +158,7 @@ async function exercise({ bundle, kind, mode, isEstimated }: Input) {
     problems.push(...inspect(name))
     scroller.scrollTop = scroller.scrollHeight
     await settle()
+    if (!lines.length) return
     const last = topOf(log.layer()!.element, lines.at(-1)!)
     if (
       !last?.height ||
@@ -180,6 +184,56 @@ async function exercise({ bundle, kind, mode, isEstimated }: Input) {
   if (isEstimated) {
     resize({ [lines.at(-6)!.id]: 8, [lines.at(-3)!.id]: -8 })
     await check("two rows resized to the same total")
+    await log.destroy()
+    return problems
+  }
+  if (isUntold) {
+    const change = async (name: string, next: Line[]) => {
+      lines = next
+      log.change(lines, () => {}, "rows")
+      await check(name)
+    }
+    const all = lines
+    await change(
+      "filter",
+      all.filter(({ id }) => id % 7 === 2),
+    )
+    await change("clear the filter", all)
+    await change("reverse", all.toReversed())
+    await change("filter to rows at the end", lines.slice(-20))
+    await change("filter to nothing", [])
+    await change("clear the empty filter", all)
+    await change("delete a row", all.toSpliced(60, 1))
+    await change("insert rows", all.toSpliced(60, 0, ...make(3)))
+    await change("move a row", all.toSpliced(60, 1).toSpliced(90, 0, all[60]))
+    const edited = (line: Line) => ({ ...line, text: line.text + "ed" })
+    await change("edit the last row", all.with(-1, edited(all.at(-1)!)))
+    await change("edit every row", all.map(edited))
+    await change("edit the last row and append", [
+      ...lines.with(-1, edited(lines.at(-1)!)),
+      ...make(2),
+    ])
+    await change("put the newest first", [...make(3), ...lines.slice(0, -3)])
+
+    const layer = log.layer()!
+    const index = lines.length - 4
+    const range = layer.select(index, 0, 0, 4)!
+    await settle()
+    const node = range.startContainer
+    for (const [name, next, row] of [
+      ["roll", [...lines.slice(2), ...make(2)], index - 2],
+      ["delete above", lines.toSpliced(5, 1), index - 1],
+      ["load older", [...make(3), ...lines], index + 3],
+    ] as const) {
+      const before = lines
+      await change(name, [...next])
+      const selection = getSelection()!
+      if (selection.toString() !== "line" || selection.anchorNode !== node)
+        problems.push(`${name}: the match is "${selection}"`)
+      if (layer.rowOfSelection() !== row)
+        problems.push(`${name}: the match is in ${layer.rowOfSelection()}`)
+      await change(`undo ${name}`, before)
+    }
     await log.destroy()
     return problems
   }
@@ -275,10 +329,8 @@ async function exercise({ bundle, kind, mode, isEstimated }: Input) {
     "rows",
   )
   await settle()
-  if (window.textReads !== 1)
-    problems.push(
-      `a line added with setCount was read ${window.textReads} times`,
-    )
+  if (window.textReads)
+    problems.push("a line added with setCount read the whole list again")
   await check("the app calls setCount")
 
   const layer = log.layer()!
@@ -341,10 +393,11 @@ for (const [, engine] of engines)
     const estimated = inputs
       .filter(({ kind, mode }) => kind === "tanstack" && mode !== "fixed")
       .map((input) => ({ ...input, isEstimated: true }))
+    const untold = inputs.map((input) => ({ ...input, isUntold: true }))
     await Promise.all(
-      [...inputs, ...estimated].map((input) =>
+      [...inputs, ...estimated, ...untold].map((input) =>
         t.test(
-          `${input.bundle} ${input.kind}, ${input.isEstimated ? "estimated " : ""}${input.mode} heights`,
+          `${input.bundle} ${input.kind}, ${input.isEstimated ? "estimated " : ""}${input.mode} heights${input.isUntold ? ", without edits" : ""}`,
           () => run(input),
         ),
       ),

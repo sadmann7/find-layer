@@ -149,6 +149,16 @@ export interface VisibleText {
   destroy(): void
 }
 
+/** What the adapters and hooks read from a layer. It's internal and can change in any release. */
+export interface LayerRows {
+  /** The first and last row in view. */
+  inView(): number[]
+  /** A row's text or ID as the layer holds it. */
+  held(index: number): string
+  /** The same row as the app has it now. */
+  latest(index: number): string
+}
+
 export interface TextLayerStats {
   groups: number
   shownGroups: number
@@ -196,6 +206,7 @@ export interface TextLayer {
   focusRow(index: number): void
   /** Changes where cells sit. */
   setColumns(columns: string | readonly number[] | undefined): void
+  readonly rows: LayerRows
   stats(): TextLayerStats
   destroy(): void
 }
@@ -295,6 +306,9 @@ flfont>flfont{white-space:pre;text-indent:0;font-family:fl-step}flfont>flfont::b
 function cleanCell(text: string): string {
   return text.replace(/[\t\n\r]/g, " ")
 }
+
+// A row with fewer cells than the others can hold empty ones at its end.
+const trimCells = (text: string) => text.replace(/\t+$/, "")
 
 const fitsGrid = (cell: string) =>
   cell.length <= MAX_GRID_CELL_LENGTH && !NOT_PLAIN.test(cell)
@@ -445,6 +459,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   let slowEditAt = -Infinity
   let painted: StaticRange[] = []
   let rowsInView = [0, -1]
+  let readGroup: Group | undefined
+  let readTexts: string[] = []
   let lastTop = 0
 
   if (options.injectStyles !== false)
@@ -707,6 +723,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   function build() {
     while (ruler.nextSibling) ruler.nextSibling.remove()
     groups = []
+    readGroup = undefined
     shown.clear()
     splitTotal = 0
     pinned = undefined
@@ -819,6 +836,29 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     }
     return options.searchable ? kept.map((c) => text[c] ?? "") : text
   }
+
+  function heldText(i: number) {
+    const g = groups[groupIndexOfRow(i)]
+    if (g !== readGroup) {
+      readGroup = g
+      const text = textNodes(g.body)
+        .map((node) => node.data)
+        .join("")
+      readTexts = (g.isGrid ? replaceSeparators(text).slice(1) : text).split(
+        "\n",
+      )
+    }
+    return trimCells(readTexts[i - g.first])
+  }
+
+  const latestText = (i: number) =>
+    trimCells(
+      [getText(i)]
+        .flat()
+        .filter((_, c) => options.searchable?.[c] !== false)
+        .map(cleanCell)
+        .join("\t"),
+    )
 
   const paddingOf = (c: number) =>
     typeof cellPadding === "number" ? cellPadding : (cellPadding[c] ?? 0)
@@ -1946,6 +1986,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
 
   function update(index: number) {
     if (index < 0 || index >= count) return
+    readGroup = undefined
     const g = groups[groupIndexOfRow(index)]
     const wasGrid = [isGrid, g.isGrid]
     const text = [textOf(index)].flat()
@@ -2087,6 +2128,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
 
   function insert(index: number, n = 1) {
     if (n <= 0) return
+    readGroup = undefined
     index = Math.max(0, Math.min(index, count))
     if (!groups.length) {
       count += n
@@ -2176,6 +2218,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     index = Math.max(0, index)
     n = Math.min(n, count - index)
     if (n <= 0) return
+    readGroup = undefined
     let left = n
     const first = groupIndexOfRow(index)
     let k = first
@@ -2469,6 +2512,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     select,
     focusRow,
     setColumns,
+    rows: { inView: () => rowsInView, held: heldText, latest: latestText },
     stats,
     destroy() {
       destroyed = true
