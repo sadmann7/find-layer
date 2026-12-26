@@ -2959,6 +2959,85 @@ for (const [name, type] of engines) {
       },
     )
 
+    for (const variable of [false, true])
+      await context.test(
+        `filling an empty first cell keeps the row in its columns${variable ? " at varying heights" : ""}`,
+        async () => {
+          await open(page, "", { variable, isCut: true })
+          const { lefts, found } = await page.evaluate(async () => {
+            const { layer, rows, scroller } = t
+            const starts = [0, 100]
+            for (const i of starts) rows[i] = ["", `x${i}`, `y${i}`]
+            layer.reset()
+            const lefts: number[][] = []
+            const read = async (i: number, words: string[]) => {
+              scroller.scrollTop = i * 20
+              await t.frame()
+              const { left } = scroller.getBoundingClientRect()
+              lefts.push(
+                words.map((word) =>
+                  Math.round(
+                    t.rangeOn(word).getBoundingClientRect().left - left,
+                  ),
+                ),
+              )
+            }
+            for (const i of starts) {
+              await read(i, [`x${i}`, `y${i}`])
+              const match = t.rangeOn(`x${i}`)
+              rows[i] = [`first${i}`, `x${i}`, `y${i}`]
+              layer.update(i)
+              if (match.toString() !== `x${i}`) throw new Error("Lost match")
+              await read(i, rows[i])
+              await read(1500, rows[1500].slice(0, 1))
+              await read(i, rows[i])
+              rows.splice(i, 0, ["", "added", "row"])
+              layer.insert(i)
+              await read(i, ["added", "row"])
+              rows.splice(i, 1)
+              layer.remove(i)
+              await read(i, rows[i])
+            }
+            return {
+              lefts,
+              found: starts.map((i) => {
+                const { startContainer, startOffset } = t.rangeOn(`first${i}`)
+                return layer.rowOf(startContainer, startOffset)
+              }),
+            }
+          })
+          const one = [
+            [120, 240],
+            [0, 120, 240],
+            [0],
+            [0, 120, 240],
+            [120, 240],
+            [0, 120, 240],
+          ]
+          assert.deepEqual(lefts, [...one, ...one])
+          assert.deepEqual(found, [0, 100])
+        },
+      )
+
+    await context.test(
+      "right-to-left cells stay in their column when the first cell is empty",
+      async () => {
+        await open(page, "", { count: 2, isCut: true })
+        const lefts = await page.evaluate(async () => {
+          const { layer, rows } = t
+          rows[0] = ["", "שלום"]
+          rows[1] = ["one", "עולם"]
+          layer.reset()
+          await t.frame()
+          return ["שלום", "עולם"].map(
+            (word) => t.rangeOn(word).getBoundingClientRect().left,
+          )
+        })
+        for (const left of lefts)
+          assert.ok(Math.abs(left - 120) < 1.5, lefts.join())
+      },
+    )
+
     await context.test(
       "resizing the tail leaves earlier groups in place",
       async () => {
