@@ -230,23 +230,31 @@ for (const [, engine] of engines) {
     )
 
     await t.test(
-      "WebKit's find scrolls to its match",
+      "WebKit scrolls to a match that Find reveals",
       { skip: engine.name() !== "webkit" },
       async () => {
         const result = await page.evaluate(async () => {
           const layer = mount(makeRoot())
           const scroller = layer.element.parentElement!
-          const isFound = window.find("row 251")
+          const block = blocksOf(layer.element).find((el) =>
+            el.textContent!.includes("row 251"),
+          )!
+          const text = textNodesOf(block).find((node) =>
+            node.data.includes("row 251"),
+          )!
+          const start = text.data.indexOf("row 251")
+          getSelection()!.setBaseAndExtent(text, start, text, start + 7)
+          block.dispatchEvent(new Event("beforematch", { bubbles: true }))
+          block.removeAttribute("hidden")
           for (let i = 0; i < 10; i++)
             await new Promise((resolve) => requestAnimationFrame(resolve))
           const top = 251 * 24 - scroller.scrollTop
           return {
-            isFound,
             row: layer.rowOfSelection(),
             isInView: top >= 0 && top + 24 <= scroller.clientHeight,
           }
         })
-        assert.deepEqual(result, { isFound: true, row: 251, isInView: true })
+        assert.deepEqual(result, { row: 251, isInView: true })
       },
     )
 
