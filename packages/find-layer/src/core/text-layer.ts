@@ -963,8 +963,17 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     const width = overflowWidth()
     if (width > extraWidth) fitExtraWidth(width)
     clearTimeout(coverTimer)
-    coverTimer = setTimeout(() => {
-      if (!destroyed) fitExtraWidth(overflowWidth())
+    coverTimer = undefined
+    queueFit()
+  }
+
+  function queueFit() {
+    coverTimer ??= setTimeout(() => {
+      coverTimer = undefined
+      const width = overflowWidth()
+      if (destroyed || width === extraWidth) return
+      fitExtraWidth(width)
+      sync()
     }, COVER_SETTLE_MS)
   }
 
@@ -2223,6 +2232,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     }
     if (wasGrid[0] !== isGrid || wasGrid[1] !== g.isGrid) sync()
     else if (painted.length) paintSelectionInView()
+    queueFit()
   }
 
   function addGroups(first: number, rows: Rows[], at: number, total: number) {

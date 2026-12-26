@@ -307,6 +307,32 @@ for (const [name, type] of engines) {
       assert.deepEqual(out, [1200, 1200, 700])
     })
 
+    await context.test("a row edited to be wider is covered", async () => {
+      await open(page)
+      const out = await page.evaluate(
+        async (rows) => {
+          const track = document.getElementById("track")!
+          const row = document.createElement("div")
+          row.style.cssText = "height:20px;width:100%"
+          track.append(row)
+          const layer = mountRows(rows, { columns: undefined })
+          const settle = () =>
+            new Promise((resolve) => setTimeout(resolve, 200))
+          await settle()
+          rows[3] = ["id3", "name3", "state3 " + "long ".repeat(100)]
+          layer.update(3)
+          row.style.width = "1200px"
+          await settle()
+          return textNodesOf(layer.element)
+            .find((node) => node.data.includes("state3"))!
+            .parentElement!.closest(".fl-group")!
+            .getBoundingClientRect().width
+        },
+        list(cells(0)),
+      )
+      assert.equal(out, 1200)
+    })
+
     await context.test(
       "a single wide child doesn't set the columns",
       async () => {
