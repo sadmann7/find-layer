@@ -1,0 +1,121 @@
+name: Mac
+
+on:
+  pull_request:
+    branches: ["**"]
+    types: [opened, synchronize, reopened, labeled]
+  push:
+    branches: ["main"]
+
+# On main, a run in progress finishes and only the newest waiting one follows.
+# Labels other than `mac` get a group of their own, so they cancel nothing.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.action == 'labeled' && github.event.label.name != 'mac' && github.run_id || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  FORCE_COLOR: 3
+
+jobs:
+  changes:
+    if: github.event.action != 'labeled' || github.event.label.name == 'mac'
+    runs-on: ubuntu-latest
+    name: Changes
+    outputs:
+      mac: ${{ steps.changes.outputs.mac }}
+      safari-groups: ${{ steps.safari.outputs.groups }}
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+
+      - name: Check whether the Mac jobs need to run
+        id: changes
+        run: |
+          mac=true
+          if [ "$GITHUB_HEAD_REF" = changeset-release/main ]; then
+            mac=false
+          elif [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            files=$(git diff --name-only --no-renames HEAD^1 HEAD)
+            echo "$files"
+            if [ -n "$files" ] && ! grep -qvE '^apps/docs/|\.md$' <<< "$files"; then
+              mac=false
+            elif [[ "$GITHUB_HEAD_REF" != sadman/merge-batch-* ]] && [ "$LABELED" != true ] &&
+              ! grep -qE '^(\.github/workflows/mac\.yml|packages/find-layer/test/(find/(safari.*|scenarios\.ts)|unit/engines\.ts))$' <<< "$files"; then
+              mac=false
+            fi
+          fi
+          echo "mac=$mac" | tee -a "$GITHUB_OUTPUT"
+        env:
+          LABELED: ${{ contains(github.event.pull_request.labels.*.name, 'mac') }}
+
+      - name: List the Safari groups
+        id: safari
+        run: |
+          groups=$(bash packages/find-layer/test/find/safari-ci.sh --groups | jq -Rnce '[inputs] | select(length > 0)')
+          echo "groups=$groups" | tee -a "$GITHUB_OUTPUT"
+        shell: bash
+
+  safari:
+    needs: changes
+    if: needs.changes.outputs.mac == 'true'
+    # Safari's find bar takes keys through System Events in the runner's
+    # logged-in session, and its timing checks are sensitive to a busy runner.
+    continue-on-error: true
+    runs-on: macos-26
+    name: Find bar (safari, ${{ matrix.group }})
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        group: ${{ fromJSON(needs.changes.outputs.safari-groups) }}
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v7
+      - uses: ./.github/setup
+
+      - run: pnpm turbo build --filter=find-layer
+
+      - name: Run the find bar scenarios
+        run: bash packages/find-layer/test/find/safari-ci.sh "$GROUP"
+        env:
+          GROUP: ${{ matrix.group }}
+
+      - name: Upload captures
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: find-bar-safari-${{ matrix.group }}
+          path: packages/find-layer/results/find
+          retention-days: 7
+
+  webkit:
+    needs: changes
+    if: needs.changes.outputs.mac == 'true'
+    runs-on: macos-26
+    # A skipped matrix job reports under its unexpanded name, so a run skipped by
+    # another label can't hide this job's result in `gh pr checks`.
+    name: Test (${{ matrix.browser }})
+    timeout-minutes: 20
+    strategy:
+      matrix:
+        browser: [webkit]
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v7
+      - uses: ./.github/setup
+
+      - name: Install WebKit
+        run: pnpm --filter=find-layer exec playwright install ${{ matrix.browser }}
+
+      - name: Build
+        run: pnpm turbo build --filter=find-layer
+
+      - name: Run the browser tests in WebKit
+        run: pnpm --filter=find-layer exec node --test "test/unit/*.test.ts"
+        env:
+          BROWSERS: ${{ matrix.browser }}
