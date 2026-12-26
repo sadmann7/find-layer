@@ -169,6 +169,15 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     return id + (typeof content === "string" ? content : content.textContent)
   }
 
+  // Until the layer takes the app's new rows, its heights are of the old ones.
+  function isCurrent(index: number) {
+    try {
+      return heldText(index) === latestText(index)
+    } catch {
+      return false
+    }
+  }
+
   // A custom element from a template can add its text only once it's copied.
   function hasRendered(node: Node) {
     const el = node as Element
@@ -459,6 +468,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     for (let j = rows.length - 1; j >= 0; j--) {
       if (measured.has(rows[j])) continue
       if (Math.abs(sizes[j] - rowSize(first + j)) < 1) continue
+      if (!isCurrent(first + j)) continue
       setRowSize(first + j, sizes[j])
       hasChanged = true
     }
