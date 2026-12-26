@@ -24,7 +24,7 @@
     Object.defineProperty(navigator, "vendor", {
       value: "Apple Computer, Inc.",
     })
-  const lib = await import("/site/lib/find-layer.js")
+  const lib = await import("/test/page/lib/find-layer.js")
   window.lib =
     location.search === "?ariahidden"
       ? {
@@ -34,9 +34,11 @@
         }
       : lib
   window.mouseSelection = (
-    await import("/site/lib/find-layer-mouse-selection.js")
+    await import("/test/page/lib/find-layer-mouse-selection.js")
   ).mouseSelection
-  window.appText = (await import("/site/lib/find-layer-app-text.js")).appText
+  window.appText = (
+    await import("/test/page/lib/find-layer-app-text.js")
+  ).appText
   if (location.search === "?apptext")
     window.lib = {
       ...lib,

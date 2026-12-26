@@ -20,7 +20,7 @@
       "outputs": [
         "dist/**",
         "docs/**",
-        "site/lib/**",
+        "test/page/lib/**",
         "bench/fixtures/lib/**",
         "README.md",
         "LICENSE"
