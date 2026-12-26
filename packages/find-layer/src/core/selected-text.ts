@@ -1,7 +1,7 @@
 // oxlint-disable-next-line no-control-regex
-const SEPARATOR = /\n?[\n\x85]([\x80-\x9f])\x1f/g
+const SEPARATOR = /\n?[\n\x85]([\x80-\x9f])[\x93-\x9e]*\x1f/g
 // oxlint-disable-next-line no-control-regex
-const UNFINISHED_SEPARATOR = /[\n\x85][\x80-\x9f]?$/
+const UNFINISHED_SEPARATOR = /[\n\x85][\x80-\x9f]*$/
 
 export const replaceSeparators = (text: string) =>
   text.replace(SEPARATOR, (_, code) =>
