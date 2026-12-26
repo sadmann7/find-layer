@@ -136,7 +136,7 @@ async function checkSelection(label: string, params: string) {
     scroller.scrollTop = row * 32 - 200
     await new Promise((resolve) => setTimeout(resolve, 300))
   }, from[0])
-  await show(...from)
+  await show(from[0], from[1])
   await sleep(400)
   const boxes = await page.evaluate(
     (points) =>
