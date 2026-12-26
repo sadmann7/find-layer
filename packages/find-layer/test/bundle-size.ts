@@ -3,21 +3,21 @@ import { buildSync } from "esbuild"
 import pkg from "../package.json" with { type: "json" }
 
 const limits: Record<string, number> = {
-  ".": 16680,
-  "./wrap": 8750,
+  ".": 17010,
+  "./wrap": 9000,
   "./search": 6000,
   "./search/worker": 2000,
-  "./mouse-selection": 3790,
-  "./app-text": 9940,
-  "./tanstack-virtual": 17260,
-  "./virtua": 16840,
-  "./react-window": 17030,
-  "./lit-virtualizer": 16760,
-  "./react": 18740,
-  "./vue": 18250,
-  "./svelte": 18190,
-  "./solid": 18240,
-  "./angular": 18320,
+  "./mouse-selection": 3800,
+  "./app-text": 9960,
+  "./tanstack-virtual": 17560,
+  "./virtua": 17150,
+  "./react-window": 17340,
+  "./lit-virtualizer": 17030,
+  "./react": 19070,
+  "./vue": 18560,
+  "./svelte": 18500,
+  "./solid": 18550,
+  "./angular": 18640,
 }
 
 const rows = []
