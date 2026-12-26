@@ -274,6 +274,8 @@ const RTL_TEXT =
   /[\u200f\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufeff\ud802\ud803\ud83a\ud83b]/
 const STYLE_ID = "find-layer-styles"
 const STEP_SETTLE_MS = 1000
+// Some apps draw their rows after the layer handles a scroll.
+const COVER_SETTLE_MS = 100
 const ROWS_PER_PARENT = 100
 const MAX_READ_GROUPS = 50
 const GROUPS_PER_ROOT = 10
@@ -467,6 +469,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   const readTexts = new Map<Group, string[]>()
   let lastTop = 0
   let extraWidth = 0
+  let coverTimer: ReturnType<typeof setTimeout> | undefined
 
   if (options.injectStyles !== false)
     injectStyles(container, STYLE_ID, textLayerCss)
@@ -932,6 +935,14 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
 
   function coverWideRows() {
     const width = overflowWidth()
+    if (width > extraWidth) fitExtraWidth(width)
+    clearTimeout(coverTimer)
+    coverTimer = setTimeout(() => {
+      if (!destroyed) fitExtraWidth(overflowWidth())
+    }, COVER_SETTLE_MS)
+  }
+
+  function fitExtraWidth(width: number) {
     if (width === extraWidth) return
     setExtraWidth(width)
     alignColumns()
@@ -940,7 +951,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   function rowWidth() {
     const rows = Array.from(container.children).filter((el) => el !== layer)
     // Some virtualizers put their rows in a wrapper as wide as the list.
-    if (rows.length === 1) rows.push(...rows[0].children)
+    if (rows.length === 1 && count > 1) rows.push(...rows[0].children)
     const widths = rows.map((el) => (el as HTMLElement).offsetWidth || 0)
     return Math.max(container.clientWidth, ...widths)
   }
