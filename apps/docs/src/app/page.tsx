@@ -5,6 +5,7 @@ import { ChatPreview } from "@/components/chat-preview"
 import { Comparison } from "@/components/comparison"
 import { FindName } from "@/components/find-steps"
 import { HomeInstall } from "@/components/home-install"
+import { InlineScript } from "@/components/inline-script"
 import { SiteHeader } from "@/components/site-header"
 import { Button } from "@/components/ui/button"
 import { drawStrip, getGrid, paintDemo, STRIP_CELLS } from "@/lib/before-paint"
@@ -62,11 +63,9 @@ export default function Home() {
           }
         />
       </main>
-      <script
+      <InlineScript
         id="paint-demo"
-        dangerouslySetInnerHTML={{
-          __html: `(${paintDemo})(${getGrid}, ${drawStrip}, ${JSON.stringify(firstState)})`,
-        }}
+        html={`(${paintDemo})(${getGrid}, ${drawStrip}, ${JSON.stringify(firstState)})`}
       />
     </div>
   )
