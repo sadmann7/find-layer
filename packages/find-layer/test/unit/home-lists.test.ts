@@ -1,4 +1,3 @@
-// Drags over the Logs and Invoices lists on the docs home page and pastes what was copied.
 import assert from "node:assert/strict"
 import fs from "node:fs"
 import path from "node:path"
