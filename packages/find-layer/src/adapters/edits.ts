@@ -5,22 +5,21 @@ const MAX_EDITS = 500
 const MAX_DIFF = 2000
 
 export interface RowFollower {
-  sample(count: number): number[]
+  changedSamples(count: number): number[]
   follow(): boolean
 }
 
 export function followRows(layer: TextLayer, onEdit: () => void): RowFollower {
   const { rows, setCount, update, insert, remove, reset } = layer
-  let canCompare = true
+  let isTextStable = true
 
   const isSame = (held: number, latest: number) =>
-    rows.held(held) === rows.latest(latest)
+    rows.heldText(held) === rows.latestText(latest)
 
-  // Adding or removing rows anywhere moves the last one, so a filter shows there.
-  function sample(count: number) {
+  function changedSamples(count: number) {
     const kept = Math.min(count, layer.count)
     const picked = new Set<number>()
-    if (!kept || !canCompare) return []
+    if (!kept || !isTextStable) return []
     const [first, last] = rows.inView()
     for (let i = first; i <= last && i < kept; i++) picked.add(i)
     const spread = count === layer.count ? 8 : 32
@@ -29,9 +28,8 @@ export function followRows(layer: TextLayer, onEdit: () => void): RowFollower {
     return Array.from(picked).filter((i) => !isSame(i, i))
   }
 
-  // Fixes a list whose sampled rows show at most one edit, in place.
-  function settle(next: number) {
-    const changed = sample(next)
+  function updateOne(next: number) {
+    const changed = changedSamples(next)
     const last = Math.min(layer.count, next) - 1
     if (changed.length > 1) return false
     if (changed.length) {
@@ -51,8 +49,12 @@ export function followRows(layer: TextLayer, onEdit: () => void): RowFollower {
     const kept = Math.min(count, next)
     let start = 0
     while (start < kept && isSame(start, start)) start++
-    if (canShift && start < kept && shift(start, count - start, next - start)) {
-      if (!settle(next)) apply(next, false)
+    if (
+      canShift &&
+      start < kept &&
+      shiftRows(start, count - start, next - start)
+    ) {
+      if (!updateOne(next)) apply(next, false)
       return
     }
     let end = 0
@@ -63,7 +65,7 @@ export function followRows(layer: TextLayer, onEdit: () => void): RowFollower {
       !removed || !added
         ? [[start, removed, added]]
         : Math.max(removed, added) <= MAX_DIFF
-          ? diff(start, removed, added)
+          ? alignByText(start, removed, added)
           : editsByIndex(start, removed, added)
     const edits = gaps.reduce((sum, [, a, b]) => sum + Math.min(a, b), 0)
     if (edits > MAX_EDITS) return reset(next)
@@ -83,12 +85,12 @@ export function followRows(layer: TextLayer, onEdit: () => void): RowFollower {
     return [...gaps, [start + shared, removed - shared, added - shared]]
   }
 
-  // Lines up rows whose text the layer holds once, so rows that stayed keep
-  // their text nodes and Find's match.
-  function diff(start: number, removed: number, added: number) {
-    const held = Array.from({ length: removed }, (_, i) => rows.held(start + i))
+  function alignByText(start: number, removed: number, added: number) {
+    const held = Array.from({ length: removed }, (_, i) =>
+      rows.heldText(start + i),
+    )
     const latest = Array.from({ length: added }, (_, i) =>
-      rows.latest(start + i),
+      rows.latestText(start + i),
     )
     const places = new Map<string, number>()
     held.forEach((text, i) => places.set(text, places.has(text) ? -1 : i))
@@ -108,23 +110,22 @@ export function followRows(layer: TextLayer, onEdit: () => void): RowFollower {
     latest.forEach((text, k) => {
       const place = places.get(text) ?? -1
       const next = places.get(latest[k + 1]) ?? -1
-      // A row that moved ahead of its neighbors would cost them their place.
-      if (place >= from && !(next >= from && next < place)) close(place, k)
+      const hasMovedAhead = next >= from && next < place
+      if (place >= from && !hasMovedAhead) close(place, k)
     })
     close(removed, added)
     return gaps
   }
 
-  // A log with a size limit drops rows at one end as it gains them at the other.
-  function shift(start: number, removed: number, added: number) {
-    const held = rows.held(start)
-    const latest = rows.latest(start)
+  function shiftRows(start: number, removed: number, added: number) {
+    const held = rows.heldText(start)
+    const latest = rows.latestText(start)
     const isAligned = (from: number, to: number, n: number) =>
       [1, n >> 1, (n >> 1) + 1].every((k) => k >= n || isSame(from + k, to + k))
     for (let n = 1; n <= MAX_SHIFT; n++) {
       if (
         n < removed &&
-        rows.held(start + n) === latest &&
+        rows.heldText(start + n) === latest &&
         isAligned(start + n, start, Math.min(removed - n, added))
       ) {
         remove(start, n)
@@ -132,7 +133,7 @@ export function followRows(layer: TextLayer, onEdit: () => void): RowFollower {
       }
       if (
         n < added &&
-        rows.latest(start + n) === held &&
+        rows.latestText(start + n) === held &&
         isAligned(start, start + n, Math.min(removed, added - n))
       ) {
         insert(start, n)
@@ -146,7 +147,7 @@ export function followRows(layer: TextLayer, onEdit: () => void): RowFollower {
     const isNewCount = next !== layer.count
     let hasChanged: boolean
     try {
-      hasChanged = sample(next).length > 0
+      hasChanged = changedSamples(next).length > 0
     } catch {
       // Until a virtualizer has the new count, getText can fail for rows that are gone.
       if (isNewCount) setCount(next)
@@ -154,10 +155,9 @@ export function followRows(layer: TextLayer, onEdit: () => void): RowFollower {
     }
     if (!hasChanged) setCount(next)
     else {
-      if (!settle(next)) apply(next)
+      if (!updateOne(next)) apply(next)
       layer.measure()
-      // Text that differs on every read would edit the layer on every render.
-      if (sample(next).length) canCompare = false
+      if (changedSamples(next).length) isTextStable = false
     }
     return isNewCount || hasChanged
   }
@@ -171,7 +171,7 @@ export function followRows(layer: TextLayer, onEdit: () => void): RowFollower {
     remove(index, n)
     onEdit()
   }
-  return { sample, follow }
+  return { changedSamples, follow }
 }
 
 type RowGetter = (index: number) => number

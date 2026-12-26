@@ -686,7 +686,10 @@ for (const [name, type] of engines) {
         const { rows } = list.layer
         return Array.from(
           list.layer.element.querySelectorAll(".fl-row"),
-          (row, i) => [row.textContent, rows.held(i) === rows.latest(i)],
+          (row, i) => [
+            row.textContent,
+            rows.heldText(i) === rows.latestText(i),
+          ],
         )
       })
       assert.deepEqual(texts, [

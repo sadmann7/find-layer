@@ -36,8 +36,7 @@ test("the warnings stay out of production bundles", async () => {
 interface Case {
   isWrapped?: boolean
   isAppText?: boolean
-  /** The HTML of each of the app's rows, with TEXT and INDEX filled in. */
-  row?: string
+  rowHtml?: string
   change?: "sort" | "edit" | "sort and reset" | "edit and update" | "scroll"
 }
 
@@ -46,16 +45,20 @@ const TWICE = /counts visible text twice\. .*"Name \d+/
 
 const cases: [string, Case, RegExp[]][] = [
   ["empty rows", {}, []],
-  ["rows with labels", { row: '<i aria-label="TEXT"></i>' }, []],
-  ["a cell in every row", { row: "<b>In stock</b>" }, []],
-  ["row numbers", { row: "<b>INDEX</b>" }, []],
-  ["a button in each row", { row: "<button>Edit</button>" }, []],
-  ["hidden text", { row: '<p class="hidden">TEXT</p>' }, []],
-  ["text the layer shares with appText", { isAppText: true, row: "TEXT" }, []],
-  ["text drawn twice", { row: "<b>TEXT</b>" }, [TWICE]],
+  ["rows with labels", { rowHtml: '<i aria-label="TEXT"></i>' }, []],
+  ["a cell in every row", { rowHtml: "<b>In stock</b>" }, []],
+  ["row numbers", { rowHtml: "<b>INDEX</b>" }, []],
+  ["a button in each row", { rowHtml: "<button>Edit</button>" }, []],
+  ["hidden text", { rowHtml: '<p class="hidden">TEXT</p>' }, []],
+  [
+    "text the layer shares with appText",
+    { isAppText: true, rowHtml: "TEXT" },
+    [],
+  ],
+  ["text drawn twice", { rowHtml: "<b>TEXT</b>" }, [TWICE]],
   [
     "text drawn twice in pieces",
-    { row: "<b>Name <i>INDEX</i></b><b>INDEX items</b>" },
+    { rowHtml: "<b>Name <i>INDEX</i></b><b>INDEX items</b>" },
     [TWICE],
   ],
   ["a sort", { change: "sort" }, [STALE]],
@@ -67,19 +70,19 @@ const cases: [string, Case, RegExp[]][] = [
     "wrapped rows",
     {
       isWrapped: true,
-      row: '<div><p class="hidden">TEXT</p></div>',
+      rowHtml: '<div><p class="hidden">TEXT</p></div>',
     },
     [],
   ],
   [
     "wrapped rows drawn twice",
-    { isWrapped: true, row: "<div><p>TEXT</p></div>" },
+    { isWrapped: true, rowHtml: "<div><p>TEXT</p></div>" },
     [TWICE],
   ],
   ["an edit in wrapped rows", { isWrapped: true, change: "edit" }, [STALE]],
 ]
 
-async function exercise({ isWrapped, isAppText, row = "", change }: Case) {
+async function exercise({ isWrapped, isAppText, rowHtml = "", change }: Case) {
   const url = "/site/lib/find-layer-wrap.js"
   const { wrapText }: typeof import("../../src/wrap/index.ts") = await import(
     url
@@ -99,7 +102,7 @@ async function exercise({ isWrapped, isAppText, row = "", change }: Case) {
       .slice(first, first + 16)
       .map(
         (text, k) =>
-          `<div style="position:absolute;top:${(first + k) * 20}px;height:20px">${row.replaceAll("TEXT", text).replaceAll("INDEX", String(first + k))}</div>`,
+          `<div style="position:absolute;top:${(first + k) * 20}px;height:20px">${rowHtml.replaceAll("TEXT", text).replaceAll("INDEX", String(first + k))}</div>`,
       )
       .join("")
   }
@@ -124,7 +127,6 @@ async function exercise({ isWrapped, isAppText, row = "", change }: Case) {
   if (change === "sort and reset") layer.reset()
   if (change === "edit and update") layer.update(2)
   await new Promise((resolve) => setTimeout(resolve, 700))
-  // A second look doesn't repeat the warning.
   render()
   await new Promise((resolve) => setTimeout(resolve, 700))
   layer.destroy()

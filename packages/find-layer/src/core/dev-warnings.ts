@@ -21,18 +21,16 @@ function watchLayer(
   let timer: ReturnType<typeof setTimeout> | undefined
   let frame = 0
 
-  // Rows the app changes and tells the layer about later look stale until then,
-  // so this waits until the page has been still for a moment.
-  function schedule() {
+  function checkOnceStill() {
     clearTimeout(timer)
     cancelAnimationFrame(frame)
-    // Bindings bring the layer up to date in a frame, and a background tab has none.
+    // Background tabs run timers but no frames, so bindings can't update the layer.
     timer = setTimeout(() => {
       frame = requestAnimationFrame(() => {
         try {
           check()
         } catch {
-          // The app can be between two states, such as fewer rows and an old count.
+          // getText can throw while the app has fewer rows than its virtualizer's count.
         }
       })
     }, SETTLE_MS)
@@ -41,12 +39,12 @@ function watchLayer(
   function check() {
     const [first, last] = rows.inView()
     const inView = Array.from({ length: last - first + 1 }, (_, k) => first + k)
-    const stale = inView.find((i) => rows.held(i) !== rows.latest(i))
+    const stale = inView.find((i) => rows.heldText(i) !== rows.latestText(i))
     if (stale !== undefined) {
       if (hasWarnedStale) return
       hasWarnedStale = true
       console.warn(
-        `find-layer: Find searches old text. Row ${stale} is ${quote(rows.held(stale))} in the text layer, but getText returns ${quote(rows.latest(stale))}. After your rows change, call layer.update(${stale}) for an edit, layer.insert or layer.remove for rows that came or went, or layer.reset() for a sort or filter.`,
+        `find-layer: Find searches old text. Row ${stale} is ${quote(rows.heldText(stale))} in the text layer, but getText returns ${quote(rows.latestText(stale))}. After your rows change, call layer.update(${stale}) for an edit, layer.insert or layer.remove for rows that came or went, or layer.reset() for a sort or filter.`,
       )
       return
     }
@@ -59,30 +57,27 @@ function watchLayer(
     )
     const cells = wrapped.length
       ? Array.from(wrapped, (row) => [row.textContent])
-      : inView.map((i) => rows.held(i).split("\t"))
+      : inView.map((i) => rows.heldText(i).split("\t"))
     const uses = new Map<string, number>()
     for (const text of cells.flatMap((row) => Array.from(new Set(row))))
       uses.set(text, (uses.get(text) ?? 0) + 1)
-    // Only words that tell rows apart count, since a filter in the list can say
-    // the same as many rows, and the app can number them.
-    const own = cells
+    const uniqueWords = cells
       .map((row) =>
         row.filter((text) => /\p{L}/u.test(text) && uses.get(text) === 1),
       )
       .filter((row) => row.length)
-    const drawn = visibleTexts()
-    const twice = own.flatMap(
+    const drawn = textsDrawnByApp()
+    const twice = uniqueWords.flatMap(
       (row) => row.find((text) => drawn.has(strip(text))) ?? [],
     )
-    if (twice.length < 3 || twice.length * 2 < own.length) return
+    if (twice.length < 3 || twice.length * 2 < uniqueWords.length) return
     hasWarnedTwice = true
     console.warn(
       `find-layer: Find counts visible text twice. Both your row and the text layer draw ${quote(twice[0])}. Hide your copy with visibility: hidden, or keep it and pass visibleText: appText() from "find-layer/app-text".`,
     )
   }
 
-  // What each element outside the layers shows, without spaces.
-  function visibleTexts() {
+  function textsDrawnByApp() {
     const texts = new Map<Element, string>()
     const range = doc.createRange()
     const walker = doc.createTreeWalker(root, 5, (node) =>
@@ -107,19 +102,19 @@ function watchLayer(
     return new Set(texts.values())
   }
 
-  const observer = new MutationObserver(schedule)
+  const observer = new MutationObserver(checkOnceStill)
   observer.observe(root, {
     childList: true,
     characterData: true,
     subtree: true,
   })
-  doc.addEventListener("scroll", schedule, true)
-  schedule()
+  doc.addEventListener("scroll", checkOnceStill, true)
+  checkOnceStill()
   return () => {
     clearTimeout(timer)
     cancelAnimationFrame(frame)
     observer.disconnect()
-    doc.removeEventListener("scroll", schedule, true)
+    doc.removeEventListener("scroll", checkOnceStill, true)
   }
 }
 

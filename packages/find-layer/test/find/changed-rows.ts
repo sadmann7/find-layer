@@ -1,7 +1,3 @@
-// Filters, sorts, grows and edits a React list under the browser's own find
-// bar, without telling the layer, and checks that Find goes through the rows
-// the app has now.
-//
 // Usage: xvfb-run -a -s "-screen 0 1400x1000x24" node test/find/changed-rows.ts <chromium|firefox>.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join, resolve } from "node:path"
@@ -44,8 +40,7 @@ const isHighlight = (r: number, g: number, b: number) =>
     ? g > 190 && g - r > 70 && g - b > 50 && r < 140
     : r > 240 && g > 130 && g < 165 && b < 80
 
-/** The ID of the app's row under the highlight. */
-async function readMatch(shot: string) {
+async function readMatchedRowId(shot: string) {
   const { origin, boxes } = await page.evaluate(() => {
     const { mozInnerScreenX, mozInnerScreenY } = window as unknown as {
       mozInnerScreenX?: number
@@ -87,7 +82,7 @@ async function search(term: string) {
 async function next(shot: string) {
   x("key:Return")
   await sleep(350)
-  return readMatch(shot)
+  return readMatchedRowId(shot)
 }
 
 const changes: Record<string, (rows: Row[]) => Row[]> = {
@@ -105,7 +100,6 @@ const changes: Record<string, (rows: Row[]) => Row[]> = {
   "delete a row": (rows) => rows.toSpliced(3, 1),
   "delete two rows": (rows) => rows.toSpliced(900, 1).toSpliced(3, 1),
 }
-// The rows Find is in keep their text, so it goes on from its match.
 const KEEPS_PLACE = new Set([
   "append",
   "edit a row",
@@ -151,11 +145,11 @@ await sleep(1000)
 for (const [label, apply] of Object.entries(changes)) {
   await load()
   await search(TERM)
-  const at = await readMatch(`${label}-before`)
+  const at = await readMatchedRowId(`${label}-before`)
   check(`${label}: the search starts at row 7`, at === 7, at)
   let rows = await change(apply)
   if (KEEPS_PLACE.has(label)) {
-    const kept = await readMatch(`${label}-kept`)
+    const kept = await readMatchedRowId(`${label}-kept`)
     check(`${label}: the match stays highlighted`, kept === 7, kept)
   }
   await checkMatches(
@@ -187,7 +181,7 @@ await search(TERM)
 for (let i = 0; i < 5; i++) await change((rows) => [...rows])
 check(
   "renders without a change keep the match",
-  (await readMatch("same")) === 7,
+  (await readMatchedRowId("same")) === 7,
 )
 
 console.log(`${name} ${version}: ${failures} failed`)

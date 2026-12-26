@@ -130,7 +130,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
   let rowsInView = [0, -1]
   let hasNodes = false
   // Custom elements can add text to the copy the layer makes.
-  const sources = new WeakMap<HTMLElement, string>()
+  const templateTexts = new WeakMap<HTMLElement, string>()
 
   if (options.injectStyles !== false) injectStyles(container, STYLE_ID, wrapCss)
 
@@ -161,19 +161,19 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     return text
   }
 
-  // Making a row's Markdown again on every render would be slow, so its ID
-  // stands in for it.
-  const readsIds = () => !!getRowId && hasNodes
+  const comparesIdsOnly = () => !!getRowId && hasNodes
 
   function heldText(index: number) {
     const row = rowElement(index)
-    const text = readsIds() ? "" : (sources.get(row) ?? row.textContent)
+    const text = comparesIdsOnly()
+      ? ""
+      : (templateTexts.get(row) ?? row.textContent)
     return (getRowId ? row.id + "\n" : "") + text
   }
 
   function latestText(index: number) {
     const id = getRowId ? getRowId(index) + "\n" : ""
-    if (readsIds()) return id
+    if (comparesIdsOnly()) return id
     const content = contentOf(index)
     if (typeof content === "string") return id + content
     const isWaiting = content.ownerDocument === doc && !hasRendered(content)
@@ -182,8 +182,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     )
   }
 
-  // Until the layer takes the app's new rows, its heights are of the old ones.
-  function isCurrent(index: number) {
+  function hasLatestText(index: number) {
     try {
       return heldText(index) === latestText(index)
     } catch {
@@ -208,19 +207,18 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     if (getRowId) row.id = getRowId(index)
   }
 
-  function sourceOf(row: HTMLElement, index: number) {
+  function readContent(row: HTMLElement, index: number) {
     const content = contentOf(index)
-    // Reading every other row's text would slow down a long chat.
     if (typeof content !== "string" && content.ownerDocument !== doc)
-      sources.set(row, content.textContent!)
-    else sources.delete(row)
+      templateTexts.set(row, content.textContent!)
+    else templateTexts.delete(row)
     return content
   }
 
   function makeRow(index: number) {
     const row = rowTemplate.cloneNode(false) as HTMLElement
     nameRow(row, index)
-    const content = sourceOf(row, index)
+    const content = readContent(row, index)
     // A node may be in use on the page, so the layer takes a copy.
     row.append(
       typeof content === "string" ? content : doc.importNode(content, true),
@@ -490,7 +488,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     for (let j = rows.length - 1; j >= 0; j--) {
       if (measured.has(rows[j])) continue
       if (Math.abs(sizes[j] - rowSize(first + j)) < 1) continue
-      if (!isCurrent(first + j)) continue
+      if (!hasLatestText(first + j)) continue
       setRowSize(first + j, sizes[j])
       hasChanged = true
     }
@@ -1025,7 +1023,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     const row = rowElement(index)
     measured.delete(row)
     nameRow(row, index)
-    const content = sourceOf(row, index)
+    const content = readContent(row, index)
     const isInUse = typeof content !== "string" && hasRendered(content)
     const node =
       typeof content === "string"
@@ -1164,8 +1162,8 @@ export function wrapText(options: TextLayerOptions): TextLayer {
   sync()
   const rows = {
     inView: () => rowsInView,
-    held: heldText,
-    latest: latestText,
+    heldText,
+    latestText,
   }
   const stopWatching = watchInDev?.(
     layer,
