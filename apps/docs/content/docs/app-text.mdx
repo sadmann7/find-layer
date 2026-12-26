@@ -234,6 +234,23 @@ export function Orders({ rows }: { rows: Order[] }) {
 Tested with antd 6.7 in Chromium 160 and Firefox 162 on Linux. Not tested: Safari,
 pinned columns and right-to-left tables.
 
+## Pin columns
+
+If you pin columns with `position: sticky`, use `appText()`. The default layer draws all
+its text above the rows and can’t stick, so pinned text scrolls away and other columns
+show over the pinned cells. With `appText()`, highlights follow your pinned cells on both
+sides, in right-to-left lists too.
+
+Pinned cells usually have a `z-index`. If your rows are placed with `top` instead of
+`transform`, those cells also cover the highlights. Put the layer above them:
+
+```ts
+// Higher than the z-index of your pinned cells.
+layer.element.style.zIndex = "2"
+```
+
+**Checked** in Chromium 160 and Firefox 162 on Linux. Not checked in Safari.
+
 ## What changes in your cells
 
 The layer empties each text node it takes over and draws the same text with CSS, so
