@@ -9,9 +9,6 @@ const strip = (text: string) => text.replace(/\s+/g, "")
 const quote = (text: string) =>
   JSON.stringify(text.length > 60 ? text.slice(0, 60) + "…" : text)
 
-const longestCell = (text: string) =>
-  text.split("\t").reduce((a, b) => (b.length > a.length ? b : a))
-
 function watchLayer(
   layer: HTMLElement,
   root: HTMLElement,
@@ -55,15 +52,22 @@ function watchLayer(
     const wrapped = layer.querySelectorAll<HTMLElement>(
       ":scope > :not([hidden]) > .fl-row:not([hidden])",
     )
-    const texts = new Set(
-      wrapped.length
-        ? Array.from(wrapped, (row) => row.textContent)
-        : inView.map((i) => longestCell(rows.held(i))),
-    )
-    texts.delete("")
+    const cells = wrapped.length
+      ? Array.from(wrapped, (row) => [row.textContent])
+      : inView.map((i) => rows.held(i).split("\t"))
+    const uses = new Map<string, number>()
+    for (const text of cells.flatMap((row) => Array.from(new Set(row))))
+      uses.set(text, (uses.get(text) ?? 0) + 1)
+    // Only text that tells rows apart counts, since a label or filter in the
+    // list can say the same as many rows.
+    const own = cells
+      .map((row) => row.filter((text) => strip(text) && uses.get(text) === 1))
+      .filter((row) => row.length)
     const drawn = visibleTexts()
-    const twice = Array.from(texts).filter((text) => drawn.has(strip(text)))
-    if (!twice.length || twice.length * 2 < texts.size) return
+    const twice = own.flatMap(
+      (row) => row.find((text) => drawn.has(strip(text))) ?? [],
+    )
+    if (!twice.length || twice.length * 2 < own.length) return
     hasWarnedTwice = true
     console.warn(
       `find-layer: Find counts visible text twice. Both your row and the text layer draw ${quote(twice[0])}. Hide your copy with visibility: hidden, or keep it and pass visibleText: appText() from "find-layer/app-text".`,

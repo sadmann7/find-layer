@@ -47,6 +47,7 @@ const TWICE = /counts visible text twice\. .*"Name \d+/
 const cases: [string, Case, RegExp[]][] = [
   ["empty rows", {}, []],
   ["rows with labels", { row: '<i aria-label="TEXT"></i>' }, []],
+  ["a cell in every row", { row: "<b>In stock</b>" }, []],
   ["a button in each row", { row: "<button>Edit</button>" }, []],
   ["hidden text", { row: '<p class="hidden">TEXT</p>' }, []],
   ["text the layer shares with appText", { isAppText: true, row: "TEXT" }, []],
@@ -111,7 +112,7 @@ async function exercise({ isWrapped, isAppText, row = "", change }: Case) {
     wrap: isWrapped ? wrapText : undefined,
     visibleText: isAppText ? window.appText() : undefined,
     getText: (i) =>
-      isWrapped || isAppText ? names[i] : [names[i], `${i} items`],
+      isWrapped || isAppText ? names[i] : [names[i], `${i} items`, "In stock"],
   })
   if (change?.startsWith("sort")) names = names.toReversed()
   if (change?.startsWith("edit")) names[2] = "Edited"
