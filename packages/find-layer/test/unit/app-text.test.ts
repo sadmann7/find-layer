@@ -1240,45 +1240,108 @@ for (const [name, type] of engines) {
     })
 
     await t.test("a drag stays in the list it starts in", async () => {
-      await page.goto(`${base}test/unit/fixture.html`)
-      await page.waitForFunction(() => window.ready)
-      await page.evaluate(() => {
-        document.body.replaceChildren()
-        for (const name of ["a", "b"]) {
-          const list = document.createElement("div")
-          list.style.cssText =
-            "position:relative;height:90px;font:14px/30px sans-serif"
-          for (let i = 0; i < 3; i++)
-            list.insertAdjacentHTML(
-              "beforeend",
-              `<div class=cell style="height:30px">${name}${i}</div>`,
-            )
-          const beside = document.createElement("div")
-          beside.style.cssText = "position:absolute;inset:0;pointer-events:none"
-          list.append(beside)
-          document.body.append(list)
-          window.lib.createTextLayer({
-            container: beside,
-            scrollElement: window,
-            count: 3,
-            getText: (i) => `${name}${i}`,
-            rowHeight: 30,
-            visibleText: window.appText({ cells: ".cell" }),
+      for (const isWindow of [true, false]) {
+        await page.goto(`${base}test/unit/fixture.html`)
+        await page.waitForFunction(() => window.ready)
+        await page.evaluate((isWindow) => {
+          const scroller = document.createElement("div")
+          scroller.style.cssText = isWindow ? "" : "height:300px;overflow:auto"
+          document.body.replaceChildren(scroller)
+          for (const name of ["a", "b"]) {
+            const list = document.createElement("div")
+            list.style.cssText =
+              "position:relative;height:90px;font:14px/30px sans-serif"
+            for (let i = 0; i < 3; i++)
+              list.insertAdjacentHTML(
+                "beforeend",
+                `<div class=cell style="height:30px">${name}${i}</div>`,
+              )
+            const beside = document.createElement("div")
+            beside.style.cssText =
+              "position:absolute;inset:0;pointer-events:none"
+            list.append(beside)
+            scroller.append(list)
+            window.lib.createTextLayer({
+              container: beside,
+              scrollElement: isWindow ? window : scroller,
+              count: 3,
+              getText: (i) => `${name}${i}`,
+              rowHeight: 30,
+              visibleText: window.appText({ cells: ".cell" }),
+            })
+          }
+        }, isWindow)
+        for (const [name, i] of [
+          ["b", 4],
+          ["a", 1],
+        ] as const) {
+          const cell = page.locator(".cell").nth(i)
+          await cell.dblclick({ position: { x: 5, y: 15 } })
+          const block = await page.evaluate(() => {
+            const node = getSelection()!.anchorNode!
+            return (node.parentElement ?? (node as Element)).textContent
           })
+          assert.match(block!, new RegExp(name))
         }
-      })
-      for (const [name, i] of [
-        ["b", 4],
-        ["a", 1],
-      ] as const) {
-        const cell = page.locator(".cell").nth(i)
-        await cell.dblclick({ position: { x: 5, y: 15 } })
-        const block = await page.evaluate(() => {
-          const node = getSelection()!.anchorNode!
-          return (node.parentElement ?? (node as Element)).textContent
-        })
-        assert.match(block!, new RegExp(name))
       }
+    })
+
+    await t.test(
+      "rowOfSelection after a drag up between sections",
+      async () => {
+        await open(page, { count: 2000 })
+        await page.evaluate(async () => {
+          const { scroller, settle } = window.grid
+          scroller.scrollTop = 995 * 31
+          await settle()
+        })
+        const box = (await page.locator("#scroller").boundingBox())!
+        await page.mouse.move(box.x + 180, box.y + 7 * 31 + 15)
+        await page.mouse.down()
+        await page.mouse.move(box.x + 180, box.y + 15, { steps: 5 })
+        await page.mouse.up()
+        const row = await page.evaluate(() =>
+          window.grid.layer!.rowOfSelection(),
+        )
+        assert.equal(row, 995)
+      },
+    )
+
+    await t.test("a copy without text keeps the clipboard", async () => {
+      await open(page)
+      const isKept = await page.evaluate(() => {
+        const { track } = window.grid
+        track.insertAdjacentHTML("beforeend", "<p></p><p></p>")
+        const [from, to] = track.querySelectorAll("p")
+        getSelection()!.setBaseAndExtent(from, 0, to, 0)
+        return !document.dispatchEvent(
+          new ClipboardEvent("copy", {
+            bubbles: true,
+            cancelable: true,
+            clipboardData: new DataTransfer(),
+          }),
+        )
+      })
+      assert.ok(isKept)
+    })
+
+    await t.test("copies from a checkbox, with plain spaces", async () => {
+      await open(page)
+      const text = await page.evaluate(() => {
+        const { layer, rows, track } = window.grid
+        rows[2][1] = "Ada\xa0Lind"
+        layer!.update(2)
+        layer!.select(2, 1, 0, 8)
+        track.insertAdjacentHTML("beforeend", "<input type=checkbox>")
+        const event = new ClipboardEvent("copy", {
+          bubbles: true,
+          cancelable: true,
+          clipboardData: new DataTransfer(),
+        })
+        track.lastElementChild!.dispatchEvent(event)
+        return event.clipboardData!.getData("text/plain")
+      })
+      assert.equal(text, "Ada Lind")
     })
 
     await t.test(
@@ -1543,6 +1606,17 @@ for (const [name, type] of engines) {
         await assertAligned(page, "shown")
       })
 
+      const crowd = () =>
+        page.evaluate(() => {
+          const text = document.createTextNode("match")
+          const ranges = Array.from({ length: 100_000 }, () => {
+            const range = document.createRange()
+            range.setEnd(text, 5)
+            return range
+          })
+          Object.assign(window, { ranges })
+        })
+
       await t.test("selecting while Find holds many matches", async () => {
         const copied = () =>
           page.evaluate(() => {
@@ -1556,16 +1630,7 @@ for (const [name, type] of engines) {
           })
         const run = async (isCrowded: boolean) => {
           await open(page)
-          if (isCrowded)
-            await page.evaluate(() => {
-              const text = document.createTextNode("match")
-              const ranges = Array.from({ length: 100_000 }, () => {
-                const range = document.createRange()
-                range.setEnd(text, 5)
-                return range
-              })
-              Object.assign(window, { ranges })
-            })
+          if (isCrowded) await crowd()
           const box = (await page.locator("#scroller").boundingBox())!
           await page.mouse.move(box.x + 145, box.y + 2 * 31 + 15)
           await page.mouse.down()
@@ -1628,6 +1693,26 @@ for (const [name, type] of engines) {
           rows.filter((row) => !lines.has(row)),
           [],
         )
+      })
+
+      await t.test("Shift+Right skips cells a row no longer has", async () => {
+        await open(page)
+        await crowd()
+        const last = await page.evaluate(async () => {
+          const { layer, rows } = window.grid
+          rows[2].length = 3
+          layer!.update(2)
+          await window.grid.settle()
+          layer!.select(2, 2, 0, rows[2][2].length)
+          return rows[2][2]
+        })
+        await page.keyboard.press("Shift+ArrowRight")
+        assert.ok(await uncutRows())
+        const row = await page.evaluate(() => {
+          const { focusNode, focusOffset } = getSelection()!
+          return window.grid.layer!.rowOf(focusNode!, focusOffset)
+        })
+        assert.equal(row, 3, last)
       })
 
       await t.test("Chromium's accessibility tree stays the same", async () => {

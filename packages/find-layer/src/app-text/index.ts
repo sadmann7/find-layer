@@ -212,7 +212,7 @@ const isNear = (a: number, b: number) => Math.abs(a - b) < 0.75
  */
 export function appText({ cells }: AppTextOptions = {}): VisibleTextOption {
   const keep = (host: VisibleTextHost) => {
-    host.cells = cells
+    host.appCells = cells
     return keepAppText(host, cells)
   }
   return Object.assign(keep, {

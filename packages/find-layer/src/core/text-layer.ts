@@ -8,10 +8,11 @@ import {
 import { injectStyles } from "./styles"
 import { warnOnDragInDev, watchInDev } from "./dev-warnings"
 import { clearGhostSelection } from "./ghost-selection"
-import { extendSelection, type TextPoint } from "./extend-selection"
+import { codeAt, extendSelection, type TextPoint } from "./extend-selection"
 import { checkText, cleanCell, warnRowSizeInDev } from "./row-options"
 import { partOf, replaceSeparators, textIn } from "./selected-text"
 import { isBlinkFind, supportsUntilFound } from "./support"
+import { FIELDS } from "./user-select"
 import {
   MISSING_CELL,
   addFonts,
@@ -133,8 +134,10 @@ export interface SelectionHost {
   onStart(): void
   onSelect(): void
   leaveGrid(group: Element): void
-  /** The app's cells, when the container doesn't hold them. */
-  cells?: string
+  appCells?: string
+  shadowRoots(): ShadowRoot[]
+  composedRange(selection: Selection): StaticRange | undefined
+  isBlank(selection: Selection): boolean
   nearestIn(
     cells: CellSpan[],
     x: number,
@@ -345,12 +348,6 @@ function breakLines(lines: string[], first: number, cells: number) {
     if (first + i && (first + i) % n === 0) lines[i] = "\n" + lines[i].slice(1)
 }
 
-const codeAt = ({ node, start }: CellSpan) =>
-  Math.max(
-    node.data.lastIndexOf("\x85", start - 1),
-    node.data.lastIndexOf("\n", start - 1),
-  ) + 1
-
 function breakAt(g: Group, text: string, at: number) {
   const c = text.charCodeAt(at)
   if (g.isGrid && (c === GRID_BREAK || c === NEWLINE))
@@ -358,7 +355,6 @@ function breakAt(g: Group, text: string, at: number) {
   return c === TAB || c === NEWLINE ? c : 0
 }
 
-const FIELDS = "textarea,input:not([type=checkbox],[type=radio],[type=hidden])"
 const CONTENT = `${FIELDS},select,img,video,audio,iframe,object,embed`
 
 const now = () => performance.now()
@@ -1851,8 +1847,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
 
   function shadowSelection(sel: Selection) {
     // WebKit retargets both selection endpoints to the host's parent.
-    const shadow = webKitShadowRoot()
-    return shadow && sel.getComposedRanges({ shadowRoots: [shadow] })[0]
+    return isRooted || webKitShadowRoot() ? composedRange(sel) : undefined
   }
 
   function rowOfSelection(): number | undefined {
@@ -1871,13 +1866,18 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     win.addEventListener("copy", onCopy)
   }
 
-  function selectedRange(sel: Selection): AbstractRange {
-    const shadowRoots = [
+  const shadowRoots = () =>
+    [
       layer.getRootNode(),
       ...(isRooted ? Array.from(layer.children, (el) => el.shadowRoot) : []),
     ].filter((root) => root instanceof win.ShadowRoot)
-    return sel.getComposedRanges?.({ shadowRoots })[0] ?? sel.getRangeAt(0)
-  }
+
+  // Firefox reports a selection across the blocks' shadow roots only here.
+  const composedRange = (sel: Selection): StaticRange | undefined =>
+    sel.getComposedRanges?.({ shadowRoots: shadowRoots() })[0]
+
+  const selectedRange = (sel: Selection): AbstractRange =>
+    composedRange(sel) ?? sel.getRangeAt(0)
 
   function onDragStart({ dataTransfer }: DragEvent) {
     if (!dataTransfer || !selectedGrids().length) return
@@ -1924,7 +1924,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   }
 
   function isBlank(sel: Selection) {
-    if (sel.isCollapsed) return false
+    if (sel.isCollapsed || sel.rangeCount > 1) return false
     const range = sel.getRangeAt(0)
     if (!range.intersectsNode(container) || range.intersectsNode(layer))
       return false
@@ -2577,6 +2577,9 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     gridFont: () => (isGrid ? gridStyle[1]?.[1] : undefined),
     rowAt: (y) => (count ? rowAt(Math.max(0, y)) : 0),
     cellsOf,
+    shadowRoots,
+    composedRange,
+    isBlank,
     nearestIn: extender.nearestIn,
     rowOf,
     sync,

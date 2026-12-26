@@ -1,6 +1,9 @@
 export const INTERACTIVE =
   "a[href],button,input,textarea,select,summary,label,[contenteditable]:not([contenteditable=false]),[draggable=true],[role=button],[role=link],[role=checkbox],[role=switch],[role=slider]"
 
+export const FIELDS =
+  "textarea,input:not([type=checkbox],[type=radio],[type=hidden])"
+
 // Firefox and WebKit can report `auto` where a parent's `none` applies.
 export function allowsSelection(el: Element) {
   for (
