@@ -170,6 +170,159 @@ test("mouse selection", { concurrency: false }, async (context) => {
         [500, 501, 502].map((i) => `ID-${i}\tAcme Corp${i}\tnote`).join("\n"),
       )
     })
+    const selectRows = async (on = page, x = 300) => {
+      await open(on, true)
+      await on.mouse.move(1, 10)
+      await on.mouse.down()
+      await on.mouse.move(x, 70, { steps: 4 })
+      await on.mouse.up()
+      return copied(on)
+    }
+    for (const [input, press] of [
+      ["right click", () => page.mouse.click(20, 30, { button: "right" })],
+      [
+        "right click between cells",
+        () => page.mouse.click(90, 30, { button: "right" }),
+      ],
+      ["menu key", () => page.keyboard.press("ContextMenu")],
+    ] as [string, () => Promise<void>][]) {
+      if (input === "menu key" && name !== "chromium") continue
+      await context.test(
+        `${label}: a ${input} opens the menu on the selected text`,
+        async () => {
+          const text = await selectRows()
+          assert.match(text, /^ID-0\t/)
+          await page.evaluate(() => {
+            window.addEventListener("contextmenu", (event) => {
+              const { clientX, clientY } = event
+              const shadowRoots = Array.from(
+                document.querySelectorAll(".fl-layer > *"),
+              ).flatMap((el) => el.shadowRoot ?? [])
+              const caret = document.caretPositionFromPoint(clientX, clientY, {
+                shadowRoots,
+              })!
+              const [selected] = getSelection()!.getComposedRanges({
+                shadowRoots,
+              })
+              const range = document.createRange()
+              range.setStart(selected.startContainer, selected.startOffset)
+              range.setEnd(selected.endContainer, selected.endOffset)
+              window.menu = [
+                !(event.target as Element).closest(".fl-layer"),
+                range.isPointInRange(caret.offsetNode, caret.offset),
+              ]
+            })
+          })
+          await press()
+          const menu = await page.evaluate(() => window.menu)
+          assert.deepEqual(menu, [true, true])
+          assert.equal(await copied(page), text)
+          await page.evaluate(() => new Promise(requestAnimationFrame))
+          await page.mouse.click(20, 30)
+          assert.deepEqual(await log(page), ["row 1"])
+        },
+      )
+    }
+    if (name === "chromium")
+      await context.test(
+        `${label}: the menu key on a focused link opens the link's menu`,
+        async () => {
+          await selectRows()
+          await page.evaluate(() => {
+            const link = document.createElement("a")
+            link.href = "#link"
+            link.textContent = "Link"
+            link.style.cssText = "position: absolute; left: 400px; top: 120px"
+            document.querySelector(".fl-layer")!.parentElement!.append(link)
+            link.focus()
+            window.addEventListener("contextmenu", ({ clientX, clientY }) => {
+              window.menu = [
+                document.elementFromPoint(clientX, clientY) === link,
+              ]
+            })
+          })
+          await page.keyboard.press("ContextMenu")
+          assert.deepEqual(await page.evaluate(() => window.menu), [true])
+        },
+      )
+    await context.test(
+      `${label}: a right click keeps the selection without caretPositionFromPoint`,
+      async () => {
+        const text = await selectRows()
+        await page.evaluate(() => {
+          Object.defineProperty(document, "caretPositionFromPoint", {
+            value: undefined,
+            configurable: true,
+          })
+        })
+        await page.mouse.click(20, 30, { button: "right" })
+        assert.equal(await copied(page), text)
+        await page.evaluate(() => {
+          delete (document as Partial<Document>).caretPositionFromPoint
+        })
+      },
+    )
+    await context.test(
+      `${label}: a right click outside the selection acts as on page text`,
+      async () => {
+        await selectRows()
+        await page.mouse.click(20, 150, { button: "right" })
+        assert.equal(!(await selection(page)), name !== "firefox")
+        await selectRows(page, 200)
+        await page.mouse.click(215, 70, { button: "right" })
+        assert.equal(!(await selection(page)), name !== "firefox")
+      },
+    )
+    await context.test(
+      `${label}: a right click on rows from two shadow roots`,
+      async () => {
+        await open(page, true)
+        await page.evaluate(() => {
+          document.getElementById("scroller")!.scrollTop = 490 * 20
+        })
+        await page.waitForTimeout(100)
+        await page.mouse.move(1, 110)
+        await page.mouse.down()
+        await page.mouse.move(300, 250, { steps: 4 })
+        await page.mouse.up()
+        const text = await copied(page)
+        assert.equal(text.split("\n").length, 8)
+        await page.evaluate(() => {
+          window.menu = []
+          window.addEventListener("mousedown", (event) =>
+            window.menu!.push(event.defaultPrevented),
+          )
+        })
+        for (const y of [130, 230]) {
+          await page.mouse.click(20, y, { button: "right" })
+          await page.evaluate(() => new Promise(requestAnimationFrame))
+        }
+        assert.equal(await copied(page), text)
+        for (const y of [90, 290])
+          await page.mouse.click(20, y, { button: "right" })
+        assert.deepEqual(await page.evaluate(() => window.menu), [
+          true,
+          true,
+          false,
+          false,
+        ])
+      },
+    )
+    await context.test(
+      `${label}: Ctrl+click keeps the selection on a Mac`,
+      async () => {
+        const mac = await browser.newPage()
+        await mac.addInitScript(() =>
+          Object.defineProperty(navigator, "platform", { value: "MacIntel" }),
+        )
+        const text = await selectRows(mac)
+        await mac.keyboard.down("Control")
+        await mac.mouse.click(20, 30)
+        await mac.keyboard.up("Control")
+        assert.equal(await copied(mac), text)
+        await mac.close()
+      },
+    )
     await context.test(`${label}: a drag selects and copies rows`, async () => {
       await open(page, true)
       await page.mouse.move(1, 10)

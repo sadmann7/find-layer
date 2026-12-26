@@ -1179,14 +1179,8 @@ for (const [name, type] of engines) {
     })
 
     await t.test("a drag selects the app's text by default", async () => {
-      const drag = async (options: GridOptions) => {
-        await open(page, options)
-        const box = (await page.locator("#scroller").boundingBox())!
-        await page.mouse.move(box.x + 2, box.y + 2 * 31 + 15)
-        await page.mouse.down()
-        await page.mouse.move(box.x + 590, box.y + 4 * 31 + 15, { steps: 6 })
-        await page.mouse.up()
-        return page.evaluate(() => {
+      const copied = () =>
+        page.evaluate(() => {
           const event = new ClipboardEvent("copy", {
             bubbles: true,
             cancelable: true,
@@ -1195,6 +1189,29 @@ for (const [name, type] of engines) {
           document.dispatchEvent(event)
           return event.clipboardData!.getData("text/plain")
         })
+      const drag = async (options: GridOptions) => {
+        await open(page, options)
+        const box = (await page.locator("#scroller").boundingBox())!
+        await page.mouse.move(box.x + 2, box.y + 2 * 31 + 15)
+        await page.mouse.down()
+        await page.mouse.move(box.x + 590, box.y + 4 * 31 + 15, { steps: 6 })
+        await page.mouse.up()
+        return copied()
+      }
+      const rightClick = async () => {
+        await page.evaluate(() =>
+          window.addEventListener("contextmenu", (event) => {
+            const { clientX, clientY } = event
+            const under = document.elementFromPoint(clientX, clientY)!
+            window.menu = [!!under.closest(".fl-layer")]
+          }),
+        )
+        const box = (await page.locator("#scroller").boundingBox())!
+        await page.mouse.click(box.x + 150, box.y + 3 * 31 + 15, {
+          button: "right",
+        })
+        assert.deepEqual(await page.evaluate(() => window.menu), [true])
+        assert.equal(await copied(), rows)
       }
       const rows = await drag({})
       assert.equal(
@@ -1206,8 +1223,31 @@ for (const [name, type] of engines) {
             .join("\n"),
         ),
       )
+      await rightClick()
       assert.equal(await drag({ isBeside: true }), rows)
+      await rightClick()
       assert.equal((await drag({ isOff: true })).trim(), "")
+    })
+
+    await t.test("the layer reads its text back", async () => {
+      for (const options of [{}, { varying: true }, { rtl: true }]) {
+        await open(page, options)
+        const stale = await page.evaluate(async () => {
+          const { layer, rows, settle } = window.grid
+          rows[3] = ["", "a\tb", "", "c", "", ""]
+          layer!.update(3)
+          rows.splice(5, 1)
+          layer!.remove(5)
+          rows.splice(8, 0, ["1", "new", "", "", "x", ""])
+          layer!.insert(8)
+          await settle()
+          const { heldText, latestText } = layer!.rows
+          return rows.flatMap((_, i) =>
+            heldText(i) === latestText(i) ? [] : [[heldText(i), latestText(i)]],
+          )
+        })
+        assert.deepEqual(stale, [])
+      }
     })
 
     await t.test("a drag stays in the list it starts in", async () => {

@@ -135,6 +135,7 @@ export interface SelectionHost {
   onSelect(): void
   leaveGrid(group: Element): void
   appCells?: string
+  shadowRoots(): ShadowRoot[]
   composedRange(selection: Selection): StaticRange | undefined
   isBlank(selection: Selection): boolean
   nearestIn(
@@ -1865,14 +1866,15 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     win.addEventListener("copy", onCopy)
   }
 
-  // Firefox reports a selection across the blocks' shadow roots only here.
-  function composedRange(sel: Selection): StaticRange | undefined {
-    const shadowRoots = [
+  const shadowRoots = () =>
+    [
       layer.getRootNode(),
       ...(isRooted ? Array.from(layer.children, (el) => el.shadowRoot) : []),
     ].filter((root) => root instanceof win.ShadowRoot)
-    return sel.getComposedRanges?.({ shadowRoots })[0]
-  }
+
+  // Firefox reports a selection across the blocks' shadow roots only here.
+  const composedRange = (sel: Selection): StaticRange | undefined =>
+    sel.getComposedRanges?.({ shadowRoots: shadowRoots() })[0]
 
   const selectedRange = (sel: Selection): AbstractRange =>
     composedRange(sel) ?? sel.getRangeAt(0)
@@ -2575,6 +2577,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     gridFont: () => (isGrid ? gridStyle[1]?.[1] : undefined),
     rowAt: (y) => (count ? rowAt(Math.max(0, y)) : 0),
     cellsOf,
+    shadowRoots,
     composedRange,
     isBlank,
     nearestIn: extender.nearestIn,
