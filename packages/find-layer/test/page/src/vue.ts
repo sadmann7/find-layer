@@ -6,7 +6,7 @@ import {
   useTanstackTextLayer,
   useTextLayer,
   useVirtuaTextLayer,
-} from "../../src/vue/index.ts"
+} from "../../../src/vue/index.ts"
 import { dot, layerOptions, mountListApp } from "./shared.ts"
 
 export function mountList(

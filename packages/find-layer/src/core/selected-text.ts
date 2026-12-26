@@ -1,7 +1,7 @@
 // oxlint-disable-next-line no-control-regex
-const SEPARATOR = /\n?[\n\x85]([\x80-\x9f])\x1f/g
+const SEPARATOR = /\n?[\n\x85]([\x80-\x9f])[\x93-\x9e]*\x1f/g
 // oxlint-disable-next-line no-control-regex
-const UNFINISHED_SEPARATOR = /[\n\x85][\x80-\x9f]?$/
+const UNFINISHED_SEPARATOR = /[\n\x85][\x80-\x9f]*$/
 
 export const replaceSeparators = (text: string) =>
   text.replace(SEPARATOR, (_, code) =>
@@ -11,8 +11,8 @@ export const replaceSeparators = (text: string) =>
 const plainStartOf = (text: string) =>
   replaceSeparators(text.replace(UNFINISHED_SEPARATOR, "")).slice(1)
 
-export function partOf(block: Element, range: AbstractRange): Range {
-  const part = block.ownerDocument.createRange()
+export function partOf(block: Node, range: AbstractRange): Range {
+  const part = block.ownerDocument!.createRange()
   part.selectNodeContents(block)
   if (block.contains(range.startContainer))
     part.setStart(range.startContainer, range.startOffset)

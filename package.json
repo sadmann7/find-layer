@@ -10,7 +10,7 @@
   "scripts": {
     "build": "turbo build",
     "dev": "turbo dev --filter=docs",
-    "test": "turbo test",
+    "test": "turbo test --log-order=stream",
     "test:find": "pnpm --filter=find-layer test:find",
     "bench": "pnpm --filter=find-layer bench",
     "check": "pnpm lint && pnpm format:check && pnpm typecheck",

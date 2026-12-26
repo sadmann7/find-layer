@@ -15,7 +15,7 @@ import {
   injectTanstackTextLayer,
   injectTextLayer,
   injectVirtuaTextLayer,
-} from "../../src/angular/index.ts"
+} from "../../../src/angular/index.ts"
 import { dot, layerOptions } from "./shared.ts"
 
 export async function mountList(
@@ -36,7 +36,7 @@ export async function mountList(
     host = host
     height = options.ROW
     track?: import("@angular/core").ElementRef<HTMLElement>
-    handle?: import("../../src/adapters/virtua.ts").VirtuaHandle
+    handle?: import("../../../src/adapters/virtua.ts").VirtuaHandle
     virtualizer =
       kind === "tanstack" &&
       injectVirtualizer(() => ({

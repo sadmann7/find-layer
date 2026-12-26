@@ -13,8 +13,8 @@
 </style>
 <div id="scroller"><div id="track"></div></div>
 <script type="module">
-  import { createTextLayer } from "/site/lib/find-layer.js"
-  import { wrapText } from "/site/lib/find-layer-wrap.js"
+  import { createTextLayer } from "/test/page/lib/find-layer.js"
+  import { wrapText } from "/test/page/lib/find-layer-wrap.js"
 
   const params = new URLSearchParams(location.search)
   const css = params.get("reset")

@@ -12,7 +12,7 @@ If you have any questions, feel free to reach out to [@sadmann17](https://x.com/
 - `packages/find-layer/test/unit`: unit tests that run in headless Chromium and Firefox.
 - `packages/find-layer/test/types`: type tests for the integration examples.
 - `packages/find-layer/test/find`: the harness that drives the browser's real find bar.
-- `packages/find-layer/site`: the test page.
+- `packages/find-layer/test/page`: the test page.
 - `packages/find-layer/bench`: benchmark scripts and the pages they load in `fixtures/`.
 - `lint`: the repo's oxlint rules.
 
@@ -57,7 +57,7 @@ From the workspace root, run the following commands.
 
 ```shell
 pnpm turbo build --filter=find-layer
-npx serve packages/find-layer/site
+npx serve packages/find-layer/test/page
 ```
 
 ### Check your changes
@@ -79,7 +79,7 @@ On a Mac, the same scenarios run in Safari, and the unit tests in Playwright's W
 
 ```shell
 node packages/find-layer/test/find/safari.ts 100000 order,drawn,edges,deep,handoff
-BROWSERS=webkit pnpm --filter=find-layer exec node --test "test/unit/*.test.ts"
+BROWSERS=webkit pnpm --filter=find-layer test:unit
 ```
 
 ### Commit your changes
@@ -103,7 +103,7 @@ When committing your changes, use the following format:
 - `ci` : continuous integration changes
 
 **Scope:**
-Scope your commit to the part of the codebase that is affected, such as `core`, `search`, `react`, `tanstack-virtual`, `site`, `bench`, `lint`, `ci` or `deps`.
+Scope your commit to the part of the codebase that is affected, such as `core`, `search`, `react`, `tanstack-virtual`, `test`, `bench`, `lint`, `ci` or `deps`.
 
 Examples:
 

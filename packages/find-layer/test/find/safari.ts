@@ -21,7 +21,7 @@ import { scenarios } from "./scenarios.ts"
 
 const here = import.meta.dirname
 const root = path.resolve(here, "../..")
-const site = path.join(root, "site")
+const pageDir = path.join(root, "test/page")
 const args = process.argv.slice(2)
 const [rowsArg = "100000", onlyArg, list = "own", extra = ""] = args
 const N = +rowsArg
@@ -127,9 +127,9 @@ const server = http.createServer((req, res) => {
     })
     return
   }
-  const file = path.join(site, decodeURIComponent(url.pathname))
+  const file = path.join(pageDir, decodeURIComponent(url.pathname))
   if (
-    !file.startsWith(site) ||
+    !file.startsWith(pageDir) ||
     !fs.existsSync(file) ||
     fs.statSync(file).isDirectory()
   ) {
@@ -185,6 +185,7 @@ function osascript(script: string, timeout = 20000) {
 const str = (s: string) => '"' + s.replace(/["\\]/g, "\\$&") + '"'
 
 let hasTab = false
+let launchNav = 0
 
 function quitSafari() {
   try {
@@ -245,7 +246,10 @@ async function open(url: string) {
   if (hasTab) keys(["key:Escape", "sleep:200", "key:ctrl+w", "sleep:300"])
   execFileSync("open", ["-a", "Safari", full], { timeout: 20000 })
   await waitForWindow()
-  if (!hasTab) await sizeWindow()
+  if (!hasTab) {
+    launchNav = nav
+    await sizeWindow()
+  }
   hasTab = true
   const stallLimit = N <= 100000 ? 15000 : 120000
   const end = Date.now() + (N <= 100000 ? 60000 : 300000)
@@ -574,10 +578,21 @@ for (const id of names) {
       let bar = findBar()
       // Safari can drop the first letter typed into a find bar that just opened.
       const typed = actions.find((a) => a.startsWith("type:"))?.slice(5)
-      const retyped = typed !== undefined && bar.query !== typed
+      const dropped = typed !== undefined && bar.query !== typed
+      // Safari's first search after a launch can count matches and go to none.
+      const skipped =
+        typed !== undefined &&
+        !dropped &&
+        nav === launchNav &&
+        /^\d+ of/.test(bar.count ?? "") &&
+        (await evaluate<boolean>(
+          `!__test.state().obs.length && !__test.state().selection &&
+            !__test.events.some((e) => e.kind === "beforematch")`,
+        ))
+      const retyped = dropped || skipped
       if (retyped) {
         console.log(
-          `safari ${id} step ${i + 1}: field read "${bar.query}", retyping "${typed}"`,
+          `safari ${id} step ${i + 1}: field read "${bar.query}"${skipped ? ` with ${bar.count}, but Safari went to none` : ""}, retyping "${typed}"`,
         )
         keys(["key:ctrl+a", "type:" + typed])
         await sleep(wait)
