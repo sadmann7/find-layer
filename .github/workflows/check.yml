@@ -89,6 +89,8 @@ jobs:
     steps:
       - name: Checkout repo
         uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
       - uses: ./.github/setup
 
       - name: Install browsers
@@ -97,6 +99,15 @@ jobs:
 
       - name: Build
         run: pnpm turbo build --filter=find-layer
+
+      - name: Compare bundle sizes with the base
+        if: github.event_name == 'pull_request' && needs.changes.outputs.docs-only != 'true'
+        continue-on-error: true
+        run: |
+          git worktree add "$RUNNER_TEMP/base" HEAD^1
+          pnpm --dir "$RUNNER_TEMP/base" install --frozen-lockfile --prefer-offline
+          pnpm --dir "$RUNNER_TEMP/base/packages/find-layer" build
+          node packages/find-layer/test/bundle-size.ts "$RUNNER_TEMP/base/packages/find-layer"
 
       - run: pnpm test
         if: needs.changes.outputs.docs-only != 'true'
