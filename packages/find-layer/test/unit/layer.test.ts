@@ -2959,6 +2959,49 @@ for (const [name, type] of engines) {
       },
     )
 
+    for (const [lineHeight, size] of [
+      ["20px", 20],
+      ["20px", 22],
+      ["20px", 24],
+      ["normal", 18],
+    ] as const)
+      await context.test(
+        `${size}px rows of uneven height keep their text at a line height of ${lineHeight}`,
+        async () => {
+          await open(page, "", {
+            variable: true,
+            count: 200,
+            groupSize: 100,
+          })
+          const offsets = await page.evaluate(
+            async ({ lineHeight, size }) => {
+              const { layer, options, scroller } = t
+              const sizeOf = (i: number) => (i % 10 ? size : size * 2)
+              const starts = [0]
+              for (let i = 0; i < 200; i++) starts.push(starts[i] + sizeOf(i))
+              const track = document.getElementById("track")!
+              track.style.font = `14px/${lineHeight} sans-serif`
+              track.style.height = starts[200] + "px"
+              options.getRowStart = (i) => starts[i]
+              options.getRowSize = sizeOf
+              layer.measure()
+              const offsets = []
+              for (const i of [0, 1, 49, 98, 99]) {
+                scroller.scrollTop = starts[i] - 100
+                await t.frame()
+                const text = t.rangeOn(`ID-${i}`).getBoundingClientRect()
+                const top = track.getBoundingClientRect().top + starts[i]
+                offsets.push(text.top + text.height / 2 - top - sizeOf(i) / 2)
+              }
+              return offsets
+            },
+            { lineHeight, size },
+          )
+          for (const offset of offsets)
+            assert.ok(Math.abs(offset) < 2.5, offsets.join())
+        },
+      )
+
     await context.test(
       "resizing the tail leaves earlier groups in place",
       async () => {

@@ -471,7 +471,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   if (fixed) {
     layer.style.lineHeight = rowHeight + "px"
     layer.style.setProperty("--fl-row", rowHeight + "px")
-  }
+  } else layer.style.lineHeight = "0"
   const ruler = doc.createElement("div")
   ruler.className = "fl-group fl-ruler"
   ruler.setAttribute("aria-hidden", "true")
