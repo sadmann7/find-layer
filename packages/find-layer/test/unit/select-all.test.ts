@@ -400,7 +400,7 @@ test("Safari's rich text gets each hidden row once", async () => {
       await page.keyboard.press("ControlOrMeta+A")
       const drawnHidden = page.evaluate(
         () =>
-          new Promise<number[]>((resolve) =>
+          new Promise<number[]>((resolve) => {
             window.addEventListener("copy", () => {
               const count = () =>
                 Array.from(
@@ -412,9 +412,11 @@ test("Safari's rich text gets each hidden row once", async () => {
                 ).length
               const during = count()
               requestAnimationFrame(() => resolve([during, count()]))
-            }),
-          ),
+            })
+            window.isWaiting = true
+          }),
       )
+      await page.waitForFunction(() => window.isWaiting)
       await page.keyboard.press("ControlOrMeta+C")
       const [during, after] = await drawnHidden
       assert.equal(during, 0, `${name} ${kind}`)
