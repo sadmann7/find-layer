@@ -6,12 +6,11 @@ import {
   viewportOf,
 } from "./scale"
 import { injectStyles } from "./styles"
-import { watchInDev } from "./dev-warnings"
+import { warnOnDragInDev, watchInDev } from "./dev-warnings"
 import { clearGhostSelection } from "./ghost-selection"
 import { extendSelection, type TextPoint } from "./extend-selection"
 import { checkText, cleanCell, warnRowSizeInDev } from "./row-options"
 import { partOf, replaceSeparators, textIn } from "./selected-text"
-import { allowsSelection, INTERACTIVE } from "./user-select"
 import { isBlinkFind, supportsUntilFound } from "./support"
 import {
   MISSING_CELL,
@@ -401,40 +400,6 @@ function commonEnds(a: string, b: string): [number, number] {
   let s = 0
   while (s < max - p && a[a.length - 1 - s] === b[b.length - 1 - s]) s++
   return [p, s]
-}
-
-declare const process: { env: { NODE_ENV?: string } }
-
-function warnOnDrag({ container }: SelectionHost) {
-  const doc = container.ownerDocument
-  let start: MouseEvent | undefined
-  const onMouseDown = (event: MouseEvent) => {
-    const isText = !(event.target as Element).closest(INTERACTIVE)
-    start = isText && !event.button ? event : undefined
-  }
-  const onMouseUp = ({ clientX, clientY }: MouseEvent) => {
-    if (!warnInDev || !start || start.defaultPrevented) return
-    if (Math.hypot(clientX - start.clientX, clientY - start.clientY) < 20)
-      return
-    if (String(doc.getSelection()).trim() || !allowsSelection(container)) return
-    warnInDev = undefined
-    console.warn(
-      "find-layer: a drag over this list selected no text. Pass `selectable: mouseSelection` from find-layer/mouse-selection so people can select and copy it, or `selectable: false` to hide this warning.",
-    )
-  }
-  container.addEventListener("mousedown", onMouseDown)
-  container.addEventListener("mouseup", onMouseUp)
-  return () => {
-    container.removeEventListener("mousedown", onMouseDown)
-    container.removeEventListener("mouseup", onMouseUp)
-  }
-}
-
-let warnInDev: typeof warnOnDrag | undefined
-try {
-  if (process.env.NODE_ENV !== "production") warnInDev = warnOnDrag
-} catch {
-  // Bundlers replace the expression. Without one, process doesn't exist.
 }
 
 export function createTextLayer(options: TextLayerOptions): TextLayer {
@@ -2645,7 +2610,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     else observe()
   }
   doc.fonts?.addEventListener?.("loadingdone", onFonts)
-  const addSelection = selectable ?? warnInDev
+  const addSelection = selectable ?? warnOnDragInDev
   const removeSelection = addSelection ? addSelection(host) : undefined
   sync()
   const rows = {
