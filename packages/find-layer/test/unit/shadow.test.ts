@@ -230,6 +230,27 @@ for (const [, engine] of engines) {
     )
 
     await t.test(
+      "WebKit's find scrolls to its match",
+      { skip: engine.name() !== "webkit" },
+      async () => {
+        const result = await page.evaluate(async () => {
+          const layer = mount(makeRoot())
+          const scroller = layer.element.parentElement!
+          const isFound = window.find("row 251")
+          for (let i = 0; i < 10; i++)
+            await new Promise((resolve) => requestAnimationFrame(resolve))
+          const top = 251 * 24 - scroller.scrollTop
+          return {
+            isFound,
+            row: layer.rowOfSelection(),
+            isInView: top >= 0 && top + 24 <= scroller.clientHeight,
+          }
+        })
+        assert.deepEqual(result, { isFound: true, row: 251, isInView: true })
+      },
+    )
+
+    await t.test(
       "keeps the selection and handles shortcuts and local reveals",
       async () => {
         const result = await page.evaluate(async () => {
