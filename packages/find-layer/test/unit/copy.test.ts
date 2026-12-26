@@ -263,6 +263,57 @@ for (const [name, type] of engines) {
         }
       })
 
+    await context.test(
+      "a drag that selects no text keeps the clipboard",
+      async () => {
+        await open(page)
+        await select(page, [1, 0], [2, 2])
+        const before = await clipboard(page)
+        const selectRows = (html: string) =>
+          page.evaluate((html) => {
+            const track = document.getElementById("track")!
+            for (const row of track.querySelectorAll(".row")) row.remove()
+            for (let i = 0; i < 6; i++) {
+              const row = document.createElement("div")
+              row.className = "row"
+              row.style.cssText = `position:absolute;top:${i * 20}px;height:20px;width:100%`
+              row.setHTMLUnsafe(html)
+              track.append(row)
+            }
+            const rows = track.querySelectorAll(".row")
+            getSelection()!.setBaseAndExtent(rows[1], 0, rows[4], 1)
+          }, html)
+        for (const html of [
+          "<i></i>",
+          "\n  <i></i>\n",
+          "<input type=hidden value=a>",
+          "<input type=checkbox><svg><path d='M0 0h9v9z' /></svg>",
+        ]) {
+          await selectRows(html)
+          assert.deepEqual(await clipboard(page), before, html)
+        }
+        for (const html of [
+          "<img alt=''>",
+          "<input value=a>",
+          "<pre>  </pre>",
+          "<div><template shadowrootmode=open>a</template></div>",
+          "<x-cell><template shadowrootmode=closed>a</template></x-cell>",
+        ]) {
+          await selectRows(html)
+          const isCopied = await page.evaluate(() =>
+            document.dispatchEvent(
+              new ClipboardEvent("copy", {
+                bubbles: true,
+                cancelable: true,
+                clipboardData: new DataTransfer(),
+              }),
+            ),
+          )
+          assert.ok(isCopied, html)
+        }
+      },
+    )
+
     await context.test("cut leaves it alone", async () => {
       await open(page)
       await select(page, [1, 0], [1, 1])
