@@ -1422,6 +1422,17 @@ for (const [name, type] of engines) {
         await assertAligned(page, "shown")
       })
 
+      const crowd = () =>
+        page.evaluate(() => {
+          const text = document.createTextNode("match")
+          const ranges = Array.from({ length: 100_000 }, () => {
+            const range = document.createRange()
+            range.setEnd(text, 5)
+            return range
+          })
+          Object.assign(window, { ranges })
+        })
+
       await t.test("selecting while Find holds many matches", async () => {
         const copied = () =>
           page.evaluate(() => {
@@ -1435,16 +1446,7 @@ for (const [name, type] of engines) {
           })
         const run = async (isCrowded: boolean) => {
           await open(page, { mouse: true })
-          if (isCrowded)
-            await page.evaluate(() => {
-              const text = document.createTextNode("match")
-              const ranges = Array.from({ length: 100_000 }, () => {
-                const range = document.createRange()
-                range.setEnd(text, 5)
-                return range
-              })
-              Object.assign(window, { ranges })
-            })
+          if (isCrowded) await crowd()
           const box = (await page.locator("#scroller").boundingBox())!
           await page.mouse.move(box.x + 145, box.y + 2 * 31 + 15)
           await page.mouse.down()
@@ -1507,6 +1509,26 @@ for (const [name, type] of engines) {
           rows.filter((row) => !lines.has(row)),
           [],
         )
+      })
+
+      await t.test("Shift+Right skips cells a row no longer has", async () => {
+        await open(page, { mouse: true })
+        await crowd()
+        const last = await page.evaluate(async () => {
+          const { layer, rows } = window.grid
+          rows[2].length = 3
+          layer!.update(2)
+          await window.grid.settle()
+          layer!.select(2, 2, 0, rows[2][2].length)
+          return rows[2][2]
+        })
+        await page.keyboard.press("Shift+ArrowRight")
+        assert.ok(await uncutRows())
+        const row = await page.evaluate(() => {
+          const { focusNode, focusOffset } = getSelection()!
+          return window.grid.layer!.rowOf(focusNode!, focusOffset)
+        })
+        assert.equal(row, 3, last)
       })
 
       await t.test("Chromium's accessibility tree stays the same", async () => {

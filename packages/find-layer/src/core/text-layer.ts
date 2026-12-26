@@ -8,7 +8,7 @@ import {
 import { injectStyles } from "./styles"
 import { watchInDev } from "./dev-warnings"
 import { clearGhostSelection } from "./ghost-selection"
-import { extendSelection, type TextPoint } from "./extend-selection"
+import { codeAt, extendSelection, type TextPoint } from "./extend-selection"
 import { checkText, cleanCell, warnRowSizeInDev } from "./row-options"
 import { partOf, replaceSeparators, textIn } from "./selected-text"
 import { isBlinkFind, supportsUntilFound } from "./support"
@@ -335,12 +335,6 @@ function breakLines(lines: string[], first: number, cells: number) {
   for (let i = 0; i < lines.length; i++)
     if (first + i && (first + i) % n === 0) lines[i] = "\n" + lines[i].slice(1)
 }
-
-const codeAt = ({ node, start }: CellSpan) =>
-  Math.max(
-    node.data.lastIndexOf("\x85", start - 1),
-    node.data.lastIndexOf("\n", start - 1),
-  ) + 1
 
 function breakAt(g: Group, text: string, at: number) {
   const c = text.charCodeAt(at)
