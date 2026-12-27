@@ -299,6 +299,9 @@ const STYLE_ID = "find-layer-styles"
 const STEP_SETTLE_MS = 1000
 // Some apps draw their rows after the layer handles a scroll.
 const COVER_SETTLE_MS = 100
+const USER_SCROLLS = ["wheel", "pointerdown", "keydown", "touchstart"]
+const LAND_MS = 150
+const HOLD_MS = 1000
 const ROWS_PER_PARENT = 100
 const MAX_READ_GROUPS = 50
 const GROUPS_PER_ROOT = 10
@@ -424,6 +427,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   const win = (doc.defaultView ?? window) as Window & typeof globalThis
   const isWindow =
     scrollElement === win || scrollElement === doc.scrollingElement
+  const scroller = isWindow ? undefined : (scrollElement as HTMLElement)
   const fixed = options.getRowStart === undefined
   const rowHeight = options.rowHeight ?? 24
   const reaches = supportsUntilFound()
@@ -458,6 +462,12 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   let splitTotal = 0
   let pinned: Group | undefined
   let pendingMatch: Group | undefined
+  let revealed: Group | undefined
+  let aimed: Group | undefined
+  let landed:
+    | { row: number; start: number; y: number; tops: number[] }
+    | undefined
+  let landTimer: ReturnType<typeof setTimeout> | undefined
   let findGroups = new WeakSet<Group>()
   let lastRevealAt = -Infinity
   let lastScrollAt = -Infinity
@@ -543,6 +553,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   }
 
   function placeGroup(g: Group) {
+    if (g === aimed) return
     const top = rowStart(g.first)
     const last = g.first + g.count - 1
     if (!inFlow) g.el.style.top = top + "px"
@@ -767,6 +778,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     splitTotal = 0
     pinned = undefined
     pendingMatch = undefined
+    revealed = aimed = landed = undefined
     oversized.clear()
     incomplete.clear()
     isGrid = canUseGrid && hasGridStyle(win.getComputedStyle(fontSample))
@@ -1856,7 +1868,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     const selected = selectionGroupEl()
     // oxlint-disable-next-line unicorn/no-useless-spread -- hideGroup() removes the group.
     for (const g of [...shown]) {
-      if (inWindow.has(g) || g === pinned || g.el === selected) continue
+      if (inWindow.has(g) || g === pinned || g === aimed || g.el === selected)
+        continue
       hideGroup(g)
       if (merge === "eager" && !holdsSelection(g)) mergeGroup(g)
     }
@@ -2038,6 +2051,79 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       .join("\n")
   }
 
+  const isAway = (g: Group) => {
+    const { top, bottom } = g.el.getBoundingClientRect()
+    const [start, end] = viewEdgesOf(scroller, win)
+    return bottom <= start || top >= end
+  }
+
+  // Chrome on Android glides to where the match was when Find revealed it. Rows
+  // measured on the way would move it, so its block keeps its place until then.
+  function onNativeScroll() {
+    const g = revealed
+    revealed = undefined
+    if (g && now() - lastRevealAt < HOLD_MS && isAway(g)) aimed = g
+    if (!aimed) return
+    clearTimeout(landTimer)
+    if (!("onscrollend" in win)) landTimer = setTimeout(land, LAND_MS)
+  }
+
+  function onScrollEnd() {
+    if (!aimed) return
+    if (!isAway(aimed)) return land()
+    // The end of an earlier scroll, unless nothing scrolls after it.
+    clearTimeout(landTimer)
+    landTimer = setTimeout(land, LAND_MS)
+  }
+
+  function land() {
+    const g = aimed
+    if (!g || destroyed) return
+    const isAt = !isAway(g)
+    const [top, bottom] = viewEdgesOf(scroller, win)
+    const struts = Array.from(g.el.getElementsByClassName(STRUT))
+    const tops = (struts.length ? struts : [g.el]).map(
+      (el) => el.getBoundingClientRect().top,
+    )
+    const middle = (top + bottom) / 2
+    const at = Math.max(0, tops.filter((y) => y <= middle).length - 1)
+    aimed = undefined
+    measureGroup(g)
+    if (isAt) {
+      const row = g.first + at
+      const start = rowStart(row)
+      const view = viewport()
+      const y = (tops[at] - top) / scaleOf(layer)
+      lastRevealAt = now()
+      scrollBy((start - y - view.top) * view.scale)
+      landed = { row, start, y, tops: [view.top, viewport().top] }
+    }
+    sync()
+  }
+
+  // Rows around the match are drawn and measured only after it lands.
+  function holdLanded() {
+    if (!landed) return
+    const { row, y, tops } = landed
+    const start = rowStart(row)
+    const moved = Math.abs(start - landed.start)
+    if (!moved) return
+    const view = viewport()
+    // A virtualizer can follow the row itself, and may do so from the place it
+    // knew before the last correction. Anything else is the app scrolling.
+    const isOurs = tops.some((top) => Math.abs(view.top - top) <= moved + 1)
+    if (!isOurs || now() - lastRevealAt > HOLD_MS) return dropLanding()
+    scrollBy((start - y - view.top) * view.scale)
+    landed = { row, start, y, tops: [view.top, viewport().top] }
+  }
+
+  function dropLanding() {
+    const g = aimed
+    clearTimeout(landTimer)
+    revealed = aimed = landed = undefined
+    if (g) measureGroup(g)
+  }
+
   function rowInView(i: number): boolean {
     const view = viewport()
     const top = rowStart(i)
@@ -2064,7 +2150,6 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   // Centering a row taller than the view can push its match out of view.
   function showMatchInTallRow() {
     const box = doc.getSelection()!.getRangeAt(0).getBoundingClientRect()
-    const scroller = isWindow ? undefined : (scrollElement as HTMLElement)
     const [top, bottom] = viewEdgesOf(scroller, win)
     if (box.top < top || box.bottom > bottom)
       scrollBy(
@@ -2134,6 +2219,10 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     if (nestGroups) measureGroup(g)
     if (completeShown) findGroups = new WeakSet([g])
     lastRevealAt = now()
+    if (!fixed && completeShown) {
+      dropLanding()
+      revealed = g
+    }
     pinned = g
     leaveIfSelected(g)
     const wasShown = shown.has(g)
@@ -2330,6 +2419,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     if (n <= 0) return
     readTexts.clear()
     index = Math.max(0, Math.min(index, count))
+    if (index < count) dropLanding()
     if (!groups.length) {
       count += n
       build()
@@ -2419,6 +2509,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     n = Math.min(n, count - index)
     if (n <= 0) return
     readTexts.clear()
+    dropLanding()
     let left = n
     const first = groupIndexOfRow(index)
     let k = first
@@ -2508,6 +2599,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   }
 
   function measureGroup(g: Group) {
+    if (g === aimed) return
     placeGroup(g)
     if (!g.hasStruts) return
     let row = 0
@@ -2522,6 +2614,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     alignColumns()
     for (const g of nestGroups ? shown : groups) measureGroup(g)
     layer.style.height = totalSize() + "px"
+    holdLanded()
     sync()
   }
 
@@ -2632,7 +2725,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   const extender = extendSelection({
     layer,
     win,
-    scroller: isWindow ? undefined : (scrollElement as HTMLElement),
+    scroller,
     rowOf,
     cellsOf,
   })
@@ -2671,6 +2764,11 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   build()
   const visibleText = options.visibleText?.(host)
   const scrollTarget: EventTarget = isWindow ? win : scrollElement
+  // Runs before the virtualizer's own listener, which can measure rows.
+  scrollTarget.addEventListener("scroll", onNativeScroll, true)
+  scrollTarget.addEventListener("scrollend", onScrollEnd)
+  for (const type of USER_SCROLLS)
+    scrollTarget.addEventListener(type, dropLanding, { passive: true })
   scrollTarget.addEventListener("scroll", onScroll, { passive: true })
   win.addEventListener("resize", sync)
   layer.addEventListener("beforematch", onBeforeMatch)
@@ -2749,6 +2847,11 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
         win.CSS.highlights.get(SELECTED)?.delete(range)
       removeSelection?.()
       visibleText?.destroy()
+      clearTimeout(landTimer)
+      scrollTarget.removeEventListener("scroll", onNativeScroll, true)
+      scrollTarget.removeEventListener("scrollend", onScrollEnd)
+      for (const type of USER_SCROLLS)
+        scrollTarget.removeEventListener(type, dropLanding)
       scrollTarget.removeEventListener("scroll", onScroll)
       win.removeEventListener("resize", sync)
       layer.removeEventListener("beforematch", onBeforeMatch)

@@ -1,0 +1,91 @@
+// Chrome on Android glides to a match, simulated here with steps in headless
+// Chromium. The list guesses its row heights too low.
+import { test } from "node:test"
+import assert from "node:assert/strict"
+import path from "node:path"
+import { build } from "esbuild"
+import type { Page } from "playwright"
+import { engines } from "./engines.ts"
+
+const { outputFiles } = await build({
+  entryPoints: [path.join(import.meta.dirname, "glide-page.ts")],
+  bundle: true,
+  format: "esm",
+  write: false,
+  define: { "process.env.NODE_ENV": '"production"' },
+})
+const html = `<!doctype html><meta charset="utf-8"><style>
+  body { margin: 0; font: 14px/18px sans-serif }
+  #scroller { position: relative; width: 600px; height: 400px; overflow: auto }
+  #track { position: relative }
+</style><div id="scroller"><div id="track"></div></div>
+<script type="module">${outputFiles[0].text.replaceAll("</script", "<\\/script")}</script>`
+
+async function open(page: Page, query = "") {
+  await page.route("http://glide.test/**", (route) =>
+    route.fulfill({ contentType: "text/html", body: html }),
+  )
+  await page.goto(`http://glide.test/${query}`)
+  await page.waitForFunction(() => window.glide)
+}
+
+for (const [name, browserType] of engines) {
+  if (name !== "chromium") continue
+  test("a glide in a list with guessed heights", async (t) => {
+    const browser = await browserType.launch()
+    t.after(() => browser.close())
+    const page = await browser.newPage()
+
+    for (const query of ["", "?groupsize=1"])
+      await t.test(
+        `ends on each match${query && " with one row a block"}`,
+        async () => {
+          await open(page, query)
+          const seen = await page.evaluate(async () => {
+            const seen: unknown[] = []
+            for (const index of [3050, 6100, 9150, 5000, 20]) {
+              await window.glide.find(index)
+              seen.push({ index, ...window.glide.check(index) })
+            }
+            return seen
+          })
+          assert.deepEqual(
+            seen,
+            [3050, 6100, 9150, 5000, 20].map((index) => ({
+              index,
+              isInView: true,
+              isOnRow: true,
+            })),
+          )
+        },
+      )
+
+    await t.test("puts the text back on its rows when touched", async () => {
+      await open(page)
+      const out = await page.evaluate(async () => {
+        const { find, check, scroller } = window.glide
+        await find(3050, () => {
+          scroller.dispatchEvent(new Event("touchstart"))
+          return false
+        })
+        scroller.scrollTop = 0
+        await new Promise((done) => setTimeout(done, 400))
+        await find(20)
+        return [check(20), scroller.scrollTop < 2000]
+      })
+      assert.deepEqual(out, [{ isInView: true, isOnRow: true }, true])
+    })
+
+    await t.test("leaves an app's scroll after it alone", async () => {
+      await open(page)
+      const top = await page.evaluate(async () => {
+        const { find, scroller } = window.glide
+        await find(3050)
+        scroller.scrollTop = 0
+        await new Promise((done) => setTimeout(done, 400))
+        return scroller.scrollTop
+      })
+      assert.equal(top, 0)
+    })
+  })
+}
