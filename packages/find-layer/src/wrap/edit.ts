@@ -96,13 +96,15 @@ export function editChildren(
     oldEnd--
     end--
   }
-  const after = old[oldEnd] ?? null
+  let after: Node | null = old[oldEnd] ?? null
   const take = (node: Node) =>
     isInUse ? parent.ownerDocument!.importNode(withLazyMedia(node), true) : node
-  for (let i = start; i < Math.max(oldEnd, end); i++) {
+  // Find goes on from where its removed match was, so the text that replaces the
+  // match has to end up after that point. Last to first keeps it there.
+  for (let i = Math.max(oldEnd, end) - 1; i >= start; i--) {
     const was = i < oldEnd ? old[i] : undefined
     const now = i < end ? fresh[i] : undefined
-    if (!was) parent.insertBefore(take(now!), after)
+    if (!was) after = parent.insertBefore(take(now!), after)
     else if (!now) parent.removeChild(was)
     else if (was.nodeName !== now.nodeName) parent.replaceChild(take(now), was)
     else if (was.nodeType === 3) editText(was as Text, (now as Text).data)
