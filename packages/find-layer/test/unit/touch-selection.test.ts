@@ -82,8 +82,8 @@ const selectBlock = (page: Page) =>
 const HELD_MS = 350
 
 for (const [name, engine] of engines) {
-  if (name !== "chromium") continue
-  test("a held touch reaches the text", async (context) => {
+  const skip = name !== "chromium"
+  test("a held touch reaches the text", { skip }, async (context) => {
     const browser = await engine.launch()
     const page = await browser.newPage({ hasTouch: true })
     const cdp = await page.context().newCDPSession(page)
