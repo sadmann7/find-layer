@@ -787,7 +787,13 @@ for (const [name, type] of engines) {
       assert.equal(kept, held, "the list makes up for it too")
       await late.page.close()
 
-      for (const release of ["wheel", "pointerdown", "keydown", "touchstart"]) {
+      for (const [release, target] of [
+        ["wheel", "#scroller"],
+        ["keydown", "#scroller"],
+        ["touchstart", "#scroller"],
+        ["pointerdown", "#scroller"],
+        ["pointerdown", "body"],
+      ]) {
         const { page, list, top } = await landNearImages([44], {
           isClocked: true,
           isStuck: true,
@@ -795,13 +801,14 @@ for (const [name, type] of engines) {
         const before = await top()
         await page.clock.runFor(5000)
         await page.evaluate(
-          (type) => w.scroller.dispatchEvent(new Event(type)),
-          release,
+          ([type, target]) =>
+            document.querySelector(target)!.dispatchEvent(new Event(type)),
+          [release, target],
         )
         const after = await list.evaluate(
           ({ resize, top }) => (resize(44, 50), top()),
         )
-        assert.equal(after, before + 50, release)
+        assert.equal(after, before + 50, `${release} on ${target}`)
         await page.close()
       }
 
