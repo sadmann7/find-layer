@@ -159,12 +159,15 @@ export function createTanstackTextLayer(
   // the browser logs an error if the container is watched at that moment.
   let observeFrame = 0
   const styleObserver = new MutationObserver(() => {
-    observer?.unobserve(options.container)
+    observer?.disconnect()
     cancelAnimationFrame(observeFrame)
-    observeFrame = requestAnimationFrame(() =>
-      observer?.observe(options.container),
-    )
-    refresh()
+    observeFrame = requestAnimationFrame(() => {
+      observer?.disconnect()
+      observer?.observe(options.container)
+    })
+    if (layer.count === virtualizer.options.count) refresh()
+    // The app can still edit the layer before the browser reports this child.
+    else observer?.observe(layer.element.firstElementChild ?? layer.element)
   })
   if (!fixed)
     styleObserver.observe(options.container, { attributeFilter: ["style"] })
