@@ -1716,6 +1716,33 @@ for (const [name, type] of engines) {
     )
 
     await t.test(
+      "messages keep the app's text size in landscape on iPhone",
+      { skip: name !== "chromium" },
+      async () => {
+        for (const [app, expected] of [
+          ["auto", "100%"],
+          ["none", "none"],
+          ["120%", "120%"],
+        ]) {
+          await open(page, "?apple")
+          const sizes = await page.evaluate(async (app) => {
+            document.documentElement.style.webkitTextSizeAdjust = app
+            const rows = Array.from({ length: 300 }, (_, i) => `message ${i}`)
+            const { element } = w.makeList(rows).layer
+            await w.frame()
+            return [":not([hidden])", "[hidden]"].map(
+              (state) =>
+                getComputedStyle(
+                  element.querySelector(`.fl-block${state} .fl-row`)!,
+                ).webkitTextSizeAdjust,
+            )
+          }, app)
+          assert.deepEqual(sizes, [expected, expected], app)
+        }
+      },
+    )
+
+    await t.test(
       "a chat created in a hidden tab waits to compare heights until it shows",
       async () => {
         await open(page)

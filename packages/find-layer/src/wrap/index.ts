@@ -62,7 +62,6 @@ export const wrapCss = `${hiddenCss}
 .fl-block>.fl-row{position:absolute;left:0;right:0}
 .fl-block[hidden]>.fl-row,.fl-copy>.fl-block,.fl-copy>.fl-block>.fl-row{position:static}
 .fl-block[hidden] *,.fl-row[hidden],.fl-row[hidden] *{text-wrap:nowrap!important}
-.fl-block[hidden]{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 `
 
 function warnHeight(index: number, app: number, own: number) {
@@ -109,7 +108,8 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     isWindow ? doc.scrollingElement : scrollElement
   ) as HTMLElement
   const reaches = supportsUntilFound()
-  const isWebKit = reaches && win.navigator.vendor === "Apple Computer, Inc."
+  const isApple = win.navigator.vendor === "Apple Computer, Inc."
+  const isWebKit = reaches && isApple
   // Only Firefox leaves the vendor empty. It selects the match and jumps there.
   const isAndroid =
     win.navigator.vendor && /Android/.test(win.navigator.userAgent)
@@ -154,6 +154,13 @@ export function wrapText(options: TextLayerOptions): TextLayer {
   layer.className = "fl-layer"
   // Safari's Find doesn't scroll to a match in text it can't select.
   if (isWebKit) layer.style.webkitUserSelect = "text"
+  // Safari on iPhone enlarges wide text in landscape, but not the app's own
+  // text, because that is hidden.
+  if (
+    isApple &&
+    win.getComputedStyle(container).webkitTextSizeAdjust === "auto"
+  )
+    layer.style.webkitTextSizeAdjust = "100%"
   if (options.ariaHidden) layer.setAttribute("aria-hidden", "true")
   container.append(layer)
   const unprotect =
