@@ -98,8 +98,8 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     onReveal,
     overscan = 3,
     rowHeight = 24,
-    getRowStart: rowStart = (i) => i * rowHeight,
-    getRowSize: rowSize = () => rowHeight,
+    getRowStart = (i) => i * rowHeight,
+    getRowSize,
   } = options
   const doc = container.ownerDocument
   const win = (doc.defaultView ?? window) as Window & typeof globalThis
@@ -188,6 +188,19 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     if (!("nodeType" in text)) return text.join("\t")
     hasNodes = true
     return text
+  }
+
+  const rowSize = (index: number) => getRowSize?.(index) ?? rowHeight
+
+  // A list can add a row before it knows where the row starts.
+  const hasStart = (index: number) => !index || getRowStart(index) > 0
+
+  function rowStart(index: number) {
+    let first = index
+    while (!hasStart(first)) first--
+    let top = getRowStart(first) || 0
+    while (first < index) top += rowSize(first++)
+    return top
   }
 
   const comparesIdsOnly = () => !!getRowId && hasNodes

@@ -1619,6 +1619,47 @@ for (const [name, type] of engines) {
       },
     )
 
+    for (const [start, size] of [
+      [0, 46],
+      [undefined, undefined],
+    ])
+      await t.test(
+        `messages show while new ones start at ${start} in the list`,
+        async () => {
+          await open(page)
+          const seen = await page.evaluate(
+            async ([start, size]) => {
+              w.track.style.height = `${103 * 46}px`
+              const layer = w.createTextLayer({
+                container: w.track,
+                scrollElement: w.scroller,
+                count: 100,
+                rowHeight: 46,
+                wrap: w.wrapText,
+                getText: (i) => (i < 100 ? `message ${i}` : "two\nlines"),
+                getRowClass: () => "text pre",
+                getRowStart: (i) => (i < 100 ? i * 46 : start!),
+                getRowSize: (i) => (i < 100 ? 46 : size!),
+              })
+              layer.setCount(103)
+              const rowsAt = async (top: number) => {
+                w.scroller.scrollTop = top
+                await w.frame()
+                return [25, 163, 278].map((y) =>
+                  layer.rowOf(document.elementFromPoint(20, y)!),
+                )
+              }
+              return [await rowsAt(46 * 40), await rowsAt(46 * 103 - 300)]
+            },
+            [start, size],
+          )
+          assert.deepEqual(seen, [
+            [40, 43, 46],
+            [97, 100, 102],
+          ])
+        },
+      )
+
     await t.test(
       "a chat created in a hidden tab waits to compare heights until it shows",
       async () => {
