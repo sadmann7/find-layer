@@ -173,9 +173,14 @@ These are differences between median update times over three paired Linux
 runs. Chromium took 8.6 ms without the layer and 17.4 ms with it to update
 one 100,000-character text node. That exceeds the 16.7 ms available per
 frame at 60 Hz. [Splitting the text](/docs/chat#split-very-long-plain-text)
-brought it down to 1.5 ms with the layer. The Markdown renderer kept finished
-blocks and parsed only the last block. Apps that parse the whole reply on
-every update do more work.
+brought it down to 1.5 ms with the layer.
+
+Slower devices reach that point sooner. With find-layer 0.7.0 in Chromium 160 and the
+CPU slowed 6 times, splitting took a whole update at 20,000 characters from 38.2 to
+9.2 ms. At 2,000 characters, it took 8.9 ms instead of 8.2.
+
+The Markdown renderer kept finished blocks and parsed only the last block. Apps that
+parse the whole reply on every update do more work.
 
 ## Inserting rows
 

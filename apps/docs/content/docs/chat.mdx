@@ -124,8 +124,10 @@ bindings follow new, older and dropped messages by themselves.
 
 ### Split very long plain text
 
-Updates get slow as one piece of text nears 100,000 characters. Split plain text
-into inline blocks of about 2,000 characters, always between two lines.
+Each update takes longer as one piece of text grows. If replies reach about 20,000
+characters, split them into inline blocks of about 2,000, always between two lines.
+[Slower computers and phones](/docs/performance#streaming-a-wrapped-reply) gain the most.
+Shorter replies don’t need this, and Firefox gains little.
 
 ```tsx
 function splitText(text: string) {
@@ -176,9 +178,10 @@ Draw `MessageText` in your row and pass `getText: (i) => toNode(messages[i].text
 }
 ```
 
-Keep the line break between pieces, and don’t use a `<div>` or `display: block`.
-Otherwise Firefox can’t match a phrase that runs from one piece into the next. Text
-without line breaks stays in one piece. This hasn’t been tested in Safari.
+Find matches the same text as before the split, in right-to-left text too. Keep the
+line break between pieces, and don’t use a `<div>` or `display: block`. Otherwise Firefox
+can’t match a phrase that runs from one piece into the next. Text without line breaks
+stays in one piece.
 
 ## Keep rows clickable
 
@@ -250,6 +253,8 @@ element before you render the list.
   `visibleText` and `selectable` don’t apply. People can already [select the text](#keep-rows-clickable).
 - If the window narrows while a match is deep in a very tall message, the word
   can leave the view. The next Enter brings it back.
+- Find can’t match a phrase that runs from one paragraph into the next in Markdown. In
+  Chrome and Safari, it can’t match across a line break in plain text either.
 - Images and late content need the same size in both copies.
 - On iPhone with TanStack Virtual, a step can stop short if a message above the
   view changes height, or the chat changes width, while Find scrolls to a match.

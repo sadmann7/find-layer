@@ -237,6 +237,10 @@ for them and leaves that copy to the layer too.
 Set the font and color on `.fl-layer`, `layer.element` or any element around the list.
 Padding on `.fl-group` moves the text of every row.
 
+Every cell gets the same style, and long text runs into the next cell instead of ending
+in “…”. For right-aligned numbers, status colors or pinned columns, use
+[`appText()`](/docs/app-text) so your cells keep drawing their text.
+
 In Firefox, rows sit in small shadow roots so that Find stays fast. There:
 
 - Other styles on `.fl-group`, `::selection` styles and selectors for elements inside a
