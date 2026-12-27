@@ -305,6 +305,33 @@ for (const [name, type] of engines) {
       assert.ok(dark > 20, `row 1 shows ${dark} dark pixels`)
     })
 
+    await t.test("a chat causes no resize loop", async () => {
+      await page.goto(`${base}test/page/chat.html`)
+      await page.waitForFunction(() => document.documentElement.dataset.ready)
+      const loops = await page.evaluate(async () => {
+        const errors: string[] = []
+        addEventListener("error", ({ message }) => errors.push(message))
+        const { edit, frame, prepend, resize, scroller, stream } = window.__chat
+        const scroll = async () => {
+          for (const top of [5000, 90000, 400000, 1000, 1e9]) {
+            scroller().scrollTop = top
+            await frame()
+            await frame()
+          }
+        }
+        await scroll()
+        await resize(430)
+        await scroll()
+        await stream(5)
+        prepend(20)
+        await scroll()
+        edit((old) => old.slice(50))
+        await scroll()
+        return errors
+      })
+      assert.deepEqual(loops, [])
+    })
+
     await t.test("no page errors", () => assert.deepEqual(errors, []))
   })
 }

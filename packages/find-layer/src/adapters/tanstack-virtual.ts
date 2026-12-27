@@ -125,9 +125,11 @@ export function createTanstackTextLayer(
     // A row drawn later in the frame can bring back the container's last
     // height, which a ResizeObserver doesn't report.
     cancelAnimationFrame(frame)
-    frame = requestAnimationFrame(() => {
-      if (layer.count === virtualizer.options.count) refresh()
-    })
+    frame = requestAnimationFrame(follow)
+  }
+
+  function follow() {
+    if (layer.count === virtualizer.options.count) refresh()
   }
 
   // Rows can move without changing the total. An inline getItemKey makes a new
@@ -155,6 +157,18 @@ export function createTanstackTextLayer(
       ? undefined
       : new ResizeObserver(refresh)
   observer?.observe(options.container)
+  // The app can resize the container while its rows report their heights, and
+  // the browser logs an error if the container is watched at that moment.
+  let observeFrame = 0
+  const styleObserver = new MutationObserver(() => {
+    observer?.unobserve(options.container)
+    cancelAnimationFrame(observeFrame)
+    observeFrame = requestAnimationFrame(() =>
+      observer?.observe(options.container),
+    )
+    follow()
+  })
+  styleObserver.observe(options.container, { attributeFilter: ["style"] })
   refresh()
 
   return {
@@ -162,7 +176,9 @@ export function createTanstackTextLayer(
     refresh,
     destroy() {
       cancelAnimationFrame(frame)
+      cancelAnimationFrame(observeFrame)
       observer?.disconnect()
+      styleObserver.disconnect()
       layer.destroy()
     },
   }

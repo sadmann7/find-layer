@@ -20,6 +20,7 @@ import type {
 declare global {
   interface Window {
     textReads: number
+    report(message: string): void
   }
 }
 
@@ -376,10 +377,18 @@ for (const [, engine] of engines)
       const page = await browser.newPage()
       await addLayerReaders(page)
       const errors: string[] = []
-      // WebKit reports it as an error when measuring a row resizes the list.
-      page.on("pageerror", ({ message }) => {
-        if (!message.startsWith("ResizeObserver loop")) errors.push(message)
+      // These virtualizers cause resize loops without a layer too.
+      const loopsAlone =
+        input.kind === "virtua" ||
+        (input.mode === "wrap" && /vue|solid|angular/.test(input.bundle))
+      await page.exposeFunction("report", (message: string) => {
+        if (!loopsAlone || !message.startsWith("ResizeObserver loop"))
+          errors.push(message)
       })
+      // Playwright leaves out resize loops in Chromium and Firefox.
+      await page.addInitScript(() =>
+        addEventListener("error", ({ message }) => window.report(message)),
+      )
       try {
         await page.goto(`${base}bench/tmp/rolling-test/index.html`)
         assert.deepEqual(await page.evaluate(exercise, input), [])

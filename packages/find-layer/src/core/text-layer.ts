@@ -2681,7 +2681,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   doc.addEventListener("keydown", onSelectKey)
   doc.addEventListener("selectionchange", onSelectionChange)
   if (!selectable) win.addEventListener("copy", queueCopy, true)
-  resizeObserver?.observe(layer)
+  // The layer's own height can change while other sizes are being reported.
+  resizeObserver?.observe(ruler)
   resizeObserver?.observe(fontSample)
   if (!isWindow && resizeObserver) {
     // Virtua can mount the layer while WebKit is delivering this scroller's resize.
