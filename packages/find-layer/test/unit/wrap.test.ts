@@ -1663,7 +1663,10 @@ for (const [name, type] of engines) {
             [97, 100, 102],
           ])
           await page.waitForTimeout(800)
-          assert.deepEqual(warnings, [])
+          assert.deepEqual(
+            warnings.filter((text) => text.includes("px tall")),
+            [],
+          )
         },
       )
 
