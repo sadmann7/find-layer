@@ -672,6 +672,9 @@ for (const [name, type] of engines) {
           style,
         },
       )
+      // The list draws its rows again when the landing's scroll event arrives.
+      await page.waitForTimeout(100)
+      await list.evaluate(({ list }) => list.draw())
       const top = () => list.evaluate(({ top }) => top())
       return { page, list, top }
     }
@@ -715,15 +718,19 @@ for (const [name, type] of engines) {
         isStuck: true,
       })
       const grow = (by: number, row = 44) =>
-        list.evaluate(({ resize }, [row, by]) => resize(row, by), [row, by])
+        list.evaluate(
+          ({ resize, top }, [row, by]) => (resize(row, by), top()),
+          [row, by],
+        )
       const before = await top()
       await page.clock.runFor(20_000)
-      await grow(50)
-      assert.equal(await top(), before, "still loading")
-      await grow(30, 42)
-      assert.equal(await top(), before + 30, "a row without an image")
-      await grow(70)
-      assert.equal(await top(), before + 30, "loading after another row grew")
+      assert.equal(await grow(50), before, "still loading")
+      assert.equal(await grow(30, 42), before + 30, "a row without an image")
+      assert.equal(
+        await grow(70),
+        before + 30,
+        "loading after another row grew",
+      )
       const follows = await list.evaluate(({ list }) => {
         const { scroller } = w
         scroller.scrollTop = 1e6
@@ -740,12 +747,13 @@ for (const [name, type] of engines) {
       })
       const held = await late.top()
       await late.page.clock.runFor(5000)
-      await late.list.evaluate(({ list, resize }) => {
+      const kept = await late.list.evaluate(({ list, resize, top }) => {
         resize(44, 50)
         w.scroller.scrollTop += 50
         list.layer.measure()
+        return top()
       })
-      assert.equal(await late.top(), held, "the list makes up for it too")
+      assert.equal(kept, held, "the list makes up for it too")
       await late.page.close()
 
       for (const release of ["wheel", "pointerdown", "keydown", "touchstart"]) {
@@ -759,8 +767,10 @@ for (const [name, type] of engines) {
           (type) => w.scroller.dispatchEvent(new Event(type)),
           release,
         )
-        await list.evaluate(({ resize }) => resize(44, 50))
-        assert.equal(await top(), before + 50, release)
+        const after = await list.evaluate(
+          ({ resize, top }) => (resize(44, 50), top()),
+        )
+        assert.equal(after, before + 50, release)
         await page.close()
       }
 
@@ -770,8 +780,10 @@ for (const [name, type] of engines) {
       })
       const start = await stuck.top()
       await stuck.page.clock.runFor(31_000)
-      await stuck.list.evaluate(({ resize }) => resize(44, 50))
-      assert.equal(await stuck.top(), start + 50, "an image that never loads")
+      const end = await stuck.list.evaluate(
+        ({ resize, top }) => (resize(44, 50), top()),
+      )
+      assert.equal(end, start + 50, "an image that never loads")
       await stuck.page.close()
     })
 
