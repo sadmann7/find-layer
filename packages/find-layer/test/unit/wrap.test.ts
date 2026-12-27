@@ -617,7 +617,7 @@ for (const [name, type] of engines) {
     // new height as its image does.
     async function landNearImages(
       images: number[],
-      { isClocked = false, isStuck = false } = {},
+      { isClocked = false, isStuck = false, style = "" } = {},
     ) {
       const page = await browser.newPage()
       if (isClocked) await page.clock.install()
@@ -633,11 +633,11 @@ for (const [name, type] of engines) {
       })
       await open(page)
       const list = await page.evaluateHandle(
-        async ({ images, isPrivate }) => {
+        async ({ images, isPrivate, style }) => {
           const list = w.makeList(
             Array.from({ length: 80 }, (_, i) =>
               w.html(
-                `<p>row ${i}</p>${images.includes(i) ? `<img src="/late/${i}">` : ""}<p>message ${i}.</p>`,
+                `<p>row ${i}</p>${images.includes(i) ? `<img src="/late/${i}" style="${style}">` : ""}<p>message ${i}.</p>`,
               ),
             ),
           )
@@ -663,7 +663,7 @@ for (const [name, type] of engines) {
           const top = () => Math.round(range.getBoundingClientRect().top)
           return { list, range, resize, top }
         },
-        { images, isPrivate: name === "chromium" },
+        { images, isPrivate: name === "chromium", style },
       )
       const top = () => list.evaluate(({ top }) => top())
       return { page, list, top }
@@ -672,11 +672,12 @@ for (const [name, type] of engines) {
     await t.test("a match stays put while slow images load", async () => {
       await Promise.all(
         [
-          [41, 42, 43, 44],
-          [44, 45],
-          [45, 46],
-        ].map(async (images) => {
-          const { page, list, top } = await landNearImages(images)
+          { images: [41, 42, 43, 44] },
+          { images: [44, 45] },
+          { images: [45, 46] },
+          { images: [45], style: "float: left" },
+        ].map(async ({ images, style }) => {
+          const { page, list, top } = await landNearImages(images, { style })
           const before = await top()
           const tops: number[] = []
           for (let i = 0; i < 16; i++) {
@@ -690,7 +691,7 @@ for (const [name, type] of engines) {
               ).length,
           )
           assert.equal(loaded, images.filter((i) => i !== 41).length)
-          assert.deepEqual(tops, Array(16).fill(before), images.join())
+          assert.deepEqual(tops, Array(16).fill(before), `${images} ${style}`)
           await page.close()
         }),
       )
@@ -720,6 +721,20 @@ for (const [name, type] of engines) {
       })
       assert.ok(Math.abs(follows.at - follows.end) <= 1, "the app scrolls")
       await page.close()
+
+      const late = await landNearImages([44], {
+        isClocked: true,
+        isStuck: true,
+      })
+      const held = await late.top()
+      await late.page.clock.runFor(5000)
+      await late.list.evaluate(({ list, resize }) => {
+        resize(44, 50)
+        w.scroller.scrollTop += 50
+        list.layer.measure()
+      })
+      assert.equal(await late.top(), held, "the list makes up for it too")
+      await late.page.close()
 
       for (const release of ["wheel", "pointerdown", "keydown", "touchstart"]) {
         const { page, list, top } = await landNearImages([44], {
