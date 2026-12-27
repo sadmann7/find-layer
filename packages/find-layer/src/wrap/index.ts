@@ -37,7 +37,6 @@ interface Reveal {
 
 interface Anchor {
   row: HTMLElement
-  /** The match, or the text it's in, when images in its row can move it. */
   text: Range | undefined
   /** The top edge of the text, or else of the row, from the top of the view. */
   y: number
@@ -710,10 +709,10 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     let hasLoaded = false
     for (let i = Math.max(0, rowAt(top) - overscan); i <= to; i++) {
       const el = rowElement(i)
-      const last = loading.get(el)
-      if (last === undefined && !isLoading(el)) continue
-      if (last !== undefined && last !== rowSize(i)) hasLoaded = true
-      loading.set(el, rowSize(i))
+      const size = rowSize(i)
+      if (!loading.has(el) && !isLoading(el)) continue
+      hasLoaded ||= (loading.get(el) ?? size) !== size
+      loading.set(el, size)
     }
     return hasLoaded
   }
@@ -762,11 +761,10 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     const index = indexOf(row)
     const place = readPlace()
     const same = place.map((at, i) => isNear(at, lastPlace[i]))
-    // The browser scrolls back when the list gets shorter at its end.
     const { scrollHeight, clientHeight } = scroller
-    const isCut =
+    const hasListShrunk =
       place[4] === 0 && lastPlace[0] > scrollHeight - clientHeight + 1
-    if (!isCut && !same.includes(true)) {
+    if (!hasListShrunk && !same.includes(true)) {
       const isOnTheWay =
         (y > viewport().height || y < -rowSize(index)) &&
         Math.abs(topOf(row) - viewport().top) < Math.abs(y)
@@ -776,8 +774,8 @@ export function wrapText(options: TextLayerOptions): TextLayer {
       return
     }
     let offset = textOffset(anchor)
-    // A list can also make up for an image after the layer has.
-    hasLoaded ||= isCut || (same[1] && !same[0])
+    const hasListCorrected = same[1] && !same[0]
+    hasLoaded ||= hasListShrunk || hasListCorrected
     if (!noteLoading(anchor) && !hasLoaded && age > HOLD_MS) {
       anchor.y = rowStart(index) + offset - viewport().top
       return notePlace()
