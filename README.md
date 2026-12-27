@@ -5,6 +5,21 @@ Your virtualizer draws the visible rows. A searchable text layer covers the full
 
 [Try 100,000 rows](https://find-layer.vercel.app/) · [Docs](https://find-layer.vercel.app/docs) · [Browser support](https://find-layer.vercel.app/docs/browser-support)
 
+## Before you start
+
+**Who draws the text.** By default the layer draws the visible text, so your
+rows have to stop drawing it, or Find counts visible matches twice. Your rows keep
+their [backgrounds, borders and controls](https://find-layer.vercel.app/docs#draw-each-value-once).
+This suits new lists and plain text. If your one-line cells already have their own
+colors, fonts or alignment, pass `visibleText: appText()` from `find-layer/app-text`
+and [they keep drawing their text](https://find-layer.vercel.app/docs/app-text).
+
+**How large a list can be.** The first search in Chromium
+[takes longer as a list grows](https://find-layer.vercel.app/docs/performance#build-and-find-times).
+Browsers also [limit a list’s height](https://find-layer.vercel.app/docs/performance#check-the-scroll-height),
+with or without find-layer. At 100% zoom, Chromium can scroll to matches in about
+262,000 rows of 32 px on a 2x display, or 524,000 on a 1x display.
+
 ## Install
 
 ```sh
@@ -56,8 +71,8 @@ const layer = createTextLayer({
 })
 ```
 
-Search for `Invoice 48210` to jump to that row. Let the layer draw the text once
-so Find counts each match once. Call `layer.destroy()` on unmount.
+Search for `Invoice 48210` to jump to that row. The layer draws the text,
+so the track needs no rows of its own. Call `layer.destroy()` on unmount.
 
 ## License
 
