@@ -531,9 +531,19 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   const unprotect =
     options.injectStyles !== false ? protectHidden(layer) : undefined
 
-  const rowStart = (i: number) =>
-    fixed ? i * rowHeight : options.getRowStart!(i)
-  const rowSize = (i: number) => (fixed ? rowHeight : options.getRowSize!(i))
+  const rowSize = (i: number) =>
+    fixed ? rowHeight : (options.getRowSize!(i) ?? rowHeight)
+
+  // A list can add a row before it knows where the row starts.
+  function rowStart(i: number) {
+    if (fixed) return i * rowHeight
+    let first = i
+    let top = options.getRowStart!(i)
+    while (first && !(top > 0)) top = options.getRowStart!(--first)
+    top ||= 0
+    while (first < i) top += rowSize(first++)
+    return top
+  }
   let height = 0
   let warned = false
   let warnHidden = reaches ? warnHiddenInDev : undefined
