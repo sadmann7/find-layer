@@ -140,6 +140,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
   let warn = warnInDev
   let warnHidden = reaches ? warnHiddenInDev : undefined
   let width = 0
+  let observeFrame = 0
   let isDestroyed = false
   let rowsInView = [0, -1]
   let hasNodes = false
@@ -156,6 +157,17 @@ export function wrapText(options: TextLayerOptions): TextLayer {
   container.append(layer)
   const unprotect =
     options.injectStyles !== false ? protectHidden(layer) : undefined
+
+  const observer =
+    typeof ResizeObserver === "undefined"
+      ? undefined
+      : new ResizeObserver(() => {
+          if (layer.clientWidth !== width) {
+            width = layer.clientWidth
+            measured = new WeakSet()
+          }
+          sync()
+        })
 
   const blockTemplate = doc.createElement("div")
   blockTemplate.className = "fl-block"
@@ -349,6 +361,12 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     const last = aimed && placedRows(aimed).at(-1)
     const end = last ? topOf(last) + ownHeight(last) : 0
     layer.style.height = `${Math.max(height, end)}px`
+    // The layer can't report a new height while the app's rows report theirs.
+    observer?.unobserve(layer)
+    win.cancelAnimationFrame(observeFrame)
+    observeFrame = win.requestAnimationFrame(() => {
+      if (!isDestroyed) observer?.observe(layer)
+    })
   }
 
   function placeBlock({ el, first }: Block) {
@@ -1227,16 +1245,6 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     selectRange(range)
   }
 
-  const observer =
-    typeof ResizeObserver === "undefined"
-      ? undefined
-      : new ResizeObserver(() => {
-          if (layer.clientWidth !== width) {
-            width = layer.clientWidth
-            measured = new WeakSet()
-          }
-          sync()
-        })
   const scrollTarget: EventTarget = isWindow ? win : scrollElement
 
   function toggleListeners(method: "addEventListener" | "removeEventListener") {
@@ -1272,7 +1280,6 @@ export function wrapText(options: TextLayerOptions): TextLayer {
       return count ? rowElement(rowAt(top)) : undefined
     },
   })
-  observer?.observe(layer)
   if (!isWindow) {
     // Virtua can mount the layer while WebKit is delivering this scroller's resize.
     const observe = () => {
@@ -1335,6 +1342,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
       stopWatching?.()
       clearTimeout(settleTimer)
       clearTimeout(landTimer)
+      win.cancelAnimationFrame(observeFrame)
       toggleListeners("removeEventListener")
       stopFollowing()
       observer?.disconnect()

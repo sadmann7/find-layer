@@ -519,11 +519,13 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   const ruler = doc.createElement("div")
   ruler.className = "fl-group fl-ruler"
   ruler.setAttribute("aria-hidden", "true")
+  const widthSample = ruler.cloneNode() as HTMLElement
+  widthSample.style.margin = "0"
   // Page styles for spans and undefined custom elements miss this tag.
   const fontSample = doc.createElement("flfont")
   ruler.append(fontSample)
   const wideSample = doc.createElement("flfont")
-  layer.append(ruler)
+  layer.append(widthSample, ruler)
   container.append(layer)
   const unprotect =
     options.injectStyles !== false ? protectHidden(layer) : undefined
@@ -2681,7 +2683,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   doc.addEventListener("keydown", onSelectKey)
   doc.addEventListener("selectionchange", onSelectionChange)
   if (!selectable) win.addEventListener("copy", queueCopy, true)
-  resizeObserver?.observe(layer)
+  // The layer's own height can change while other sizes are being reported.
+  resizeObserver?.observe(widthSample)
   resizeObserver?.observe(fontSample)
   if (!isWindow && resizeObserver) {
     // Virtua can mount the layer while WebKit is delivering this scroller's resize.
