@@ -126,8 +126,7 @@ async function exercise({ isWrapped, isAppText, rowHtml = "", change }: Case) {
   if (change) render()
   if (change === "sort and reset") layer.reset()
   if (change === "edit and update") layer.update(2)
-  // The layer checks a frame after 500 ms without a change. Counting longer from
-  // the same changes, then a frame, comes after it on a slow machine too.
+  // The layer checks a frame after 500 ms without a change.
   const hasChecked = () =>
     new Promise((resolve) => {
       let timer = 0
