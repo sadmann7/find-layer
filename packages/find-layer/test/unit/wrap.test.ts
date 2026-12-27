@@ -221,6 +221,92 @@ for (const [name, type] of engines) {
       })
     })
 
+    await t.test("only media near the view downloads", async () => {
+      await open(page)
+      const asked = new Set<string>()
+      await page.route("**/media/**", (route) => {
+        asked.add(route.request().url().split("/media/")[1])
+        return route.fulfill({
+          contentType: "image/svg+xml",
+          body: '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"/>',
+        })
+      })
+      const out = await page.evaluate(async () => {
+        const media = [
+          (src: string) => `<img loading="eager" src="${src}">`,
+          (src: string) => `<img srcset="${src} 1x">`,
+          (src: string) => `<picture><source srcset="${src}"><img></picture>`,
+          (src: string) => `<iframe src="${src}"></iframe>`,
+        ]
+        const row = (i: number, name = "row") =>
+          w.html(
+            `<p>${name} ${i} ${media[i % 4](`/media/${name}-${i}`)}</p><p>end</p>`,
+          )
+        const own = document.createElement("div")
+        own.append(row(0, "own"))
+        const rows: Node[] = Array.from({ length: 400 }, (_, i) => row(i))
+        w.track.style.height = "40000px"
+        const layer = w.createTextLayer({
+          container: w.track,
+          scrollElement: w.scroller,
+          count: 400,
+          wrap: w.wrapText,
+          getText: (i) => rows[i],
+          rowHeight: 100,
+        })
+        const last = layer.element.querySelectorAll(".fl-row")[399]
+        rows[398] = row(398, "edited")
+        layer.update(398)
+        rows[399] = own
+        layer.update(399)
+        const end = w.rangeOn(last, "end")
+        const image = last.querySelector("img")
+        own.lastElementChild!.append(" more")
+        layer.update(399)
+        own.prepend(document.createElement("h2"))
+        layer.update(399)
+        await new Promise((r) => setTimeout(r, 500))
+        return {
+          text: end.toString(),
+          isSameImage: last.querySelector("img") === image,
+          own: own.querySelector("img")!.loading,
+        }
+      })
+      await page.unroute("**/media/**")
+      assert.ok(asked.delete("own-0"), "the app's own image loads")
+      assert.ok(asked.has("row-0"), "the image in view loads")
+      assert.ok(asked.size < 60, `${asked.size} downloads`)
+      assert.ok(!asked.has("edited-398"))
+      assert.deepEqual(out, { text: "end", isSameImage: true, own: "eager" })
+    })
+
+    await t.test("updates don't download a reply's video again", async () => {
+      await open(page)
+      let asked = 0
+      await page.route("**/clip.mp4", (route) => {
+        asked++
+        return route.fulfill({ status: 404 })
+      })
+      await page.evaluate(() => {
+        const reply = document.createElement("div")
+        reply.innerHTML = '<video src="/clip.mp4"></video><p>x</p>'
+        const { layer } = w.makeList(["first", reply])
+        w.show = () => {
+          for (let i = 0; i < 20; i++) {
+            reply.lastElementChild!.append(" more")
+            layer.update(1)
+          }
+        }
+      })
+      await page.waitForTimeout(300)
+      const before = asked
+      await page.evaluate(() => w.show!())
+      await page.waitForTimeout(300)
+      await page.unroute("**/clip.mp4")
+      assert.ok(before > 0)
+      assert.equal(asked - before, 0)
+    })
+
     await t.test("a node without the wrap option is an error", async () => {
       await open(page)
       const message = await page.evaluate(() => {

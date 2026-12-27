@@ -20,7 +20,7 @@ import {
 import { isBlinkFind, supportsUntilFound } from "../core/support"
 import type { TextLayer, TextLayerOptions } from "../core/text-layer"
 import { followDrag, selectionIn } from "./drag"
-import { editChildren } from "./edit"
+import { editChildren, withLazyMedia } from "./edit"
 
 declare const process: { env: { NODE_ENV?: string } }
 
@@ -231,7 +231,9 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     const content = readContent(row, index)
     // A node may be in use on the page, so the layer takes a copy.
     row.append(
-      typeof content === "string" ? content : doc.importNode(content, true),
+      typeof content === "string"
+        ? content
+        : doc.importNode(withLazyMedia(content), true),
     )
     return row
   }
@@ -1058,7 +1060,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
         ? doc.createTextNode(content)
         : isInUse
           ? content
-          : doc.importNode(content, true)
+          : doc.importNode(withLazyMedia(content), true)
     editChildren(row, node.nodeType === 11 ? node.childNodes : [node], isInUse)
   }
 
