@@ -123,7 +123,7 @@ async function change(apply: (rows: Row[]) => Row[]) {
   const all = await page.evaluate(() => window.rows)
   const rows = apply(all)
   await page.evaluate((rows) => window.showRows(rows), rows)
-  await sleep(1000)
+  await sleep(1500)
   return rows
 }
 
@@ -158,20 +158,22 @@ for (const [label, apply] of Object.entries({
   ...changes,
   ...repeatedChanges,
 })) {
-  const query = label in repeatedChanges ? "?repeated" : ""
+  const isRepeated = label in repeatedChanges
+  const query = isRepeated ? "?repeated" : ""
+  const start = isRepeated ? 407 : 7
   await load(query)
   await search(TERM)
   const at = await readMatchedRowId(`${label}-before`)
-  check(`${label}: the search starts at row 7`, at === 7, at)
+  check(`${label}: the search starts at row ${start}`, at === start, at)
   let rows = await change(apply)
   if (KEEPS_PLACE.has(label)) {
     const kept = await readMatchedRowId(`${label}-kept`)
-    check(`${label}: the match stays highlighted`, kept === 7, kept)
+    check(`${label}: the match stays highlighted`, kept === start, kept)
   }
   await checkMatches(
     `${label}, Find open`,
     rows,
-    KEEPS_PLACE.has(label) ? 7 : undefined,
+    KEEPS_PLACE.has(label) ? start : undefined,
   )
   if (label === "filter") {
     const all = await page.evaluate(() => window.rows.length)

@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client"
 import { useVirtualizer } from "@tanstack/react-virtual"
 import type { TextLayer } from "find-layer"
 import { useTanstackTextLayer, useTextLayer } from "../../src/react/index.ts"
+import { followRows } from "../../src/adapters/edits.ts"
 import { wrapText } from "../../src/wrap/index.ts"
 
 interface ListProps {
@@ -74,6 +75,7 @@ export async function mountRows(kind: string, initial: string[]) {
       : rows.length
   return {
     layer,
+    setRows: (next: string[]) => flushSync(() => setRows(next)),
     async change(next: string[]) {
       rows = next
       flushSync(() => setRows(next))
@@ -114,4 +116,22 @@ export async function changeAtRandom(kind: string, seed: number) {
     if (row >= 0) return { seed, step, row, before, rows }
   }
   list.destroy()
+}
+
+export async function dropRowBeforeCount() {
+  const container = document.body.appendChild(document.createElement("div"))
+  const rows = Array.from({ length: 1000 }, (_, i) => `Message ${i}`)
+  const layer = wrapText({
+    container,
+    scrollElement: window,
+    count: rows.length,
+    getText: (i) => rows[i],
+  })
+  followRows(layer, () => {}).follow()
+  rows.shift()
+  await new Promise((resolve) => setTimeout(resolve, 1500))
+  layer.setCount(rows.length)
+  const isCurrent = rows.every((text, i) => layer.rows.heldText(i) === text)
+  layer.destroy()
+  return isCurrent && layer.count === rows.length
 }

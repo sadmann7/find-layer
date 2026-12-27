@@ -27,7 +27,7 @@ after(() => server?.close())
 async function changeOnce(kind: string) {
   const url = "/test/page/lib/repeated-rows.js"
   const { mountRows }: Fixture = await import(url)
-  const rows = Array.from({ length: 1000 }, (_, i) =>
+  const rows = Array.from({ length: 1000 }, (_, i): string =>
     i === 510 ? "closed" : "open",
   )
   const log = rows.map((_, i) => (i === 510 ? "timed out" : "GET /health 200"))
@@ -67,13 +67,19 @@ async function changeOnce(kind: string) {
 async function changeAroundMatch(kind: string) {
   const url = "/test/page/lib/repeated-rows.js"
   const { mountRows }: Fixture = await import(url)
-  const rows = Array.from({ length: 1000 }, (_, i) =>
+  const rows = Array.from({ length: 1000 }, (_, i): string =>
     i === 510 ? "closed" : "open",
   )
   const list = await mountRows(kind, rows)
   const match = list.layer.select(510, 0, 0, 6)!
   const places = []
-  for (const next of [["open", ...rows], rows, [...rows, "open"]]) {
+  for (const next of [
+    ["open", ...rows],
+    rows,
+    rows.with(100, "closed"),
+    rows.with(100, "pending").with(700, "closed"),
+    [...rows.slice(3), "open", "open", "open"],
+  ]) {
     await list.change(next)
     const { startContainer, startOffset } = match
     const rowsBefore = startContainer
@@ -86,13 +92,30 @@ async function changeAroundMatch(kind: string) {
   return places
 }
 
+async function changeWhileRendering(kind: string) {
+  const url = "/test/page/lib/repeated-rows.js"
+  const { mountRows }: Fixture = await import(url)
+  const rows = Array.from({ length: 1000 }, (_, i): string =>
+    i === 510 ? "closed" : "open",
+  )
+  const list = await mountRows(kind, rows)
+  const next = [...rows.slice(1), "open"]
+  for (let i = 0; i < 30; i++) {
+    list.setRows([...next])
+    await new Promise((resolve) => setTimeout(resolve, 80))
+  }
+  const text = list.layer.rows.heldText(509)
+  list.destroy()
+  return text
+}
+
 async function changeBinding(bundle: string) {
   const { mountList }: typeof import("../page/src/vue.ts") = await import(
     `/test/page/lib/${bundle}.js`
   )
   const host = document.getElementById("scroller")!
   host.replaceChildren()
-  let rows = Array.from({ length: 1000 }, (_, i) =>
+  let rows = Array.from({ length: 1000 }, (_, i): string =>
     i === 510 ? "closed" : "open",
   )
   const options: ListOptions = {
@@ -133,7 +156,12 @@ for (const [name, engine] of engines)
           ["closed", 511],
           ["closed", 510],
           ["closed", 510],
+          ["closed", 510],
+          ["closed", 507],
         ])
+      })
+      await t.test(`${kind}: a list that keeps rendering`, async () => {
+        assert.equal(await run(changeWhileRendering, kind), "closed")
       })
       await t.test(`${kind}: random changes`, async () => {
         const failures = await run(async (kind) => {
@@ -146,6 +174,13 @@ for (const [name, engine] of engines)
         assert.deepEqual(failures, [])
       })
     }
+    await t.test("a check runs before the new count", async () => {
+      const isCurrent = await run(async (url) => {
+        const { dropRowBeforeCount }: Fixture = await import(url)
+        return dropRowBeforeCount()
+      }, "/test/page/lib/repeated-rows.js")
+      assert.equal(isCurrent, true)
+    })
     for (const bundle of ["vue", "svelte", "solid-tanstack", "angular"])
       await t.test(`${bundle}: a row added at the start`, async () => {
         assert.deepEqual(await run(changeBinding, bundle), [511])
