@@ -41,7 +41,6 @@ interface Anchor {
   text: Range | undefined
   /** The top edge of the text, or else of the row, from the top of the view. */
   y: number
-  /** Heights of rows down to the match that had an image to load. */
   loading: Map<Element, number>
 }
 
@@ -705,7 +704,6 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     return (top - row.getBoundingClientRect().top) / scaleOf(layer)
   }
 
-  // Returns whether a row changed height because of its images.
   function noteLoading({ row, loading }: Anchor) {
     const { top, height } = viewport()
     const to = Math.min(indexOf(row), rowAt(top + height))
@@ -760,7 +758,6 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     const age = performance.now() - lastRevealAt
     const { row, text, y, loading } = anchor
     if (age > (loading.size ? LOAD_MS : HOLD_MS)) return
-    // An update replaced the text.
     if (text?.collapsed) return hold(row)
     const index = indexOf(row)
     const place = readPlace()
@@ -963,7 +960,6 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     if (!row || rowElementOf(range.endContainer) !== row) return
     const block = blockOf.get(row.parentElement!)!
     if (!isWebKit || (shown.has(block) && !row.hasAttribute("hidden"))) {
-      // Find went to another match in view.
       const { startContainer: node, startOffset: at } = range
       if (
         anchor &&
