@@ -1,12 +1,12 @@
 ---
 title: App search
-description: Count matches, step through results, and link to a match from your own search field.
+description: Build your own search field with an exact count, next and previous buttons, and links to a match.
 ---
 
-## Create a search
+Use app search when you need an exact count, your own controls, or a search over data the
+page doesn’t have. The browser’s Find bar keeps working.
 
-Use app search when you need an exact count, your own controls, or access
-to data outside the page. The browser keeps its own Find bar and query.
+## Create a search
 
 ```ts
 import { createAppSearch, createLocalSource } from "find-layer/search"
@@ -28,10 +28,10 @@ const search = createAppSearch({
 })
 ```
 
-The local source searches in a [worker](/docs/worker) by default.
-Pass `matchCase: true` to `createAppSearch` for case-sensitive matching.
-The optional `layer` selects the match after scrolling. Omit it for a canvas
-and draw the result yourself.
+`layer` is optional. With it, the search selects each match. Without it, such as on a
+canvas, draw the match yourself.
+
+The search runs in a [worker](/docs/worker). For case-sensitive matches, pass `matchCase: true` to `createAppSearch`.
 
 ## Step through matches
 
@@ -42,18 +42,17 @@ await search.prev()
 await search.goTo(2)
 ```
 
-A new query cancels the old one. Counting reports progress through
-`onChange`. Each step returns a match with `row`, `cell`, `start`, and
-`end`, or `undefined` if there are no matches. Steps wrap at either end.
+Each step returns a match with `row`, `cell`, `start` and `end`, or `undefined` if there
+is none. After the last match, `next` goes back to the first. A new query cancels the old
+one.
 
-`search.state` includes the query, count, progress, current match, and
-zero-based `index`. The index starts at `-1`. Use `search.clear()` to cancel
-the query and `search.destroy()` to release the source and its worker.
+`search.state` has the query, count, progress and current match. Its `index` starts at
+zero, or is `-1` before the first step. Call `search.clear()` to cancel a query and `search.destroy()` when you’re done. That also destroys the source.
 
 ## Restore a link
 
-`search.toParams()` returns URL parameters named `find` and `match`.
-The URL counts from one. `goTo` counts from zero.
+`search.toParams()` returns URL parameters named `find` and `match`. In the URL, matches
+count from one. In `goTo`, they count from zero.
 
 ```ts
 const params = new URLSearchParams(location.search)
@@ -67,7 +66,7 @@ if (query) {
 
 ## Refresh after edits
 
-Change the data, update both copies of the text, and invalidate the count.
+Change your data, then the layer, the source and the count.
 
 ```ts
 rows[7].customer = "Globex"
@@ -76,29 +75,21 @@ source.update(7)
 search.invalidate()
 ```
 
-The state is `stale` until the recount ends, and the last count and match
-stay in place meanwhile. Set `recountDelay` in milliseconds to group rapid
-edits. It runs from the first edit, so the count keeps up with a live log.
-A step that would wrap while the state is `stale` counts again first, so
-it reaches matches that just arrived. The source also has `insert(index, n)`,
-`remove(index, n)`, and `reset(count)`.
+The source also has `insert(i, n)`, `remove(i, n)` and `reset(count)`.
+
+Until the new count is ready, `search.state.stale` is `true` and the old count stays. A
+recount starts 300 ms after the first edit. Change that with `recountDelay`.
 
 ## Continue in the browser
 
-With a layer, press **Cmd+F** or **Ctrl+F** to select and focus the current
-match. Search for the same text in the browser to continue from there.
-See [Safari’s count limit](/docs/browser-support#safari-on-mac).
+With a layer, **Cmd+F** or **Ctrl+F** selects the current match, so people can search for
+the same text in the browser and continue from there. The browser’s count can differ, as
+[in Safari](/docs/browser-support#safari-on-mac).
 
-On a page with several lists, the last search you stepped through hands
-its match to the browser, even while the list scrolls. Destroying that
-search returns control to the previous one. Clearing it leaves the others
-inactive until you step through one again.
-
-If an editor handles the shortcut, call `event.preventDefault()` in its
-`keydown` handler to keep focus there. Stopping propagation also skips
-the handoff, but the browser can still open Find.
-
-`onFindHint(document, callback)` from `find-layer/search` reports a shortcut
-or a reveal. It returns a cleanup function. A menu command can open Find
-without a key event. The hint can fire before an editor cancels the
-shortcut. It never includes the browser’s query.
+- **Several lists on a page:** the last search someone stepped through is used. If you clear it, step through another one first.
+- **An editor that needs the shortcut:** call `event.preventDefault()` in its `keydown`
+  handler.
+- **To know when someone may be using Find:** call `onFindHint(document, callback)` from
+  `find-layer/search`. It returns a cleanup function. It never gives you the query. It can
+  also run when an editor cancels the shortcut, and it
+  misses Find opened from a menu until a match opens hidden rows.
