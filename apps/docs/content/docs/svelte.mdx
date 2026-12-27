@@ -26,7 +26,7 @@ Pass the virtualizer store itself. The effect keeps its count in step with your 
   let viewport = $state<HTMLDivElement>()
   let track = $state<HTMLDivElement>()
   const list = createVirtualizer({
-    count: rows.length,
+    count: untrack(() => rows.length),
     getScrollElement: () => viewport ?? null,
     estimateSize: () => 32,
   })
