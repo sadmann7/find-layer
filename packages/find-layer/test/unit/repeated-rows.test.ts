@@ -77,6 +77,8 @@ async function changeAroundMatch(kind: string) {
     ["open", ...rows],
     rows,
     rows.with(100, "closed"),
+    rows.with(100, "closed").with(150, "closed"),
+    rows.toSpliced(100, 20, ...Array(20).fill("closed")),
     rows.with(100, "pending").with(700, "closed"),
     [...rows.slice(3), "open", "open", "open"],
   ]) {
@@ -154,6 +156,8 @@ for (const [name, engine] of engines)
       await t.test(`${kind}: a match keeps its row`, async () => {
         assert.deepEqual(await run(changeAroundMatch, kind), [
           ["closed", 511],
+          ["closed", 510],
+          ["closed", 510],
           ["closed", 510],
           ["closed", 510],
           ["closed", 510],

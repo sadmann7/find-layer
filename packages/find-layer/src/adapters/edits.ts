@@ -137,7 +137,8 @@ export function followRows(layer: TextLayer, onEdit: () => void): RowFollower {
     const latest = rows.latestText(start)
     const isAligned = (from: number, to: number, n: number) =>
       [1, n >> 1, (n >> 1) + 1, nextChanged - to].every(
-        (k) => k < 0 || k >= n || isSame(from + k, to + k),
+        (k) =>
+          k >= n || (k < 0 ? nextChanged === start : isSame(from + k, to + k)),
       )
     const maxShift = nextChanged > start ? MAX_CHECK_SHIFT : MAX_SHIFT
     for (let n = 1; n <= maxShift; n++) {
