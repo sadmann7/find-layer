@@ -6,3 +6,8 @@ export const source = loader({
   source: toFumadocsSource(docs, meta),
   baseUrl: "/docs",
 })
+
+export function getPageImage(page: (typeof source)["$inferPage"]) {
+  const segments = [...page.slugs, "image.png"]
+  return { segments, url: `/og/docs/${segments.join("/")}` }
+}

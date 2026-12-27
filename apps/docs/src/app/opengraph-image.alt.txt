@@ -1,0 +1,1 @@
+Cmd+F finds rows that aren’t on screen. A list shows Invoice 1 to 3 in a frame, and Invoice 48210 is highlighted far below it.
