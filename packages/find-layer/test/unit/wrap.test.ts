@@ -1643,14 +1643,18 @@ for (const [name, type] of engines) {
                 getRowSize: (i) => (i < 100 ? 46 : size!),
               })
               layer.setCount(103)
-              const rowsAt = async (top: number) => {
+              const seenAt = async (top: number, rows: number[]) => {
                 w.scroller.scrollTop = top
                 await w.frame()
-                return [25, 163, 278].map((y) =>
-                  layer.rowOf(document.elementFromPoint(20, y)!),
-                )
+                return rows.map((i) => {
+                  const y = i * 46 + 20 - w.scroller.scrollTop
+                  return layer.rowOf(document.elementFromPoint(20, y)!)
+                })
               }
-              return [await rowsAt(46 * 40), await rowsAt(46 * 103 - 300)]
+              return [
+                await seenAt(46 * 40, [40, 43, 46]),
+                await seenAt(46 * 103, [97, 100, 102]),
+              ]
             },
             [start, size],
           )
