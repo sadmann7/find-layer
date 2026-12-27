@@ -106,7 +106,8 @@ customElements.define("order-list", OrderList)
   `remove` before `refresh`.
 - For rows of different heights, pass
   [`getRowStart` and `getRowSize`](/docs/core#size-rows-and-columns).
-- If a match scrolls the whole page, pass your own `scrollToRow`.
+- The adapter reads `list.items.length`. When a match is out of view, the layer scrolls
+  `scrollElement` to it. Pass `scrollToRow` to scroll another way.
 
 ## Know the limits
 

@@ -8,8 +8,8 @@ built in, so most apps can skip this page.
 
 ## Serve a worker file
 
-If your Content Security Policy blocks `blob:` workers, build the worker into one file.
-Copying it out of the package won’t work, because it imports another file. With esbuild
+If your Content Security Policy blocks `blob:` workers, searches run on the main thread,
+which can slow typing in a long list. To keep the worker, build it into one file. Copying it out of the package won’t work, because it imports another file. With esbuild
 installed, run:
 
 ```sh
@@ -28,8 +28,9 @@ const source = createLocalSource({
 })
 ```
 
-If the worker fails, the current search rejects, so catch the error and search again. Later
-searches run on the main thread. To always run there, pass `mainThread: true`.
+If the file can’t load, searches run on the main thread. If the worker throws an error,
+the current search rejects first, so catch the error and search again. To always run on
+the main thread, pass `mainThread: true`.
 
 ## Search data on a server
 

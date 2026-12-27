@@ -76,8 +76,8 @@ Call `adapter.refresh(count)` when rows are added or dropped at the end, and
 
 ## Scroll sideways
 
-Rows can be wider than the list. The layer takes their width, so Find reaches the
-columns off to the side. If the rows change width later, call `measure()` or
+Rows can be wider than the list. The layer’s text reaches as far as they do, so Find
+shows matches in the columns off to the side. If the rows change width later, call `measure()` or
 `setColumns(columns)` on the layer the hook returns, once they have the new width.
 
 ## Use react-window 1
@@ -146,9 +146,7 @@ export function Names({ rows }: { rows: string[] }) {
 }
 ```
 
-- **Rows wider than the list:** also set `width` on `Track` to the width of a row.
-  Otherwise the layer cuts off the columns further to the right.
-- **`VariableSizeList`:** pass `getRowStart` and `getRowSize` instead of `rowHeight`,
-  from the same sizes you give `itemSize`.
+For a `VariableSizeList`, pass `getRowStart` and `getRowSize` instead of `rowHeight`,
+from the same sizes you give `itemSize`.
 
 Everything else works as in a [custom list](/docs/react#connect-a-custom-list).
