@@ -106,6 +106,9 @@ const repeatedChanges: typeof changes = {
     ...rows,
   ],
   "delete a repeated row": (rows) => rows.slice(1),
+  "insert a match among repeated rows": (rows) =>
+    rows.toSpliced(3000, 0, { id: rows.length, text: "Order marigold" }),
+  "delete a match among repeated rows": (rows) => rows.toSpliced(5406, 1),
   "drop a repeated row and add one": (rows) => [
     ...rows.slice(1),
     { id: rows.length, text: "Order plain" },
