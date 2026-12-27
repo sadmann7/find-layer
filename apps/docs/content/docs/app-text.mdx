@@ -251,10 +251,11 @@ Find counts it once. Your framework can still update the text as usual.
 
 ## Select and copy
 
-People can’t select text that your cells draw this way. Pass
-[`mouseSelection`](/docs/core#let-people-select-text) as `selectable` to let them
-select and copy it. Without it, **Ctrl+A** and copy only include the rows near the
-view.
+People can drag, double-click a word, triple-click a row or **Shift**-click to select
+text, and **Ctrl+A** or **Cmd+A** copies every row. Pass `selectable: false` to turn this
+off. In a grid with `user-select: none`, such as AG Grid, the mouse selects nothing.
+[Let people select text](/docs/core#let-people-select-text) covers draggable rows and
+lists inside a row.
 
 ## Know the limits
 
@@ -264,6 +265,8 @@ view.
   a few pixels off. Safari also shows the current match in that font.
 - If a cell cuts its text off with “…”, a match in the hidden part is highlighted
   over the next cell, or past the edge of the list.
+- In rows with several different layouts, the layer can take over the wrong text until
+  scrolling pauses.
 - A match under a pinned column is highlighted on top of that column. Scroll
   sideways to see its text.
 - After a column resize that doesn’t change the list’s width, call `layer.measure()`.

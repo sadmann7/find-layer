@@ -43,7 +43,7 @@ Call `layer.measure()` when heights change.
 
 Set `columns` to the same widths as your grid. Use a CSS grid template, or the left
 edge of each cell in pixels, such as `[0, 140, 320]`. In a right-to-left list, measure
-from the right. When a column is resized, call `layer.setColumns(columns)` and change the track’s width to match.
+from the right. When a column is resized, call `layer.setColumns(columns)`.
 
 If your cells have left padding, pass it as `cellPadding`: one number, or one per cell,
 such as `[12, 8, 8]`.
@@ -71,8 +71,9 @@ while its row is on screen. The customer is still cell `1` in `layer.select()`.
 
 ## Connect a grid or canvas
 
-Put a positioned track inside the element that scrolls. Make it as tall as all the rows
-and as wide as all the columns. Start it below any header, at the first column.
+Put a positioned track inside the element that scrolls. Start it below any header, at
+the first column, and make it as tall as all the rows. If your rows are wider than it,
+the layer reaches as far as they do.
 
 - **A grid with its own look:** [keep your cells’ text](/docs/app-text). Otherwise,
   [draw each value once](/docs#draw-each-value-once) and match the font, widths and
@@ -81,7 +82,8 @@ and as wide as all the columns. Start it below any header, at the first column.
   reach the canvas, and `pointer-events: auto` on any editors inside it.
 - **A cell editor:** open it above the layer. Return an empty string for that cell while
   it’s open, and call `layer.update(i)` when it opens and when it closes, also on
-  cancel. If a double-click opens the editor, leave `selectable` off and keep the grid’s own selection and copy.
+  cancel. If a double-click opens the editor, leave `selectable` off, or pass
+  `selectable: false` with `appText()`, and keep the grid’s own selection and copy.
 - **`user-select: none` in the grid:** Safari needs no extra setup in find-layer 0.7.0
   or later, unless `wrapText` rows set it themselves. Find can’t scroll to those. In
   Chrome, set `layer.element.style.webkitUserSelect = "text"` so a match from app search
@@ -92,7 +94,8 @@ and as wide as all the columns. Start it below any header, at the first column.
 - **No scrolling element, or an editor that cancels Cmd+F:** use app search.
 
 To check it, search for a value on screen and one far away. Each should match once.
-Scroll sideways and check the last column too.
+Scroll sideways and check the last column too. In development, the console warns when
+your rows and the layer draw the same text, or when the layer’s text is out of date.
 
 ## Wrap long text
 
@@ -116,7 +119,7 @@ Change your rows and the track’s height, then call the method that matches the
 | `insert(i, n)`        | You added `n` rows before row `i`.                                                   |
 | `remove(i, n)`        | You removed `n` rows, starting at row `i`.                                           |
 | `setCount(n)`         | You added or dropped rows at the end.                                                |
-| `reset(n?)`           | You sorted or filtered. Pass the new count if it changed. Find loses its match.      |
+| `reset(n?)`           | You sorted, or filtered many rows. Pass the new count. Find loses its match.         |
 | `measure()`           | Row heights changed. With [`appText()`](/docs/app-text), also after a column resize. |
 | `setColumns(columns)` | Column widths changed, and you pass `columns`.                                       |
 | `sync()`              | You need the rows in view laid out now. Scrolling does this for you.                 |
@@ -125,12 +128,11 @@ Change your rows and the track’s height, then call the method that matches the
 For several edits, change the rows and call the method for one edit before the next.
 Edits made together share one layout update, so this stays fast.
 
-If a log drops its oldest rows as new ones arrive, call `remove(0, dropped)`, then
-`setCount`. The [framework bindings](/docs/react#drop-old-rows) call `setCount` for you.
+Every method but `reset` keeps Find’s match if its row stays. So if a log drops its
+oldest rows as new ones arrive, call `remove(0, dropped)`, then `setCount`.
 
-The bindings read the latest `getText` and follow the row count. You still call `update`
-after an edit, `insert` or `remove` for changes that aren’t at the end, and `reset`
-after a sort.
+The [React](/docs/react#update-rows), Vue, Svelte, Solid and Angular bindings follow most
+changes to your rows and call these for you.
 
 ## Handle a match
 
@@ -148,9 +150,9 @@ own scroll method, pass `scrollToRow(i)`.
 
 ## Let people select text
 
-Clicks pass through the layer to your rows, so people can’t select its text by default.
-Pass `mouseSelection` to let them drag, double-click a word or triple-click a row, and
-copy.
+With [`appText()`](/docs/app-text), people can select and copy text with nothing to turn
+on. When the layer draws the text, clicks pass through it to your rows, so pass
+`mouseSelection` to let people drag, double-click a word or triple-click a row, and copy.
 
 ```ts
 import { createTextLayer } from "find-layer"
@@ -166,16 +168,24 @@ const layer = createTextLayer({
 })
 ```
 
-**Ctrl+A** or **Cmd+A** then copies every row. Without `mouseSelection`, it only copies
-the rows near the view, and nothing tells people the rest is missing. In Safari, that
-includes grids that set `user-select: none`. Lists that use `wrapText` copy every row.
+**Ctrl+A** or **Cmd+A** then copies every row, as it does with `appText()` or `wrapText`.
+In other lists, it only copies the rows near the view, and nothing tells people the rest
+is missing.
 
 - Links, buttons and clicks in your rows keep working.
 - Your own `copy` handler wins if it sets the clipboard and calls `preventDefault()`.
 - If people drag rows to reorder them, call `preventDefault()` on `mousedown`.
+- In a list with `user-select: none`, the mouse selects nothing. With `appText()`, you can
+  also pass `selectable: false`.
 - To turn selection off on `.fl-layer` itself in Safari, use
   `-webkit-user-select: none !important`.
 - Touch selection isn’t supported. Neither is a list in a shadow root in Safari.
+
+With `appText()`, a drag can select text from the wrong list, or nothing, when one list
+sits inside another list’s row. It happens when an outer cell is beside the inner list,
+pinned, or stuck over it, and when the inner list scrolls sideways or has pinned cells of
+its own. Give the inner list a row of its own, with no outer cells in it. In Chromium, a
+right-click on the inner list clears a selection that runs across it.
 
 ## Copy rows as plain text
 
@@ -206,9 +216,12 @@ document.addEventListener("copy", (event) => {
 })
 ```
 
-Unless the list uses `mouseSelection`, Firefox keeps its rows in blocks of about
-1,000, and `selection.toString()` is empty when a selection crosses two of them.
-The handler above then leaves the copy to the layer, which copies plain text.
+Firefox keeps rows in blocks of about 1,000, unless you pass `mouseSelection` without
+`appText()`. `selection.toString()` is empty when a selection crosses two of them. The
+handler above then leaves the copy to the layer, which copies plain text.
+
+While Find holds thousands of matches in Chromium, `getSelection().toString()` can
+contain control characters between cells and rows. Copied text doesn’t.
 
 ## Style the text
 
@@ -225,10 +238,25 @@ In Firefox, rows sit in small shadow roots so that Find stays fast. There:
 - A `beforematch` listener on the page gets an element around several groups. Use
   `onReveal` to get the row.
 
-This doesn’t apply to lists with `selectable`, `groupSize: 1` or wrapped text.
+This doesn’t apply to `groupSize: 1`, wrapped text, or `mouseSelection` without
+`appText()`.
 
 In Chrome, `textContent` can include control characters in
-[lists with `ariaHidden`](/docs/performance#lists-with-ariahidden). Copied text doesn’t.
+[lists with `ariaHidden` or `appText()`](/docs/performance#lists-with-ariahidden).
+Copied text doesn’t.
+
+### Use a strict security policy
+
+The layer adds its styles to the page’s `<head>`. It also puts
+`<style id="find-layer-order">` first there, so Find reaches hidden rows even if your CSS
+sets `[hidden] { display: none }`. If your Content Security Policy blocks inline styles,
+the browser logs an error for each. Pass `injectStyles: false`, put
+[the layer’s CSS](#tune-the-layer) in your own stylesheet, and declare its cascade layer
+before any other:
+
+```css
+@layer find-layer;
+```
 
 ## Tune the layer
 

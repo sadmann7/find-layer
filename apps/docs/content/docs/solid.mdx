@@ -99,9 +99,10 @@ track’s height yourself.
 
 ## Update rows
 
-The layer follows the row count and always reads the latest `getText`. After you edit a
-row, call `layer()?.update(i)`. If you add or remove rows anywhere but the end, call
-`insert` or `remove` before the layer gets the new count. The [core API](/docs/core#update-the-data) lists every method.
+The layer follows your rows as you add, remove, filter or sort them, so a log can drop
+old lines with no extra call. Find keeps its match if its row stays, but a sort or a
+large filter loses it.
 
-If a log drops old lines as new ones arrive, call `layer()?.remove(0, dropped)`
-just before you set the rows, or in a `createRenderEffect` on them. The layer adds the new lines by the next frame.
+After you edit a row in place or out of view, call `layer()?.update(i)`. Do the same for a
+[message](/docs/chat) whose `getText` returns a node while `getRowId` is set. The
+[core API](/docs/core#update-the-data) lists every method.

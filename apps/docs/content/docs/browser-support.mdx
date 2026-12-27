@@ -34,7 +34,8 @@ To check before you create a layer, call `supportsUntilFound()` from `find-layer
 ### All browsers
 
 - Each row is one line. For messages and logs, [let the text wrap](/docs/chat).
-- Sorting or filtering loses the current match.
+- Sorting, or filtering out many rows, loses the current match. Adding, removing or
+  expanding rows [keeps it](/docs/core#update-the-data).
 - VoiceOver on Mac can read grid values twice and repeat list positions, even with
   [labeled rows and cells](/docs/screen-readers#label-rows-and-cells).
 - Browsers limit [how tall a list can be](/docs/performance#check-the-scroll-height).
@@ -42,8 +43,8 @@ To check before you create a layer, call `supportsUntilFound()` from `find-layer
 ### Chrome and Edge [#chromium-and-edge]
 
 - In a long list, the first search is slow, and a search with many matches can slow
-  scrolling, even after Find closes. If all rows have one height, label them and
-  [pass `ariaHidden`](/docs/performance#lists-with-ariahidden). You can also
+  scrolling, even after Find closes. It’s [faster](/docs/performance#lists-with-ariahidden) if all rows have one height and
+  you use `appText()`, or label them and pass `ariaHidden`. You can also
   [leave out columns](/docs/core#choose-searchable-columns) people don’t search.
 - After an edit, Find can show the old count. For an exact count, use app search.
 - **Ctrl+A** can freeze a long list with `groupSize: 1`. Keep the default `groupSize`.
@@ -62,8 +63,8 @@ To check before you create a layer, call `supportsUntilFound()` from `find-layer
 - `Smith Open` can match “Smith” at the end of one cell or row and “Open” at the
   start of the next. Real matches are still found.
 - Find also matches CSS `::before` and `::after` text. Don’t repeat row text there.
-- A frequent word can slow scrolling in lists with
-  [mouse selection](/docs/core#let-people-select-text) or one row per group.
+- A frequent word can slow scrolling in lists that pass
+  [`mouseSelection`](/docs/core#let-people-select-text) or have one row per group.
 - In very long lists, the count can take a few seconds to catch up.
 
 ### Safari on Mac
@@ -71,6 +72,8 @@ To check before you create a layer, call `supportsUntilFound()` from `find-layer
 - Find shows a count of up to 1,000. The current match number can be off after a
   jump or when continuing from app search.
 - Find can draw [empty boxes](#hide-empty-boxes-around-the-list) above and below the list.
+- A match in a row with tall lines can show extra yellow above the text. Safari does this
+  on ordinary pages too.
 
 ### Safari on iPhone [#safari-on-ios]
 

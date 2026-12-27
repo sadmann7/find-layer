@@ -120,7 +120,7 @@ If your cells already draw their text, [use `appText()`](/docs/app-text) instead
 
 If you remove rows from the start and measure heights, return a stable ID from the
 virtualizer’s `getItemKey`. Otherwise each measured height stays behind for the next row.
-Then [remove the rows from the layer](/docs/react#drop-old-rows).
+The layer [follows the rows](/docs/react#update-rows) by itself.
 
 ## Without a framework
 
