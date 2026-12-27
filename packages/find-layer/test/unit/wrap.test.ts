@@ -795,6 +795,33 @@ for (const [name, type] of engines) {
       }
     })
 
+    await t.test("an app follows a reply after app search", async () => {
+      await open(page)
+      const gaps = await page.evaluate(async () => {
+        const rows = Array.from({ length: 80 }, (_, i) => `message ${i}.`)
+        const list = w.makeList(rows)
+        const { scroller } = w
+        scroller.scrollTop = 1e6
+        await w.frame()
+        scroller.scrollTop = 1e6
+        await w.frame()
+        list.layer.select(78, 0, 0, 7)
+        const gap = () =>
+          Math.round(
+            scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight,
+          )
+        return Array.from({ length: 6 }, () => {
+          const isAtEnd = gap() <= 1
+          list.sizes[79] += 20
+          list.place()
+          if (isAtEnd) scroller.scrollTop = 1e6
+          list.layer.measure()
+          return gap()
+        })
+      })
+      assert.deepEqual(gaps, Array(6).fill(0))
+    })
+
     await t.test(
       "a match stays held while the list adjusts for measured rows",
       async () => {

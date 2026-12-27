@@ -826,11 +826,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
   function showRange(row: HTMLElement, range: Range) {
     const [top, bottom] = viewEdges()
     const box = range.getBoundingClientRect()
-    if (box.top >= top && box.bottom <= bottom) {
-      // WebKit can select the match before it reports the scroll.
-      if (anchor?.row !== row) hold(row)
-      return
-    }
+    if (box.top >= top && box.bottom <= bottom) return
     center(range)
     hold(row)
     sync()
@@ -850,6 +846,8 @@ export function wrapText(options: TextLayerOptions): TextLayer {
       pinned = match.row
       revealed = undefined
       showRange(match.row, match.range)
+      // WebKit can select the match before it reports the scroll.
+      if (isWebKit && anchor?.row !== match.row) hold(match.row)
       if (isWebKit && !isWindow) scrollAround(scroller, match.range, win)
       return
     }
