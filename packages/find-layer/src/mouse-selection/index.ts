@@ -527,11 +527,14 @@ export function mouseSelection(host: SelectionHost): () => void {
   }
 
   function onCopy(event: ClipboardEvent) {
+    const selection = doc.getSelection()
     // Firefox keeps a field's selection apart from the document's. WebKit doesn't,
     // and sends a copy of the page to a field that comes first.
-    if (!isWebKit && (event.composedPath()[0] as Element).matches?.(FIELDS))
+    if (
+      (event.composedPath()[0] as Element).matches?.(FIELDS) &&
+      (!isWebKit || selection?.isCollapsed)
+    )
       return
-    const selection = doc.getSelection()
     if (event.defaultPrevented || !event.clipboardData || !selection) return
     if (isBlank(selection)) return event.preventDefault()
     if (drawFrame) restore()
