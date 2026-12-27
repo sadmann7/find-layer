@@ -146,7 +146,7 @@ export async function changeBeforeCount(change: "add" | "drop") {
 
 export async function changeWhileComparing() {
   const container = document.body.appendChild(document.createElement("div"))
-  let rows = Array.from({ length: 5000 }, (_, i) => `Message ${i}`)
+  let rows = Array.from({ length: 12_000 }, (_, i) => `Message ${i}`)
   let changesAt = -1
   const layer = wrapText({
     container,
@@ -160,15 +160,15 @@ export async function changeWhileComparing() {
       return rows[i]
     },
   })
-  const match = layer.select(4000, 0, 0, 7)!
+  const match = layer.select(9000, 0, 0, 7)!
   const follower = followRows(
     layer,
     () => {},
     () => rows.length,
   )
   follower.follow()
-  changesAt = 1501
-  await new Promise((resolve) => setTimeout(resolve, 350))
+  changesAt = 6001
+  await new Promise((resolve) => setTimeout(resolve, 400))
   follower.follow()
   const place = layer.rowOf(match.startContainer)
   const isCurrent = rows.every((text, i) => layer.rows.heldText(i) === text)

@@ -204,7 +204,7 @@ for (const [name, engine] of engines)
         const { changeWhileComparing }: Fixture = await import(url)
         return changeWhileComparing()
       }, "/test/page/lib/repeated-rows.js")
-      assert.deepEqual(result, { isCurrent: true, place: 3998 })
+      assert.deepEqual(result, { isCurrent: true, place: 8998 })
     })
     for (const bundle of ["vue", "svelte", "solid-tanstack", "angular"])
       await t.test(`${bundle}: a row added at the start`, async () => {
