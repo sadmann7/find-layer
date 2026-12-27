@@ -1,0 +1,132 @@
+---
+title: react-virtuoso
+description: Make a react-virtuoso chat searchable.
+---
+
+There is no adapter for react-virtuoso. Connect it with `useTextLayer` and
+[`wrapText`](/docs/chat): Virtuoso’s scroller scrolls, and its item list holds the layer.
+
+## Connect a chat
+
+```tsx
+import { useRef, useState } from "react"
+import { Virtuoso, type VirtuosoHandle } from "react-virtuoso"
+import { useTextLayer } from "find-layer/react"
+import { wrapText } from "find-layer/wrap"
+
+export function Chat({ messages }: { messages: string[] }) {
+  const listRef = useRef<VirtuosoHandle>(null)
+  const scrollRef = useRef<HTMLElement>(null)
+  const containerRef = useRef<HTMLElement>(null)
+  const starts = useRef<number[]>([])
+  const sizes = useRef<number[]>([])
+  const [, setIsReady] = useState(false)
+
+  function readSizes() {
+    listRef.current?.getState(({ ranges }) => {
+      let top = 0
+      for (const { startIndex, endIndex, size } of ranges) {
+        const end = Math.min(endIndex, messages.length - 1)
+        for (let i = startIndex; i <= end; i++) {
+          starts.current[i] = top
+          sizes.current[i] = size
+          top += size
+        }
+      }
+    })
+  }
+
+  function rowAt(offset: number) {
+    let low = 0
+    let high = starts.current.length - 1
+    while (low < high) {
+      const middle = (low + high + 1) >> 1
+      if (starts.current[middle] <= offset) low = middle
+      else high = middle - 1
+    }
+    return low
+  }
+
+  function onReveal() {
+    const scroller = scrollRef.current
+    if (!scroller) return
+    const onScroll = () => {
+      clearTimeout(timeout)
+      listRef.current?.scrollToIndex({
+        index: rowAt(scroller.scrollTop + scroller.clientHeight / 2),
+        align: "center",
+      })
+    }
+    const timeout = setTimeout(
+      () => scroller.removeEventListener("scroll", onScroll),
+      500,
+    )
+    scroller.addEventListener("scroll", onScroll, { once: true })
+  }
+
+  const layer = useTextLayer({
+    scrollRef,
+    containerRef,
+    count: messages.length,
+    wrap: wrapText,
+    getText: (i) => messages[i],
+    getRowClass: () => "bubble message-text",
+    getRowStart: (i) => starts.current[i] ?? 0,
+    getRowSize: (i) => sizes.current[i] ?? 60,
+    scrollToRow: (i) =>
+      listRef.current?.scrollToIndex({ index: i, align: "center" }),
+    onReveal,
+  })
+
+  function onHeightChange() {
+    readSizes()
+    if (!containerRef.current && scrollRef.current) {
+      containerRef.current = scrollRef.current.querySelector<HTMLElement>(
+        "[data-testid=virtuoso-item-list]",
+      )
+      setIsReady(true)
+    }
+    setTimeout(() => layer?.measure())
+  }
+
+  return (
+    <Virtuoso
+      ref={listRef}
+      scrollerRef={(element) => {
+        scrollRef.current = element as HTMLElement | null
+      }}
+      totalCount={messages.length}
+      totalListHeightChanged={onHeightChange}
+      itemContent={(i) => (
+        <article className="message">
+          <div className="bubble">
+            <div className="message-text">{messages[i]}</div>
+          </div>
+        </article>
+      )}
+      style={{ height: 480 }}
+    />
+  )
+}
+```
+
+- **Heights:** `getState` returns the heights Virtuoso has measured. Read them each
+  time the list’s height changes, then call `layer.measure()`.
+- **Container:** the item list only exists once Virtuoso has drawn its first rows, so
+  the layer is created after the first height change.
+- **`onReveal`:** after Find scrolls to a match, Virtuoso measures the rows above, which
+  can push the match out of view. Calling `scrollToIndex` on Find’s first scroll lets
+  Virtuoso land on the message itself.
+
+Hide your own text and style the copy as in [Chats and logs](/docs/chat).
+
+## Know the limits
+
+- `readSizes` walks every message on each height change.
+- With `GroupedVirtuoso`, `ranges` counts the group headers too. Skip them when you
+  fill `starts` and `sizes`.
+- Virtuoso centers the message, not the word. A match deep in a message taller than the
+  list wasn’t tested.
+
+Tested with react-virtuoso 4.18 in Chromium 160 and Firefox 162 on Linux. Not tested:
+Safari.

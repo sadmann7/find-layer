@@ -212,7 +212,7 @@ export interface TextLayer {
   remove(index: number, count?: number): void
   /** Rows were appended or dropped at the end, as in a growing log. */
   setCount(count: number): void
-  /** Rebuilds every row, after a sort or filter. Loses the find bar's place, as on any page. */
+  /** Rebuilds every row, after a sort or a large filter. Find loses its match. */
   reset(count?: number): void
   /** The row a node inside the layer belongs to. */
   rowOf(node: Node, offset?: number): number | undefined
