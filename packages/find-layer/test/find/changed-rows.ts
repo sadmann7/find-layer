@@ -100,7 +100,19 @@ const changes: Record<string, (rows: Row[]) => Row[]> = {
   "delete a row": (rows) => rows.toSpliced(3, 1),
   "delete two rows": (rows) => rows.toSpliced(900, 1).toSpliced(3, 1),
 }
+const repeatedChanges: typeof changes = {
+  "insert a repeated row": (rows) => [
+    { id: rows.length, text: "Order plain" },
+    ...rows,
+  ],
+  "delete a repeated row": (rows) => rows.slice(1),
+  "drop a repeated row and add one": (rows) => [
+    ...rows.slice(1),
+    { id: rows.length, text: "Order plain" },
+  ],
+}
 const KEEPS_PLACE = new Set([
+  ...Object.keys(repeatedChanges),
   "append",
   "edit a row",
   "delete a row",
@@ -111,7 +123,7 @@ async function change(apply: (rows: Row[]) => Row[]) {
   const all = await page.evaluate(() => window.rows)
   const rows = apply(all)
   await page.evaluate((rows) => window.showRows(rows), rows)
-  await sleep(200)
+  await sleep(1000)
   return rows
 }
 
@@ -129,9 +141,9 @@ async function checkMatches(label: string, rows: Row[], from?: number) {
 }
 
 let original: Row[] = []
-async function load() {
+async function load(query = "") {
   x("key:Escape")
-  await page.goto(`${base}results/changed-rows/index.html`)
+  await page.goto(`${base}results/changed-rows/index.html${query}`)
   await page.locator(".fl-layer").waitFor({ state: "attached" })
   await sleep(300)
   original = await page.evaluate(() => window.rows)
@@ -142,8 +154,12 @@ await page.bringToFront()
 x("click:300,500")
 await sleep(1000)
 
-for (const [label, apply] of Object.entries(changes)) {
-  await load()
+for (const [label, apply] of Object.entries({
+  ...changes,
+  ...repeatedChanges,
+})) {
+  const query = label in repeatedChanges ? "?repeated" : ""
+  await load(query)
   await search(TERM)
   const at = await readMatchedRowId(`${label}-before`)
   check(`${label}: the search starts at row 7`, at === 7, at)
@@ -164,7 +180,7 @@ for (const [label, apply] of Object.entries(changes)) {
     await checkMatches("clear the filter, Find open", rows)
   }
 
-  await load()
+  await load(query)
   rows = await change(apply)
   await search(TERM)
   await checkMatches(`${label}, Find closed`, rows)

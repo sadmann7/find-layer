@@ -97,7 +97,8 @@ track’s height yourself.
 
 The layer follows your rows as you add, remove, filter or sort them, so a log can drop
 old lines with no extra call. Find keeps its match if its row stays, but a sort, a
-large filter or changes spread over a long list can lose it.
+large filter or changes spread over a long list can lose it. When rows share the same
+text, a row added or removed out of view can take a second or two to reach Find.
 
 After you edit a row in place or out of view, call `$layer?.update(i)`. Do the same for a
 [message](/docs/chat) if only its formatting changed, or if its `getText` returns a node

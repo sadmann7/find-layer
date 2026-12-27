@@ -224,8 +224,12 @@ export function bindLayer(
     }
     const { count } = next
     if (handle && count === previous?.count) {
-      if (handle.layer.count === count && next.hasNewRows) handleEdit()
-      else handle.follow?.()
+      const isInStep = handle.layer.count === count
+      if (isInStep && next.hasNewRows) handleEdit()
+      else {
+        if (isInStep) follower?.follow()
+        handle.follow?.()
+      }
       return
     }
     previous = next

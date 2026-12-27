@@ -19,9 +19,11 @@ declare global {
 const COUNT = 20_000
 const HEIGHT = 28
 
+const isRepeated = location.search === "?repeated"
+
 const allRows = Array.from({ length: COUNT }, (_, id) => ({
   id,
-  text: `Order ${id} ${id % 4999 === 7 ? "marigold" : "plain"}`,
+  text: `${isRepeated ? "Order" : `Order ${id}`} ${id % 4999 === 7 ? "marigold" : "plain"}`,
 }))
 
 function List() {
