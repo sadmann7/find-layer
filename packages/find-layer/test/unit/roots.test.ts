@@ -3,6 +3,7 @@
 import { after, before, test } from "node:test"
 import assert from "node:assert/strict"
 import path from "node:path"
+import { PNG } from "pngjs"
 import type { Page } from "playwright"
 import type { TextLayerOptions } from "find-layer"
 import { engines } from "./engines.ts"
@@ -83,12 +84,33 @@ for (const [name, type] of engines) {
         assert.deepEqual(sizes, {
           plain: roots,
           split: roots,
-          selectable: [],
+          selectable: roots,
           rowBlocks: [],
           chatRows: [],
         })
       },
     )
+
+    if (isFirefox)
+      await t.test("selected text keeps the page's colors", async () => {
+        const drag = async (css: string) => {
+          await open(page, css)
+          await page.evaluate(() => {
+            window.mountList({ selectable: window.mouseSelection })
+          })
+          await page.mouse.move(12, 50)
+          await page.mouse.down()
+          await page.mouse.move(200, 130, { steps: 4 })
+          await page.mouse.up()
+          const { data } = PNG.sync.read(await page.screenshot())
+          let green = 0
+          for (let i = 0; i < data.length; i += 4)
+            if (data[i] < 20 && data[i + 1] > 150 && data[i + 2] < 20) green++
+          return green
+        }
+        assert.equal(await drag("p {}"), 0)
+        assert.ok((await drag("::selection { background: #00aa00 }")) > 500)
+      })
 
     await t.test("roots stay small and ordered through edits", async () => {
       await open(page)

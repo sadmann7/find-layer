@@ -572,10 +572,19 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
 
   const groupsPerParent = () => (isRooted ? GROUPS_PER_ROOT : ROWS_PER_PARENT)
 
+  // Page styles for ::selection stop at a shadow root.
+  function selectionCss() {
+    const { color } = win.getComputedStyle(fontSample)
+    const own = win.getComputedStyle(fontSample, "::selection")
+    return own.color === color && own.backgroundColor === "rgba(0, 0, 0, 0)"
+      ? ""
+      : `::selection{color:${own.color};background:${own.backgroundColor}}`
+  }
+
   function styleRoots() {
     rootSheet ??= new win.CSSStyleSheet()
     rootSheet.replaceSync(
-      `${textLayerCss}${options.visibleText?.rootCss ?? ""}.fl-group{padding:inherit;${inFlow ? "position:relative;box-sizing:border-box" : "box-sizing:inherit"}}`,
+      `${textLayerCss}${options.visibleText?.rootCss ?? ""}.fl-group{padding:inherit;${inFlow ? "position:relative;box-sizing:border-box" : "box-sizing:inherit"}}${selectable && !placesAll ? selectionCss() : ""}`,
     )
   }
 
@@ -778,9 +787,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       reaches &&
       !win.navigator.vendor &&
       groupSize > 1 &&
-      (!selectable ||
-        (!!options.visibleText &&
-          "getComposedRanges" in win.Selection.prototype))
+      (!selectable || "getComposedRanges" in win.Selection.prototype)
     if (isRooted) styleRoots()
     const fragment = doc.createDocumentFragment()
     for (let first = 0; first < count;) {

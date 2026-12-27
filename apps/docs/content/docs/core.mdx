@@ -222,9 +222,9 @@ document.addEventListener("copy", (event) => {
 })
 ```
 
-Firefox keeps rows in blocks of about 1,000, unless you pass `mouseSelection` without
-`appText()`. `selection.toString()` is empty when a selection crosses two of them. The
-handler above then leaves the copy to the layer, which copies plain text.
+Firefox keeps rows in blocks of about 1,000. `selection.toString()` is empty when a
+selection crosses two of them. The handler above then leaves the copy to the layer, which
+copies plain text.
 
 While Find holds thousands of matches in Chromium, `getSelection().toString()` can
 contain control characters between cells and rows. Copied text doesn’t. The handler checks
@@ -241,16 +241,16 @@ in “…”. For right-aligned numbers or status colors, use
 
 In Firefox, rows sit in small shadow roots so that Find stays fast. There:
 
-- Other styles on `.fl-group`, `::selection` styles and selectors for elements inside a
-  group don’t reach the text.
+- Other styles on `.fl-group` and selectors for elements inside a group don’t reach the
+  text. With `mouseSelection`, selected text still gets your `::selection` colors, unless
+  you also use `appText()`.
 - `layer.element.textContent`, `querySelector` and `getSelection().toString()` after
   **Ctrl+A** leave the rows out. `rowOf` works with a node from `layer.select()` or the
   page’s selection.
 - A `beforematch` listener on the page gets an element around several groups. Use
   `onReveal` to get the row.
 
-This doesn’t apply to `groupSize: 1`, wrapped text, or `mouseSelection` without
-`appText()`.
+This doesn’t apply to `groupSize: 1` or wrapped text.
 
 In Chrome, `textContent` can include control characters in
 [lists with `ariaHidden` or `appText()`](/docs/performance#lists-with-ariahidden).
