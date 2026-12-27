@@ -574,11 +574,14 @@ for (const [name, type] of engines) {
         const rows = Array.from({ length: 400 }, (_, i) => `message ${i}.`)
         const list = w.makeList(rows)
         const range = w.rangeOn(list.layer.element, `message ${index}.`)
+        const hasLanded = new Promise((resolve) =>
+          w.scroller.addEventListener("scroll", resolve, { once: true }),
+        )
         w.select(range)
         w.reveal(range.startContainer.parentElement!.parentElement!)
         await w.frame()
-        // WebKit can report the landing's scroll later than this.
-        list.draw()
+        // WebKit can report the landing's scroll after this frame.
+        await hasLanded
         if (!w.isInView(range)) throw new Error("The match isn't in view")
         const grow = (row: number, by: number, scrollBy = 0) => {
           list.sizes[row] += by
