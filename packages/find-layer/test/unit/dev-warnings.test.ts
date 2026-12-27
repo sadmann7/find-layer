@@ -126,9 +126,30 @@ async function exercise({ isWrapped, isAppText, rowHtml = "", change }: Case) {
   if (change) render()
   if (change === "sort and reset") layer.reset()
   if (change === "edit and update") layer.update(2)
-  await new Promise((resolve) => setTimeout(resolve, 700))
+  // The layer checks a frame after 500 ms without a change. Counting longer from
+  // the same changes, then a frame, comes after it on a slow machine too.
+  const hasChecked = () =>
+    new Promise((resolve) => {
+      let timer = 0
+      let frame = 0
+      const wait = () => {
+        clearTimeout(timer)
+        cancelAnimationFrame(frame)
+        timer = window.setTimeout(() => {
+          frame = requestAnimationFrame(resolve)
+        }, 700)
+      }
+      new MutationObserver(wait).observe(track, {
+        childList: true,
+        characterData: true,
+        subtree: true,
+      })
+      document.addEventListener("scroll", wait, true)
+      wait()
+    })
+  await hasChecked()
   render()
-  await new Promise((resolve) => setTimeout(resolve, 700))
+  await hasChecked()
   layer.destroy()
 }
 
