@@ -20,6 +20,8 @@ import { ogImageSize } from "@/lib/og"
 import { openGraph, siteName, siteUrl } from "@/lib/site"
 import { getPageImage, source } from "@/lib/source"
 
+export const dynamicParams = false
+
 export function generateStaticParams() {
   return source.generateParams()
 }

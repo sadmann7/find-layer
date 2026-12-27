@@ -26,11 +26,9 @@ export function OgImage({
         </span>
       </div>
       <div tw="flex flex-col items-start">
-        <div
-          tw="flex rounded-[12px] bg-[#ffd24c] px-[28px] pt-[14px] pb-[20px] text-[96px] leading-[100px] font-semibold tracking-[-4.3px] text-[#261b03]"
-          style={{ textWrap: "balance" }}
-        >
-          {title}
+        <div tw="flex rounded-[12px] bg-[#ffd24c] pr-[16px] pl-[28px] pt-[14px] pb-[20px] text-[96px] leading-[100px] font-semibold tracking-[-4.3px] text-[#261b03]">
+          {/* The renderer spaces words without kerning, which leaves wide gaps between them. */}
+          {title.length > 22 ? title : title.replaceAll(" ", "\u00a0")}
         </div>
         {description && (
           <div
