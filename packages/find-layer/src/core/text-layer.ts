@@ -135,6 +135,9 @@ export interface SelectionHost {
   onSelect(): void
   leaveGrid(group: Element): void
   appCells?: string
+  claim?(event: MouseEvent): number
+  rankText?(event: MouseEvent): number | undefined
+  ownsPress?(event: MouseEvent): boolean
   shadowRoots(): ShadowRoot[]
   composedRange(selection: Selection): StaticRange | undefined
   isBlank(selection: Selection): boolean

@@ -304,6 +304,29 @@ export function mouseSelection(host: SelectionHost): () => void {
     )
   }
 
+  // The least claim gets the press. The innermost scroller comes first, then
+  // the list whose row has the pressed text, then where the lists are.
+  function claim(event: MouseEvent): number {
+    const path = event.composedPath()
+    const target = path[0] as Element
+    const isInside = path.includes(container)
+    if (!isInside && !isOverRows(target, event)) return Infinity
+    const inside = path.slice(
+      0,
+      path.indexOf(isInside ? container : scrollElement),
+    ) as Element[]
+    if (inside.some((el) => el.querySelector?.(":scope > .fl-layer")))
+      return Infinity
+    const rank = host.rankText?.(event) ?? 2
+    const isNested = isOverNestedList(target, event)
+    if (isNested && rank === 2) return Infinity
+    const { left, right } = layer.getBoundingClientRect()
+    const isBeside = event.clientX < left || event.clientX >= right
+    return (
+      path.indexOf(scrollElement) * 100 + rank * 10 + +(isNested || isBeside)
+    )
+  }
+
   function isOverNestedList(el: Element, { clientX, clientY }: MouseEvent) {
     let part = el
     while (part.parentElement && !part.parentElement.contains(layer))
@@ -339,10 +362,8 @@ export function mouseSelection(host: SelectionHost): () => void {
     if (elements.some((el) => el.matches(INTERACTIVE))) return
     if (!allowsSelection(container)) return
     if (layer.matches(".fl-app") && !allowsSelection(target)) return
-    const outer = path.includes(container) ? container : scrollElement
-    const inside = elements.slice(0, elements.indexOf(outer as HTMLElement))
-    if (inside.some((el) => el.querySelector(":scope > .fl-layer"))) return
-    if (isOverNestedList(target, event)) return
+    const isOwner = host.ownsPress?.(event) ?? claim(event) < Infinity
+    if (!opensMenu && !isOwner) return
     if (target === container && isOnScrollbar(event)) return
     // Text the rows draw themselves keeps the browser's own selection.
     if (
@@ -352,7 +373,7 @@ export function mouseSelection(host: SelectionHost): () => void {
     )
       return
     if (opensMenu) {
-      if (!isOnSelection(event)) return
+      if (!isOnSelection(event, isOwner)) return
       event.preventDefault()
       return moveFocus(elements)
     }
@@ -396,7 +417,7 @@ export function mouseSelection(host: SelectionHost): () => void {
     return isEmpty ? undefined : range
   }
 
-  function isOnSelection({ clientX, clientY }: MouseEvent) {
+  function isOnSelection({ clientX, clientY }: MouseEvent, isOwner = true) {
     const range = rangeOfSelection()
     if (!range) return false
     layer.style.pointerEvents = "auto"
@@ -409,11 +430,17 @@ export function mouseSelection(host: SelectionHost): () => void {
     const offset = caret?.offset ?? old?.startOffset
     if (!node) return false
     const own = hostOf(node)
-    if (!own) return range.isPointInRange(node, offset!)
-    const composed = composedRange(doc.getSelection()!)!
+    if (own && !range.intersectsNode(own)) return false
+    const part = own
+      ? partOf(node.getRootNode(), composedRange(doc.getSelection()!)!)
+      : range
+    // Over another list, the caret snaps to the nearest text in this one.
+    const isAt = (end: Node, at: number) =>
+      !isOwner && end === node && at === offset
     return (
-      range.intersectsNode(own) &&
-      partOf(node.getRootNode(), composed).isPointInRange(node, offset!)
+      part.isPointInRange(node, offset!) &&
+      !isAt(part.startContainer, part.startOffset) &&
+      !isAt(part.endContainer, part.endOffset)
     )
   }
 
@@ -586,6 +613,7 @@ export function mouseSelection(host: SelectionHost): () => void {
     if (focusNode) selection.extend(focusNode, focusOffset)
   }
 
+  host.claim = claim
   // On the root, so handlers in the rows run first and can prevent this.
   root.addEventListener("mousedown", onMouseDown as EventListener)
   doc.addEventListener("contextmenu", onContextMenu)

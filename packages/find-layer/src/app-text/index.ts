@@ -84,6 +84,16 @@ fl-text::before{content:attr(${ATTRIBUTE})}
 @supports (-moz-appearance:none) and (content:${ALTERNATIVE}){${COPY}::before{content:${ALTERNATIVE}}}
 `
 
+// Lists on the page, as one inside another's row can hear the same press.
+const hosts = new Set<VisibleTextHost>()
+
+// Only settles equal claims, so an outer list gets its own empty cells.
+function depthOf(layer: Node) {
+  let depth = 0
+  for (let at: any = layer; at; at = at.parentNode ?? at.host) depth += 1e-3
+  return depth
+}
+
 const plain = (text: string) => text.replace(/\s+/g, " ").trim()
 
 // Shared, so a new layer knows the rows an app kept from an earlier one.
@@ -1004,6 +1014,29 @@ function keepAppText(
     frame ||= win.requestAnimationFrame(followColumns)
   }
 
+  function rankText(event: MouseEvent) {
+    if (hosts.size < 2) return
+    const el = event.composedPath()[0] as Element
+    const cell = (selector && el.closest(selector)) || el
+    if (cell.contains(layer)) return
+    const texts = textsIn(cell).filter((node) => textOf(node).trim())
+    const line = layerCells(listReader().rowAt(event.clientY)).map(
+      ({ text }) => text,
+    )
+    if (texts.some((node) => line.includes(plain(textOf(node))))) return 0
+    return textsShowingCells(texts, line).size ? 1 : undefined
+  }
+
+  function ownsPress(event: MouseEvent) {
+    let owner: VisibleTextHost | undefined
+    let least = Infinity
+    for (const other of hosts) {
+      const claim = (other.claim?.(event) ?? Infinity) + depthOf(other.layer)
+      if (claim < least) [least, owner] = [claim, other]
+    }
+    return owner === host
+  }
+
   const observer = new win.MutationObserver(onMutations)
   if (selector) convertIn(root)
   // The layer has no rows in view until it's set up.
@@ -1022,6 +1055,9 @@ function keepAppText(
     nudge.remove()
   }
   watch(root)
+  hosts.add(host)
+  host.rankText = rankText
+  host.ownsPress = ownsPress
   scrollElement.addEventListener("scroll", onScroll, { passive: true })
   requestAlign()
 
@@ -1029,6 +1065,7 @@ function keepAppText(
     place,
     placeRows,
     destroy() {
+      hosts.delete(host)
       onMutations(observer.takeRecords())
       win.clearTimeout(timer)
       win.cancelAnimationFrame(frame)
