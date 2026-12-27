@@ -247,8 +247,10 @@ export function followRows(
       if (held.length && appCount() === layer.count) {
         // A virtualizer's count can be behind, so this throws before rows move.
         rows.latestText(layer.count - 1)
-        if (held.some((text, i) => text !== rows.heldText(first + i)))
-          needsCheck = true
+        const isStale =
+          (first && !isSame(first - 1, first - 1)) ||
+          held.some((text, i) => text !== rows.heldText(first + i))
+        if (isStale) needsCheck = true
         else fixRows(first)
         layer.measure()
         rest = 0

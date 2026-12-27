@@ -199,6 +199,13 @@ for (const [name, engine] of engines)
         { isCurrent: true, count: 999, place: 989 },
       ])
     })
+    await t.test("rows change while they are compared", async () => {
+      const result = await run(async (url) => {
+        const { changeWhileComparing }: Fixture = await import(url)
+        return changeWhileComparing()
+      }, "/test/page/lib/repeated-rows.js")
+      assert.deepEqual(result, { isCurrent: true, place: 3998 })
+    })
     for (const bundle of ["vue", "svelte", "solid-tanstack", "angular"])
       await t.test(`${bundle}: a row added at the start`, async () => {
         assert.deepEqual(await run(changeBinding, bundle), [511])

@@ -143,3 +143,35 @@ export async function changeBeforeCount(change: "add" | "drop") {
   layer.destroy()
   return { isCurrent, count: layer.count, place }
 }
+
+export async function changeWhileComparing() {
+  const container = document.body.appendChild(document.createElement("div"))
+  let rows = Array.from({ length: 5000 }, (_, i) => `Message ${i}`)
+  let changesAt = -1
+  const layer = wrapText({
+    container,
+    scrollElement: window,
+    count: rows.length,
+    getText(i) {
+      if (i === changesAt) {
+        changesAt = -1
+        rows = [...rows.slice(2), "New 1", "New 2"]
+      }
+      return rows[i]
+    },
+  })
+  const match = layer.select(4000, 0, 0, 7)!
+  const follower = followRows(
+    layer,
+    () => {},
+    () => rows.length,
+  )
+  follower.follow()
+  changesAt = 1501
+  await new Promise((resolve) => setTimeout(resolve, 350))
+  follower.follow()
+  const place = layer.rowOf(match.startContainer)
+  const isCurrent = rows.every((text, i) => layer.rows.heldText(i) === text)
+  layer.destroy()
+  return { isCurrent, place }
+}
