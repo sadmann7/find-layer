@@ -20,6 +20,7 @@ declare global {
     extra?: Partial<TextLayerOptions> & { variable?: boolean },
   ) => TextLayer
   var leftOf: (word: string) => number
+  var loops: number
   var leftsOf: (row: number) => number[]
 }
 
@@ -373,6 +374,28 @@ for (const [name, type] of engines) {
         list(cells(0)),
       )
       assert.deepEqual(out, [0, 550, 1100])
+    })
+
+    await context.test("resizing under wide rows causes no loop", async () => {
+      await open(page)
+      await page.evaluate(() => {
+        const track = document.getElementById("track")!
+        document.body.append(track)
+        const row = document.createElement("div")
+        row.style.cssText = "height:20px;width:1200px"
+        track.append(row)
+        mountRows([["id0", "name0", "state0"]], {
+          scrollElement: window,
+          columns: "200px 1fr 1fr",
+        })
+        window.loops = 0
+        addEventListener("error", () => window.loops++)
+      })
+      for (const width of [500, 650, 800]) {
+        await page.setViewportSize({ width, height: 600 })
+        await page.waitForTimeout(100)
+      }
+      assert.equal(await page.evaluate(() => window.loops), 0)
     })
 
     await context.test(

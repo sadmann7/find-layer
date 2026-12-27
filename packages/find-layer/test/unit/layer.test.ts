@@ -2732,6 +2732,96 @@ for (const [name, type] of engines) {
       },
     )
 
+    await context.test("tanstack rows change without a refresh", async () => {
+      await open(page)
+      const out = await page.evaluate(async () => {
+        t.layer.destroy()
+        const url = "/dist/adapters/tanstack-virtual.js"
+        const {
+          createTanstackTextLayer,
+        }: typeof import("find-layer/tanstack-virtual") = await import(url)
+        const errors: string[] = []
+        let isReady = true
+        addEventListener("error", (event) => {
+          if (isReady) errors.push(event.message)
+          else event.preventDefault()
+        })
+        const { container } = t.options
+        let ids = Array.from({ length: 200 }, (_, i) => i)
+        let height = 20
+        const items = () =>
+          ids.map((_, i) => ({ start: i * height, size: height }))
+        const virtualizer = {
+          options: { count: ids.length },
+          scrollElement: t.scroller,
+          measurementsCache: items(),
+          getTotalSize: () => ids.length * height,
+          scrollToIndex() {},
+        }
+        function change(next: number[]) {
+          ids = next
+          virtualizer.options.count = ids.length
+          virtualizer.measurementsCache = items()
+          container.style.height = virtualizer.getTotalSize() + "px"
+        }
+        // Rows inside a wrapper are as deep as the layer's own children.
+        const wrapper = document.createElement("div")
+        const row = document.createElement("div")
+        row.style.height = "10px"
+        container.append(wrapper)
+        const rowObserver = new ResizeObserver(() => {
+          height++
+          change(ids)
+        })
+        const { layer, destroy } = createTanstackTextLayer(virtualizer, {
+          container,
+          getText(i) {
+            if (!isReady) throw new Error("The rows aren't ready")
+            return `line ${ids[i]}`
+          },
+        })
+        await t.frame()
+
+        const kept: (string | boolean)[] = []
+        for (const isLate of [false, true]) {
+          const range = layer.select(ids.indexOf(198), 0, 0, 8)!
+          const node = range.startContainer
+          await new Promise((resolve) => setTimeout(resolve))
+          change([...ids.slice(30), ids.at(-1)! + 1])
+          await Promise.resolve()
+          if (isLate) await new Promise(requestAnimationFrame)
+          layer.remove(0, 30)
+          await t.frame()
+          const selection = getSelection()!
+          kept.push(String(selection), selection.anchorNode === node)
+        }
+
+        await new Promise(requestAnimationFrame)
+        wrapper.append(row)
+        rowObserver.observe(row)
+        change([...ids, 202])
+        await new Promise((resolve) => setTimeout(resolve))
+        const counts = [layer.count]
+        await t.frame()
+        rowObserver.disconnect()
+
+        isReady = false
+        change([...ids, 203])
+        await t.frame()
+        isReady = true
+        change([...ids, 204])
+        await t.frame()
+        counts.push(layer.count)
+        destroy()
+        return { kept, counts, errors }
+      })
+      assert.deepEqual(out, {
+        kept: ["line 198", true, "line 198", true],
+        counts: [143, 145],
+        errors: [],
+      })
+    })
+
     await context.test(
       "react-window rows wider than the list aren't clipped",
       async () => {
