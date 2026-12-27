@@ -419,13 +419,11 @@ export function mouseSelection(host: SelectionHost): () => void {
 
   // The menu only offers Copy when the selected text is under its point.
   function onContextMenu(event: MouseEvent) {
-    if (event.defaultPrevented) return
     const { clientX, clientY, button, pointerType } = event as PointerEvent
+    if (event.defaultPrevented || pointerType === "touch") return
     const target = event.composedPath()[0] as Element
     const isMenuKey =
-      button < 0 &&
-      pointerType !== "touch" &&
-      !(target.matches(INTERACTIVE) && target.matches(":focus"))
+      button < 0 && !(target.matches(INTERACTIVE) && target.matches(":focus"))
     const range = isMenuKey ? rangeOfSelection() : undefined
     const rect =
       range && layer.contains(range.startContainer) && range.getClientRects()[0]
