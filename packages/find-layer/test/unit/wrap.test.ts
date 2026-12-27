@@ -1619,6 +1619,102 @@ for (const [name, type] of engines) {
       },
     )
 
+    for (const [start, size] of [
+      [0, 46],
+      [undefined, undefined],
+    ])
+      await t.test(
+        `messages show while new ones start at ${start} in the list`,
+        async () => {
+          await open(page)
+          warnings.length = 0
+          const seen = await page.evaluate(
+            async ([start, size]) => {
+              w.track.style.height = `${103 * 46}px`
+              const layer = w.createTextLayer({
+                container: w.track,
+                scrollElement: w.scroller,
+                count: 100,
+                rowHeight: 46,
+                wrap: w.wrapText,
+                getText: (i) => (i < 100 ? `message ${i}` : "two\nlines"),
+                getRowClass: () => "text pre",
+                getRowStart: (i) => (i < 100 ? i * 46 : start!),
+                getRowSize: (i) => (i < 100 ? 46 : size!),
+              })
+              layer.setCount(103)
+              const seenAt = async (top: number, rows: number[]) => {
+                w.scroller.scrollTop = top
+                await w.frame()
+                return rows.map((i) => {
+                  const y = i * 46 + 20 - w.scroller.scrollTop
+                  return layer.rowOf(document.elementFromPoint(20, y)!)
+                })
+              }
+              return [
+                await seenAt(46 * 40, [40, 43, 46]),
+                await seenAt(46 * 103, [97, 100, 102]),
+              ]
+            },
+            [start, size],
+          )
+          assert.deepEqual(seen, [
+            [40, 43, 46],
+            [97, 100, 102],
+          ])
+          await page.waitForTimeout(800)
+          assert.deepEqual(
+            warnings.filter((text) => text.includes("px tall")),
+            [],
+          )
+        },
+      )
+
+    await t.test(
+      "a growing message warns only if the list keeps its old height",
+      async () => {
+        await open(page)
+        warnings.length = 0
+        await page.evaluate(async () => {
+          const texts = ["fine", "one line"]
+          const sizes = [46, 46]
+          const layer = w.createTextLayer({
+            container: w.track,
+            scrollElement: w.scroller,
+            count: 2,
+            wrap: w.wrapText,
+            getText: (i) => texts[i],
+            getRowClass: () => "text pre",
+            getRowStart: (i) => i * 46,
+            getRowSize: (i) => sizes[i],
+          })
+          const wait = (ms: number) =>
+            new Promise((done) => setTimeout(done, ms))
+          const grow = () => {
+            texts[1] += "\nand another"
+            layer.update(1)
+          }
+          await w.frame()
+          layer.sync()
+          await wait(400)
+          grow()
+          await wait(200)
+          sizes[1] = 66
+          layer.measure()
+          await wait(700)
+          w.show = () => {
+            layer.sync()
+            setTimeout(grow, 300)
+          }
+        })
+        assert.deepEqual(warnings, [])
+        await page.evaluate(() => w.show!())
+        await page.waitForTimeout(1300)
+        assert.equal(warnings.length, 1, warnings.join("\n"))
+        assert.match(warnings[0], /row 1 is 66px tall in the list but 86px/)
+      },
+    )
+
     await t.test(
       "a chat created in a hidden tab waits to compare heights until it shows",
       async () => {
