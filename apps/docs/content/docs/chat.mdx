@@ -126,8 +126,8 @@ bindings follow new, older and dropped messages by themselves.
 
 Each update takes longer as one piece of text grows. If replies reach about 20,000
 characters, split them into inline blocks of about 2,000, always between two lines.
-[Slower computers and phones](/docs/performance#streaming-a-wrapped-reply) gain the most.
-Shorter replies don’t need this, and Firefox gains little.
+Chrome gains the most [on slow devices](/docs/performance#streaming-a-wrapped-reply), and
+Firefox gains little. Shorter replies don’t need this.
 
 ```tsx
 function splitText(text: string) {
