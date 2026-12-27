@@ -243,7 +243,7 @@ interface Group {
   body: HTMLElement
   isGrid: boolean
   gridStyle?: string[][]
-  gaps: Map<number, HTMLElement>
+  gaps?: Map<number, HTMLElement>
   cells: number
   first: number
   count: number
@@ -291,7 +291,6 @@ const NOT_PLAIN =
   /[\t-\r\x1f\x80-\x9f\u202a-\u202e\u2066-\u2069]|^[\p{M}\p{Cf}\p{EMod}\u0eb3\uff9e\uff9f]/u
 const SELECTED = "fl-selected"
 const gridTab = (code: string) => "\x85" + code + "\x1f"
-const gridBreak = new RegExp(`[\x85\n](.)${GRID_TEXT}`, "g")
 const SPACER = "fl-sp"
 const STRUT = "fl-st"
 const GAP = "fl-gap"
@@ -468,6 +467,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   let hiddenAttribute = "hidden"
   let hiddenValue = reaches ? "until-found" : ""
   let groupTemplate: HTMLElement
+  let gridTemplate: HTMLElement
   let groupSize = 1
   let cellCount = 1
   let allCells = 1
@@ -748,13 +748,12 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     const hasCellNodes = isWebKit
       ? total * cellCount <= WEBKIT_CELL_NODES
       : placesAll && !completeShown
-    const el = groupTemplate.cloneNode() as HTMLElement
+    const el = (inGrid ? gridTemplate : groupTemplate).cloneNode(
+      true,
+    ) as HTMLElement
     let body = el
     if (inGrid) {
-      el.classList.add("fl-grid")
-      body = el
-        .appendChild(doc.createElement("flgrid"))
-        .appendChild(doc.createElement("flrows"))
+      body = el.firstChild!.firstChild as HTMLElement
       const n = Math.ceil(GRID_CELLS / cells)
       breakLines(lines, 0, cells)
       for (let k = 0; k < lines.length; k += n)
@@ -768,7 +767,6 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       el,
       body,
       isGrid: inGrid,
-      gaps: new Map(),
       cells,
       first,
       count: lines.length,
@@ -866,6 +864,11 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     groupTemplate = doc.createElement("div")
     groupTemplate.className = "fl-group"
     groupTemplate.setAttribute(hiddenAttribute, hiddenValue)
+    gridTemplate = groupTemplate.cloneNode() as HTMLElement
+    gridTemplate.className += " fl-grid"
+    gridTemplate
+      .appendChild(doc.createElement("flgrid"))
+      .append(doc.createElement("flrows"))
     if (before !== hiddenAttribute)
       for (const { el } of groups)
         if (el.hasAttribute(before)) {
@@ -1137,18 +1140,14 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   }
 
   function dropGaps(g: Group) {
-    for (const gap of g.gaps.values()) gap.remove()
-    g.gaps.clear()
+    for (const gap of g.gaps?.values() ?? []) gap.remove()
+    g.gaps = undefined
   }
 
   // Screen readers get the plain text of a block that Find keeps uncut.
   function readGrid(g: Group) {
     if (keepsGrid || !g.isGrid) return
-    g.el.dataset.read = g.body
-      .textContent!.slice(GRID_ROW.length)
-      .replace(gridBreak, (_, code) =>
-        code === MISSING_CELL ? "" : code === GRID_ROW_CODE ? "\n" : "\t",
-      )
+    g.el.dataset.read = replaceSeparators(g.body.textContent!).slice(1)
     g.body.parentElement!.ariaHidden = "true"
   }
 
@@ -1172,13 +1171,14 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     g.el.style.setProperty("--fl-row", line + "px")
     g.body.parentElement!.style.marginTop =
       middles[0] - line / 2 - middle + "px"
+    const gaps = (g.gaps ??= new Map())
     let end = line
     for (let j = 1; j < g.count; j++) {
       const start = middles[j] - middles[0]
       const size =
         start - (gapsAddUp ? end : Math.floor(end / line + 0.001) * line)
       end = start + line
-      let gap = g.gaps.get(j)
+      let gap = gaps.get(j)
       if (!gap) {
         if (size < 0.01) continue
         const { node, offset } = rowSpan(g, j)!.start
@@ -1186,7 +1186,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
         gap = doc.createElement("b")
         gap.className = GAP
         g.body.insertBefore(gap, offset ? node.splitText(offset) : node)
-        g.gaps.set(j, gap)
+        gaps.set(j, gap)
       }
       gap.style.height = size + "px"
     }
