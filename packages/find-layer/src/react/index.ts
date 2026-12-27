@@ -52,6 +52,7 @@ function useLayer<T extends RowOptions>(
 ): TextLayer | null {
   const [handle, setHandle] = useState<Handle | null>(null)
   const rowsRef = useRef(rows)
+  const countRef = useRef(count)
   const attached = useRef<{
     handle: Handle
     follower: RowFollower
@@ -63,6 +64,7 @@ function useLayer<T extends RowOptions>(
   // ResizeObserver reports the new count before passive effects run.
   useIsomorphicLayoutEffect(() => {
     rowsRef.current = rows
+    countRef.current = count
   })
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined
@@ -97,7 +99,15 @@ function useLayer<T extends RowOptions>(
       })
       const created = {
         handle,
-        follower: followRows(handle.layer, () => (created.isEdited = true)),
+        follower: followRows(
+          handle.layer,
+          () => (created.isEdited = true),
+          () => countRef.current,
+          () => {
+            // TanStack's refresh can apply a count React hasn't committed.
+            if (!handle.follow) handle.refresh?.()
+          },
+        ),
         scrollElement: next.scrollElement,
         isEdited: false,
       }
