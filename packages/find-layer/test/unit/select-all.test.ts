@@ -503,3 +503,19 @@ test("Ctrl+A is as fast with one row a block", async (t) => {
     assert.ok(one < two * 5 + 100, `${name}: ${one} ms, not ${two} ms`)
   }
 })
+
+test("Find reaches rows in a hidden parent", async (t) => {
+  for (const [name, engine] of engines) {
+    const browser = await engine.launch()
+    t.after(() => browser.close())
+    const page = await browser.newPage()
+    await open(page, { kind: "single" })
+    const found = await page.evaluate(() =>
+      [150, 777, 1999].map((row) => {
+        getSelection()!.removeAllRanges()
+        return window.find(`Row 0-${row}`) as boolean
+      }),
+    )
+    assert.deepEqual(found, [true, true, true], name)
+  }
+})
