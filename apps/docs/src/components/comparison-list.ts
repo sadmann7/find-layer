@@ -10,6 +10,8 @@ export interface ListView {
 
 // The header in comparison.tsx hides the same columns below this width.
 const WIDE = 640
+const BLOCK = 30
+const OVERSCAN = 3
 
 interface MountOptions {
   onView: (view: ListView) => void
@@ -44,21 +46,15 @@ export function mountList(
       scrollElement: viewport,
       count,
       rowHeight,
-      groupSize: 250,
+      groupSize: fields ? BLOCK : 250,
+      overscan: OVERSCAN,
       getText: getCells,
       selectable: mouseSelection,
       ...(fields
         ? { visibleText: appText() }
         : { columns: "var(--columns)", ariaHidden: true }),
       onReveal({ row, groupStart, groupCount }) {
-        // Chromium paints the jump before the scroll event that draws the rows.
-        if (fields) {
-          const margin = Math.ceil(viewport.clientHeight / rowHeight)
-          drawRows(
-            Math.max(0, groupStart - margin),
-            Math.min(count, groupStart + groupCount + margin),
-          )
-        }
+        if (fields) drawBlocks(groupStart, groupStart + groupCount)
         // Chromium reports the group without a row.
         if (
           matches.some((index) =>
@@ -78,8 +74,27 @@ export function mountList(
     const first = Math.max(0, Math.floor(top / rowHeight))
     const end = Math.min(count, Math.ceil(bottom / rowHeight))
     onView({ first, end })
-    for (const [index, row] of drawn) {
-      if (index >= first && index < end) continue
+    // The layer also shows a block within OVERSCAN rows of the view.
+    if (fields && layer) drawBlocks(first - OVERSCAN, end + OVERSCAN + 1)
+    else drawOnly(first, end)
+  }
+
+  // Chromium paints a jump before the scroll event, and a jump inside a block
+  // in view doesn't call onReveal, so every row such a jump can show is drawn.
+  function drawBlocks(first: number, end: number) {
+    // Find centers its match.
+    const margin = Math.ceil(viewport.clientHeight / rowHeight / 2) + 1
+    drawOnly(
+      Math.max(0, Math.floor(first / BLOCK) * BLOCK - margin),
+      Math.min(count, Math.ceil(end / BLOCK) * BLOCK + margin),
+    )
+  }
+
+  function drawOnly(first: number, end: number) {
+    const old = [...drawn].filter(([index]) => index < first || index >= end)
+    // Each removal is slow in Chromium while Find has many matches.
+    if (old.length === drawn.size) rows.replaceChildren()
+    for (const [index, row] of old) {
       row.remove()
       drawn.delete(index)
     }
