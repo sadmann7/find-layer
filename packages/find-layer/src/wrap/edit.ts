@@ -55,12 +55,6 @@ export function editChildren(
   let after = old[oldEnd] ?? null
   const take = (node: Node) =>
     isInUse ? parent.ownerDocument!.importNode(node, true) : node
-  const removed = old.slice(Math.max(start, end), oldEnd)
-  const hasJoined = (now: Node) =>
-    removed.some((node) => {
-      const text = node.textContent!.trim()
-      return text && now.textContent!.includes(text)
-    })
   // Find goes on from where its removed match was, so the text that replaces the
   // match has to end up after that point. Last to first keeps it there.
   for (let i = Math.max(oldEnd, end) - 1; i >= start; i--) {
@@ -68,8 +62,7 @@ export function editChildren(
     const now = i < end ? fresh[i] : undefined
     if (!was) after = parent.insertBefore(take(now!), after)
     else if (!now) parent.removeChild(was)
-    else if (was.nodeName !== now.nodeName || (i === end - 1 && hasJoined(now)))
-      parent.replaceChild(take(now), was)
+    else if (was.nodeName !== now.nodeName) parent.replaceChild(take(now), was)
     else if (was.nodeType === 3) editText(was as Text, (now as Text).data)
     else if (was.nodeType === 1) {
       editAttributes(was as Element, now as Element)

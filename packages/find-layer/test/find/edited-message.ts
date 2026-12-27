@@ -14,11 +14,10 @@ const edits = {
     `- one\n- two\n\nsay ${WORD} now`,
     `now ${WORD} alone`,
   ],
-  "two paragraphs become one": [
-    `first\n\nsay ${WORD} now`,
-    `first say ${WORD} now`,
+  "a heading and a paragraph become a paragraph": [
+    `# one\n\nsay ${WORD} now`,
+    `now ${WORD} alone`,
   ],
-  "bold text becomes plain": [`say **${WORD}** now`, `say ${WORD} now`],
 }
 
 const { server, base } = await serve(

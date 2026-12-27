@@ -315,8 +315,7 @@ for (const [name, type] of engines) {
       const out = await page.evaluate(() => {
         const edits = [
           ["<ul><li>one</li></ul>\n<p>say mango</p>\n", "<p>mango now</p>\n"],
-          ["<p>say</p>\n<p>mango now</p>", "<p>say mango now</p>"],
-          ["<p>say <b>mango</b> now</p>", "<p>say mango now</p>"],
+          ["<h2>one</h2><p>say mango</p>", "<p>mango now</p><hr>"],
           ["<p>say mango</p>", "<ul><li>one</li><li>mango</li></ul>"],
         ]
         return edits.map(([before, after]) => {
@@ -333,21 +332,26 @@ for (const [name, type] of engines) {
           return isBefore && isCurrent
         })
       })
-      assert.deepEqual(out, [true, true, true, true])
+      assert.deepEqual(out, [true, true, true])
     })
 
     await t.test("a match stays when text below it is removed", async () => {
       await open(page)
-      const text = await page.evaluate(() => {
-        const list = w.makeList([
-          w.html("<p>say mango</p><ul><li>one item</li></ul><p>end</p>"),
-        ])
-        const match = w.rangeOn(list.layer.element, "mango")
-        list.rows[0] = w.html("<p>say mango now</p><p>end</p>")
-        list.layer.update(0)
-        return match.toString()
-      })
-      assert.equal(text, "mango")
+      const texts = await page.evaluate(() =>
+        [
+          ["<p>say mango</p><ul><li>one</li></ul>", "<p>say mango now</p>"],
+          ["<p>say mango in <em>my</em></p>", "<p>say mango in _my_v</p>"],
+        ].map(([before, after]) => {
+          const list = w.makeList([w.html(before)])
+          const match = w.rangeOn(list.layer.element, "mango")
+          list.rows[0] = w.html(after)
+          list.layer.update(0)
+          const text = match.toString()
+          list.layer.destroy()
+          return text
+        }),
+      )
+      assert.deepEqual(texts, ["mango", "mango"])
     })
 
     await t.test(
