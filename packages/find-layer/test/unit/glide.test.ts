@@ -79,6 +79,49 @@ for (const [name, browserType] of engines) {
       assert.deepEqual(out, [{ isInView: true, isOnRow: true }, true])
     })
 
+    await t.test("starts at the end and ends on the first rows", async () => {
+      await open(page)
+      const seen = await page.evaluate(async () => {
+        const { find, check, scroller } = window.glide
+        const seen: unknown[] = []
+        for (const index of [0, 1, 4]) {
+          scroller.scrollTop = scroller.scrollHeight
+          await new Promise((done) => setTimeout(done, 200))
+          await find(index)
+          seen.push(check(index))
+        }
+        return seen
+      })
+      assert.deepEqual(
+        seen,
+        [0, 1, 4].map(() => ({ isInView: true, isOnRow: true })),
+      )
+    })
+
+    await t.test("leaves the next step to a match nearby alone", async () => {
+      await open(page)
+      const out = await page.evaluate(async () => {
+        const { find, check } = window.glide
+        await find(3050)
+        await find(3055)
+        return check(3055)
+      })
+      assert.deepEqual(out, { isInView: true, isOnRow: true })
+    })
+
+    await t.test("leaves an app's small scroll after it alone", async () => {
+      await open(page)
+      const moved = await page.evaluate(async () => {
+        const { find, scroller } = window.glide
+        await find(3050)
+        const top = scroller.scrollTop
+        scroller.scrollTop = top - 60
+        await new Promise((done) => setTimeout(done, 400))
+        return scroller.scrollTop - top
+      })
+      assert.equal(moved, -60)
+    })
+
     await t.test("leaves an app's scroll after it alone", async () => {
       await open(page)
       const top = await page.evaluate(async () => {

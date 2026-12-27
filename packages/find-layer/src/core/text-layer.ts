@@ -301,6 +301,7 @@ const STEP_SETTLE_MS = 1000
 const COVER_SETTLE_MS = 100
 const USER_SCROLLS = ["wheel", "pointerdown", "keydown", "touchstart"]
 const LAND_MS = 150
+const LAND_FRAMES = 4
 const HOLD_MS = 1000
 const ROWS_PER_PARENT = 100
 const MAX_READ_GROUPS = 50
@@ -465,7 +466,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   let revealed: Group | undefined
   let aimed: Group | undefined
   let landed:
-    | { row: number; start: number; y: number; tops: number[] }
+    | { row: number; start: number; y: number; tops: number[]; frames: number }
     | undefined
   let landTimer: ReturnType<typeof setTimeout> | undefined
   let findGroups = new WeakSet<Group>()
@@ -2094,20 +2095,22 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     const edges = (struts.length ? struts : [g.el]).map(
       (el) => el.getBoundingClientRect().top,
     )
-    // Find centers the match, unless the list ends first.
+    // Find centers the match, unless the list starts or ends first.
     const end = g.el.getBoundingClientRect().bottom
     const isAtEnd = g === groups.at(-1) && end <= bottom + 1
     if (isAtEnd) edges.push(end)
-    const line = isAtEnd ? end : (top + bottom) / 2
+    const isAtStart = g === groups[0] && edges[0] >= top - 1
+    const line = isAtStart ? edges[0] : isAtEnd ? end : (top + bottom) / 2
     const at = Math.max(0, edges.filter((edge) => edge <= line).length - 1)
     aimed = undefined
     measureGroup(g)
     if (isAt) {
-      const row = isAtEnd ? count : g.first + at
+      const row = isAtEnd && !isAtStart ? count : g.first + at
       const y = (edges[at] - top) / scaleOf(layer)
       lastRevealAt = now()
-      landed = { row, start: edgeOf(row), y, tops: [] }
+      landed = { row, start: edgeOf(row), y, tops: [], frames: LAND_FRAMES }
       moveLanded()
+      win.requestAnimationFrame(countFrames)
     }
     sizeLayer()
     sync()
@@ -2125,13 +2128,18 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     if (!landed) return
     const { top, height } = viewport()
     const moved = Math.abs(edgeOf(landed.row) - landed.start)
-    // A virtualizer corrects the scroll too, and may do so from the place it knew
-    // before the last correction. Anything farther is the app scrolling.
-    const isNear = landed.tops.some(
-      (at) => Math.abs(top - at) <= moved + height,
-    )
+    if (!moved && !landed.frames) return
+    // A virtualizer corrects the scroll too, and right after the landing it does
+    // so from the place it knew before. Anything farther is the app scrolling.
+    const reach = moved + (landed.frames ? height : 1)
+    const isNear = landed.tops.some((at) => Math.abs(top - at) <= reach)
     if (!isNear || now() - lastRevealAt > HOLD_MS) return dropLanding()
     if (moved || Math.abs(top - landed.tops[1]) > 1) moveLanded()
+  }
+
+  function countFrames() {
+    if (landed?.frames && --landed.frames)
+      win.requestAnimationFrame(countFrames)
   }
 
   function dropLanding() {
