@@ -103,7 +103,10 @@ function useLayer<T extends RowOptions>(
           handle.layer,
           () => (created.isEdited = true),
           () => countRef.current,
-          () => handle.refresh?.(),
+          () => {
+            // TanStack's refresh can apply a count React hasn't committed.
+            if (!handle.follow) handle.refresh?.()
+          },
         ),
         scrollElement: next.scrollElement,
         isEdited: false,
