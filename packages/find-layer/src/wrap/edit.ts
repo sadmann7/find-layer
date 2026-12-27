@@ -2,30 +2,44 @@ const MEDIA = "img,iframe,video,audio"
 
 // Media can start to download as soon as it's in the page's document, so it's
 // made lazy in one that loads nothing.
-export function withLazyMedia(node: Node, isDeep = true) {
+export function withLazyMedia(node: Node) {
   const el = node as Element
-  if (!el.matches?.(MEDIA) && !(isDeep && el.querySelector?.(MEDIA)))
-    return node
+  if (!el.matches?.(MEDIA) && !el.querySelector?.(MEDIA)) return node
   const inert = node.ownerDocument!.createElement("template").content
-  inert.append(inert.ownerDocument.importNode(node, isDeep))
+  inert.append(inert.ownerDocument.importNode(node, true))
   for (const media of inert.querySelectorAll(MEDIA))
     media.setAttribute("loading", "lazy")
   return node.nodeType === 11 ? inert : inert.firstChild!
 }
 
-// Compares from the end, where a reply grows. Copying all of it to compare its
-// media would fill Firefox's memory.
+function attributesOf(el: Element) {
+  const all = new Map(Array.from(el.attributes, (a) => [a.name, a.value]))
+  if (el.matches(MEDIA)) all.set("loading", "lazy")
+  return all
+}
+
+// Compares from the end, where a reply grows. A copy of a node could download its
+// media again, and copies of a long reply fill Firefox's memory.
 function isSame(a: Node, b: Node): boolean {
   if (a.isEqualNode(b)) return true
-  if (a.nodeType !== 1 || a.childNodes.length !== b.childNodes.length)
+  if (
+    a.nodeType !== 1 ||
+    b.nodeType !== 1 ||
+    a.childNodes.length !== b.childNodes.length
+  )
     return false
-  let next = b.lastChild
+  let other = b.lastChild
   for (let node = a.lastChild; node; node = node.previousSibling) {
-    if (!isSame(node, next!)) return false
-    next = next!.previousSibling
+    if (!isSame(node, other!)) return false
+    other = other!.previousSibling
   }
-  const lazy = withLazyMedia(b, false)
-  return a.cloneNode(false).isEqualNode(lazy === b ? b.cloneNode(false) : lazy)
+  const el = a as Element
+  const next = attributesOf(b as Element)
+  return (
+    a.nodeName === b.nodeName &&
+    el.attributes.length === next.size &&
+    Array.from(next).every(([name, value]) => el.getAttribute(name) === value)
+  )
 }
 
 // Only the letters that changed are replaced, so a match elsewhere in the text
@@ -49,10 +63,10 @@ function editText(node: Text, next: string) {
   )
 }
 
-function editAttributes(el: Element, next: Element) {
+function editAttributes(el: Element, next: Map<string, string>) {
   for (const { name } of Array.from(el.attributes))
-    if (!next.hasAttribute(name)) el.removeAttribute(name)
-  for (const { name, value } of next.attributes)
+    if (!next.has(name)) el.removeAttribute(name)
+  for (const [name, value] of next)
     if (el.getAttribute(name) !== value) el.setAttribute(name, value)
 }
 
@@ -93,7 +107,7 @@ export function editChildren(
     else if (was.nodeName !== now.nodeName) parent.replaceChild(take(now), was)
     else if (was.nodeType === 3) editText(was as Text, (now as Text).data)
     else if (was.nodeType === 1) {
-      editAttributes(was as Element, withLazyMedia(now, false) as Element)
+      editAttributes(was as Element, attributesOf(now as Element))
       editChildren(was, now.childNodes, isInUse)
     }
   }

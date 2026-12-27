@@ -280,6 +280,32 @@ for (const [name, type] of engines) {
       assert.deepEqual(out, { text: "end", isSameImage: true, own: "eager" })
     })
 
+    await t.test("updates don't download a reply's video again", async () => {
+      await open(page)
+      let asked = 0
+      await page.route("**/clip.mp4", (route) => {
+        asked++
+        return route.fulfill({ status: 404 })
+      })
+      const isSameVideo = await page.evaluate(async () => {
+        const reply = document.createElement("div")
+        reply.innerHTML = '<video src="/clip.mp4"></video><p>x</p>'
+        const list = w.makeList(["first", reply])
+        const wait = () => new Promise((r) => setTimeout(r, 300))
+        await wait()
+        const video = list.layer.element.querySelector("video")
+        for (let i = 0; i < 20; i++) {
+          reply.lastElementChild!.append(" more")
+          list.layer.update(1)
+        }
+        await wait()
+        return list.layer.element.querySelector("video") === video
+      })
+      await page.unroute("**/clip.mp4")
+      assert.ok(isSameVideo)
+      assert.ok(asked <= 4, `${asked} downloads`)
+    })
+
     await t.test("a node without the wrap option is an error", async () => {
       await open(page)
       const message = await page.evaluate(() => {
