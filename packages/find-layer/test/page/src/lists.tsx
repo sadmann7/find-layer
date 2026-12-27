@@ -13,12 +13,12 @@ import {
 } from "@tanstack/virtual-core"
 import { Virtualizer as VirtuaVirtualizer } from "virtua"
 import { List, type RowComponentProps } from "react-window"
-import { createTanstackTextLayer } from "../../src/adapters/tanstack-virtual.ts"
-import { appText } from "../../src/app-text/index.ts"
+import { createTanstackTextLayer } from "../../../src/adapters/tanstack-virtual.ts"
+import { appText } from "../../../src/app-text/index.ts"
 import {
   useReactWindowTextLayer,
   useVirtuaTextLayer,
-} from "../../src/react/index.ts"
+} from "../../../src/react/index.ts"
 
 const DOTS = [
   "#3b82f6",

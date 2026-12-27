@@ -15,7 +15,11 @@ export const layer = (options: Options) =>
   })
 
 export const tanstack = ([virtualizer, options]: TanstackArgs) =>
-  createTanstackTextLayer(virtualizer, { ...options, visibleText: appText() })
+  createTanstackTextLayer(virtualizer, {
+    ...options,
+    visibleText: appText(),
+    selectable: false,
+  })
 
 export const useList = (options: Parameters<typeof useTextLayer>[0]) =>
   useTextLayer({ ...options, visibleText: appText() })

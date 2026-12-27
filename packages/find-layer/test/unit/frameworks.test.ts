@@ -5,7 +5,7 @@ import { build } from "esbuild"
 import { svelte } from "../../scripts/lists.ts"
 import { engines } from "./engines.ts"
 import { addLayerReaders } from "./layer-dom.ts"
-import type { ListOptions } from "../../site/src/shared.ts"
+import type { ListOptions } from "../page/src/shared.ts"
 import { serve } from "../../bench/lib.ts"
 
 let server: import("node:http").Server, base: string
@@ -13,8 +13,8 @@ before(async () => {
   const root = path.resolve(import.meta.dirname, "../..")
   await build({
     absWorkingDir: root,
-    entryPoints: ["site/src/solid-virtua.ts"],
-    outfile: "site/lib/solid-virtua-dev.js",
+    entryPoints: ["test/page/src/solid-virtua.ts"],
+    outfile: "test/page/lib/solid-virtua-dev.js",
     bundle: true,
     format: "esm",
     conditions: ["development"],
@@ -23,20 +23,27 @@ before(async () => {
   await build({
     absWorkingDir: root,
     entryPoints: ["test/unit/replacement.tsx"],
-    outfile: "site/lib/replacement.js",
+    outfile: "test/page/lib/replacement.js",
     bundle: true,
     format: "esm",
     jsx: "automatic",
     plugins: [svelte],
     define: { "process.env.NODE_ENV": '"production"', ngDevMode: "false" },
   })
+  await build({
+    absWorkingDir: root,
+    entryPoints: ["test/unit/in-place.ts"],
+    outfile: "test/page/lib/in-place.js",
+    bundle: true,
+    format: "esm",
+  })
   ;({ server, base } = await serve(root))
 })
 after(() => server?.close())
 
 async function exercise({ bundle, kind }: { bundle: string; kind: string }) {
-  const { mountList }: typeof import("../../site/src/vue.ts") = await import(
-    `/site/lib/${bundle}.js`
+  const { mountList }: typeof import("../page/src/vue.ts") = await import(
+    `/test/page/lib/${bundle}.js`
   )
   const host = document.getElementById("scroller")!
   host.replaceChildren()
@@ -105,8 +112,8 @@ async function exercise({ bundle, kind }: { bundle: string; kind: string }) {
 }
 
 async function measureInsert(bundle: string) {
-  const { mountList }: typeof import("../../site/src/vue.ts") = await import(
-    `/site/lib/${bundle}.js`
+  const { mountList }: typeof import("../page/src/vue.ts") = await import(
+    `/test/page/lib/${bundle}.js`
   )
   const host = document.getElementById("scroller")!
   host.replaceChildren()
@@ -145,6 +152,17 @@ for (const [, engine] of engines) {
       })
       assert.equal(result.removed, true)
     })
+    await t.test("Vue follows rows sorted in place", async (t) => {
+      const page = await browser.newPage()
+      t.after(() => page.close())
+      await page.goto(`${base}test/unit/fixture.html`)
+      const text = await page.evaluate(async () => {
+        const url = "/test/page/lib/in-place.js"
+        const fixture: typeof import("./in-place.ts") = await import(url)
+        return fixture.sortInPlace(document.getElementById("scroller")!)
+      })
+      assert.deepEqual(text, ["a", "b", "c"])
+    })
     const frameworks = ["vue", "svelte", "solid", "angular"]
     for (const kind of ["react", ...frameworks, "solid-tanstack"]) {
       await t.test(
@@ -155,7 +173,7 @@ for (const [, engine] of engines) {
           t.after(() => page.close())
           await page.goto(`${base}test/unit/fixture.html`)
           const result = await page.evaluate(async (kind) => {
-            const url = "/site/lib/replacement.js"
+            const url = "/test/page/lib/replacement.js"
             const fixture: typeof import("./replacement.tsx") = await import(
               url
             )

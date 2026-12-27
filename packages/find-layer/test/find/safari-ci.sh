@@ -18,8 +18,11 @@ runs=(
   "heights ${CHAT_ROWS:-10000} ${CHAT_SCENARIOS:-order,drawn,edges,mutate,scrollaway,deep,handoff} own heights=1"
   # Safari sometimes misses a text-fragment link to a chat, so "deep" isn't judged there.
   "chat-app ${WRAP_ROWS:-1000} order,drawn,edges,handoff chat"
-  "chat-app 1000 order,drawn app-text"
-  "chat-app 1000 order app-cells"
+  "chat-app 1000 order,drawn,handoff app-text"
+  "chat-app 1000 order,handoff app-cells"
+  # Above 100,000 cells, Safari only gets a row's cells once Find reaches it.
+  "chat-app 40000 order shadow"
+  "chat-app 10000 order lit"
 )
 groups=$(printf '%s\n' "${runs[@]}" | awk '!seen[$1]++ { print $1 }')
 

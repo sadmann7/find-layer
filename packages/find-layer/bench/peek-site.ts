@@ -2,7 +2,7 @@
 import { serve, launch, sleep } from "./lib.ts"
 import path from "node:path"
 const [browserName, query, out] = process.argv.slice(2)
-const root = path.resolve(import.meta.dirname, "../site")
+const root = path.resolve(import.meta.dirname, "../test/page")
 const { server, base } = await serve(root)
 const { browser, page } = await launch(browserName)
 page.on("pageerror", (e) => console.log("pageerror:", e.message))

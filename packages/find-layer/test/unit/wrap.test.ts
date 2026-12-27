@@ -5,7 +5,7 @@ import path from "node:path"
 import { after, before, test } from "node:test"
 import { build } from "esbuild"
 import type { Page } from "playwright"
-import { engines, knownIssue } from "./engines.ts"
+import { engines } from "./engines.ts"
 import { serve } from "../../bench/lib.ts"
 
 const root = path.resolve(import.meta.dirname, "../..")
@@ -466,8 +466,12 @@ for (const [name, type] of engines) {
           const left = await list.evaluate(async ({ grow }, behavior) => {
             const { scroller } = w
             const target = scroller.scrollHeight - scroller.clientHeight
+            let isScrolling = false
+            scroller.addEventListener("scroll", () => (isScrolling = true))
+            scroller.addEventListener("scrollend", () => (isScrolling = false))
             scroller.scrollTo({ top: target, behavior })
-            for (let i = 0; i < 80; i++) {
+            for (let i = 0; i < 600; i++) {
+              if (i >= 80 && !isScrolling) break
               grow(399, 2)
               // A picture loads above the match.
               if (i === 3) grow(100, 30)
@@ -683,12 +687,20 @@ for (const [name, type] of engines) {
         reply.lastElementChild!.replaceWith(render("ab"))
         list.rows[2] = render("new")
         for (let i = 0; i < 3; i++) list.layer.update(i)
+        const { rows } = list.layer
         return Array.from(
           list.layer.element.querySelectorAll(".fl-row"),
-          (row) => row.textContent,
+          (row, i) => [
+            row.textContent,
+            rows.heldText(i) === rows.latestText(i),
+          ],
         )
       })
-      assert.deepEqual(texts, ["hi mango ab", "hi mango ab", "hi mango new"])
+      assert.deepEqual(texts, [
+        ["hi mango ab", true],
+        ["hi mango ab", true],
+        ["hi mango new", true],
+      ])
     })
 
     await t.test("copy includes skipped rows in either direction", async () => {
@@ -868,11 +880,6 @@ for (const [name, type] of engines) {
 
     await t.test(
       "Select All copies every message when the first and last are blank",
-      knownIssue(
-        name,
-        "webkit",
-        "WebKit selects only the rows in view when a blank row ends the chat",
-      ),
       async () => {
         // One block, so a hidden row is all that's left of each end.
         for (const at of [0, 1]) {
@@ -1230,6 +1237,42 @@ for (const [name, type] of engines) {
     )
 
     await t.test(
+      "a chat created in a hidden tab waits to compare heights until it shows",
+      async () => {
+        await open(page)
+        warnings.length = 0
+        await page.evaluate(() => {
+          Object.defineProperty(document, "hidden", {
+            value: true,
+            configurable: true,
+          })
+          const sizes = [90, 90, 90]
+          const layer = w.createTextLayer({
+            container: w.track,
+            scrollElement: w.scroller,
+            count: 3,
+            wrap: w.wrapText,
+            getText: (i) => `message ${i}`,
+            getRowStart: (i) => i * 90,
+            getRowSize: (i) => sizes[i],
+          })
+          w.show = () => {
+            const row = layer.element.querySelector<HTMLElement>(".fl-row")!
+            sizes[0] = sizes[1] = row.offsetHeight + 14
+            Object.defineProperty(document, "hidden", { value: false })
+            document.dispatchEvent(new Event("visibilitychange"))
+          }
+        })
+        await page.waitForTimeout(700)
+        assert.deepEqual(warnings, [])
+        await page.evaluate(() => w.show!())
+        await page.waitForTimeout(700)
+        assert.equal(warnings.length, 1, warnings.join("\n"))
+        assert.match(warnings[0], /row 2 is 90px tall/)
+      },
+    )
+
+    await t.test(
       "WebKit path opens a block in view when nothing is selected",
       async () => {
         await open(page, "?apple")
@@ -1299,6 +1342,34 @@ for (const [name, type] of engines) {
           await page.evaluate(() => String(getSelection())),
           "message 700.",
         )
+      },
+    )
+
+    await t.test(
+      "WebKit's find scrolls the page around a list to its match",
+      { skip: name !== "webkit" },
+      async () => {
+        await open(page)
+        const result = await page.evaluate(async () => {
+          w.scroller.style.margin = "2000px 0"
+          const { layer } = w.makeList(
+            Array.from({ length: 1000 }, (_, i) => `message ${i}.`),
+          )
+          const isFound = window.find("message 700.")
+          for (let i = 0; i < 10; i++) await w.frame()
+          const match = w.rangeOn(layer.element, "message 700.")
+          const { top, bottom } = match.getBoundingClientRect()
+          return {
+            isFound,
+            isInList: w.isInView(match),
+            isInWindow: top >= 0 && bottom <= innerHeight,
+          }
+        })
+        assert.deepEqual(result, {
+          isFound: true,
+          isInList: true,
+          isInWindow: true,
+        })
       },
     )
 

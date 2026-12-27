@@ -2,7 +2,7 @@
 // cut, and checks that the browser paints the current match. Each run starts a
 // fresh browser. Several builds run in turn, so they share the box's load.
 //
-// Usage: DISPLAY=:93 node test/find/first-highlight.ts <chromium|firefox> [runs] [label=siteDir ...].
+// Usage: DISPLAY=:93 node test/find/first-highlight.ts <chromium|firefox> [runs] [label=pageDir ...].
 import { serve, launch, x, sleep } from "../../bench/lib.ts"
 import { PNG } from "pngjs"
 import path from "node:path"
@@ -21,7 +21,7 @@ const CASES = [
 ]
 
 const arms = await Promise.all(
-  (builds.length ? builds : ["site=" + path.join(root, "site")]).map(
+  (builds.length ? builds : ["page=" + path.join(root, "test/page")]).map(
     async (build) => {
       const [label, dir] = build.split("=")
       return { label, ...(await serve(dir)), missed: new Map<string, number>() }

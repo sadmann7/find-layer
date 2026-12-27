@@ -1,17 +1,25 @@
 import * as React from "react"
+import type { Metadata } from "next"
 import Link from "next/link"
 import { chatCount, chatMatch } from "@/components/chat-data"
 import { ChatPreview } from "@/components/chat-preview"
 import { Comparison } from "@/components/comparison"
 import { FindName } from "@/components/find-steps"
 import { HomeInstall } from "@/components/home-install"
+import { InlineScript } from "@/components/inline-script"
 import { SiteHeader } from "@/components/site-header"
 import { Button } from "@/components/ui/button"
 import { drawStrip, getGrid, paintDemo, STRIP_CELLS } from "@/lib/before-paint"
 import { focusRing } from "@/lib/focus-ring"
 import { homeTheme } from "@/lib/home-theme"
+import { openGraph, siteUrl } from "@/lib/site"
 import { cn } from "@/lib/utils"
 import "@/styles/home.css"
+
+export const metadata: Metadata = {
+  alternates: { canonical: siteUrl },
+  openGraph: { ...openGraph, url: siteUrl },
+}
 
 const firstState = {
   cells: STRIP_CELLS,
@@ -28,7 +36,17 @@ export default function Home() {
       )}
     >
       <link rel="expect" href="#paint-demo" blocking="render" />
-      <SiteHeader />
+      <SiteHeader>
+        <a
+          href="#demo"
+          className={cn(
+            "absolute z-10 rounded-md bg-background px-2 py-1 text-sm not-focus:sr-only",
+            focusRing,
+          )}
+        >
+          Skip to the demo
+        </a>
+      </SiteHeader>
       <main id="main" className="contents">
         <Comparison
           chatPreview={<ChatPreview />}
@@ -62,11 +80,9 @@ export default function Home() {
           }
         />
       </main>
-      <script
+      <InlineScript
         id="paint-demo"
-        dangerouslySetInnerHTML={{
-          __html: `(${paintDemo})(${getGrid}, ${drawStrip}, ${JSON.stringify(firstState)})`,
-        }}
+        html={`(${paintDemo})(${getGrid}, ${drawStrip}, ${JSON.stringify(firstState)})`}
       />
     </div>
   )
