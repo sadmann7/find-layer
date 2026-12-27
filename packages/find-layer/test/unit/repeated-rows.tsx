@@ -55,25 +55,25 @@ export async function mountRows(kind: string, initial: string[]) {
   const host = document.body.appendChild(document.createElement("div"))
   const root = createRoot(host)
   let rows = initial
-  let layer: TextLayer | null = null
   let setRows: (rows: string[]) => void
-  root.render(
-    <List
-      initial={initial}
-      kind={kind}
-      onRender={(nextLayer, set) => {
-        layer = nextLayer
-        setRows = set
-      }}
-    />,
-  )
-  while (!layer) await frame()
+  const layer = await new Promise<TextLayer>((resolve) => {
+    root.render(
+      <List
+        initial={initial}
+        kind={kind}
+        onRender={(nextLayer, set) => {
+          setRows = set
+          if (nextLayer) resolve(nextLayer)
+        }}
+      />,
+    )
+  })
   const wrongRow = () =>
-    layer!.count === rows.length
-      ? rows.findIndex((text, i) => layer!.rows.heldText(i) !== text)
+    layer.count === rows.length
+      ? rows.findIndex((text, i) => layer.rows.heldText(i) !== text)
       : rows.length
   return {
-    layer: layer as TextLayer,
+    layer,
     async change(next: string[]) {
       rows = next
       flushSync(() => setRows(next))

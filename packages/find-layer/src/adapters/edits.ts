@@ -3,6 +3,7 @@ import type { TextLayer } from "../core/text-layer"
 const MAX_SHIFT = 1000
 const MAX_EDITS = 500
 const MAX_DIFF = 2000
+const MAX_CHECK_SHIFTS = 10
 const CHECK_DELAY_MS = 200
 const CHECK_SLICE_MS = 4
 const CHECK_PAUSE_MS = 16
@@ -50,7 +51,7 @@ export function followRows(layer: TextLayer, onEdit: () => void): RowFollower {
     return true
   }
 
-  function apply(next: number, canShift = true, isExact = false) {
+  function apply(next: number, canShift = true) {
     const { count } = layer
     const kept = Math.min(count, next)
     let start = 0
@@ -60,7 +61,7 @@ export function followRows(layer: TextLayer, onEdit: () => void): RowFollower {
       start < kept &&
       shiftRows(start, count - start, next - start)
     ) {
-      if (isExact || !updateOne(next)) apply(next, false)
+      if (!updateOne(next)) apply(next, false)
       return
     }
     let end = 0
@@ -150,20 +151,29 @@ export function followRows(layer: TextLayer, onEdit: () => void): RowFollower {
   }
 
   // The samples can't tell rows with the same text apart, so this compares every row.
-  function check(at: number) {
+  function check(at: number, shifts: number) {
     isCheckDue = true
     if (!at) needsCheck = false
     const end = performance.now() + CHECK_SLICE_MS
     try {
-      while (at < layer.count && isSame(at, at))
-        if (++at % 50 === 0 && performance.now() > end) {
-          checkTimer = setTimeout(check, CHECK_PAUSE_MS, at)
+      while (at < layer.count) {
+        const { count } = layer
+        if (isSame(at, at)) at++
+        else {
+          const hasShifted =
+            shifts++ < MAX_CHECK_SHIFTS && shiftRows(at, count - at, count - at)
+          if (hasShifted) setCount(count)
+          else apply(count, false)
+          layer.measure()
+          if (!hasShifted && !isSame(at, at)) {
+            isTextStable = false
+            break
+          }
+        }
+        if (at % 50 === 0 && performance.now() > end) {
+          checkTimer = setTimeout(check, CHECK_PAUSE_MS, at, shifts)
           return
         }
-      if (at < layer.count) {
-        apply(layer.count, true, true)
-        layer.measure()
-        isTextStable = isSame(at, at)
       }
     } catch {
       // The app's rows are ahead of its count, which brings another check.
@@ -177,7 +187,7 @@ export function followRows(layer: TextLayer, onEdit: () => void): RowFollower {
     if (isCheckDue || !isTextStable) return
     isCheckDue = isNewCount
     clearTimeout(checkTimer)
-    checkTimer = setTimeout(check, CHECK_DELAY_MS, 0)
+    checkTimer = setTimeout(check, CHECK_DELAY_MS, 0, 0)
   }
 
   function follow(next = layer.count) {
