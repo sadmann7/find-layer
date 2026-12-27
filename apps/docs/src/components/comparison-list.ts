@@ -11,6 +11,7 @@ export interface ListView {
 // The header in comparison.tsx hides the same columns below this width.
 const WIDE = 640
 const BLOCK = 30
+const OVERSCAN = 3
 
 interface MountOptions {
   onView: (view: ListView) => void
@@ -46,6 +47,7 @@ export function mountList(
       count,
       rowHeight,
       groupSize: fields ? BLOCK : 250,
+      overscan: OVERSCAN,
       getText: getCells,
       selectable: mouseSelection,
       ...(fields
@@ -72,7 +74,8 @@ export function mountList(
     const first = Math.max(0, Math.floor(top / rowHeight))
     const end = Math.min(count, Math.ceil(bottom / rowHeight))
     onView({ first, end })
-    if (fields && layer) drawBlocks(first, end)
+    // The layer also shows a block within OVERSCAN rows of the view.
+    if (fields && layer) drawBlocks(first - OVERSCAN, end + OVERSCAN + 1)
     else drawOnly(first, end)
   }
 
