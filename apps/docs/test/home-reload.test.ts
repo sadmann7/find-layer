@@ -87,20 +87,7 @@ const devices: Record<string, Device> = {
 let browser: Browser, server: ChildProcess, url: string
 
 before(async () => {
-  const probe = createServer().listen(0)
-  await once(probe, "listening")
-  const { port } = probe.address() as AddressInfo
-  probe.close()
-  await once(probe, "close")
-  server = spawn(
-    process.execPath,
-    ["node_modules/next/dist/bin/next", "start", "-p", String(port)],
-    { cwd: root, stdio: ["ignore", "pipe", "inherit"] },
-  )
-  url = `http://localhost:${port}/`
-  for await (const line of server.stdout!) {
-    if (String(line).includes("Ready")) break
-  }
+  ;({ server, url } = await startServer("start"))
   browser = await chromium.launch()
 })
 
@@ -108,6 +95,23 @@ after(async () => {
   await browser?.close()
   server?.kill()
 })
+
+async function startServer(command: "start" | "dev") {
+  const probe = createServer().listen(0)
+  await once(probe, "listening")
+  const { port } = probe.address() as AddressInfo
+  probe.close()
+  await once(probe, "close")
+  const server = spawn(
+    process.execPath,
+    ["node_modules/next/dist/bin/next", command, "-p", String(port)],
+    { cwd: root, stdio: ["ignore", "pipe", "inherit"] },
+  )
+  for await (const chunk of server.stdout.iterator({ destroyOnReturn: false }))
+    if (String(chunk).includes("Ready")) break
+  server.stdout.resume()
+  return { server, url: `http://localhost:${port}/` }
+}
 
 async function open(device: Device, { hasScripts }: { hasScripts: boolean }) {
   const { platform, hasUntilFound = true, ...options } = device
@@ -211,4 +215,33 @@ test("late fonts don't replace the ones already painted", async () => {
     late.join(),
   )
   await page.close()
+})
+
+// Only React's development build reports these errors.
+test("moving between the docs and the home page logs no errors", async () => {
+  const dev = await startServer("dev")
+  try {
+    const page = await browser.newPage(wide)
+    const errors: string[] = []
+    page.on("console", (message) => {
+      if (message.type() === "error") errors.push(message.text())
+    })
+    page.on("pageerror", (error) => errors.push(error.message))
+    const lastMessage = page.locator("[role=feed] [aria-posinset='4000']")
+
+    await page.goto(dev.url)
+    await lastMessage.waitFor()
+    await page.getByRole("link", { name: "Docs", exact: true }).click()
+    await page.waitForURL("**/docs")
+    await page.goBack()
+    await lastMessage.waitFor()
+
+    await page.goto(`${dev.url}docs`)
+    await page.locator("a[href='/']:visible").first().click()
+    await lastMessage.waitFor()
+    assert.deepEqual(errors, [])
+    await page.close()
+  } finally {
+    dev.server.kill()
+  }
 })

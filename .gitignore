@@ -2,7 +2,7 @@ node_modules
 dist
 results
 *.log
-**/site/lib
+**/test/page/lib
 **/bench/fixtures/lib
 **/bench/tmp
 .turbo
