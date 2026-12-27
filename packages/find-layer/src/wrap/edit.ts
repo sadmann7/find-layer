@@ -52,7 +52,7 @@ export function editChildren(
     oldEnd--
     end--
   }
-  let after = old[oldEnd] ?? null
+  let after: Node | null = old[oldEnd] ?? null
   const take = (node: Node) =>
     isInUse ? parent.ownerDocument!.importNode(node, true) : node
   // Find goes on from where its removed match was, so the text that replaces the
