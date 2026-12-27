@@ -7,12 +7,13 @@ import { launch, serve, sleep, x } from "../../bench/lib.ts"
 
 const [name = "chromium", only = ""] = process.argv.slice(2)
 const WORD = "kiwifruit"
-const FOUND = 200
+const COUNT = 300
+const MIDDLE = 200
 const image = (row: number, k: number) => `![](late/${row}-${k})`
-const imageAbove = (i: number) =>
-  i > FOUND - 6 && i < FOUND ? image(i, i % 3) : ""
 
 interface Case {
+  /** The message with the word. */
+  row?: number
   text?: string
   overflowAnchor?: string
   /** A later message with the word too, which Enter goes to during the hold. */
@@ -32,19 +33,24 @@ const cases: Record<string, Case> = {
   "images in the messages above": {},
   "images above, with scroll anchoring": { overflowAnchor: "auto" },
   "images in the message, before the word": {
-    text: `one\n\n${image(FOUND, 0)}\n\n${image(FOUND, 1)}\n\nsay ${WORD} now`,
+    text: `one\n\n${image(MIDDLE, 0)}\n\n${image(MIDDLE, 1)}\n\nsay ${WORD} now`,
   },
   "an image in the message, with scroll anchoring": {
-    text: `one\n\n${image(FOUND, 0)}\n\n${image(FOUND, 1)}\n\nsay ${WORD} now`,
+    text: `one\n\n${image(MIDDLE, 0)}\n\n${image(MIDDLE, 1)}\n\nsay ${WORD} now`,
     overflowAnchor: "auto",
   },
   "an image in the message, after the word": {
-    text: `one\n\nsay ${WORD} now\n\n${image(FOUND, 0)}`,
+    text: `one\n\nsay ${WORD} now\n\n${image(MIDDLE, 0)}`,
+  },
+  "images above, with the word in the last message": { row: COUNT - 1 },
+  "an image after the word in the first message": {
+    row: 0,
+    text: `say ${WORD} now\n\n${image(MIDDLE, 0)}`,
   },
   "a reply that streams meanwhile": {
     act: () => page.evaluate(() => void window.__chat.stream(30)),
   },
-  "Enter goes to a word further down": { next: FOUND + 60 },
+  "Enter goes to a word further down": { next: MIDDLE + 60 },
   "the person scrolls meanwhile": {
     async act() {
       await page.mouse.move(400, 400)
@@ -57,7 +63,7 @@ const cases: Record<string, Case> = {
 await page.route("**/late/**", async (route) => {
   const [row, k] = route.request().url().split("/late/")[1].split("-")
   await sleep([1500, 2200, 3000][Number(k)])
-  if (Number(row) === FOUND - 4) return route.abort().catch(() => {})
+  if (Number(row) === MIDDLE - 4) return route.abort().catch(() => {})
   await route
     .fulfill({
       contentType: "image/svg+xml",
@@ -88,12 +94,13 @@ const wordTop = (nth = 0) =>
 
 // Chromium doesn't tell the page when Find goes to a word already in view.
 if (name === "firefox")
-  cases["Enter goes to a word in view"] = { next: FOUND + 1 }
+  cases["Enter goes to a word in view"] = { next: MIDDLE + 1 }
 
 let failures = 0
 for (const [label, options] of Object.entries(cases)) {
   if (!label.includes(only)) continue
-  await page.goto(`${base}chat.html?n=300`)
+  const { row = MIDDLE, text } = options
+  await page.goto(`${base}chat.html?n=${COUNT}`)
   await page.waitForFunction(() => document.documentElement.dataset.ready)
   await page.evaluate(
     ({ texts, overflowAnchor }) => {
@@ -103,16 +110,18 @@ for (const [label, options] of Object.entries(cases)) {
       )
     },
     {
-      texts: Array.from({ length: 300 }, (_, i) =>
-        i === FOUND
-          ? (options.text ?? `say ${WORD} now`)
+      texts: Array.from({ length: COUNT }, (_, i) =>
+        i === row
+          ? (text ?? `say ${WORD} now`)
           : i === options.next
             ? `${image(i, 1)}\n\nsay ${WORD} now`
-            : `message ${i} ${options.text ? "" : imageAbove(i)}`,
+            : `message ${i} ${!text && i > row - 6 && i < row ? image(i, i % 3) : ""}`,
       ),
       overflowAnchor: options.overflowAnchor ?? "none",
     },
   )
+  // Find has to jump, also to the first message.
+  if (!row) await page.evaluate(() => window.__chat.scroller().scrollTo(0, 1e6))
   await page.bringToFront()
   x("key:ctrl+f", "sleep:200", "key:ctrl+a", `type:${WORD}`, "sleep:900")
   if (options.next) x("key:Return", "sleep:900")

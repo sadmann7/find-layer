@@ -37,9 +37,9 @@ interface Reveal {
 
 interface Anchor {
   row: HTMLElement
-  /** The last image before the match in its row. */
-  image: HTMLElement | undefined
-  /** The image's bottom edge or the row's top edge, from the top of the view. */
+  /** The match, or the text it's in, when images in its row can move it. */
+  text: Range | undefined
+  /** The top edge of the text, or else of the row, from the top of the view. */
   y: number
   /** Heights of rows down to the match that had an image to load. */
   loading: Map<Element, number>
@@ -572,7 +572,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
 
   function land() {
     if (!aimed || isDestroyed) return
-    const row = (!isWebKit && revealed?.row) || rowInMiddle(aimed)
+    const row = (!isWebKit && revealed?.row) || rowNearMatch(aimed, 0.5)
     aimed = undefined
     // The app may have scrolled somewhere else meanwhile.
     if (!row || isOutside(row.getBoundingClientRect())) {
@@ -586,12 +586,20 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     if (!isWebKit) sync()
   }
 
-  function rowInMiddle(block: Block) {
+  // Chromium doesn't say where the match is. It centers it, unless the list's
+  // start or end is in the way.
+  function matchPlace() {
+    const { scrollTop, clientHeight, scrollHeight } = scroller
+    if (scrollTop <= 0) return 0
+    return scrollTop + clientHeight >= scrollHeight - 1 ? 1 : 0.5
+  }
+
+  function rowNearMatch(block: Block, place: number) {
     const view = viewport()
-    const middle = view.top + view.height / 2
+    const line = view.top + view.height * place
     let row: HTMLElement | undefined
     for (const next of placedRows(block)) {
-      if (row && topOf(next) > middle) break
+      if (row && topOf(next) > line) break
       row = next
     }
     return row
@@ -657,7 +665,9 @@ export function wrapText(options: TextLayerOptions): TextLayer {
       // A match still away means a glide, which Chrome on Android also makes in
       // desktop site mode, where it hides the platform.
       if (match || !isAway(block, row))
-        return holdRevealed(match?.row ?? row ?? rowInMiddle(block))
+        return holdRevealed(
+          match?.row ?? row ?? rowNearMatch(block, matchPlace()),
+        )
       aimed = block
     }
     if (!aimed) return
@@ -674,26 +684,27 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     landTimer = setTimeout(land, LAND_MS)
   }
 
-  // Chromium doesn't say where the match is, but it has just centered it, unless
-  // the list is at its start.
-  function imageBefore(row: HTMLElement) {
+  function textToHold(row: HTMLElement) {
+    if (!row.querySelector("img")) return undefined
     const match = selectedMatch(blockOf.get(row.parentElement!)!)
+    if (match?.row === row) return match.range
     const [top, bottom] = viewEdges()
-    return Array.from(row.querySelectorAll("img"))
-      .filter((image) =>
-        match?.row === row
-          ? match.range.comparePoint(image, 0) < 0
-          : scroller.scrollTop > 0 &&
-            image.getBoundingClientRect().top <= (top + bottom) / 2,
-      )
-      .at(-1)
+    const line = top + (bottom - top) * matchPlace()
+    const walker = doc.createTreeWalker(row, win.NodeFilter.SHOW_TEXT)
+    let text: Range | undefined
+    while (walker.nextNode()) {
+      const range = doc.createRange()
+      range.selectNodeContents(walker.currentNode)
+      const box = range.getBoundingClientRect()
+      if (box.height && box.top <= line) text = range
+    }
+    return text
   }
 
-  function anchorStart({ row, image }: Anchor) {
-    const start = rowStart(indexOf(row))
-    if (!image) return start
-    const { bottom } = image.getBoundingClientRect()
-    return start + (bottom - row.getBoundingClientRect().top) / scaleOf(layer)
+  function textOffset({ row, text }: Anchor) {
+    if (!text) return 0
+    const { top } = text.getBoundingClientRect()
+    return (top - row.getBoundingClientRect().top) / scaleOf(layer)
   }
 
   // Returns whether a row changed height because of its images.
@@ -718,10 +729,11 @@ export function wrapText(options: TextLayerOptions): TextLayer {
       : new ResizeObserver(() => holdAnchor(true))
 
   function hold(row: HTMLElement) {
-    anchor = { row, image: imageBefore(row), y: 0, loading: new Map() }
-    anchor.y = anchorStart(anchor) - viewport().top
+    anchor = { row, text: textToHold(row), y: 0, loading: new Map() }
+    anchor.y = topOf(row) + textOffset(anchor) - viewport().top
     imageObserver?.disconnect()
-    if (anchor.image) imageObserver?.observe(anchor.image)
+    for (const image of row.querySelectorAll("img"))
+      imageObserver?.observe(image)
     notePlace()
     place()
     holdAnchor()
@@ -748,14 +760,18 @@ export function wrapText(options: TextLayerOptions): TextLayer {
   function holdAnchor(hasLoaded = false) {
     if (!anchor) return
     const age = performance.now() - lastRevealAt
-    const { row, image, y, loading } = anchor
+    const { row, text, y, loading } = anchor
     if (age > (loading.size ? LOAD_MS : HOLD_MS)) return
-    if (image && !row.contains(image)) {
-      anchor = undefined
-      return
-    }
+    // An update replaced the text.
+    if (text?.collapsed) return hold(row)
     const index = indexOf(row)
-    if (!readPlace().some((at, i) => isNear(at, lastPlace[i]))) {
+    const place = readPlace()
+    const same = place.map((at, i) => isNear(at, lastPlace[i]))
+    // The browser scrolls back when the list gets shorter at its end.
+    const { scrollHeight, clientHeight } = scroller
+    const isCut =
+      place[4] === 0 && lastPlace[0] > scrollHeight - clientHeight + 1
+    if (!isCut && !same.includes(true)) {
       const isOnTheWay =
         (y > viewport().height || y < -rowSize(index)) &&
         Math.abs(topOf(row) - viewport().top) < Math.abs(y)
@@ -764,13 +780,15 @@ export function wrapText(options: TextLayerOptions): TextLayer {
       if (isOnTheWay) hold(row)
       return
     }
-    const start = anchorStart(anchor)
+    let offset = textOffset(anchor)
+    // A list can also make up for an image after the layer has.
+    hasLoaded ||= isCut || (same[1] && !same[0])
     if (!noteLoading(anchor) && !hasLoaded && age > HOLD_MS) {
-      anchor.y = start - viewport().top
+      anchor.y = rowStart(index) + offset - viewport().top
       return notePlace()
     }
     const { scrollTop } = scroller
-    let offset = start - rowStart(index) - y
+    offset -= y
     // The list draws and measures a row only while the view is inside the
     // height it guessed.
     if (!setRowSize && rowSize(index) < ownHeight(row) - 1)
@@ -946,7 +964,11 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     const block = blockOf.get(row.parentElement!)!
     if (!isWebKit || (shown.has(block) && !row.hasAttribute("hidden"))) {
       // Find went to another match in view.
-      if (anchor && anchor.row !== row) {
+      const { startContainer: node, startOffset: at } = range
+      if (
+        anchor &&
+        (anchor.row !== row || anchor.text?.comparePoint(node, at))
+      ) {
         lastRevealAt = performance.now()
         hold(row)
       }
