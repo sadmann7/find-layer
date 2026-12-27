@@ -1,7 +1,7 @@
 // Edits the chat message that holds the find bar's current match, then checks
 // that Enter goes to the edited message instead of skipping it.
 //
-// Usage: xvfb-run -a -s "-screen 0 1400x1000x24" node test/find/edited-message.ts <chromium|firefox>
+// Usage: xvfb-run -a -s "-screen 0 1400x1000x24" node test/find/edited-message.ts <chromium|firefox>.
 import path from "node:path"
 import { PNG } from "pngjs"
 import { launch, serve, sleep, x } from "../../bench/lib.ts"

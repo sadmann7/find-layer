@@ -330,10 +330,10 @@ for (const [name, type] of engines) {
             match.compareBoundaryPoints(Range.START_TO_START, next) <= 0
           const isCurrent = row.innerHTML === after
           list.layer.destroy()
-          return { isBefore, isCurrent }
+          return isBefore && isCurrent
         })
       })
-      assert.deepEqual(out, Array(4).fill({ isBefore: true, isCurrent: true }))
+      assert.deepEqual(out, [true, true, true, true])
     })
 
     await t.test("a match stays when text below it is removed", async () => {
