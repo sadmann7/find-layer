@@ -1,4 +1,4 @@
-import { useRef, useState } from "react"
+import { startTransition, use, useRef, useState } from "react"
 import { flushSync } from "react-dom"
 import { createRoot } from "react-dom/client"
 import { useVirtualizer } from "@tanstack/react-virtual"
@@ -19,7 +19,12 @@ import { wrapText } from "../../src/wrap/index.ts"
 interface ListProps {
   initial: string[]
   kind: string
-  onRender(layer: TextLayer | null, setRows: (rows: string[]) => void): void
+  pending?: Promise<void>
+  onRender(
+    layer: TextLayer | null,
+    setRows: (rows: string[]) => void,
+    count: number,
+  ): void
 }
 
 const ROW = 20
@@ -31,30 +36,35 @@ function useKind(kind: string, rows: string[]) {
     containerRef,
     rowHeight: ROW,
     getText: (i: number) => rows[i],
-    wrap: kind === "wrap" ? wrapText : undefined,
+    wrap: kind.endsWith("wrap") ? wrapText : undefined,
   }
   const virtualizer = useVirtualizer({
     count: rows.length,
     getScrollElement: () => scrollRef.current,
     estimateSize: () => ROW,
   })
-  const layer =
-    kind === "tanstack"
-      ? useTanstackTextLayer(virtualizer, common)
-      : useTextLayer({ ...common, count: rows.length, scrollRef })
+  const layer = kind.startsWith("tanstack")
+    ? useTanstackTextLayer(virtualizer, common)
+    : useTextLayer({ ...common, count: rows.length, scrollRef })
   return { layer, scrollRef, containerRef }
 }
 
-function List({ initial, kind, onRender }: ListProps) {
+function Pending({ until }: { until: Promise<void> }) {
+  use(until)
+  return null
+}
+
+function List({ initial, kind, pending, onRender }: ListProps) {
   const [rows, setRows] = useState(initial)
   const { layer, scrollRef, containerRef } = useKind(kind, rows)
-  onRender(layer, setRows)
+  onRender(layer, setRows, rows.length)
   return (
     <div ref={scrollRef} style={{ height: 100, width: 300, overflow: "auto" }}>
       <div
         ref={containerRef}
         style={{ position: "relative", height: rows.length * ROW }}
       />
+      {pending && rows.length > initial.length && <Pending until={pending} />}
     </div>
   )
 }
@@ -73,7 +83,7 @@ function VaryingList({ initial, onRender }: ListProps) {
     getText: (i) => rows[i],
     rowHeight,
   })
-  onRender(layer, setRows)
+  onRender(layer, setRows, rows.length)
   return (
     <WindowList
       listRef={listRef}
@@ -88,10 +98,15 @@ function VaryingList({ initial, onRender }: ListProps) {
 
 const frame = () => new Promise(requestAnimationFrame)
 
-export async function mountRows(kind: string, initial: string[]) {
+export async function mountRows(
+  kind: string,
+  initial: string[],
+  pending?: Promise<void>,
+) {
   const host = document.body.appendChild(document.createElement("div"))
   const root = createRoot(host)
   let rows = initial
+  let renderedCount = 0
   let setRows: (rows: string[]) => void
   const Rows = kind === "react-window" ? VaryingList : List
   const layer = await new Promise<TextLayer>((resolve) => {
@@ -99,8 +114,10 @@ export async function mountRows(kind: string, initial: string[]) {
       <Rows
         initial={initial}
         kind={kind}
-        onRender={(nextLayer, set) => {
+        pending={pending}
+        onRender={(nextLayer, set, count) => {
           setRows = set
+          renderedCount = count
           if (nextLayer) resolve(nextLayer)
         }}
       />,
@@ -112,7 +129,9 @@ export async function mountRows(kind: string, initial: string[]) {
       : rows.length
   return {
     layer,
+    renderedCount: () => renderedCount,
     setRows: (next: string[]) => flushSync(() => setRows(next)),
+    startRows: (next: string[]) => startTransition(() => setRows(next)),
     async change(next: string[]) {
       rows = next
       flushSync(() => setRows(next))
@@ -142,6 +161,38 @@ export async function moveTallRow() {
   const text = list.layer.select(507, 0, 0, 4)!.getBoundingClientRect()
   list.destroy()
   return { row, isInPlace: text.top >= top && text.bottom <= top + ROW }
+}
+
+export async function correctBeforeCommit() {
+  let finish = () => {}
+  const pending = new Promise<void>((resolve) => (finish = resolve))
+  let rows = Array.from({ length: 1000 }, (_, i) => `Message ${i}`)
+  const list = await mountRows("tanstack-wrap", rows, pending)
+  for (let i = 0; i < 3; i++) await frame()
+  const end = performance.now() + 3000
+  let isAhead = false
+  for (let row = 700; row < 710 && !isAhead; row++) {
+    rows = rows.with(row, "Edited")
+    list.setRows(rows)
+    list.startRows([...rows, "New"])
+    while (
+      list.layer.rows.heldText(row) !== "Edited" &&
+      performance.now() < end
+    ) {
+      isAhead = list.renderedCount() > rows.length
+      await frame()
+    }
+  }
+  const { count } = list.layer
+  finish()
+  await frame()
+  rows = [...rows, "New"]
+  const wrongRows = [
+    await list.change(rows),
+    await list.change(["Top", ...rows]),
+  ]
+  list.destroy()
+  return { isAhead, count, wrongRows }
 }
 
 function seededRandom(seed: number) {

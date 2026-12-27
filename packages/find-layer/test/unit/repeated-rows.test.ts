@@ -213,6 +213,17 @@ for (const [name, engine] of engines)
       }, "/test/page/lib/repeated-rows.js")
       assert.deepEqual(result, { row: -1, isInPlace: true })
     })
+    await t.test("a correction runs before React commits a row", async () => {
+      const result = await run(async (url) => {
+        const { correctBeforeCommit }: Fixture = await import(url)
+        return correctBeforeCommit()
+      }, "/test/page/lib/repeated-rows.js")
+      assert.deepEqual(result, {
+        isAhead: true,
+        count: 1000,
+        wrongRows: [-1, -1],
+      })
+    })
     for (const bundle of ["vue", "svelte", "solid-tanstack", "angular"])
       await t.test(`${bundle}: a row added at the start`, async () => {
         assert.deepEqual(await run(changeBinding, bundle), [511])
