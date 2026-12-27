@@ -5,6 +5,7 @@ const MAX_EDITS = 500
 const MAX_DIFF = 2000
 const MAX_CHECK_EDITS = 50
 const MAX_CHECK_SHIFT = 100
+const MAX_CHECK_STEPS = 2_000_000
 const NEW_COUNT_DELAY_MS = 200
 const SAME_COUNT_DELAY_MS = 1000
 const CHECK_SLICE_MS = 4
@@ -127,21 +128,12 @@ export function followRows(layer: TextLayer, onEdit: () => void): RowFollower {
     return gaps
   }
 
-  function shiftRows(
-    start: number,
-    removed: number,
-    added: number,
-    nextChanged = start,
-  ) {
+  function shiftRows(start: number, removed: number, added: number) {
     const held = rows.heldText(start)
     const latest = rows.latestText(start)
     const isAligned = (from: number, to: number, n: number) =>
-      [1, n >> 1, (n >> 1) + 1, nextChanged - to].every(
-        (k) =>
-          k >= n || (k < 0 ? nextChanged === start : isSame(from + k, to + k)),
-      )
-    const maxShift = nextChanged > start ? MAX_CHECK_SHIFT : MAX_SHIFT
-    for (let n = 1; n <= maxShift; n++) {
+      [1, n >> 1, (n >> 1) + 1].every((k) => k >= n || isSame(from + k, to + k))
+    for (let n = 1; n <= MAX_SHIFT; n++) {
       if (
         n < removed &&
         rows.heldText(start + n) === latest &&
@@ -162,47 +154,96 @@ export function followRows(layer: TextLayer, onEdit: () => void): RowFollower {
     return false
   }
 
-  function fixRow(index: number) {
-    update(index)
-    layer.measure()
-    if (!isSame(index, index)) canCheck = false
+  // Rows with the most common text are cheap to move, so the rest decide where rows came or went.
+  function findShift(
+    start: number,
+    held: string[],
+    latest: string[],
+    common: string,
+  ) {
+    const { length } = held
+    let shift = 0
+    let best = 0
+    for (let i = start; i < length; i++) if (held[i] !== latest[i]) best++
+    function costOf(from: string[], to: string[], n: number) {
+      let cost = 0
+      for (let i = start; i < length && cost < best; i++) {
+        if (i < start + n && to[i] !== common) cost++
+        if (i >= length - n ? from[i] !== common : from[i] !== to[i + n]) cost++
+      }
+      return cost
+    }
+    const maxShift = Math.min(MAX_CHECK_SHIFT, MAX_CHECK_STEPS / length)
+    for (let n = 1; n <= maxShift && start + n < length; n++)
+      for (const [from, to, sign] of [
+        [held, latest, 1],
+        [latest, held, -1],
+      ] as const) {
+        if (from[start] !== to[start + n]) continue
+        const cost = costOf(from, to, n)
+        if (cost >= best) continue
+        best = cost
+        shift = n * sign
+      }
+    return shift
+  }
+
+  function fixRows(first: number, held: string[], latest: string[]) {
+    const counts = new Map<string, number>()
+    let common = latest[0]
+    for (const text of latest) {
+      counts.set(text, (counts.get(text) ?? 0) + 1)
+      if (counts.get(text)! > counts.get(common)!) common = text
+    }
+    while (held.at(-1) === latest.at(-1)) {
+      held.pop()
+      latest.pop()
+    }
+    const { length } = held
+    let edits = 0
+    for (let i = 0; i < length; i++) {
+      if (held[i] === latest[i]) continue
+      if (++edits > MAX_CHECK_EDITS) return apply(layer.count, false)
+      const shift = findShift(i, held, latest, common)
+      const n = Math.abs(shift)
+      if (!n) {
+        update(first + i)
+        if (!isSame(first + i, first + i)) canCheck = false
+        continue
+      }
+      const [from, to] = shift > 0 ? [length - n, i] : [i, length - n]
+      remove(first + from, n)
+      insert(first + to, n)
+      held.splice(from, n)
+      held.splice(to, 0, ...latest.slice(to, to + n))
+    }
   }
 
   // The samples can miss a change among rows with the same text, so this compares every row.
-  // The next row that differs tells an edit from rows that moved.
-  function check(at: number, changed: number, edits: number) {
+  function check(at: number, held: string[], latest: string[]) {
     isChecking = true
     if (!at) checkDelay = Infinity
-    const { count } = layer
     const end = performance.now() + CHECK_SLICE_MS
     try {
-      while (at < count) {
-        if (isSame(at, at)) at++
-        else if (changed < 0) changed = at++
-        else {
-          // This throws before anything moves if the app has dropped rows but not its count.
-          rows.latestText(count - 1)
-          if (++edits > MAX_CHECK_EDITS) {
-            apply(count, false)
-            layer.measure()
-            at = count
-            changed = -1
-          } else if (shiftRows(changed, count - changed, count - changed, at)) {
-            setCount(count)
-            layer.measure()
-            at = changed
-            changed = -1
-          } else {
-            fixRow(changed)
-            changed = at++
-          }
-        }
+      for (; at < layer.count; at++) {
         if (performance.now() > end) {
-          checkTimer = setTimeout(check, CHECK_PAUSE_MS, at, changed, edits)
+          checkTimer = setTimeout(check, CHECK_PAUSE_MS, at, held, latest)
           return
         }
+        const texts = [rows.heldText(at), rows.latestText(at)]
+        if (!held.length && texts[0] === texts[1]) continue
+        held.push(texts[0])
+        latest.push(texts[1])
       }
-      if (changed >= 0) fixRow(changed)
+      if (held.length) {
+        const first = at - held.length
+        // This throws before anything moves if the app has dropped rows but not its count.
+        rows.latestText(layer.count - 1)
+        if (held.every((text, i) => text === rows.heldText(first + i))) {
+          fixRows(first, held, latest)
+          layer.measure()
+        } else queueCheck(NEW_COUNT_DELAY_MS)
+      }
     } catch {
       // Following the new count checks again.
     }
@@ -217,7 +258,7 @@ export function followRows(layer: TextLayer, onEdit: () => void): RowFollower {
     checkDelay = delay
     if (isChecking) return
     clearTimeout(checkTimer)
-    checkTimer = setTimeout(check, delay, 0, -1, 0)
+    checkTimer = setTimeout(check, delay, 0, [], [])
   }
 
   function follow(next = layer.count) {

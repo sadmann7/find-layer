@@ -80,6 +80,10 @@ async function changeAroundMatch(kind: string) {
     rows.with(100, "closed").with(150, "closed"),
     rows.toSpliced(100, 20, ...Array(20).fill("closed")),
     rows.with(100, "pending").with(700, "closed"),
+    rows.with(100, "closed").with(120, "closed").with(150, "closed"),
+    rows.with(120, "closed"),
+    rows.toSpliced(510, 0, "pending", "failed"),
+    rows,
     [...rows.slice(3), "open", "open", "open"],
   ]) {
     await list.change(next)
@@ -160,6 +164,10 @@ for (const [name, engine] of engines)
           ["closed", 510],
           ["closed", 510],
           ["closed", 510],
+          ["closed", 510],
+          ["closed", 510],
+          ["closed", 510],
+          ["closed", 512],
           ["closed", 510],
           ["closed", 507],
         ])
