@@ -1,4 +1,5 @@
 import * as React from "react"
+import type { Metadata } from "next"
 import { notFound } from "next/navigation"
 import {
   DocsBody,
@@ -15,7 +16,11 @@ import {
   PackageManagerTabsList,
   PackageManagerTabsTrigger,
 } from "@/components/package-manager-tabs"
-import { source } from "@/lib/source"
+import { ogImageSize } from "@/lib/og"
+import { openGraph, siteName, siteUrl } from "@/lib/site"
+import { getPageImage, source } from "@/lib/source"
+
+export const dynamicParams = false
 
 export function generateStaticParams() {
   return source.generateParams()
@@ -27,9 +32,26 @@ async function getPage({ params }: PageProps<"/docs/[[...slug]]">) {
   return page
 }
 
-export async function generateMetadata(props: PageProps<"/docs/[[...slug]]">) {
-  const { title, description } = (await getPage(props)).data
-  return { title, description }
+export async function generateMetadata(
+  props: PageProps<"/docs/[[...slug]]">,
+): Promise<Metadata> {
+  const page = await getPage(props)
+  const { title, description } = page.data
+  const url = `${siteUrl}${page.url}`
+  return {
+    title,
+    description,
+    alternates: { canonical: url },
+    openGraph: {
+      ...openGraph,
+      url,
+      images: {
+        ...ogImageSize,
+        url: getPageImage(page).url,
+        alt: `${title} in the ${siteName} docs`,
+      },
+    },
+  }
 }
 
 export default async function DocPage(props: PageProps<"/docs/[[...slug]]">) {
