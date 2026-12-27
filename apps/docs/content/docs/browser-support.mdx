@@ -47,6 +47,8 @@ To check before you create a layer, call `supportsUntilFound()` from `find-layer
   `appText()`, or label your rows and pass `ariaHidden`. You can also
   [leave out columns](/docs/core#choose-searchable-columns) people don’t search.
 - After an edit, Find can show the old count. For an exact count, use app search.
+- In older Chrome versions without `::search-text`, **Ctrl+A** can freeze a long list with
+  `groupSize: 1`. Keep the default `groupSize` there.
 - In Electron, `findInPage()` can report the first match while the last is still
   on screen. This also happens without find-layer.
 

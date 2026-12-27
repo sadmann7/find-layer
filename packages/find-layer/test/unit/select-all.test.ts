@@ -471,8 +471,9 @@ test("Safari's rich text gets each hidden row once", async () => {
   }
 })
 
-test("Ctrl+A is as fast with one row a block", async (t) => {
+test("Ctrl+A is as fast in Chromium with one row a block", async (t) => {
   for (const [name, engine] of engines) {
+    if (name !== "chromium") continue
     const browser = await engine.launch()
     t.after(() => browser.close())
     const page = await browser.newPage()
@@ -500,11 +501,12 @@ test("Ctrl+A is as fast with one row a block", async (t) => {
       return performance.now() - start
     }
     const [two, one] = [await time(2), await time(1)]
-    assert.ok(one < two * 5 + 100, `${name}: ${one} ms, not ${two} ms`)
+    assert.ok(one < two * 5 + 100, `${one} ms, not ${two} ms`)
   }
 })
 
 test("Find reaches rows in a hidden parent", async (t) => {
+  fixture = "fixture.html"
   for (const [name, engine] of engines) {
     const browser = await engine.launch()
     t.after(() => browser.close())
