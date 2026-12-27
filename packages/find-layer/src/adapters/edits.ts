@@ -16,7 +16,11 @@ export interface RowFollower {
   follow(): boolean
 }
 
-export function followRows(layer: TextLayer, onEdit: () => void): RowFollower {
+export function followRows(
+  layer: TextLayer,
+  onEdit: () => void,
+  appCount: () => number,
+): RowFollower {
   const { rows, setCount, update, insert, remove, reset, destroy } = layer
   let isTextStable = true
   let checkTimer: ReturnType<typeof setTimeout> | undefined
@@ -235,9 +239,9 @@ export function followRows(layer: TextLayer, onEdit: () => void): RowFollower {
         held.push(texts[0])
         latest.push(texts[1])
       }
-      if (held.length) {
+      if (held.length && appCount() === layer.count) {
         const first = at - held.length
-        // This throws before anything moves if the app has dropped rows but not its count.
+        // This throws before anything moves if a virtualizer's count is behind the app's rows.
         rows.latestText(layer.count - 1)
         if (held.every((text, i) => text === rows.heldText(first + i))) {
           fixRows(first, held, latest)

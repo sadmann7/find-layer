@@ -187,11 +187,17 @@ for (const [name, engine] of engines)
       })
     }
     await t.test("a check runs before the new count", async () => {
-      const isCurrent = await run(async (url) => {
-        const { dropRowBeforeCount }: Fixture = await import(url)
-        return dropRowBeforeCount()
+      const places = await run(async (url) => {
+        const { changeBeforeCount }: Fixture = await import(url)
+        return Promise.all([
+          changeBeforeCount("add"),
+          changeBeforeCount("drop"),
+        ])
       }, "/test/page/lib/repeated-rows.js")
-      assert.equal(isCurrent, true)
+      assert.deepEqual(places, [
+        { isCurrent: true, count: 1020, place: 1010 },
+        { isCurrent: true, count: 999, place: 989 },
+      ])
     })
     for (const bundle of ["vue", "svelte", "solid-tanstack", "angular"])
       await t.test(`${bundle}: a row added at the start`, async () => {

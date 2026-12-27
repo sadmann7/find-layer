@@ -118,7 +118,7 @@ export async function changeAtRandom(kind: string, seed: number) {
   list.destroy()
 }
 
-export async function dropRowBeforeCount() {
+export async function changeBeforeCount(change: "add" | "drop") {
   const container = document.body.appendChild(document.createElement("div"))
   const rows = Array.from({ length: 1000 }, (_, i) => `Message ${i}`)
   const layer = wrapText({
@@ -127,11 +127,19 @@ export async function dropRowBeforeCount() {
     count: rows.length,
     getText: (i) => rows[i],
   })
-  followRows(layer, () => {}).follow()
-  rows.shift()
+  const match = layer.select(990, 0, 0, 7)!
+  followRows(
+    layer,
+    () => {},
+    () => rows.length,
+  ).follow()
+  if (change === "add")
+    rows.unshift(...rows.slice(0, 20).map((text) => `Older ${text}`))
+  else rows.shift()
   await new Promise((resolve) => setTimeout(resolve, 1500))
   layer.setCount(rows.length)
   const isCurrent = rows.every((text, i) => layer.rows.heldText(i) === text)
+  const place = layer.rowOf(match.startContainer)
   layer.destroy()
-  return isCurrent && layer.count === rows.length
+  return { isCurrent, count: layer.count, place }
 }

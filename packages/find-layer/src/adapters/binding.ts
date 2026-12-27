@@ -240,7 +240,7 @@ export function bindLayer(
         previous = read()
         if (frame) cancelAnimationFrame(frame)
         frame = 0
-        follower = followRows(handle.layer, handleEdit)
+        follower = followRows(handle.layer, handleEdit, source.count)
         publish(handle.layer)
       } else if (!frame) {
         // Virtualizers can fill their scroll element a frame after mount.
