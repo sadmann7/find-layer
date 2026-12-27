@@ -66,7 +66,6 @@ export function ReachStrip({
   }
 
   return (
-    // In the flow, the drawing's own height would stretch the page.
     <div className="relative flex-1">
       <canvas
         ref={canvas}
