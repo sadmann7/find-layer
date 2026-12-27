@@ -99,7 +99,14 @@
       const ROW = +(params.get("row") || 28)
       const notesOnly = params.get("searchable") === "0,0,1"
       const variable = params.has("variable")
-      const start = (i) => i * ROW - (variable && i % 2 ? 2 : 0)
+      const uneven = [0, -2, 2, -2, 0, 0, -1]
+      const start = (i) =>
+        i * ROW +
+        (params.get("variable") === "uneven"
+          ? uneven[i % 7]
+          : variable && i % 2
+            ? -2
+            : 0)
       const size = (i) => start(i + 1) - start(i)
       const G = +(params.get("group") || 100)
       const MERGE = params.get("merge") || "lazy"

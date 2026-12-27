@@ -51,7 +51,7 @@ async function open(
           : { rowHeight: 20 }),
         columns: [0, 120, 240],
         groupSize: 50,
-        // Chromium only leaves rows uncut in a layer hidden from screen readers.
+        // Chromium only leaves drawn rows uncut in a layer hidden from screen readers.
         ariaHidden: !isCut,
         ...extra,
       }
@@ -870,7 +870,7 @@ for (const [name, type] of engines) {
         })
         assert.equal(fast.hidden, 0, JSON.stringify(fast))
         assert.equal(fast.splitRows, 100)
-        assert.equal(fast.nodes, name === "webkit" ? 10200 : 399)
+        assert.equal(fast.nodes, { chromium: 599, firefox: 399 }[name] ?? 10200)
         assert.equal(fast.text, "word42")
         assert.equal(slow.splitRows, 10000)
       },
@@ -879,7 +879,12 @@ for (const [name, type] of engines) {
     await context.test(
       "rows with struts and column spacers count once across edits",
       async () => {
-        await open(page, "", { variable: true, count: 45, merge: "never" })
+        await open(page, "", {
+          variable: true,
+          isCut: true,
+          count: 45,
+          merge: "never",
+        })
         const totals = await page.evaluate(() => {
           const counts = [t.layer.stats().splitRows]
           t.layer.sync()
@@ -896,7 +901,7 @@ for (const [name, type] of engines) {
     await context.test(
       "updating the last row after removing its neighbor",
       async () => {
-        await open(page, "", { variable: true, count: 2 })
+        await open(page, "", { variable: true, isCut: true, count: 2 })
         const result = await page.evaluate(() => {
           t.rows.splice(1, 1)
           t.layer.remove(1)
@@ -956,6 +961,7 @@ for (const [name, type] of engines) {
             getText: String,
             getRowStart: (i) => i * 20,
             getRowSize: () => 20,
+            ariaHidden: false,
             maxSplitRows: 70,
           })
           scroller.scrollTop = 2200
@@ -964,7 +970,8 @@ for (const [name, type] of engines) {
           for (const run of idle)
             run({ timeRemaining: () => 50, didTimeout: false })
           const first = blocksOf(list.element)[0]
-          return [first.childNodes.length, list.stats().splitRows]
+          const body = first.querySelector("flrows") ?? first
+          return [body.childNodes.length, list.stats().splitRows]
         })
         assert.deepEqual(fast, [name === "webkit" ? 51 : 1, 50])
         assert.deepEqual(slow, [102, 101])
@@ -2976,7 +2983,7 @@ for (const [name, type] of engines) {
           const { layer, rows } = t
           const match = t.rangeOn("ID-1800")
           const node = match.startContainer
-          const group = node.parentElement!
+          const group = node.parentElement!.closest(".fl-group")!
           const styles = new MutationObserver(() => {})
           styles.observe(group, {
             attributes: true,
@@ -3479,7 +3486,8 @@ for (const [name, type] of engines) {
           })
           t.layer = layer
           const range = t.rangeOn("word10")
-          const selectedGroup = range.startContainer.parentElement!
+          const selectedGroup =
+            range.startContainer.parentElement!.closest(".fl-group")!
           t.scroller.scrollTop = 200 * 20
           layer.sync()
           const middleGroup = blocksOf(layer.element)[4]

@@ -118,11 +118,7 @@ for (const [name, type] of engines) {
       string,
       { css?: string; options?: Partial<TextLayerOptions>; wide?: boolean }
     > = {
-      "read by screen readers": { options: { ariaHidden: false } },
       "cut whole": { options: { split: "all" } },
-      "of varying heights": {
-        options: { getRowStart: (i) => i * 20, getRowSize: () => 20 },
-      },
       "right-to-left": { css: "direction: rtl" },
       "with letter-spacing": { css: "letter-spacing: 1px" },
       "aligned right": { css: "text-align: right" },
@@ -135,13 +131,8 @@ for (const [name, type] of engines) {
       await context.test(`a list ${kind} is cut`, async () => {
         await open(page)
         const out = await page.evaluate(
-          async ({ css, isWide, wide, kind, plain }) => {
+          async ({ css, isWide, wide, plain }) => {
             const options: Partial<TextLayerOptions> = plain
-            if (kind === "of varying heights")
-              Object.assign(options, {
-                getRowStart: (i: number) => i * 20,
-                getRowSize: () => 20,
-              })
             g.track.style.cssText += css
             if (isWide) {
               g.rows.fill(wide)
@@ -159,7 +150,6 @@ for (const [name, type] of engines) {
             css,
             isWide,
             wide,
-            kind,
             plain: JSON.parse(JSON.stringify(options ?? {})),
           },
         )
@@ -198,6 +188,107 @@ for (const [name, type] of engines) {
       Array.from({ length: to - from + 1 }, (_, i) => from + i)
         .map((i) => `ID-${i}\tname ${i}\tnote ${i}`)
         .join("\n")
+
+    await context.test("screen readers get cut rows", async () => {
+      await open(page)
+      const out = await page.evaluate(async () => {
+        const layer = g.make({ ariaHidden: false })
+        await g.frame()
+        const blocks = Array.from(blocksOf(layer.element))
+        return blocks.map((el) => [
+          el.classList.contains("fl-grid"),
+          el.querySelectorAll(".fl-sp").length > 0,
+          el.textContent!.includes("\x85"),
+        ])
+      })
+      const hidden = Array.from({ length: 9 }, () => [true, false, true])
+      assert.deepEqual(out, [[false, true, false], ...hidden])
+    })
+
+    await context.test(
+      "screen readers get the text of rows that edits are too slow to cut",
+      async () => {
+        await open(page)
+        const out = await page.evaluate(async () => {
+          const { deleteData } = CharacterData.prototype
+          CharacterData.prototype.deleteData = function (offset, count) {
+            const end = performance.now() + (count ? 0 : 0.7)
+            while (performance.now() < end);
+            deleteData.call(this, offset, count)
+          }
+          const layer = g.make({ ariaHidden: false })
+          await g.frame()
+          const [block] = blocksOf(layer.element)
+          const read = () => [
+            block.dataset.read?.split("\n").slice(0, 3),
+            block.firstElementChild!.ariaHidden,
+          ]
+          const uncut = read()
+          g.rows[1] = ["ID-1", "changed"]
+          layer.update(1)
+          const updated = read()
+          g.rows.splice(0, 1)
+          layer.remove(0)
+          const removed = read()
+          CharacterData.prototype.deleteData = deleteData
+          await new Promise((r) => setTimeout(r, 600))
+          getSelection()!.collapse(document.body, 0)
+          await g.frame()
+          return { uncut, updated, removed, cut: read() }
+        })
+        const row = (i: number) => `ID-${i}\tname ${i}\tnote ${i}`
+        const changed = "ID-1\tchanged"
+        assert.deepEqual(out, {
+          uncut: [[row(0), row(1), row(2)], "true"],
+          updated: [[row(0), changed, row(2)], "true"],
+          removed: [[changed, row(2), row(3)], "true"],
+          cut: [undefined, null],
+        })
+      },
+    )
+
+    for (const [kind, sizes] of Object.entries({
+      "two heights": [20, 26],
+      "many heights": [31, 20, 44.5, 25, 20.25],
+    }))
+      await context.test(`rows of ${kind} keep their places`, async () => {
+        await open(page)
+        const out = await page.evaluate(async (sizes) => {
+          const sizeOf = (i: number) => sizes[i % sizes.length]
+          const starts = [0]
+          for (let i = 0; i < 1000; i++) starts.push(starts[i] + sizeOf(i))
+          g.track.style.height = starts[1000] + "px"
+          const drift = async (ariaHidden: boolean) => {
+            const layer = g.make({
+              ariaHidden,
+              getRowStart: (i) => starts[i],
+              getRowSize: sizeOf,
+            })
+            await g.frame()
+            const grids = g.grids(layer)
+            g.scroller.scrollTop = starts[240]
+            await g.frame()
+            const top = g.track.getBoundingClientRect().top
+            const middles = [240, 243, 246, 249].map((i) => {
+              const box = g.match(layer, i, 1, 0, 1).getBoundingClientRect()
+              return (box.top + box.bottom) / 2 - top
+            })
+            layer.destroy()
+            g.scroller.scrollTop = 0
+            return { grids, middles }
+          }
+          const uncut = await drift(true)
+          const cut = await drift(false)
+          return {
+            grids: [uncut.grids, cut.grids],
+            drift: Math.max(
+              ...uncut.middles.map((y, k) => Math.abs(y - cut.middles[k])),
+            ),
+          }
+        }, sizes)
+        assert.deepEqual(out.grids, [10, 9])
+        assert.ok(out.drift <= 1, `${out.drift} px`)
+      })
 
     await context.test("a mouse drag cuts only its blocks", async () => {
       assert.equal(await openSelectable(), 10)
