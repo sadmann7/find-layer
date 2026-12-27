@@ -527,9 +527,14 @@ export function mouseSelection(host: SelectionHost): () => void {
   }
 
   function onCopy(event: ClipboardEvent) {
-    // Firefox keeps a field's selection apart from the document's.
-    if ((event.composedPath()[0] as Element).matches?.(FIELDS)) return
     const selection = doc.getSelection()
+    // Firefox keeps a field's selection apart from the document's. WebKit doesn't,
+    // and sends a copy of the page to a field that comes first.
+    if (
+      (event.composedPath()[0] as Element).matches?.(FIELDS) &&
+      (!isWebKit || selection?.isCollapsed)
+    )
+      return
     if (event.defaultPrevented || !event.clipboardData || !selection) return
     if (isBlank(selection)) return event.preventDefault()
     if (drawFrame) restore()
