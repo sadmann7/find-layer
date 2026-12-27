@@ -171,6 +171,7 @@ export async function correctBeforeCommit() {
   for (let i = 0; i < 3; i++) await frame()
   const end = performance.now() + 3000
   let isAhead = false
+  let isCorrected = false
   for (let row = 700; row < 710 && !isAhead; row++) {
     rows = rows.with(row, "Edited")
     list.setRows(rows)
@@ -182,6 +183,7 @@ export async function correctBeforeCommit() {
       isAhead = list.renderedCount() > rows.length
       await frame()
     }
+    isCorrected = list.layer.rows.heldText(row) === "Edited"
   }
   const { count } = list.layer
   finish()
@@ -192,7 +194,7 @@ export async function correctBeforeCommit() {
     await list.change(["Top", ...rows]),
   ]
   list.destroy()
-  return { isAhead, count, wrongRows }
+  return { isAhead, isCorrected, count, wrongRows }
 }
 
 function seededRandom(seed: number) {

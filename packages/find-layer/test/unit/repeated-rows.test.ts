@@ -220,6 +220,7 @@ for (const [name, engine] of engines)
       }, "/test/page/lib/repeated-rows.js")
       assert.deepEqual(result, {
         isAhead: true,
+        isCorrected: true,
         count: 1000,
         wrongRows: [-1, -1],
       })
