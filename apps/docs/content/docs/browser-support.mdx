@@ -53,7 +53,9 @@ To check before you create a layer, call `supportsUntilFound()` from `find-layer
 
 ### Chrome on Android
 
-- In lists that guess row heights, long jumps were tested with TanStack Virtual and
+- In lists that guess row heights, a step to a match less than 100 rows away can stop
+  with the match just out of view.
+- In those lists, long jumps were tested with TanStack Virtual and
   virtua on an emulator, but not with react-window or Lit.
 
 ### Firefox

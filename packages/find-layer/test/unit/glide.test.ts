@@ -36,26 +36,29 @@ for (const [name, browserType] of engines) {
     t.after(() => browser.close())
     const page = await browser.newPage()
 
-    for (const query of ["", "?groupsize=1"])
+    const matches = [3050, 6100, 9150, 9999, 5000, 9990, 20, 9997, 0]
+    for (const [kind, query] of [
+      ["low", ""],
+      ["low, with one row a block", "?groupsize=1"],
+      ["high", "?guess=140"],
+      ["low, in Chrome without ::search-text", "?old"],
+      ["low, in a scroller that scrolls smoothly", "?smooth"],
+    ])
       await t.test(
-        `ends on each match${query && " with one row a block"}`,
+        `ends on each match with heights guessed ${kind}`,
         async () => {
           await open(page, query)
-          const seen = await page.evaluate(async () => {
+          const seen = await page.evaluate(async (matches) => {
             const seen: unknown[] = []
-            for (const index of [3050, 6100, 9150, 5000, 20]) {
+            for (const index of matches) {
               await window.glide.find(index)
               seen.push({ index, ...window.glide.check(index) })
             }
             return seen
-          })
+          }, matches)
           assert.deepEqual(
             seen,
-            [3050, 6100, 9150, 5000, 20].map((index) => ({
-              index,
-              isInView: true,
-              isOnRow: true,
-            })),
+            matches.map((index) => ({ index, isInView: true, isOnRow: true })),
           )
         },
       )

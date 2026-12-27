@@ -552,6 +552,12 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     return height
   }
 
+  function sizeLayer() {
+    const { top, height } = aimed?.el.style ?? {}
+    const aimedEnd = aimed ? parseFloat(top!) + parseFloat(height!) : 0
+    layer.style.height = Math.max(totalSize(), aimedEnd) + "px"
+  }
+
   function placeGroup(g: Group) {
     if (g === aimed) return
     const top = rowStart(g.first)
@@ -2063,7 +2069,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     const g = revealed
     revealed = undefined
     if (g && now() - lastRevealAt < HOLD_MS && isAway(g)) aimed = g
-    if (!aimed) return
+    if (!aimed) return holdLanded()
     clearTimeout(landTimer)
     if (!("onscrollend" in win)) landTimer = setTimeout(land, LAND_MS)
   }
@@ -2076,52 +2082,65 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     landTimer = setTimeout(land, LAND_MS)
   }
 
+  // The end of the list counts as one more row.
+  const edgeOf = (row: number) => (row < count ? rowStart(row) : totalSize())
+
   function land() {
     const g = aimed
     if (!g || destroyed) return
     const isAt = !isAway(g)
     const [top, bottom] = viewEdgesOf(scroller, win)
     const struts = Array.from(g.el.getElementsByClassName(STRUT))
-    const tops = (struts.length ? struts : [g.el]).map(
+    const edges = (struts.length ? struts : [g.el]).map(
       (el) => el.getBoundingClientRect().top,
     )
-    const middle = (top + bottom) / 2
-    const at = Math.max(0, tops.filter((y) => y <= middle).length - 1)
+    // Find centers the match, unless the list ends first.
+    const end = g.el.getBoundingClientRect().bottom
+    const isAtEnd = g === groups.at(-1) && end <= bottom + 1
+    if (isAtEnd) edges.push(end)
+    const line = isAtEnd ? end : (top + bottom) / 2
+    const at = Math.max(0, edges.filter((edge) => edge <= line).length - 1)
     aimed = undefined
     measureGroup(g)
     if (isAt) {
-      const row = g.first + at
-      const start = rowStart(row)
-      const view = viewport()
-      const y = (tops[at] - top) / scaleOf(layer)
+      const row = isAtEnd ? count : g.first + at
+      const y = (edges[at] - top) / scaleOf(layer)
       lastRevealAt = now()
-      scrollBy((start - y - view.top) * view.scale)
-      landed = { row, start, y, tops: [view.top, viewport().top] }
+      landed = { row, start: edgeOf(row), y, tops: [] }
+      moveLanded()
     }
+    sizeLayer()
     sync()
+  }
+
+  function moveLanded() {
+    const view = viewport()
+    landed!.start = edgeOf(landed!.row)
+    scrollBy((landed!.start - landed!.y - view.top) * view.scale)
+    landed!.tops = [view.top, viewport().top]
   }
 
   // Rows around the match are drawn and measured only after it lands.
   function holdLanded() {
     if (!landed) return
-    const { row, y, tops } = landed
-    const start = rowStart(row)
-    const moved = Math.abs(start - landed.start)
-    if (!moved) return
-    const view = viewport()
-    // A virtualizer can follow the row itself, and may do so from the place it
-    // knew before the last correction. Anything else is the app scrolling.
-    const isOurs = tops.some((top) => Math.abs(view.top - top) <= moved + 1)
-    if (!isOurs || now() - lastRevealAt > HOLD_MS) return dropLanding()
-    scrollBy((start - y - view.top) * view.scale)
-    landed = { row, start, y, tops: [view.top, viewport().top] }
+    const { top, height } = viewport()
+    const moved = Math.abs(edgeOf(landed.row) - landed.start)
+    // A virtualizer corrects the scroll too, and may do so from the place it knew
+    // before the last correction. Anything farther is the app scrolling.
+    const isNear = landed.tops.some(
+      (at) => Math.abs(top - at) <= moved + height,
+    )
+    if (!isNear || now() - lastRevealAt > HOLD_MS) return dropLanding()
+    if (moved || Math.abs(top - landed.tops[1]) > 1) moveLanded()
   }
 
   function dropLanding() {
     const g = aimed
     clearTimeout(landTimer)
     revealed = aimed = landed = undefined
-    if (g) measureGroup(g)
+    if (!g) return
+    measureGroup(g)
+    sizeLayer()
   }
 
   function rowInView(i: number): boolean {
@@ -2131,8 +2150,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   }
 
   function scrollBy(delta: number) {
-    if (isWindow) win.scrollBy(0, delta)
-    else (scrollElement as HTMLElement).scrollTop += delta
+    ;(scroller ?? win).scrollBy({ top: delta, behavior: "instant" })
   }
 
   function scrollToRow(i: number) {
@@ -2219,7 +2237,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     if (nestGroups) measureGroup(g)
     if (completeShown) findGroups = new WeakSet([g])
     lastRevealAt = now()
-    if (!fixed && completeShown) {
+    if (!fixed && win.navigator.vendor === "Google Inc.") {
       dropLanding()
       revealed = g
     }
@@ -2575,7 +2593,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     staleFrom = Math.min(staleFrom, from)
     if (inFlow) placeFrom(from)
     for (const g of shown) if (g.first >= groups[from]?.first) measureGroup(g)
-    layer.style.height = totalSize() + "px"
+    sizeLayer()
     if (isBatching) return
     isBatching = true
     queueMicrotask(() => {
@@ -2613,7 +2631,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   function measure() {
     alignColumns()
     for (const g of nestGroups ? shown : groups) measureGroup(g)
-    layer.style.height = totalSize() + "px"
+    sizeLayer()
     holdLanded()
     sync()
   }

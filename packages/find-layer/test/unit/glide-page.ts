@@ -10,10 +10,17 @@ const COUNT = 10_000
 const STEPS = 40
 const query = new URLSearchParams(location.search)
 const groupSize = Number(query.get("groupsize")) || undefined
+const guess = Number(query.get("guess")) || 40
+if (query.has("old")) {
+  const { supports } = CSS
+  CSS.supports = (...args: [string]) =>
+    !args.join().includes("search-text") && supports.apply(CSS, args)
+}
 const heightOf = (i: number) => 40 + ((i * 7) % 5) * 14
 
 const scroller = document.getElementById("scroller")!
 const track = document.getElementById("track")!
+if (query.has("smooth")) scroller.style.scrollBehavior = "smooth"
 const drawn = new Map<number, HTMLElement>()
 let isGliding = false
 let list: ReturnType<typeof createTanstackTextLayer> | undefined
@@ -21,7 +28,7 @@ let list: ReturnType<typeof createTanstackTextLayer> | undefined
 const virtualizer = new Virtualizer<HTMLElement, HTMLElement>({
   count: COUNT,
   getScrollElement: () => scroller,
-  estimateSize: () => 40,
+  estimateSize: () => guess,
   overscan: 4,
   // Chrome's glide goes on to its own target when the page scrolls meanwhile.
   scrollToFn: (...args) => {
@@ -105,12 +112,14 @@ async function find(index: number, onStep?: () => boolean) {
   const view = scroller.getBoundingClientRect()
   const box = rangeOf(index).getBoundingClientRect()
   const from = scroller.scrollTop
-  const by = (box.top + box.bottom - view.top - view.bottom) / 2
+  const target = from + (box.top + box.bottom - view.top - view.bottom) / 2
+  const end = scroller.scrollHeight - scroller.clientHeight
+  const by = Math.max(0, Math.min(end, target)) - from
   isGliding = true
   for (let step = 1; step <= STEPS; step++) {
     await new Promise(requestAnimationFrame)
     if (step === STEPS / 2 && onStep?.() === false) break
-    scroller.scrollTop = from + (by * step) / STEPS
+    scroller.scrollTo({ top: from + (by * step) / STEPS, behavior: "instant" })
   }
   await new Promise(requestAnimationFrame)
   isGliding = false
