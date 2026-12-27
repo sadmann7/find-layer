@@ -2,4 +2,4 @@
 "find-layer": patch
 ---
 
-Keep the word Find jumped to in place while images above it load. In a `wrapText` chat, an image without a `width` and `height` that took more than a second to load pushed the word down, often out of view. It now stays put for up to 30 seconds while images are loading, and moves freely again as soon as someone scrolls, touches or presses a key in the chat. Setting image sizes is still best, since nothing moves at all.
+Keep the word Find jumped to in place while images load above it. In a `wrapText` chat, an image without a `width` and `height` that took more than a second to load pushed the word down, often out of view. The word now stays put for up to 30 seconds while images load, and is let go as soon as someone scrolls, touches or presses a key in the chat. On iPhone, a late image can still move the word. Set image sizes where you can, so nothing has to move.

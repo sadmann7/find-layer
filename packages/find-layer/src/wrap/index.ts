@@ -572,7 +572,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
 
   function land() {
     if (!aimed || isDestroyed) return
-    const row = (!isWebKit && revealed?.row) || rowNearMatch(aimed, 0.5)
+    const row = (!isWebKit && revealed?.row) || rowNearMatch(aimed)
     aimed = undefined
     // The app may have scrolled somewhere else meanwhile.
     if (!row || isOutside(row.getBoundingClientRect())) {
@@ -594,9 +594,9 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     return scrollTop + clientHeight >= scrollHeight - 1 ? 1 : 0.5
   }
 
-  function rowNearMatch(block: Block, place: number) {
+  function rowNearMatch(block: Block) {
     const view = viewport()
-    const line = view.top + view.height * place
+    const line = view.top + view.height * matchPlace()
     let row: HTMLElement | undefined
     for (const next of placedRows(block)) {
       if (row && topOf(next) > line) break
@@ -665,9 +665,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
       // A match still away means a glide, which Chrome on Android also makes in
       // desktop site mode, where it hides the platform.
       if (match || !isAway(block, row))
-        return holdRevealed(
-          match?.row ?? row ?? rowNearMatch(block, matchPlace()),
-        )
+        return holdRevealed(match?.row ?? row ?? rowNearMatch(block))
       aimed = block
     }
     if (!aimed) return
@@ -828,7 +826,11 @@ export function wrapText(options: TextLayerOptions): TextLayer {
   function showRange(row: HTMLElement, range: Range) {
     const [top, bottom] = viewEdges()
     const box = range.getBoundingClientRect()
-    if (box.top >= top && box.bottom <= bottom) return
+    if (box.top >= top && box.bottom <= bottom) {
+      // WebKit can select the match before it reports the scroll.
+      if (anchor?.row !== row) hold(row)
+      return
+    }
     center(range)
     hold(row)
     sync()

@@ -617,7 +617,7 @@ for (const [name, type] of engines) {
     // new height as its image does.
     async function landNearImages(
       images: number[],
-      { isClocked = false, isStuck = false, style = "" } = {},
+      { isClocked = false, isStuck = false, style = "", suffix = "" } = {},
     ) {
       const page = await browser.newPage()
       if (isClocked) await page.clock.install()
@@ -631,9 +631,9 @@ for (const [name, type] of engines) {
           body: '<svg xmlns="http://www.w3.org/2000/svg" width="90" height="60"/>',
         })
       })
-      await open(page)
+      await open(page, suffix)
       const list = await page.evaluateHandle(
-        async ({ images, isPrivate, style }) => {
+        async ({ images, isPrivate, isApple, style }) => {
           const list = w.makeList(
             Array.from({ length: 80 }, (_, i) =>
               w.html(
@@ -659,11 +659,18 @@ for (const [name, type] of engines) {
           if (!isPrivate) w.select(range)
           w.reveal(element.querySelector(".fl-block")!)
           w.scroller.scrollTop += range.getBoundingClientRect().top - 140
+          // WebKit can select the match before it reports the scroll.
+          if (isApple) document.dispatchEvent(new Event("selectionchange"))
           await w.frame()
           const top = () => Math.round(range.getBoundingClientRect().top)
           return { list, range, resize, top }
         },
-        { images, isPrivate: name === "chromium", style },
+        {
+          images,
+          isPrivate: name === "chromium" && !suffix,
+          isApple: !!suffix,
+          style,
+        },
       )
       const top = () => list.evaluate(({ top }) => top())
       return { page, list, top }
@@ -676,8 +683,9 @@ for (const [name, type] of engines) {
           { images: [44, 45] },
           { images: [45, 46] },
           { images: [45], style: "float: left" },
-        ].map(async ({ images, style }) => {
-          const { page, list, top } = await landNearImages(images, { style })
+          { images: [44, 45], suffix: "?apple" },
+        ].map(async ({ images, ...options }) => {
+          const { page, list, top } = await landNearImages(images, options)
           const before = await top()
           const tops: number[] = []
           for (let i = 0; i < 16; i++) {
@@ -691,7 +699,11 @@ for (const [name, type] of engines) {
               ).length,
           )
           assert.equal(loaded, images.filter((i) => i !== 41).length)
-          assert.deepEqual(tops, Array(16).fill(before), `${images} ${style}`)
+          assert.deepEqual(
+            tops,
+            Array(16).fill(before),
+            JSON.stringify({ images, ...options }),
+          )
           await page.close()
         }),
       )
