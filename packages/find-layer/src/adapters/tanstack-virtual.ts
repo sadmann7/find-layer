@@ -151,29 +151,31 @@ export function createTanstackTextLayer(
   }
 
   let isWaiting = false
+  let observeFrame = 0
   const observer =
     typeof ResizeObserver === "undefined"
       ? undefined
       : new ResizeObserver(() => {
-          if (isWaiting) observer?.disconnect()
+          if (isWaiting) observeNextFrame()
+          isWaiting = false
           refresh()
         })
   observer?.observe(options.container)
   // The app can resize the container while its rows report their heights, and
   // the browser logs an error if the container is watched at that moment.
-  let observeFrame = 0
+  function observeNextFrame() {
+    observer?.disconnect()
+    cancelAnimationFrame(observeFrame)
+    observeFrame = requestAnimationFrame(() => {
+      observer?.disconnect()
+      observer?.observe(options.container)
+    })
+  }
   const styleObserver = new MutationObserver(() => {
     const wasWaiting = isWaiting
     isWaiting = layer.count !== virtualizer.options.count
     if (wasWaiting && isWaiting) return
-    observer?.disconnect()
-    cancelAnimationFrame(observeFrame)
-    observeFrame = requestAnimationFrame(() => {
-      if (isWaiting) refresh()
-      isWaiting = false
-      observer?.disconnect()
-      observer?.observe(options.container)
-    })
+    observeNextFrame()
     // The app can still edit the layer before the browser reports this child.
     if (isWaiting)
       observer?.observe(layer.element.firstElementChild ?? layer.element)

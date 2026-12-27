@@ -2741,7 +2741,11 @@ for (const [name, type] of engines) {
           createTanstackTextLayer,
         }: typeof import("find-layer/tanstack-virtual") = await import(url)
         const errors: string[] = []
-        addEventListener("error", ({ message }) => errors.push(message))
+        let isReady = true
+        addEventListener("error", (event) => {
+          if (isReady) errors.push(event.message)
+          else event.preventDefault()
+        })
         const { container } = t.options
         let ids = Array.from({ length: 200 }, (_, i) => i)
         let height = 20
@@ -2771,33 +2775,49 @@ for (const [name, type] of engines) {
         })
         const { layer, destroy } = createTanstackTextLayer(virtualizer, {
           container,
-          getText: (i) => `line ${ids[i]}`,
+          getText(i) {
+            if (!isReady) throw new Error("The rows aren't ready")
+            return `line ${ids[i]}`
+          },
         })
         await t.frame()
 
-        const range = layer.select(198, 0, 0, 8)!
-        const node = range.startContainer
-        change([...ids.slice(30), 200])
-        await Promise.resolve()
-        layer.remove(0, 30)
-        await t.frame()
-        const selection = getSelection()!
-        const kept = [String(selection), selection.anchorNode === node]
+        const kept: (string | boolean)[] = []
+        for (const isLate of [false, true]) {
+          const range = layer.select(ids.indexOf(198), 0, 0, 8)!
+          const node = range.startContainer
+          await new Promise((resolve) => setTimeout(resolve))
+          change([...ids.slice(30), ids.at(-1)! + 1])
+          await Promise.resolve()
+          if (isLate) await new Promise(requestAnimationFrame)
+          layer.remove(0, 30)
+          await t.frame()
+          const selection = getSelection()!
+          kept.push(String(selection), selection.anchorNode === node)
+        }
 
         await new Promise(requestAnimationFrame)
         wrapper.append(row)
         rowObserver.observe(row)
-        change([...ids, 201])
+        change([...ids, 202])
         await new Promise((resolve) => setTimeout(resolve))
-        const { count } = layer
+        const counts = [layer.count]
         await t.frame()
         rowObserver.disconnect()
+
+        isReady = false
+        change([...ids, 203])
+        await t.frame()
+        isReady = true
+        change([...ids, 204])
+        await t.frame()
+        counts.push(layer.count)
         destroy()
-        return { kept, count, errors }
+        return { kept, counts, errors }
       })
       assert.deepEqual(out, {
-        kept: ["line 198", true],
-        count: 172,
+        kept: ["line 198", true, "line 198", true],
+        counts: [143, 145],
         errors: [],
       })
     })
