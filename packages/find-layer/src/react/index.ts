@@ -103,6 +103,7 @@ function useLayer<T extends RowOptions>(
           handle.layer,
           () => (created.isEdited = true),
           () => countRef.current,
+          () => handle.refresh?.(),
         ),
         scrollElement: next.scrollElement,
         isEdited: false,

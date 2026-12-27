@@ -20,6 +20,7 @@ export function followRows(
   layer: TextLayer,
   onEdit: () => void,
   appCount: () => number,
+  refresh?: () => void,
 ): RowFollower {
   const { rows, setCount, update, insert, remove, reset, destroy } = layer
   let isTextStable = true
@@ -253,6 +254,7 @@ export function followRows(
         if (isStale) needsCheck = true
         else fixRows(first)
         layer.measure()
+        refresh?.()
         rest = 0
       }
     } catch {

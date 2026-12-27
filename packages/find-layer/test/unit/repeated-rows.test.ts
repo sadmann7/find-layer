@@ -206,6 +206,13 @@ for (const [name, engine] of engines)
       }, "/test/page/lib/repeated-rows.js")
       assert.deepEqual(result, { isCurrent: true, place: 8998 })
     })
+    await t.test("react-window: a tall row moves", async () => {
+      const result = await run(async (url) => {
+        const { moveTallRow }: Fixture = await import(url)
+        return moveTallRow()
+      }, "/test/page/lib/repeated-rows.js")
+      assert.deepEqual(result, { row: -1, isInPlace: true })
+    })
     for (const bundle of ["vue", "svelte", "solid-tanstack", "angular"])
       await t.test(`${bundle}: a row added at the start`, async () => {
         assert.deepEqual(await run(changeBinding, bundle), [511])

@@ -2,8 +2,17 @@ import { useRef, useState } from "react"
 import { flushSync } from "react-dom"
 import { createRoot } from "react-dom/client"
 import { useVirtualizer } from "@tanstack/react-virtual"
+import {
+  List as WindowList,
+  type ListImperativeAPI,
+  type RowComponentProps,
+} from "react-window"
 import type { TextLayer } from "find-layer"
-import { useTanstackTextLayer, useTextLayer } from "../../src/react/index.ts"
+import {
+  useReactWindowTextLayer,
+  useTanstackTextLayer,
+  useTextLayer,
+} from "../../src/react/index.ts"
 import { followRows } from "../../src/adapters/edits.ts"
 import { wrapText } from "../../src/wrap/index.ts"
 
@@ -50,6 +59,33 @@ function List({ initial, kind, onRender }: ListProps) {
   )
 }
 
+function WindowRow({ style, index }: RowComponentProps) {
+  return <div style={style} data-row={index} />
+}
+
+function VaryingList({ initial, onRender }: ListProps) {
+  const [rows, setRows] = useState(initial)
+  const listRef = useRef<ListImperativeAPI>(null)
+  const rowHeight = (i: number) => (rows[i] === "closed" ? ROW * 3 : ROW)
+  const layer = useReactWindowTextLayer({
+    listRef,
+    count: rows.length,
+    getText: (i) => rows[i],
+    rowHeight,
+  })
+  onRender(layer, setRows)
+  return (
+    <WindowList
+      listRef={listRef}
+      rowComponent={WindowRow}
+      rowCount={rows.length}
+      rowHeight={rowHeight}
+      rowProps={{}}
+      style={{ height: 200, width: 300 }}
+    />
+  )
+}
+
 const frame = () => new Promise(requestAnimationFrame)
 
 export async function mountRows(kind: string, initial: string[]) {
@@ -57,9 +93,10 @@ export async function mountRows(kind: string, initial: string[]) {
   const root = createRoot(host)
   let rows = initial
   let setRows: (rows: string[]) => void
+  const Rows = kind === "react-window" ? VaryingList : List
   const layer = await new Promise<TextLayer>((resolve) => {
     root.render(
-      <List
+      <Rows
         initial={initial}
         kind={kind}
         onRender={(nextLayer, set) => {
@@ -88,6 +125,23 @@ export async function mountRows(kind: string, initial: string[]) {
       host.remove()
     },
   }
+}
+
+export async function moveTallRow() {
+  const rows = Array.from({ length: 1000 }, (_, i) =>
+    i === 510 ? "closed" : "open",
+  )
+  const list = await mountRows("react-window", rows)
+  const row = await list.change([...rows.slice(5), ...rows.slice(0, 5)])
+  const scroller = list.layer.element.parentElement!
+  scroller.scrollTop = 503 * ROW
+  for (let i = 0; i < 3; i++) await frame()
+  const { top } = scroller
+    .querySelector('[data-row="507"]')!
+    .getBoundingClientRect()
+  const text = list.layer.select(507, 0, 0, 4)!.getBoundingClientRect()
+  list.destroy()
+  return { row, isInPlace: text.top >= top && text.bottom <= top + ROW }
 }
 
 function seededRandom(seed: number) {
