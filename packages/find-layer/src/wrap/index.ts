@@ -837,12 +837,13 @@ export function wrapText(options: TextLayerOptions): TextLayer {
         aimed = undefined
         place()
       }
+      const isNew = !!revealed
       openRow(match.row)
       pinned = match.row
       revealed = undefined
       showRange(match.row, match.range)
       // WebKit can select the match before it reports the scroll.
-      if (isWebKit && anchor?.row !== match.row) hold(match.row)
+      if (isWebKit && isNew && anchor?.row !== match.row) hold(match.row)
       if (isWebKit && !isWindow) scrollAround(scroller, match.range, win)
       return
     }

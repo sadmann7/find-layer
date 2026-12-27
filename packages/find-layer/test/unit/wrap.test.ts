@@ -617,7 +617,13 @@ for (const [name, type] of engines) {
     // new height as its image does.
     async function landNearImages(
       images: number[],
-      { isClocked = false, isStuck = false, style = "", suffix = "" } = {},
+      {
+        isClocked = false,
+        isStuck = false,
+        isLeaving = false,
+        style = "",
+        suffix = "",
+      } = {},
     ) {
       const page = await browser.newPage()
       if (isClocked) await page.clock.install()
@@ -633,7 +639,7 @@ for (const [name, type] of engines) {
       })
       await open(page, suffix)
       const list = await page.evaluateHandle(
-        async ({ images, isPrivate, isApple, style }) => {
+        async ({ images, isPrivate, isApple, isLeaving, style }) => {
           const list = w.makeList(
             Array.from({ length: 80 }, (_, i) =>
               w.html(
@@ -661,6 +667,10 @@ for (const [name, type] of engines) {
           w.scroller.scrollTop += range.getBoundingClientRect().top - 140
           // WebKit can select the match before it reports the scroll.
           if (isApple) document.dispatchEvent(new Event("selectionchange"))
+          if (isLeaving) {
+            list.draw()
+            w.scroller.dispatchEvent(new Event("wheel"))
+          }
           await w.frame()
           const top = () => Math.round(range.getBoundingClientRect().top)
           return { list, range, resize, top }
@@ -669,6 +679,7 @@ for (const [name, type] of engines) {
           images,
           isPrivate: name === "chromium" && !suffix,
           isApple: !!suffix,
+          isLeaving,
           style,
         },
       )
@@ -693,7 +704,19 @@ for (const [name, type] of engines) {
           const tops: number[] = []
           for (let i = 0; i < 16; i++) {
             await page.waitForTimeout(200)
-            tops.push(await top())
+            // Reads the place the frame paints, after the layer's own observer.
+            tops.push(
+              await list.evaluate(
+                ({ top }) =>
+                  new Promise<number>((done) => {
+                    const observer = new ResizeObserver(() => {
+                      observer.disconnect()
+                      done(top())
+                    })
+                    observer.observe(document.body)
+                  }),
+              ),
+            )
           }
           const loaded = await list.evaluate(
             ({ list }) =>
@@ -773,6 +796,20 @@ for (const [name, type] of engines) {
         assert.equal(after, before + 50, release)
         await page.close()
       }
+
+      const left = await landNearImages([44], {
+        isClocked: true,
+        isStuck: true,
+        isLeaving: true,
+        suffix: "?apple",
+      })
+      const from = await left.top()
+      await left.page.clock.runFor(5000)
+      const to = await left.list.evaluate(
+        ({ resize, top }) => (resize(44, 50), top()),
+      )
+      assert.equal(to, from + 50, "a scroll right after the jump")
+      await left.page.close()
 
       const stuck = await landNearImages([44], {
         isClocked: true,
