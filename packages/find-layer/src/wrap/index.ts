@@ -1081,7 +1081,10 @@ export function wrapText(options: TextLayerOptions): TextLayer {
       measured.add(row)
       if (!warn || !hasStart(i)) continue
       // The list can take a frame to measure a message that just grew.
-      if (performance.now() - lastUpdateAt < SETTLE_MS) continue
+      if (performance.now() - lastUpdateAt < SETTLE_MS) {
+        scheduleSettle()
+        continue
+      }
       const own = ownHeight(row)
       if (Math.abs(own - rowSize(i)) <= 1) continue
       warn(i, rowSize(i), own)

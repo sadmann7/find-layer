@@ -1696,13 +1696,13 @@ for (const [name, type] of engines) {
           layer.measure()
           await wait(700)
           w.show = () => {
-            grow()
-            layer.measure()
+            layer.sync()
+            setTimeout(grow, 300)
           }
         })
         assert.deepEqual(warnings, [])
         await page.evaluate(() => w.show!())
-        await page.waitForTimeout(800)
+        await page.waitForTimeout(1300)
         assert.equal(warnings.length, 1, warnings.join("\n"))
         assert.match(warnings[0], /row 1 is 66px tall in the list but 86px/)
       },
