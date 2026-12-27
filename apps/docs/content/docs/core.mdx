@@ -185,7 +185,10 @@ is missing.
   get in development when a drag selects no text.
 - To turn selection off on `.fl-layer` itself in Safari, use
   `-webkit-user-select: none !important`.
-- Touch selection isn’t supported. Neither is a list in a shadow root in Safari.
+- In Chrome on Android, people can long-press a word, drag the handles across rows and
+  copy, even without `mouseSelection`. It’s off with `selectable: false` or
+  `user-select: none`. Other touch browsers aren’t supported.
+- A list in a shadow root isn’t supported in Safari.
 
 With `appText()`, a drag can select text from the wrong list, or nothing, when one list
 sits inside another list’s row. It happens when an outer cell is beside the inner list,

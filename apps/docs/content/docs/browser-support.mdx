@@ -3,14 +3,14 @@ title: Browser support
 description: See which browsers can find text in rows that aren’t on screen.
 ---
 
-| Browser            | From version | Main limit                                                                               |
-| ------------------ | ------------ | ---------------------------------------------------------------------------------------- |
-| Chrome, Edge       | 102          | The first search in a very long list is slow.                                            |
-| Firefox            | 139          | A search with a space can count extra matches.                                           |
-| Safari on Mac      | 26.2         | The current match number can be off.                                                     |
-| Safari on iPhone   | 26.2         | Searching 100,000 rows for a common letter can take minutes.                             |
-| Chrome on Android  | 102          | Find can stop far from the match if [row heights are guessed wrong](#chrome-on-android). |
-| Firefox on Android | 139          | –                                                                                        |
+| Browser            | From version | Main limit                                                   |
+| ------------------ | ------------ | ------------------------------------------------------------ |
+| Chrome, Edge       | 102          | The first search in a very long list is slow.                |
+| Firefox            | 139          | A search with a space can count extra matches.               |
+| Safari on Mac      | 26.2         | The current match number can be off.                         |
+| Safari on iPhone   | 26.2         | Searching 100,000 rows for a common letter can take minutes. |
+| Chrome on Android  | 102          | –                                                            |
+| Firefox on Android | 139          | –                                                            |
 
 ## Older browsers
 
@@ -47,15 +47,17 @@ To check before you create a layer, call `supportsUntilFound()` from `find-layer
   `appText()`, or label your rows and pass `ariaHidden`. You can also
   [leave out columns](/docs/core#choose-searchable-columns) people don’t search.
 - After an edit, Find can show the old count. For an exact count, use app search.
-- **Ctrl+A** can freeze a long list with `groupSize: 1`. Keep the default `groupSize`.
+- In older Chrome versions without `::search-text`, **Ctrl+A** can freeze a long list with
+  `groupSize: 1`. Keep the default `groupSize` there.
 - In Electron, `findInPage()` can report the first match while the last is still
   on screen. This also happens without find-layer.
 
 ### Chrome on Android
 
-- If your list guesses row heights and gets them wrong, Find can stop far from the
-  match. Give it the right heights. This doesn’t affect
-  [wrapped text](/docs/chat) with TanStack Virtual or virtua.
+- In lists that guess row heights, a step to a match less than 100 rows away can stop
+  with the match just out of view.
+- In those lists, long jumps were tested with TanStack Virtual and
+  virtua on an emulator, but not with react-window or Lit.
 
 ### Firefox
 
@@ -122,9 +124,10 @@ Offer [app search](/docs/app-search) and move focus to the result once it’s dr
 | Safari             | 27.2          | iPhone Simulator                         |
 | Safari             | Not recorded  | Real iPhone, highlights only             |
 | Chrome and WebView | 133, 149      | Android emulator                         |
+| Chrome             | 159           | Real Android 13 device, selection only   |
 | Firefox            | 162           | Android emulator                         |
 | NVDA               | 2026.3        | Windows, with Chrome 159 and Firefox 162 |
 | VoiceOver          | Not recorded  | Mac, with Safari and Chrome              |
 
-Not tested: a real Android phone, Chrome on Android after 149, chats in Android WebView, VoiceOver on iPhone, TalkBack, older Safari, and
+Not tested: Find on a real Android phone, chats in Android WebView, VoiceOver on iPhone, TalkBack, older Safari, and
 the Vue, Svelte, Solid, Angular and Lit bindings in Safari’s Find.
