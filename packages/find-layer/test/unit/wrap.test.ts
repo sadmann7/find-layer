@@ -310,6 +310,46 @@ for (const [name, type] of engines) {
       },
     )
 
+    await t.test("Find goes on from before a replaced match", async () => {
+      await open(page)
+      const out = await page.evaluate(() => {
+        const edits = [
+          ["<ul><li>one</li></ul>\n<p>say mango</p>\n", "<p>mango now</p>\n"],
+          ["<p>say</p>\n<p>mango now</p>", "<p>say mango now</p>"],
+          ["<p>say <b>mango</b> now</p>", "<p>say mango now</p>"],
+          ["<p>say mango</p>", "<ul><li>one</li><li>mango</li></ul>"],
+        ]
+        return edits.map(([before, after]) => {
+          const list = w.makeList([w.html(before)])
+          const row = list.layer.element.querySelector(".fl-row")!
+          const match = w.rangeOn(row, "mango")
+          list.rows[0] = w.html(after)
+          list.layer.update(0)
+          const next = w.rangeOn(row, "mango")
+          const isBefore =
+            match.compareBoundaryPoints(Range.START_TO_START, next) <= 0
+          const isCurrent = row.innerHTML === after
+          list.layer.destroy()
+          return { isBefore, isCurrent }
+        })
+      })
+      assert.deepEqual(out, Array(4).fill({ isBefore: true, isCurrent: true }))
+    })
+
+    await t.test("a match stays when text below it is removed", async () => {
+      await open(page)
+      const text = await page.evaluate(() => {
+        const list = w.makeList([
+          w.html("<p>say mango</p><ul><li>one item</li></ul><p>end</p>"),
+        ])
+        const match = w.rangeOn(list.layer.element, "mango")
+        list.rows[0] = w.html("<p>say mango now</p><p>end</p>")
+        list.layer.update(0)
+        return match.toString()
+      })
+      assert.equal(text, "mango")
+    })
+
     await t.test(
       "a match survives rows added and removed around it",
       async () => {
