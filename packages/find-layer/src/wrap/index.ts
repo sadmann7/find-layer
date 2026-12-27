@@ -37,8 +37,10 @@ interface Reveal {
 
 interface Anchor {
   row: HTMLElement
-  /** The row's top edge, from the top of the view. */
+  text: Range | undefined
+  /** The top edge of the text, or else of the row, from the top of the view. */
   y: number
+  loading: Map<Element, number>
 }
 
 const BLOCK_SIZE = 100
@@ -46,6 +48,7 @@ const KEPT_SELECTION_ROWS = 500
 const SETTLE_MS = 500
 const LAND_MS = 150
 const HOLD_MS = 1000
+const LOAD_MS = 30_000
 const STYLE_ID = "find-layer-wrap-styles"
 
 // Rows inherit pointer-events from the block, so a class in any cascade layer
@@ -77,6 +80,10 @@ try {
 
 function topOf(row: HTMLElement) {
   return parseFloat(row.parentElement!.style.top) + parseFloat(row.style.top)
+}
+
+function isLoading(row: Element) {
+  return Array.from(row.querySelectorAll("img")).some((el) => !el.complete)
 }
 
 /** Lays out wrapped rows. Pass it as the `wrap` option of any layer, adapter or hook. */
@@ -133,6 +140,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
   let warn = warnInDev
   let warnHidden = reaches ? warnHiddenInDev : undefined
   let width = 0
+  let observeFrame = 0
   let isDestroyed = false
   let rowsInView = [0, -1]
   let hasNodes = false
@@ -149,6 +157,17 @@ export function wrapText(options: TextLayerOptions): TextLayer {
   container.append(layer)
   const unprotect =
     options.injectStyles !== false ? protectHidden(layer) : undefined
+
+  const observer =
+    typeof ResizeObserver === "undefined"
+      ? undefined
+      : new ResizeObserver(() => {
+          if (layer.clientWidth !== width) {
+            width = layer.clientWidth
+            measured = new WeakSet()
+          }
+          sync()
+        })
 
   const blockTemplate = doc.createElement("div")
   blockTemplate.className = "fl-block"
@@ -342,6 +361,12 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     const last = aimed && placedRows(aimed).at(-1)
     const end = last ? topOf(last) + ownHeight(last) : 0
     layer.style.height = `${Math.max(height, end)}px`
+    // The layer can't report a new height while the app's rows report theirs.
+    observer?.unobserve(layer)
+    win.cancelAnimationFrame(observeFrame)
+    observeFrame = win.requestAnimationFrame(() => {
+      if (!isDestroyed) observer?.observe(layer)
+    })
   }
 
   function placeBlock({ el, first }: Block) {
@@ -563,7 +588,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
 
   function land() {
     if (!aimed || isDestroyed) return
-    const row = (!isWebKit && revealed?.row) || rowInMiddle(aimed)
+    const row = (!isWebKit && revealed?.row) || rowNearMatch(aimed)
     aimed = undefined
     // The app may have scrolled somewhere else meanwhile.
     if (!row || isOutside(row.getBoundingClientRect())) {
@@ -577,12 +602,20 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     if (!isWebKit) sync()
   }
 
-  function rowInMiddle(block: Block) {
+  // Chromium doesn't say where the match is. It centers it, unless the list's
+  // start or end is in the way.
+  function matchPlace() {
+    const { scrollTop, clientHeight, scrollHeight } = scroller
+    if (scrollTop <= 0) return 0
+    return scrollTop + clientHeight >= scrollHeight - 1 ? 1 : 0.5
+  }
+
+  function rowNearMatch(block: Block) {
     const view = viewport()
-    const middle = view.top + view.height / 2
+    const line = view.top + view.height * matchPlace()
     let row: HTMLElement | undefined
     for (const next of placedRows(block)) {
-      if (row && topOf(next) > middle) break
+      if (row && topOf(next) > line) break
       row = next
     }
     return row
@@ -648,7 +681,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
       // A match still away means a glide, which Chrome on Android also makes in
       // desktop site mode, where it hides the platform.
       if (match || !isAway(block, row))
-        return holdRevealed(match?.row ?? row ?? rowInMiddle(block))
+        return holdRevealed(match?.row ?? row ?? rowNearMatch(block))
       aimed = block
     }
     if (!aimed) return
@@ -665,8 +698,55 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     landTimer = setTimeout(land, LAND_MS)
   }
 
+  function textToHold(row: HTMLElement) {
+    if (!row.querySelector("img")) return undefined
+    const match = selectedMatch(blockOf.get(row.parentElement!)!)
+    if (match?.row === row) return match.range
+    const [top, bottom] = viewEdges()
+    const line = top + (bottom - top) * matchPlace()
+    const walker = doc.createTreeWalker(row, win.NodeFilter.SHOW_TEXT)
+    let text: Range | undefined
+    while (walker.nextNode()) {
+      const range = doc.createRange()
+      range.selectNodeContents(walker.currentNode)
+      const box = range.getBoundingClientRect()
+      if (box.height && box.top <= line) text = range
+    }
+    return text
+  }
+
+  function textOffset({ row, text }: Anchor) {
+    if (!text) return 0
+    const { top } = text.getBoundingClientRect()
+    return (top - row.getBoundingClientRect().top) / scaleOf(layer)
+  }
+
+  function noteLoading({ row, loading }: Anchor) {
+    const { top, height } = viewport()
+    const to = Math.min(indexOf(row), rowAt(top + height))
+    let hasLoaded = false
+    for (let i = Math.max(0, rowAt(top) - overscan); i <= to; i++) {
+      const el = rowElement(i)
+      const size = rowSize(i)
+      if (!loading.has(el) && !isLoading(el)) continue
+      hasLoaded ||= (loading.get(el) ?? size) !== size
+      loading.set(el, size)
+    }
+    return hasLoaded
+  }
+
+  // The browser can size the layer's copy of an image after the app's own.
+  const imageObserver =
+    typeof ResizeObserver === "undefined"
+      ? undefined
+      : new ResizeObserver(() => holdAnchor(true))
+
   function hold(row: HTMLElement) {
-    anchor = { row, y: topOf(row) - viewport().top }
+    anchor = { row, text: textToHold(row), y: 0, loading: new Map() }
+    anchor.y = topOf(row) + textOffset(anchor) - viewport().top
+    imageObserver?.disconnect()
+    for (const image of row.querySelectorAll("img"))
+      imageObserver?.observe(image)
     notePlace()
     place()
     holdAnchor()
@@ -690,11 +770,19 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     lastPlace[1] += corrected
   }
 
-  function holdAnchor() {
-    if (!anchor || performance.now() - lastRevealAt > HOLD_MS) return
-    const { row, y } = anchor
+  function holdAnchor(hasLoaded = false) {
+    if (!anchor) return
+    const age = performance.now() - lastRevealAt
+    const { row, text, y, loading } = anchor
+    if (age > (loading.size ? LOAD_MS : HOLD_MS)) return
+    if (text?.collapsed) return hold(row)
     const index = indexOf(row)
-    if (!readPlace().some((at, i) => isNear(at, lastPlace[i]))) {
+    const place = readPlace()
+    const same = place.map((at, i) => isNear(at, lastPlace[i]))
+    const { scrollHeight, clientHeight } = scroller
+    const hasListShrunk =
+      place[4] === 0 && lastPlace[0] > scrollHeight - clientHeight + 1
+    if (!hasListShrunk && !same.includes(true)) {
       const isOnTheWay =
         (y > viewport().height || y < -rowSize(index)) &&
         Math.abs(topOf(row) - viewport().top) < Math.abs(y)
@@ -703,8 +791,15 @@ export function wrapText(options: TextLayerOptions): TextLayer {
       if (isOnTheWay) hold(row)
       return
     }
+    let offset = textOffset(anchor)
+    const hasListCorrected = same[1] && !same[0]
+    hasLoaded ||= hasListShrunk || hasListCorrected
+    if (!noteLoading(anchor) && !hasLoaded && age > HOLD_MS) {
+      anchor.y = rowStart(index) + offset - viewport().top
+      return notePlace()
+    }
     const { scrollTop } = scroller
-    let offset = -y
+    offset -= y
     // The list draws and measures a row only while the view is inside the
     // height it guessed.
     if (!setRowSize && rowSize(index) < ownHeight(row) - 1)
@@ -760,10 +855,13 @@ export function wrapText(options: TextLayerOptions): TextLayer {
         aimed = undefined
         place()
       }
+      const isNew = !!revealed
       openRow(match.row)
       pinned = match.row
       revealed = undefined
       showRange(match.row, match.range)
+      // WebKit can select the match before it reports the scroll.
+      if (isWebKit && isNew && anchor?.row !== match.row) hold(match.row)
       if (isWebKit && !isWindow) scrollAround(scroller, match.range, win)
       return
     }
@@ -871,18 +969,33 @@ export function wrapText(options: TextLayerOptions): TextLayer {
   // WebKit can select a match without revealing it when it found the match
   // while the row was still in view.
   function onSelectionChange() {
-    if (!isWebKit) return clearGhostSelection(doc)
-    if (revealed) return showMatch()
+    if (!isWebKit) clearGhostSelection(doc)
+    else if (revealed) return showMatch()
     const range = selectedRange()
     if (!range || range.collapsed) return
     const row = rowElementOf(range.startContainer)
     if (!row || rowElementOf(range.endContainer) !== row) return
     const block = blockOf.get(row.parentElement!)!
-    if (shown.has(block) && !row.hasAttribute("hidden")) return
+    if (!isWebKit || (shown.has(block) && !row.hasAttribute("hidden"))) {
+      const { startContainer: node, startOffset: at } = range
+      if (
+        anchor &&
+        (anchor.row !== row || anchor.text?.comparePoint(node, at))
+      ) {
+        lastRevealAt = performance.now()
+        hold(row)
+      }
+      return
+    }
     startReveal(block, row)
     openRow(row)
     finishReveal({ block, row })
     showMatch()
+  }
+
+  // A button outside the scroller can scroll it, but doesn't stop a glide.
+  function onPagePress() {
+    if (!aimed) anchor = undefined
   }
 
   function dropAnchor() {
@@ -926,7 +1039,8 @@ export function wrapText(options: TextLayerOptions): TextLayer {
         once: true,
       })
     if (performance.now() - lastRevealAt < HOLD_MS) return scheduleSettle()
-    anchor = undefined
+    if (!Array.from(anchor?.loading.keys() ?? []).some(isLoading))
+      anchor = undefined
     land()
     if (revealed) {
       revealed = undefined
@@ -1052,6 +1166,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     if (index < 0 || index >= count) return
     const row = rowElement(index)
     measured.delete(row)
+    anchor?.loading.delete(row)
     nameRow(row, index)
     const content = readContent(row, index)
     const isInUse = typeof content !== "string" && hasRendered(content)
@@ -1135,16 +1250,6 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     selectRange(range)
   }
 
-  const observer =
-    typeof ResizeObserver === "undefined"
-      ? undefined
-      : new ResizeObserver(() => {
-          if (layer.clientWidth !== width) {
-            width = layer.clientWidth
-            measured = new WeakSet()
-          }
-          sync()
-        })
   const scrollTarget: EventTarget = isWindow ? win : scrollElement
 
   function toggleListeners(method: "addEventListener" | "removeEventListener") {
@@ -1153,6 +1258,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     scrollTarget[method]("scrollend", onScrollEnd)
     for (const type of ["wheel", "pointerdown", "keydown", "touchstart"])
       scrollTarget[method](type, dropAnchor, { passive: true })
+    win[method]("pointerdown", onPagePress, true)
     win[method]("resize", sync)
     layer[method]("beforematch", onBeforeMatch)
     doc[method]("keydown", onFindKey as EventListener, true)
@@ -1180,7 +1286,6 @@ export function wrapText(options: TextLayerOptions): TextLayer {
       return count ? rowElement(rowAt(top)) : undefined
     },
   })
-  observer?.observe(layer)
   if (!isWindow) {
     // Virtua can mount the layer while WebKit is delivering this scroller's resize.
     const observe = () => {
@@ -1243,9 +1348,11 @@ export function wrapText(options: TextLayerOptions): TextLayer {
       stopWatching?.()
       clearTimeout(settleTimer)
       clearTimeout(landTimer)
+      win.cancelAnimationFrame(observeFrame)
       toggleListeners("removeEventListener")
       stopFollowing()
       observer?.disconnect()
+      imageObserver?.disconnect()
       layer.remove()
       unprotect?.()
     },

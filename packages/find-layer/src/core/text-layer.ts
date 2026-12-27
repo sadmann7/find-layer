@@ -316,6 +316,7 @@ export const textLayerCss = `${hiddenCss}
 .fl-flow>.fl-group:not(.fl-ruler){position:relative;box-sizing:border-box}
 .fl-group[aria-hidden=true]:not(.fl-ruler){color:transparent;content-visibility:auto}
 .fl-layer [hidden]>.fl-group{position:static;text-wrap:nowrap}
+@supports selector(::search-text){.fl-layer [hidden]:not([style*=visible])>.fl-group{content-visibility:visible}}
 .fl-group[hidden]{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 .fl-sp{display:inline}
 .fl-bidi::before{content:var(--fl-mark,"\\200e")}.fl-rtl{--fl-mark:"\\200f"}
@@ -519,11 +520,13 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   const ruler = doc.createElement("div")
   ruler.className = "fl-group fl-ruler"
   ruler.setAttribute("aria-hidden", "true")
+  const widthSample = ruler.cloneNode() as HTMLElement
+  widthSample.style.margin = "0"
   // Page styles for spans and undefined custom elements miss this tag.
   const fontSample = doc.createElement("flfont")
   ruler.append(fontSample)
   const wideSample = doc.createElement("flfont")
-  layer.append(ruler)
+  layer.append(widthSample, ruler)
   container.append(layer)
   const unprotect =
     options.injectStyles !== false ? protectHidden(layer) : undefined
@@ -2681,7 +2684,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   doc.addEventListener("keydown", onSelectKey)
   doc.addEventListener("selectionchange", onSelectionChange)
   if (!selectable) win.addEventListener("copy", queueCopy, true)
-  resizeObserver?.observe(layer)
+  // The layer's own height can change while other sizes are being reported.
+  resizeObserver?.observe(widthSample)
   resizeObserver?.observe(fontSample)
   if (!isWindow && resizeObserver) {
     // Virtua can mount the layer while WebKit is delivering this scroller's resize.
