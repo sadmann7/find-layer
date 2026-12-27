@@ -155,6 +155,10 @@ function getLog(page: Page) {
   )
 }
 
+function getHeight(page: Page) {
+  return page.evaluate(() => document.documentElement.scrollHeight)
+}
+
 function countChangedPixels(page: Page, shots: Buffer[]) {
   return page.evaluate(
     async (urls) => {
@@ -200,6 +204,25 @@ for (const [name, device] of Object.entries(devices)) {
     await settled.context().close()
   })
 }
+
+test("the home page gets shorter again in a narrower window", async () => {
+  const narrow = { width: 800, height: 600 }
+  const lastMessage = "[role=feed] [aria-posinset='4000']"
+
+  const fresh = await browser.newPage({ viewport: narrow })
+  await fresh.goto(url)
+  await fresh.locator(lastMessage).waitFor()
+
+  const resized = await browser.newPage(wide)
+  await resized.goto(url)
+  await resized.locator(lastMessage).waitFor()
+  await resized.setViewportSize(narrow)
+  await resized.waitForTimeout(500)
+
+  assert.equal(await getHeight(resized), await getHeight(fresh))
+  await fresh.close()
+  await resized.close()
+})
 
 test("late fonts don't replace the ones already painted", async () => {
   const page = await browser.newPage()
