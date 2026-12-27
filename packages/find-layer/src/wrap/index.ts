@@ -993,6 +993,11 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     showMatch()
   }
 
+  // A button outside the scroller can scroll it, but doesn't stop a glide.
+  function onPagePress() {
+    if (!aimed) anchor = undefined
+  }
+
   function dropAnchor() {
     if (!aimed) {
       anchor = undefined
@@ -1251,9 +1256,9 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     scrollTarget[method]("scroll", onNativeScroll, true)
     scrollTarget[method]("scroll", sync)
     scrollTarget[method]("scrollend", onScrollEnd)
-    for (const type of ["wheel", "keydown", "touchstart"])
+    for (const type of ["wheel", "pointerdown", "keydown", "touchstart"])
       scrollTarget[method](type, dropAnchor, { passive: true })
-    win[method]("pointerdown", dropAnchor, true)
+    win[method]("pointerdown", onPagePress, true)
     win[method]("resize", sync)
     layer[method]("beforematch", onBeforeMatch)
     doc[method]("keydown", onFindKey as EventListener, true)

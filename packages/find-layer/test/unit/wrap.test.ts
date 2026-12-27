@@ -617,7 +617,7 @@ for (const [name, type] of engines) {
             }
             return target - scroller.scrollTop
           }, behavior)
-          assert.ok(left <= 1, `${left}px short`)
+          assert.ok(Math.abs(left) <= 1, `${left}px short`)
         },
       )
 
@@ -1921,11 +1921,15 @@ for (const [name, type] of engines) {
         })
 
     if (name === "chromium")
-      for (const kind of ["a reply streams in", "older messages load"])
+      for (const kind of [
+        "a reply streams in",
+        "older messages load",
+        "someone presses beside the chat",
+      ])
         await t.test(`a glide lands while ${kind}`, async () => {
           await open(page, "?android")
           const out = await page.evaluate(async (kind) => {
-            const isReply = kind === "a reply streams in"
+            const isReply = kind !== "older messages load"
             const rows = Array.from({ length: isReply ? 1550 : 900 }, (_, i) =>
               i === 1540 ? "the mango word" : "some words ".repeat(9 + (i % 9)),
             )
@@ -1960,6 +1964,8 @@ for (const [name, type] of engines) {
               behavior: "smooth",
             })
             await new Promise((done) => setTimeout(done, 150))
+            if (kind === "someone presses beside the chat")
+              document.body.dispatchEvent(new Event("pointerdown"))
             if (isReply) add(1550, ["a reply"])
             else add(0, Array<string>(30).fill("even older words"))
             const last = rows.length - 1
