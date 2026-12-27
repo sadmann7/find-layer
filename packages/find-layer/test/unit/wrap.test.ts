@@ -577,6 +577,8 @@ for (const [name, type] of engines) {
         w.select(range)
         w.reveal(range.startContainer.parentElement!.parentElement!)
         await w.frame()
+        // WebKit can report the landing's scroll later than this.
+        list.draw()
         if (!w.isInView(range)) throw new Error("The match isn't in view")
         const grow = (row: number, by: number, scrollBy = 0) => {
           list.sizes[row] += by
@@ -595,16 +597,22 @@ for (const [name, type] of engines) {
           const list = await landOnMatch(250)
           const left = await list.evaluate(async ({ grow }, behavior) => {
             const { scroller } = w
+            const start = scroller.scrollTop
             const target = scroller.scrollHeight - scroller.clientHeight
             let isScrolling = false
+            let hasLoaded = false
             scroller.addEventListener("scroll", () => (isScrolling = true))
             scroller.addEventListener("scrollend", () => (isScrolling = false))
             scroller.scrollTo({ top: target, behavior })
             for (let i = 0; i < 600; i++) {
               if (i >= 80 && !isScrolling) break
               grow(399, 2)
-              // A picture loads above the match.
-              if (i === 3) grow(100, 30)
+              // A picture loads above the match. Before a smooth scroll's first
+              // step, the correction for it would cancel the scroll.
+              if (!hasLoaded && Math.abs(scroller.scrollTop - start) > 1) {
+                grow(100, 30)
+                hasLoaded = true
+              }
               await new Promise(requestAnimationFrame)
             }
             return target - scroller.scrollTop
