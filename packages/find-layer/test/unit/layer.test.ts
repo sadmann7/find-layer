@@ -2788,10 +2788,7 @@ for (const [name, type] of engines) {
         wrapper.append(row)
         rowObserver.observe(row)
         change([...ids, 201])
-        const { port1, port2 } = new MessageChannel()
-        const painted = new Promise((resolve) => (port1.onmessage = resolve))
-        port2.postMessage(0)
-        await painted
+        await new Promise((resolve) => setTimeout(resolve))
         const { count } = layer
         await t.frame()
         rowObserver.disconnect()
