@@ -98,8 +98,8 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     onReveal,
     overscan = 3,
     rowHeight = 24,
-    getRowStart: rowStart = (i) => i * rowHeight,
-    getRowSize: rowSize = () => rowHeight,
+    getRowStart = (i) => i * rowHeight,
+    getRowSize,
   } = options
   const doc = container.ownerDocument
   const win = (doc.defaultView ?? window) as Window & typeof globalThis
@@ -136,6 +136,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
   let matchBlock: Block | undefined
   let lastRevealAt = -Infinity
   let settleTimer: ReturnType<typeof setTimeout> | undefined
+  let lastUpdateAt = -Infinity
   let hasWarnedTall = false
   let warn = warnInDev
   let warnHidden = reaches ? warnHiddenInDev : undefined
@@ -188,6 +189,19 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     if (!("nodeType" in text)) return text.join("\t")
     hasNodes = true
     return text
+  }
+
+  const rowSize = (index: number) => getRowSize?.(index) ?? rowHeight
+
+  // A list can add a row before it knows where the row starts.
+  const hasStart = (index: number) => !index || getRowStart(index) > 0
+
+  function rowStart(index: number) {
+    let first = index
+    while (!hasStart(first)) first--
+    let top = getRowStart(first) || 0
+    while (first < index) top += rowSize(first++)
+    return top
   }
 
   const comparesIdsOnly = () => !!getRowId && hasNodes
@@ -1065,7 +1079,12 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     for (let i = rowAt(view.top); i <= to; i++) {
       const row = rowElement(i)
       measured.add(row)
-      if (!warn) continue
+      if (!warn || !hasStart(i)) continue
+      // The list can take a frame to measure a message that just grew.
+      if (performance.now() - lastUpdateAt < SETTLE_MS) {
+        scheduleSettle()
+        continue
+      }
       const own = ownHeight(row)
       if (Math.abs(own - rowSize(i)) <= 1) continue
       warn(i, rowSize(i), own)
@@ -1166,6 +1185,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     if (index < 0 || index >= count) return
     const row = rowElement(index)
     measured.delete(row)
+    lastUpdateAt = performance.now()
     anchor?.loading.delete(row)
     nameRow(row, index)
     const content = readContent(row, index)
