@@ -1,5 +1,5 @@
-import { createTextLayer, supportsUntilFound } from "../src/core/index.ts"
-import { createAppSearch, createLocalSource } from "../src/search/index.ts"
+import { createTextLayer, supportsUntilFound } from "../../src/core/index.ts"
+import { createAppSearch, createLocalSource } from "../../src/search/index.ts"
 import { makeRows, plantedTokens } from "./data.ts"
 import { traceSafari } from "./safari.ts"
 import type { RevealDetail } from "find-layer"

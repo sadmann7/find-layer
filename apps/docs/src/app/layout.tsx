@@ -3,6 +3,7 @@ import * as React from "react"
 import { RootProvider } from "fumadocs-ui/provider/next"
 import localFont from "next/font/local"
 import { markBrowser } from "@/lib/before-paint"
+import { openGraph, siteName, siteUrl } from "@/lib/site"
 import "@/styles/globals.css"
 
 // The geist package always swaps late fonts in, which moves the text.
@@ -33,9 +34,16 @@ const geistMono = localFont({
 })
 
 export const metadata: Metadata = {
-  title: { default: "find-layer", template: "%s · find-layer" },
+  metadataBase: new URL(
+    process.env.VERCEL_ENV === "preview"
+      ? `https://${process.env.VERCEL_URL}`
+      : siteUrl,
+  ),
+  title: { default: siteName, template: `%s · ${siteName}` },
   description:
     "Let the browser find text in virtual lists, grids, chat logs, and canvas apps.",
+  openGraph,
+  twitter: { card: "summary_large_image", creator: "@sadmann17" },
 }
 
 export default function RootLayout({

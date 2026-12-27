@@ -7,7 +7,7 @@ import { serve } from "./lib.ts"
 
 const root = path.resolve(import.meta.dirname, "..")
 const sha256 = createHash("sha256")
-  .update(readFileSync(path.join(root, "site/lib/find-layer.js")))
+  .update(readFileSync(path.join(root, "test/page/lib/find-layer.js")))
   .digest("hex")
 const { server, base } = await serve(root)
 try {

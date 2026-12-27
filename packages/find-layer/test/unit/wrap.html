@@ -51,8 +51,8 @@
 </style>
 <div id="scroller"><div id="track"></div></div>
 <script type="module">
-  import { createTextLayer } from "/site/lib/find-layer.js"
-  import { wrapText, wrapCss } from "/site/lib/find-layer-wrap.js"
+  import { createTextLayer } from "/test/page/lib/find-layer.js"
+  import { wrapText, wrapCss } from "/test/page/lib/find-layer-wrap.js"
 
   if (location.search === "?apple")
     Object.defineProperty(navigator, "vendor", {

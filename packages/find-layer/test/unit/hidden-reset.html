@@ -1,0 +1,59 @@
+<!doctype html>
+<meta charset="utf-8" />
+<style>
+  #scroller {
+    height: 300px;
+    overflow: auto;
+  }
+  #track {
+    position: relative;
+    height: 6000px;
+    line-height: 20px;
+  }
+</style>
+<div id="scroller"><div id="track"></div></div>
+<script type="module">
+  import { createTextLayer } from "/test/page/lib/find-layer.js"
+  import { wrapText } from "/test/page/lib/find-layer-wrap.js"
+
+  const params = new URLSearchParams(location.search)
+  const css = params.get("reset")
+  const track = document.getElementById("track")
+  const scroller = document.getElementById("scroller")
+  const root = params.get("root")
+  if (root) {
+    const host = document.createElement("div")
+    scroller.before(host)
+    host.attachShadow({ mode: "open" }).append(scroller)
+    scroller.style.cssText = "height:300px;overflow:auto"
+    track.style.cssText = "position:relative;height:6000px;line-height:20px"
+  }
+  if (root === "adopted") {
+    const sheet = new CSSStyleSheet()
+    sheet.replaceSync(css)
+    track.getRootNode().adoptedStyleSheets = [sheet]
+  } else {
+    const style = document.createElement("style")
+    style.textContent = css
+    const parent = root ? track.getRootNode() : document.head
+    parent.append(style)
+  }
+  const text = (i) => (i === 200 ? "zebracrossing" : "ordinary")
+  const heights = { getRowStart: (i) => i * 20, getRowSize: () => 20 }
+  const shapes = {
+    fixed: { rowHeight: 20 },
+    heights: { ...heights, getText: (i) => [String(i), text(i)] },
+    nested: { ...heights, groupSize: 1 },
+    chat: { ...heights, wrap: wrapText },
+  }
+  window.options = {
+    container: track,
+    scrollElement: scroller,
+    count: 300,
+    getText: text,
+    injectStyles: !params.has("unstyled"),
+    ...shapes[params.get("shape")],
+  }
+  window.createTextLayer = createTextLayer
+  window.layer = createTextLayer(window.options)
+</script>

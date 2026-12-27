@@ -83,7 +83,7 @@ const cases: [string, Case, RegExp[]][] = [
 ]
 
 async function exercise({ isWrapped, isAppText, rowHtml = "", change }: Case) {
-  const url = "/site/lib/find-layer-wrap.js"
+  const url = "/test/page/lib/find-layer-wrap.js"
   const { wrapText }: typeof import("../../src/wrap/index.ts") = await import(
     url
   )
