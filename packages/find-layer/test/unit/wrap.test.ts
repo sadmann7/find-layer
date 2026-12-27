@@ -287,23 +287,24 @@ for (const [name, type] of engines) {
         asked++
         return route.fulfill({ status: 404 })
       })
-      const isSameVideo = await page.evaluate(async () => {
+      await page.evaluate(() => {
         const reply = document.createElement("div")
         reply.innerHTML = '<video src="/clip.mp4"></video><p>x</p>'
-        const list = w.makeList(["first", reply])
-        const wait = () => new Promise((r) => setTimeout(r, 300))
-        await wait()
-        const video = list.layer.element.querySelector("video")
-        for (let i = 0; i < 20; i++) {
-          reply.lastElementChild!.append(" more")
-          list.layer.update(1)
+        const { layer } = w.makeList(["first", reply])
+        w.show = () => {
+          for (let i = 0; i < 20; i++) {
+            reply.lastElementChild!.append(" more")
+            layer.update(1)
+          }
         }
-        await wait()
-        return list.layer.element.querySelector("video") === video
       })
+      await page.waitForTimeout(300)
+      const before = asked
+      await page.evaluate(() => w.show!())
+      await page.waitForTimeout(300)
       await page.unroute("**/clip.mp4")
-      assert.ok(isSameVideo)
-      assert.ok(asked <= 4, `${asked} downloads`)
+      assert.ok(before > 0)
+      assert.equal(asked - before, 0)
     })
 
     await t.test("a node without the wrap option is an error", async () => {
