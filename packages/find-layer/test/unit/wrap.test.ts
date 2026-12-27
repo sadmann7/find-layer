@@ -1716,28 +1716,42 @@ for (const [name, type] of engines) {
     )
 
     await t.test(
-      "messages keep the app's text size in landscape on iPhone",
+      "messages keep the app's text size when an iPhone turns",
       { skip: name !== "chromium" },
       async () => {
-        for (const [app, expected] of [
-          ["auto", "100%"],
-          ["none", "none"],
-          ["120%", "120%"],
-        ]) {
+        for (const [screenWidth, app, expected] of [
+          [402, "auto", "100%"],
+          [402, "none", "none"],
+          [402, "120%", "120%"],
+          [820, "auto", "auto"],
+        ] as const) {
           await open(page, "?apple")
-          const sizes = await page.evaluate(async (app) => {
-            document.documentElement.style.webkitTextSizeAdjust = app
-            const rows = Array.from({ length: 300 }, (_, i) => `message ${i}`)
-            const { element } = w.makeList(rows).layer
-            await w.frame()
-            return [":not([hidden])", "[hidden]"].map(
-              (state) =>
+          const sizes = await page.evaluate(
+            async ([screenWidth, app]) => {
+              for (const side of ["width", "height"])
+                Object.defineProperty(screen, side, { value: screenWidth })
+              const { style } = document.documentElement
+              style.webkitTextSizeAdjust = app
+              const rows = Array.from({ length: 300 }, (_, i) => `message ${i}`)
+              const { element } = w.makeList(rows).layer
+              const sizeOf = (state: string) =>
                 getComputedStyle(
                   element.querySelector(`.fl-block${state} .fl-row`)!,
-                ).webkitTextSizeAdjust,
-            )
-          }, app)
-          assert.deepEqual(sizes, [expected, expected], app)
+                ).webkitTextSizeAdjust
+              await w.frame()
+              const sizes = [sizeOf(":not([hidden])"), sizeOf("[hidden]")]
+              style.webkitTextSizeAdjust = "130%"
+              w.scroller.style.width = "500px"
+              await w.frame()
+              return [...sizes, sizeOf(":not([hidden])")]
+            },
+            [screenWidth, app] as const,
+          )
+          assert.deepEqual(
+            sizes,
+            [expected, expected, "130%"],
+            `${app}, ${screenWidth}px`,
+          )
         }
       },
     )
