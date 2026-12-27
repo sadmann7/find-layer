@@ -53,12 +53,14 @@ export function Names({ rows }: { rows: string[] }) {
 
 The hook reads your rows after each render and follows them as you add, remove, edit,
 filter or sort. Find keeps its match if its row stays, such as when a log drops old lines
-or a chat loads older messages. A sort or a large filter loses it. The hook can’t see
+or a chat loads older messages. A sort, a large filter or changes spread over a long list
+can lose it. The hook can’t see
 every change:
 
 - **You edited a row out of view:** call `layer?.update(i)` in an effect, after React has
-  the new text. Do the same for a [message](/docs/chat) whose `getText` returns a node
-  while `getRowId` is set.
+  the new text. Do the same for a [message](/docs/chat) if only its formatting changed, or
+  if its `getText` returns a node while `getRowId` is set.
+- **You reordered rows out of view:** call `layer?.reset()` in an effect.
 - **Heights changed:** call `layer?.measure()`. TanStack Virtual does this for you. For react-window, see
   [variable heights](/docs/react-window#use-variable-heights).
 - **Columns changed:** call `layer?.setColumns(columns)`.

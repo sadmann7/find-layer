@@ -74,8 +74,8 @@ of 10.08 seconds.
 #### Lists with `ariaHidden`
 
 Find is faster and uses less memory in Chrome and Edge 145 or later when the layer
-has [`ariaHidden: true`](/docs/core#tune-the-layer) or [`appText()`](/docs/app-text) and
-all rows have one height. [Label your rows](/docs/screen-readers#label-rows-and-cells)
+has [`ariaHidden: true`](/docs/core#tune-the-layer) or [`appText()`](/docs/app-text), and
+you pass one `rowHeight` for all rows. [Label your rows](/docs/screen-readers#label-rows-and-cells)
 when you turn on `ariaHidden`.
 
 These are medians from four runs per build, before and after the change that made
@@ -117,9 +117,10 @@ These lists don’t get faster:
 
 - Rows of different heights, `split: "all"` or `groupSize: 1`
 - [Wrapped text](/docs/chat)
-- Right-to-left text, or text aligned to the center or end
+- Right-to-left lists, or lists whose own `text-align` is center or end
 - Letter-spacing, or more than 30 searchable columns, or 18 with `appText()`
 - A column that starts more than 500 times the font size from the first one
+- Blocks of rows with a cell longer than 1,000 characters
 
 ### Firefox
 
@@ -147,7 +148,8 @@ with a match in each row:
 | Previous match            |  2,970 |    34 |
 | Frame while scrolling     |    223 |    17 |
 
-In Firefox, lists that pass [`mouseSelection`](/docs/core#let-people-select-text) and lists
+In Firefox, lists that pass [`mouseSelection`](/docs/core#let-people-select-text) without
+`appText()` and lists
 with one row per group work as before, so their times haven’t changed.
 
 ## Streaming a wrapped reply

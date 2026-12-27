@@ -96,9 +96,10 @@ track’s height yourself.
 ## Update rows
 
 The layer follows your rows as you add, remove, filter or sort them, so a log can drop
-old lines with no extra call. Find keeps its match if its row stays, but a sort or a
-large filter loses it.
+old lines with no extra call. Find keeps its match if its row stays, but a sort, a
+large filter or changes spread over a long list can lose it.
 
 After you edit a row in place or out of view, call `$layer?.update(i)`. Do the same for a
-[message](/docs/chat) whose `getText` returns a node while `getRowId` is set. The
+[message](/docs/chat) if only its formatting changed, or if its `getText` returns a node
+while `getRowId` is set. If you reorder rows out of view, call `reset()`. The
 [core API](/docs/core#update-the-data) lists every method.

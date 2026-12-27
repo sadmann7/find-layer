@@ -146,9 +146,7 @@ export function Names({ rows }: { rows: string[] }) {
 }
 ```
 
-- **Rows wider than the list:** also set `width` on `Track` to the width of a row.
-  Otherwise the layer cuts off the columns further to the right.
-- **`VariableSizeList`:** pass `getRowStart` and `getRowSize` instead of `rowHeight`,
-  from the same sizes you give `itemSize`.
+For a `VariableSizeList`, pass `getRowStart` and `getRowSize` instead of `rowHeight`,
+from the same sizes you give `itemSize`.
 
 Everything else works as in a [custom list](/docs/react#connect-a-custom-list).

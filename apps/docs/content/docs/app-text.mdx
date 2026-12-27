@@ -37,7 +37,7 @@ value in a different form, such as “Yes” for `true`, return the shown text f
 
 Most data grids make their own elements, so you have to add an empty track. Put it in the
 element that holds the rows, start it below the header, and make it as tall as all the
-rows. AG Grid doesn’t need a track, as the table below shows.
+rows and as wide as all the columns. AG Grid doesn’t need a track, as the table below shows.
 
 This example uses react-data-grid.
 
@@ -253,7 +253,8 @@ Find counts it once. Your framework can still update the text as usual.
 
 People can drag, double-click a word, triple-click a row or **Shift**-click to select
 text, and **Ctrl+A** or **Cmd+A** copies every row. Pass `selectable: false` to turn this
-off. In a grid with `user-select: none`, such as AG Grid, the mouse selects nothing.
+off. In a grid with `user-select: none`, such as AG Grid, the mouse selects nothing, and
+only Safari includes the rows in **Cmd+A**.
 [Let people select text](/docs/core#let-people-select-text) covers draggable rows and
 lists inside a row.
 

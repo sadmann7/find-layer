@@ -43,7 +43,8 @@ Call `layer.measure()` when heights change.
 
 Set `columns` to the same widths as your grid. Use a CSS grid template, or the left
 edge of each cell in pixels, such as `[0, 140, 320]`. In a right-to-left list, measure
-from the right. When a column is resized, call `layer.setColumns(columns)`.
+from the right. When a column is resized, call `layer.setColumns(columns)`, and change
+the track’s width too if it doesn’t hold your rows.
 
 If your cells have left padding, pass it as `cellPadding`: one number, or one per cell,
 such as `[12, 8, 8]`.
@@ -71,9 +72,10 @@ while its row is on screen. The customer is still cell `1` in `layer.select()`.
 
 ## Connect a grid or canvas
 
-Put a positioned track inside the element that scrolls. Start it below any header, at
-the first column, and make it as tall as all the rows. If your rows are wider than it,
-the layer reaches as far as they do.
+Put a positioned track inside the element that scrolls. Start it below any header,
+at the first column, and make it as tall as all the rows. If the track holds your rows, the
+layer reaches as far as they do. If it doesn’t, or you draw on a canvas, also make the
+track as wide as all the columns.
 
 - **A grid with its own look:** [keep your cells’ text](/docs/app-text). Otherwise,
   [draw each value once](/docs#draw-each-value-once) and match the font, widths and
@@ -82,8 +84,8 @@ the layer reaches as far as they do.
   reach the canvas, and `pointer-events: auto` on any editors inside it.
 - **A cell editor:** open it above the layer. Return an empty string for that cell while
   it’s open, and call `layer.update(i)` when it opens and when it closes, also on
-  cancel. If a double-click opens the editor, leave `selectable` off, or pass
-  `selectable: false` with `appText()`, and keep the grid’s own selection and copy.
+  cancel. If a double-click opens the editor, pass `selectable: false` and keep the
+  grid’s own selection and copy.
 - **`user-select: none` in the grid:** Safari needs no extra setup in find-layer 0.7.0
   or later, unless `wrapText` rows set it themselves. Find can’t scroll to those. In
   Chrome, set `layer.element.style.webkitUserSelect = "text"` so a match from app search
@@ -175,16 +177,17 @@ is missing.
 - Links, buttons and clicks in your rows keep working.
 - Your own `copy` handler wins if it sets the clipboard and calls `preventDefault()`.
 - If people drag rows to reorder them, call `preventDefault()` on `mousedown`.
-- In a list with `user-select: none`, the mouse selects nothing. With `appText()`, you can
-  also pass `selectable: false`.
+- In a list with `user-select: none`, the mouse selects nothing, and only Safari includes
+  the rows in **Cmd+A**.
+- To turn selection off, pass `selectable: false`.
 - To turn selection off on `.fl-layer` itself in Safari, use
   `-webkit-user-select: none !important`.
 - Touch selection isn’t supported. Neither is a list in a shadow root in Safari.
 
 With `appText()`, a drag can select text from the wrong list, or nothing, when one list
 sits inside another list’s row. It happens when an outer cell is beside the inner list,
-pinned, or stuck over it, and when the inner list scrolls sideways or has pinned cells of
-its own. Give the inner list a row of its own, with no outer cells in it. In Chromium, a
+pinned or stuck over it, or when the inner list scrolls sideways or has pinned cells. Give
+the inner list a row of its own, with no outer cells in it. In Chromium, a
 right-click on the inner list clears a selection that runs across it.
 
 ## Copy rows as plain text
@@ -204,7 +207,7 @@ document.addEventListener("copy", (event) => {
   const isInRows = [selection?.anchorNode, selection?.focusNode].every(
     (node) => node && layer.rowOf(node) !== undefined,
   )
-  if (!text || !isInRows) return
+  if (!text || !isInRows || /[\x1f\x80-\x9f]/.test(text)) return
   const table = document.createElement("table")
   for (const line of text.split("\n")) {
     const row = table.insertRow()
@@ -221,7 +224,8 @@ Firefox keeps rows in blocks of about 1,000, unless you pass `mouseSelection` wi
 handler above then leaves the copy to the layer, which copies plain text.
 
 While Find holds thousands of matches in Chromium, `getSelection().toString()` can
-contain control characters between cells and rows. Copied text doesn’t.
+contain control characters between cells and rows. Copied text doesn’t. The handler checks
+for them and leaves that copy to the layer too.
 
 ## Style the text
 
@@ -247,12 +251,12 @@ Copied text doesn’t.
 
 ### Use a strict security policy
 
-The layer adds its styles to the page’s `<head>`. It also puts
+Outside a shadow root, the layer adds its styles to the page’s `<head>`. It also puts
 `<style id="find-layer-order">` first there, so Find reaches hidden rows even if your CSS
 sets `[hidden] { display: none }`. If your Content Security Policy blocks inline styles,
 the browser logs an error for each. Pass `injectStyles: false`, put
 [the layer’s CSS](#tune-the-layer) in your own stylesheet, and declare its cascade layer
-before any other:
+at the top of your first stylesheet, before any `@import`:
 
 ```css
 @layer find-layer;
@@ -269,8 +273,8 @@ The defaults suit most lists.
 | `split`        | `"view"` | `"all"` splits every row into cells up front. Scrolling does less work, but it uses more memory.                                                                                                                                     |
 | `merge`        | `"lazy"` | When to clean up rows that left the view: when idle, `"eager"` for right away, or `"never"`.                                                                                                                                         |
 | `maxSplitRows` | `1500`   | How many rows can stay split into cells before the idle cleanup starts.                                                                                                                                                              |
-| `injectStyles` | `true`   | With `false`, include `textLayerCss` from `find-layer` yourself, in the same shadow root if there is one. Use `wrapCss` from `find-layer/wrap` with `wrap`.                                                                          |
-| `ariaHidden`   | `false`  | Hide the layer from assistive technology when your [rows or cells](/docs/react#label-rows-and-cells) already expose the text. In Chrome, Find is also [faster](/docs/performance#lists-with-ariahidden) if all rows have one height. |
+| `injectStyles` | `true`   | With `false`, include `textLayerCss` from `find-layer` yourself, in the same shadow root if there is one. Use `wrapCss` from `find-layer/wrap` with `wrap`, and add `appTextCss` from `find-layer/app-text` with `appText()`.        |
+| `ariaHidden`   | `false`  | Hide the layer from assistive technology when your [rows or cells](/docs/react#label-rows-and-cells) already expose the text. In Chrome, Find is also [faster](/docs/performance#lists-with-ariahidden) if you pass one `rowHeight`. |
 | `visibleText`  | none     | Pass `appText()` to [keep the text your cells draw](/docs/app-text).                                                                                                                                                                 |
 
 `layer.element` is the layer’s root, and `layer.count` is its row count. After rows load,
