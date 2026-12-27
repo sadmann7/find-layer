@@ -37,8 +37,12 @@ interface Reveal {
 
 interface Anchor {
   row: HTMLElement
-  /** The row's top edge, from the top of the view. */
+  /** The last image before the match in its row. */
+  image: HTMLElement | undefined
+  /** The image's bottom edge or the row's top edge, from the top of the view. */
   y: number
+  /** Heights of rows down to the match that had an image to load. */
+  loading: Map<Element, number>
 }
 
 const BLOCK_SIZE = 100
@@ -46,6 +50,7 @@ const KEPT_SELECTION_ROWS = 500
 const SETTLE_MS = 500
 const LAND_MS = 150
 const HOLD_MS = 1000
+const LOAD_MS = 30_000
 const STYLE_ID = "find-layer-wrap-styles"
 
 // Rows inherit pointer-events from the block, so a class in any cascade layer
@@ -77,6 +82,10 @@ try {
 
 function topOf(row: HTMLElement) {
   return parseFloat(row.parentElement!.style.top) + parseFloat(row.style.top)
+}
+
+function isLoading(row: Element) {
+  return Array.from(row.querySelectorAll("img")).some((el) => !el.complete)
 }
 
 /** Lays out wrapped rows. Pass it as the `wrap` option of any layer, adapter or hook. */
@@ -665,8 +674,54 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     landTimer = setTimeout(land, LAND_MS)
   }
 
+  // Chromium doesn't say where the match is, but it has just centered it, unless
+  // the list is at its start.
+  function imageBefore(row: HTMLElement) {
+    const match = selectedMatch(blockOf.get(row.parentElement!)!)
+    const [top, bottom] = viewEdges()
+    return Array.from(row.querySelectorAll("img"))
+      .filter((image) =>
+        match?.row === row
+          ? match.range.comparePoint(image, 0) < 0
+          : scroller.scrollTop > 0 &&
+            image.getBoundingClientRect().top <= (top + bottom) / 2,
+      )
+      .at(-1)
+  }
+
+  function anchorStart({ row, image }: Anchor) {
+    const start = rowStart(indexOf(row))
+    if (!image) return start
+    const { bottom } = image.getBoundingClientRect()
+    return start + (bottom - row.getBoundingClientRect().top) / scaleOf(layer)
+  }
+
+  // Returns whether a row changed height because of its images.
+  function noteLoading({ row, loading }: Anchor) {
+    const { top, height } = viewport()
+    const to = Math.min(indexOf(row), rowAt(top + height))
+    let hasLoaded = false
+    for (let i = Math.max(0, rowAt(top) - overscan); i <= to; i++) {
+      const el = rowElement(i)
+      const last = loading.get(el)
+      if (last === undefined && !isLoading(el)) continue
+      if (last !== undefined && last !== rowSize(i)) hasLoaded = true
+      loading.set(el, rowSize(i))
+    }
+    return hasLoaded
+  }
+
+  // The browser can size the layer's copy of an image after the app's own.
+  const imageObserver =
+    typeof ResizeObserver === "undefined"
+      ? undefined
+      : new ResizeObserver(() => holdAnchor(true))
+
   function hold(row: HTMLElement) {
-    anchor = { row, y: topOf(row) - viewport().top }
+    anchor = { row, image: imageBefore(row), y: 0, loading: new Map() }
+    anchor.y = anchorStart(anchor) - viewport().top
+    imageObserver?.disconnect()
+    if (anchor.image) imageObserver?.observe(anchor.image)
     notePlace()
     place()
     holdAnchor()
@@ -690,9 +745,15 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     lastPlace[1] += corrected
   }
 
-  function holdAnchor() {
-    if (!anchor || performance.now() - lastRevealAt > HOLD_MS) return
-    const { row, y } = anchor
+  function holdAnchor(hasLoaded = false) {
+    if (!anchor) return
+    const age = performance.now() - lastRevealAt
+    const { row, image, y, loading } = anchor
+    if (age > (loading.size ? LOAD_MS : HOLD_MS)) return
+    if (image && !row.contains(image)) {
+      anchor = undefined
+      return
+    }
     const index = indexOf(row)
     if (!readPlace().some((at, i) => isNear(at, lastPlace[i]))) {
       const isOnTheWay =
@@ -703,8 +764,13 @@ export function wrapText(options: TextLayerOptions): TextLayer {
       if (isOnTheWay) hold(row)
       return
     }
+    const start = anchorStart(anchor)
+    if (!noteLoading(anchor) && !hasLoaded && age > HOLD_MS) {
+      anchor.y = start - viewport().top
+      return notePlace()
+    }
     const { scrollTop } = scroller
-    let offset = -y
+    let offset = start - rowStart(index) - y
     // The list draws and measures a row only while the view is inside the
     // height it guessed.
     if (!setRowSize && rowSize(index) < ownHeight(row) - 1)
@@ -871,14 +937,21 @@ export function wrapText(options: TextLayerOptions): TextLayer {
   // WebKit can select a match without revealing it when it found the match
   // while the row was still in view.
   function onSelectionChange() {
-    if (!isWebKit) return clearGhostSelection(doc)
-    if (revealed) return showMatch()
+    if (!isWebKit) clearGhostSelection(doc)
+    else if (revealed) return showMatch()
     const range = selectedRange()
     if (!range || range.collapsed) return
     const row = rowElementOf(range.startContainer)
     if (!row || rowElementOf(range.endContainer) !== row) return
     const block = blockOf.get(row.parentElement!)!
-    if (shown.has(block) && !row.hasAttribute("hidden")) return
+    if (!isWebKit || (shown.has(block) && !row.hasAttribute("hidden"))) {
+      // Find went to another match in view.
+      if (anchor && anchor.row !== row) {
+        lastRevealAt = performance.now()
+        hold(row)
+      }
+      return
+    }
     startReveal(block, row)
     openRow(row)
     finishReveal({ block, row })
@@ -926,7 +999,8 @@ export function wrapText(options: TextLayerOptions): TextLayer {
         once: true,
       })
     if (performance.now() - lastRevealAt < HOLD_MS) return scheduleSettle()
-    anchor = undefined
+    if (!Array.from(anchor?.loading.keys() ?? []).some(isLoading))
+      anchor = undefined
     land()
     if (revealed) {
       revealed = undefined
@@ -1052,6 +1126,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     if (index < 0 || index >= count) return
     const row = rowElement(index)
     measured.delete(row)
+    anchor?.loading.delete(row)
     nameRow(row, index)
     const content = readContent(row, index)
     const isInUse = typeof content !== "string" && hasRendered(content)
@@ -1246,6 +1321,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
       toggleListeners("removeEventListener")
       stopFollowing()
       observer?.disconnect()
+      imageObserver?.disconnect()
       layer.remove()
       unprotect?.()
     },

@@ -569,6 +569,141 @@ for (const [name, type] of engines) {
         },
       )
 
+    // Lands on row 45 while the images around it load, and gives each row its
+    // new height as its image does.
+    async function landNearImages(
+      images: number[],
+      { isClocked = false, isStuck = false } = {},
+    ) {
+      const page = await browser.newPage()
+      if (isClocked) await page.clock.install()
+      await page.route("**/late/*", async (route) => {
+        if (isStuck) return
+        const row = Number(route.request().url().split("/late/")[1])
+        await new Promise((done) => setTimeout(done, 1500 + (row % 3) * 700))
+        if (row === 41) return route.abort()
+        return route.fulfill({
+          contentType: "image/svg+xml",
+          body: '<svg xmlns="http://www.w3.org/2000/svg" width="90" height="60"/>',
+        })
+      })
+      await open(page)
+      const list = await page.evaluateHandle(
+        async ({ images, isPrivate }) => {
+          const list = w.makeList(
+            Array.from({ length: 80 }, (_, i) =>
+              w.html(
+                `<p>row ${i}</p>${images.includes(i) ? `<img src="/late/${i}">` : ""}<p>message ${i}.</p>`,
+              ),
+            ),
+          )
+          const { element } = list.layer
+          const resize = (i: number, by = 0) => {
+            const row = w.rangeOn(element, `message ${i}.`).startContainer
+              .parentElement!.parentElement!
+            list.sizes[i] = row.offsetHeight + 14 + by
+            list.place()
+            list.layer.measure()
+          }
+          for (const type of ["load", "error"])
+            element.addEventListener(
+              type,
+              ({ target }) => resize(list.layer.rowOf(target as Node)!),
+              true,
+            )
+          const range = w.rangeOn(element, "message 45.")
+          if (!isPrivate) w.select(range)
+          w.reveal(element.querySelector(".fl-block")!)
+          w.scroller.scrollTop += range.getBoundingClientRect().top - 140
+          await w.frame()
+          const top = () => Math.round(range.getBoundingClientRect().top)
+          return { list, range, resize, top }
+        },
+        { images, isPrivate: name === "chromium" },
+      )
+      const top = () => list.evaluate(({ top }) => top())
+      return { page, list, top }
+    }
+
+    await t.test("a match stays put while slow images load", async () => {
+      await Promise.all(
+        [
+          [41, 42, 43, 44],
+          [44, 45],
+          [45, 46],
+        ].map(async (images) => {
+          const { page, list, top } = await landNearImages(images)
+          const before = await top()
+          const tops: number[] = []
+          for (let i = 0; i < 16; i++) {
+            await page.waitForTimeout(200)
+            tops.push(await top())
+          }
+          const loaded = await list.evaluate(
+            ({ list }) =>
+              Array.from(list.layer.element.querySelectorAll("img")).filter(
+                (image) => image.height === 60,
+              ).length,
+          )
+          assert.equal(loaded, images.filter((i) => i !== 41).length)
+          assert.deepEqual(tops, Array(16).fill(before), images.join())
+          await page.close()
+        }),
+      )
+    })
+
+    await t.test("a match is let go while an image loads", async () => {
+      const { page, list, top } = await landNearImages([43, 44], {
+        isClocked: true,
+        isStuck: true,
+      })
+      const grow = (by: number, row = 44) =>
+        list.evaluate(({ resize }, [row, by]) => resize(row, by), [row, by])
+      const before = await top()
+      await page.clock.runFor(20_000)
+      await grow(50)
+      assert.equal(await top(), before, "still loading")
+      await grow(30, 42)
+      assert.equal(await top(), before + 30, "a row without an image")
+      await grow(70)
+      assert.equal(await top(), before + 30, "loading after another row grew")
+      const follows = await list.evaluate(({ list }) => {
+        const { scroller } = w
+        scroller.scrollTop = 1e6
+        list.layer.measure()
+        const at = scroller.scrollTop
+        return { at, end: scroller.scrollHeight - scroller.clientHeight }
+      })
+      assert.ok(Math.abs(follows.at - follows.end) <= 1, "the app scrolls")
+      await page.close()
+
+      for (const release of ["wheel", "pointerdown", "keydown", "touchstart"]) {
+        const { page, list, top } = await landNearImages([44], {
+          isClocked: true,
+          isStuck: true,
+        })
+        const before = await top()
+        await page.clock.runFor(5000)
+        await page.evaluate(
+          (type) => w.scroller.dispatchEvent(new Event(type)),
+          release,
+        )
+        await list.evaluate(({ resize }) => resize(44, 50))
+        assert.equal(await top(), before + 50, release)
+        await page.close()
+      }
+
+      const stuck = await landNearImages([44], {
+        isClocked: true,
+        isStuck: true,
+      })
+      const start = await stuck.top()
+      await stuck.page.clock.runFor(31_000)
+      await stuck.list.evaluate(({ resize }) => resize(44, 50))
+      assert.equal(await stuck.top(), start + 50, "an image that never loads")
+      await stuck.page.close()
+    })
+
     await t.test("an app follows a reply next to a match", async () => {
       for (const index of [394, 398]) {
         await open(page)
