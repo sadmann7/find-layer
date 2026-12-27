@@ -4096,7 +4096,10 @@ for (const [name, type] of engines) {
                     block,
                     NodeFilter.SHOW_TEXT,
                   )
-                  if (getComputedStyle(block).contentVisibility === "hidden")
+                  if (
+                    getComputedStyle(block).contentVisibility === "hidden" ||
+                    !block.checkVisibility()
+                  )
                     continue
                   for (let n = walker.nextNode(); n; n = walker.nextNode())
                     for (const word of (n as Text).data.matchAll(/[^\t\n]+/g)) {
