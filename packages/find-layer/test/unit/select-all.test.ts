@@ -234,18 +234,21 @@ test("select all and copy", { concurrency: false }, async (context) => {
           assert.equal((await copy(page)).text, "field", `shadow ${isShadow}`)
         }
       })
-    await context.test(`${label}: rows copy while a field has focus`, async () => {
-      await open(page, { kind: "one", field: "input" })
-      const focused = await page.evaluate(() => {
-        document.querySelector("input")!.select()
-        window.layers[0].select(5, 0, 0, 7)
-        return document.activeElement!.localName
-      })
-      assert.equal(focused, "input")
-      // Firefox copies the focused field instead.
-      const expected = name === "firefox" ? "field" : "Row 0-5"
-      assert.equal((await copy(page)).text, expected)
-    })
+    await context.test(
+      `${label}: rows copy while a field has focus`,
+      async () => {
+        await open(page, { kind: "one", field: "input" })
+        const focused = await page.evaluate(() => {
+          document.querySelector("input")!.select()
+          window.layers[0].select(5, 0, 0, 7)
+          return document.activeElement!.localName
+        })
+        assert.equal(focused, "input")
+        // Firefox copies the focused field instead.
+        const expected = name === "firefox" ? "field" : "Row 0-5"
+        assert.equal((await copy(page)).text, expected)
+      },
+    )
     await context.test(`${label}: several lists`, async () => {
       for (const hasText of [true, false]) {
         const setup = { kind: "one", lists: 2, hasText } as const
