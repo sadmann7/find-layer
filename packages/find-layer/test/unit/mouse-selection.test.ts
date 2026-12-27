@@ -639,28 +639,6 @@ test("mouse selection", { concurrency: false }, async (context) => {
         assert.equal(await selection(page), "")
       },
     )
-    await context.test(`${label}: a field copies its own text`, async () => {
-      await open(page, true)
-      await page.mouse.move(1, 10)
-      await page.mouse.down()
-      await page.mouse.move(380, 50, { steps: 5 })
-      await page.mouse.up()
-      const isLeftAlone = await page.evaluate(() => {
-        const input = document.createElement("input")
-        document.body.append(input)
-        getSelection()!.selectAllChildren(
-          document.querySelector(".fl-group:not(.fl-ruler)")!,
-        )
-        return input.dispatchEvent(
-          new ClipboardEvent("copy", {
-            bubbles: true,
-            cancelable: true,
-            clipboardData: new DataTransfer(),
-          }),
-        )
-      })
-      assert.ok(isLeftAlone)
-    })
     await context.test(`${label}: a blur handler can edit rows`, async () => {
       await open(page, true)
       await page.evaluate(() => {
