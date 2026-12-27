@@ -80,7 +80,7 @@ export function DemoPane({
         </label>
       </div>
       <div className="flex min-h-0 flex-1">
-        <div className="w-7 shrink-0 border-e p-1.5 sm:w-9 sm:p-2">
+        <div className="flex w-7 shrink-0 border-e p-1.5 sm:w-9 sm:p-2">
           <ReachStrip
             count={count}
             matches={matches}
