@@ -470,3 +470,36 @@ test("Safari's rich text gets each hidden row once", async () => {
     await browser.close()
   }
 })
+
+test("Ctrl+A is as fast with one row a block", async (t) => {
+  for (const [name, engine] of engines) {
+    const browser = await engine.launch()
+    t.after(() => browser.close())
+    const page = await browser.newPage()
+    const time = async (groupSize: number) => {
+      await page.goto(`${base}test/unit/fixture.html`)
+      await page.waitForFunction(() => window.ready)
+      await page.evaluate((groupSize) => {
+        const count = 10_000
+        const track = document.getElementById("track")!
+        track.style.height = `${count * 20}px`
+        window.lib.createTextLayer({
+          container: track,
+          scrollElement: document.getElementById("scroller")!,
+          count,
+          getText: (i) => `Row ${i}`,
+          getRowStart: (i) => i * 20,
+          getRowSize: () => 20,
+          groupSize,
+        })
+      }, groupSize)
+      await page.waitForTimeout(100)
+      const start = performance.now()
+      await page.keyboard.press("ControlOrMeta+A")
+      await page.evaluate(() => new Promise(requestAnimationFrame))
+      return performance.now() - start
+    }
+    const [two, one] = [await time(2), await time(1)]
+    assert.ok(one < two * 5 + 100, `${name}: ${one} ms, not ${two} ms`)
+  }
+})
