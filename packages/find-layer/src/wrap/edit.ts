@@ -1,3 +1,33 @@
+const MEDIA = "img,iframe,video,audio"
+
+// Media can start to download as soon as it's in the page's document, so it's
+// made lazy in one that loads nothing.
+export function withLazyMedia(node: Node, isDeep = true) {
+  const el = node as Element
+  if (!el.matches?.(MEDIA) && !(isDeep && el.querySelector?.(MEDIA)))
+    return node
+  const inert = node.ownerDocument!.createElement("template").content
+  inert.append(inert.ownerDocument.importNode(node, isDeep))
+  for (const media of inert.querySelectorAll(MEDIA))
+    media.setAttribute("loading", "lazy")
+  return node.nodeType === 11 ? inert : inert.firstChild!
+}
+
+// Compares from the end, where a reply grows. Copying all of it to compare its
+// media would fill Firefox's memory.
+function isSame(a: Node, b: Node): boolean {
+  if (a.isEqualNode(b)) return true
+  if (a.nodeType !== 1 || a.childNodes.length !== b.childNodes.length)
+    return false
+  let next = b.lastChild
+  for (let node = a.lastChild; node; node = node.previousSibling) {
+    if (!isSame(node, next!)) return false
+    next = next!.previousSibling
+  }
+  const lazy = withLazyMedia(b, false)
+  return a.cloneNode(false).isEqualNode(lazy === b ? b.cloneNode(false) : lazy)
+}
+
 // Only the letters that changed are replaced, so a match elsewhere in the text
 // keeps its range while a reply grows.
 function editText(node: Text, next: string) {
@@ -39,7 +69,7 @@ export function editChildren(
   while (
     start < old.length &&
     start < fresh.length &&
-    old[start].isEqualNode(fresh[start])
+    isSame(old[start], fresh[start])
   )
     start++
   let oldEnd = old.length
@@ -47,14 +77,14 @@ export function editChildren(
   while (
     oldEnd > start &&
     end > start &&
-    old[oldEnd - 1].isEqualNode(fresh[end - 1])
+    isSame(old[oldEnd - 1], fresh[end - 1])
   ) {
     oldEnd--
     end--
   }
   const after = old[oldEnd] ?? null
   const take = (node: Node) =>
-    isInUse ? parent.ownerDocument!.importNode(node, true) : node
+    isInUse ? parent.ownerDocument!.importNode(withLazyMedia(node), true) : node
   for (let i = start; i < Math.max(oldEnd, end); i++) {
     const was = i < oldEnd ? old[i] : undefined
     const now = i < end ? fresh[i] : undefined
@@ -63,7 +93,7 @@ export function editChildren(
     else if (was.nodeName !== now.nodeName) parent.replaceChild(take(now), was)
     else if (was.nodeType === 3) editText(was as Text, (now as Text).data)
     else if (was.nodeType === 1) {
-      editAttributes(was as Element, now as Element)
+      editAttributes(was as Element, withLazyMedia(now, false) as Element)
       editChildren(was, now.childNodes, isInUse)
     }
   }
