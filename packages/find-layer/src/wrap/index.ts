@@ -355,7 +355,9 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     // The layer can't report a new height while the app's rows report theirs.
     observer?.unobserve(layer)
     win.cancelAnimationFrame(observeFrame)
-    observeFrame = win.requestAnimationFrame(() => observer?.observe(layer))
+    observeFrame = win.requestAnimationFrame(() => {
+      if (!isDestroyed) observer?.observe(layer)
+    })
   }
 
   function placeBlock({ el, first }: Block) {
