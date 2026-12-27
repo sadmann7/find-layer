@@ -1627,6 +1627,7 @@ for (const [name, type] of engines) {
         `messages show while new ones start at ${start} in the list`,
         async () => {
           await open(page)
+          warnings.length = 0
           const seen = await page.evaluate(
             async ([start, size]) => {
               w.track.style.height = `${103 * 46}px`
@@ -1657,8 +1658,55 @@ for (const [name, type] of engines) {
             [40, 43, 46],
             [97, 100, 102],
           ])
+          await page.waitForTimeout(800)
+          assert.deepEqual(warnings, [])
         },
       )
+
+    await t.test(
+      "a growing message warns only if the list keeps its old height",
+      async () => {
+        await open(page)
+        warnings.length = 0
+        await page.evaluate(async () => {
+          const texts = ["fine", "one line"]
+          const sizes = [46, 46]
+          const layer = w.createTextLayer({
+            container: w.track,
+            scrollElement: w.scroller,
+            count: 2,
+            wrap: w.wrapText,
+            getText: (i) => texts[i],
+            getRowClass: () => "text pre",
+            getRowStart: (i) => i * 46,
+            getRowSize: (i) => sizes[i],
+          })
+          const wait = (ms: number) =>
+            new Promise((done) => setTimeout(done, ms))
+          const grow = () => {
+            texts[1] += "\nand another"
+            layer.update(1)
+          }
+          await w.frame()
+          layer.sync()
+          await wait(400)
+          grow()
+          await wait(200)
+          sizes[1] = 66
+          layer.measure()
+          await wait(700)
+          w.show = () => {
+            grow()
+            layer.measure()
+          }
+        })
+        assert.deepEqual(warnings, [])
+        await page.evaluate(() => w.show!())
+        await page.waitForTimeout(800)
+        assert.equal(warnings.length, 1, warnings.join("\n"))
+        assert.match(warnings[0], /row 1 is 66px tall in the list but 86px/)
+      },
+    )
 
     await t.test(
       "a chat created in a hidden tab waits to compare heights until it shows",

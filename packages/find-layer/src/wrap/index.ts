@@ -136,6 +136,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
   let matchBlock: Block | undefined
   let lastRevealAt = -Infinity
   let settleTimer: ReturnType<typeof setTimeout> | undefined
+  let lastUpdateAt = -Infinity
   let hasWarnedTall = false
   let warn = warnInDev
   let warnHidden = reaches ? warnHiddenInDev : undefined
@@ -1078,7 +1079,9 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     for (let i = rowAt(view.top); i <= to; i++) {
       const row = rowElement(i)
       measured.add(row)
-      if (!warn) continue
+      if (!warn || !hasStart(i)) continue
+      // The list can take a frame to measure a message that just grew.
+      if (performance.now() - lastUpdateAt < SETTLE_MS) continue
       const own = ownHeight(row)
       if (Math.abs(own - rowSize(i)) <= 1) continue
       warn(i, rowSize(i), own)
@@ -1179,6 +1182,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     if (index < 0 || index >= count) return
     const row = rowElement(index)
     measured.delete(row)
+    lastUpdateAt = performance.now()
     anchor?.loading.delete(row)
     nameRow(row, index)
     const content = readContent(row, index)
