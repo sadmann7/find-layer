@@ -21,7 +21,7 @@ import { scenarios } from "./scenarios.ts"
 
 const here = import.meta.dirname
 const root = path.resolve(here, "../..")
-const site = path.join(root, "site")
+const pageDir = path.join(root, "test/page")
 const args = process.argv.slice(2)
 const [rowsArg = "100000", onlyArg, list = "own", extra = ""] = args
 const N = +rowsArg
@@ -127,9 +127,9 @@ const server = http.createServer((req, res) => {
     })
     return
   }
-  const file = path.join(site, decodeURIComponent(url.pathname))
+  const file = path.join(pageDir, decodeURIComponent(url.pathname))
   if (
-    !file.startsWith(site) ||
+    !file.startsWith(pageDir) ||
     !fs.existsSync(file) ||
     fs.statSync(file).isDirectory()
   ) {
@@ -185,6 +185,7 @@ function osascript(script: string, timeout = 20000) {
 const str = (s: string) => '"' + s.replace(/["\\]/g, "\\$&") + '"'
 
 let hasTab = false
+let launchNav = 0
 
 function quitSafari() {
   try {
@@ -245,7 +246,10 @@ async function open(url: string) {
   if (hasTab) keys(["key:Escape", "sleep:200", "key:ctrl+w", "sleep:300"])
   execFileSync("open", ["-a", "Safari", full], { timeout: 20000 })
   await waitForWindow()
-  if (!hasTab) await sizeWindow()
+  if (!hasTab) {
+    launchNav = nav
+    await sizeWindow()
+  }
   hasTab = true
   const stallLimit = N <= 100000 ? 15000 : 120000
   const end = Date.now() + (N <= 100000 ? 60000 : 300000)
@@ -487,6 +491,19 @@ async function waitIdle(ms = 8000) {
 }
 
 type PageState = ReturnType<Window["__test"]["state"]>
+async function describeMiss() {
+  const events = await evaluate<unknown[]>("window.__test.events.slice(-30)")
+  await sleep(5000)
+  const later = await evaluate<PageState>("window.__test.state()")
+  return {
+    events,
+    later: {
+      observations: later.obs.length,
+      scrollTop: later.scrollTop,
+      selection: later.selection,
+    },
+  }
+}
 const scenarioUrl = (id: string) =>
   `${base}index.html?n=${N}&scenario=${id}${list === "own" ? "" : "&list=" + list}${extra ? "&" + extra : ""}` +
   (id === "deep" ? `#:~:text=${Q.deep}` : "")
@@ -511,6 +528,7 @@ interface Result {
     count?: string
     expectedCount?: string
     retyped?: boolean
+    missed?: Awaited<ReturnType<typeof describeMiss>>
     shot?: string
   }[]
   verdict?: PageState["verdict"] | "error"
@@ -560,10 +578,21 @@ for (const id of names) {
       let bar = findBar()
       // Safari can drop the first letter typed into a find bar that just opened.
       const typed = actions.find((a) => a.startsWith("type:"))?.slice(5)
-      const retyped = typed !== undefined && bar.query !== typed
+      const dropped = typed !== undefined && bar.query !== typed
+      // Safari's first search after a launch can count matches and go to none.
+      const skipped =
+        typed !== undefined &&
+        !dropped &&
+        nav === launchNav &&
+        /^\d+ of/.test(bar.count ?? "") &&
+        (await evaluate<boolean>(
+          `!__test.state().obs.length && !__test.state().selection &&
+            !__test.events.some((e) => e.kind === "beforematch")`,
+        ))
+      const retyped = dropped || skipped
       if (retyped) {
         console.log(
-          `safari ${id} step ${i + 1}: field read "${bar.query}", retyping "${typed}"`,
+          `safari ${id} step ${i + 1}: field read "${bar.query}"${skipped ? ` with ${bar.count}, but Safari went to none` : ""}, retyping "${typed}"`,
         )
         keys(["key:ctrl+a", "type:" + typed])
         await sleep(wait)
@@ -577,6 +606,10 @@ for (const id of names) {
       const state = await evaluate<PageState>("window.__test.state()")
       const shot = capture(path.join(outDir, `${id}-${i}.png`))
       const o = state.obs[i]
+      const missed =
+        o || entry.steps.some((st) => st.missed)
+          ? undefined
+          : await describeMiss()
       const step = {
         keys: actions,
         at,
@@ -591,9 +624,14 @@ for (const id of names) {
         ...bar,
         expectedCount: expectedCount(id, state.expected!, i),
         retyped,
+        missed,
         shot: shot && path.basename(shot),
       }
       entry.steps.push(step)
+      if (missed)
+        console.log(
+          `safari ${id} step ${i + 1}: no match recorded; 5 s later: observations ${missed.later.observations}, scrollTop ${missed.later.scrollTop}, selection "${missed.later.selection}"; page events ${JSON.stringify(missed.events)}`,
+        )
       console.log(
         `safari ${id} step ${i + 1}: expected ${step.expected} reached ${step.reached} (${step.via ?? "-"}${o && !o.inView ? ", off screen" : ""}); observations ${state.obs.length}, scrollTop ${state.scrollTop}; bar "${step.query}" ${step.count ?? "no count"}${step.expectedCount ? ", expected " + step.expectedCount : ""}${retyped ? "; retyped the query" : ""}`,
       )
@@ -614,6 +652,8 @@ for (const id of names) {
     entry.verdict = final.verdict ?? "error"
     // Safari's count sometimes runs one match behind in a chat, so it's only reported there.
     if (list !== "chat" && hasWrongCount(entry)) entry.verdict = "fail"
+    // The second read gives a late match time to land, which must not pass the scenario.
+    if (entry.steps.some((st) => st.missed)) entry.verdict = "fail"
     entry.obs = final.obs
     console.log(
       `safari ${id}: ${entry.verdict.toUpperCase()} in ${Math.round((Date.now() - started) / 1000)} s`,

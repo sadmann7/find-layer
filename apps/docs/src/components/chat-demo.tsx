@@ -12,28 +12,41 @@ import {
 } from "@/components/chat-data"
 import type { ChatListHandle, ChatView } from "@/components/chat-list"
 import { DemoPane } from "@/components/demo-pane"
-import { STRIP_CELLS } from "@/components/reach-strip"
+import { STRIP_CELLS } from "@/lib/before-paint"
 import { Button } from "@/components/ui/button"
 import { focusRing } from "@/lib/focus-ring"
 import { cn } from "@/lib/utils"
 
 const ChatList = dynamic(() => import("@/components/chat-list"), { ssr: false })
 
+const subscribe = () => () => {}
+
 const TOKEN_MS = 40
 const matches = [chatMatch]
 
-export function ChatDemo() {
+const guessedView = { first: chatCount - 7, end: chatCount }
+
+export function ChatDemo({ preview }: { preview: React.ReactNode }) {
+  const isHydrating = React.useSyncExternalStore(
+    subscribe,
+    () => false,
+    () => true,
+  )
+  const [isPageLoad] = React.useState(isHydrating)
   const [viewport, setViewport] = React.useState<HTMLElement | null>(null)
+  const [hasList, setHasList] = React.useState(false)
   const [isOn, setIsOn] = React.useState(true)
   const [view, setView] = React.useState<ChatView | null>(null)
   const [hasRevealed, setHasRevealed] = React.useState(false)
   const { messages, isStreaming, start, stop } = useSampleReply()
   const list = React.useRef<ChatListHandle>(null)
+  const hasBrowsed = React.useRef(false)
 
   const count = messages.length
   const isAtEnd = !view || view.isAtEnd
 
   function onBrowse() {
+    if (hasList) hasBrowsed.current = true
     setHasRevealed(false)
   }
 
@@ -55,6 +68,7 @@ export function ChatDemo() {
       count={count}
       matches={matches}
       view={view}
+      firstView={isPageLoad ? guessedView : undefined}
       hasRevealed={hasRevealed}
       isOn={isOn}
       onSwitch={(next) => {
@@ -113,6 +127,7 @@ export function ChatDemo() {
           onKeyDown={onKeyDown}
           className="relative h-full overflow-y-scroll overscroll-contain text-[15px] leading-6 outline-none [overflow-anchor:none] [scrollbar-width:thin] focus-visible:inset-ring-2 focus-visible:inset-ring-ring"
         >
+          {!hasList && preview}
           {viewport && (
             // Each side starts at the newest message, away from the match.
             <ChatList
@@ -121,9 +136,13 @@ export function ChatDemo() {
               hasLayer={isOn}
               viewport={viewport}
               handleRef={list}
-              onView={(next) =>
+              onMount={() => setHasList(true)}
+              onView={(next) => {
+                const isStillOpening =
+                  !view && !next.isAtEnd && !hasBrowsed.current
+                if (isStillOpening) return
                 setView((old) => (isSameView(old, next) ? old : next))
-              }
+              }}
               onReveal={() => setHasRevealed(true)}
             />
           )}

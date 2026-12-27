@@ -26,7 +26,7 @@ page.on("console", (message) => {
   if (message.text().includes("find-layer:")) errors.push(message.text())
 })
 await page.goto(url)
-await page.getByRole("feed").getByRole("article").first().waitFor()
+await page.locator("[role=feed] [aria-posinset]").first().waitFor()
 await sleep(1000)
 
 const isFirefox = name === "firefox"

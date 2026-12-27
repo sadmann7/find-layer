@@ -51,12 +51,16 @@
 </style>
 <div id="scroller"><div id="track"></div></div>
 <script type="module">
-  import { createTextLayer } from "/site/lib/find-layer.js"
-  import { wrapText, wrapCss } from "/site/lib/find-layer-wrap.js"
+  import { createTextLayer } from "/test/page/lib/find-layer.js"
+  import { wrapText, wrapCss } from "/test/page/lib/find-layer-wrap.js"
 
   if (location.search === "?apple")
     Object.defineProperty(navigator, "vendor", {
       value: "Apple Computer, Inc.",
+    })
+  if (location.search === "?android")
+    Object.defineProperty(navigator, "userAgent", {
+      value: "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36",
     })
   const track = document.getElementById("track")
   const scroller = document.getElementById("scroller")
@@ -208,6 +212,23 @@
     el.removeAttribute("hidden")
   }
 
+  // Find on iOS sends one scrollend, when its glide ends. A desktop browser
+  // sends one for each step of a glide made of instant scrolls.
+  let isGliding = false
+  addEventListener(
+    "scrollend",
+    (event) => {
+      if (isGliding) event.stopImmediatePropagation()
+    },
+    true,
+  )
+  async function glide(scroll) {
+    isGliding = true
+    await scroll()
+    isGliding = false
+    scroller.dispatchEvent(new Event("scrollend"))
+  }
+
   window.w = {
     createTextLayer,
     wrapText,
@@ -220,6 +241,7 @@
     select,
     isInView,
     reveal,
+    glide,
     scroller,
     track,
   }

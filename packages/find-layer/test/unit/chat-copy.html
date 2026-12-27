@@ -83,8 +83,8 @@
     <p id="side">Side text</p>
     <textarea id="field">one two three</textarea>
     <script type="module">
-      import { createTextLayer } from "/site/lib/find-layer.js"
-      import { wrapText } from "/site/lib/find-layer-wrap.js"
+      import { createTextLayer } from "/test/page/lib/find-layer.js"
+      import { wrapText } from "/test/page/lib/find-layer-wrap.js"
 
       const has = (name) => new URLSearchParams(location.search).has(name)
       const count = has("long") ? 1000 : 40

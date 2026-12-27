@@ -6,6 +6,11 @@ import { useTanstackTextLayer } from "find-layer/react"
 import { wrapText } from "find-layer/wrap"
 import { marked } from "marked"
 import { chatMatch, type Message } from "@/components/chat-data"
+import {
+  chatColumn,
+  ChatMessage,
+  getTextClass,
+} from "@/components/chat-message"
 import type { ListView } from "@/components/comparison-list"
 import { cn } from "@/lib/utils"
 
@@ -23,6 +28,7 @@ interface ChatListProps {
   hasLayer: boolean
   viewport: HTMLElement
   handleRef: React.Ref<ChatListHandle>
+  onMount: () => void
   onView: (view: ChatView) => void
   onReveal: () => void
 }
@@ -44,9 +50,6 @@ function toTemplate(text: string) {
   return template
 }
 
-const getTextClass = ({ isMine }: Message) =>
-  isMine ? "chat-text mine" : "chat-text"
-
 export default function ChatList(props: ChatListProps) {
   return props.hasLayer ? <LayeredList {...props} /> : <PlainList {...props} />
 }
@@ -66,7 +69,7 @@ function LayeredList(props: ChatListProps) {
       const { isMine, text } = messages[i]
       return isMine ? text : toTemplate(text).content
     },
-    getRowClass: (i) => getTextClass(messages[i]),
+    getRowClass: (i) => getTextClass(messages[i].isMine),
     getRowId: (i) => `chat-text-${messages[i].id}`,
     onReveal: ({ row, groupStart, groupCount }) => {
       // Chromium reports the group without a row.
@@ -116,6 +119,7 @@ function Rows({
   hasLayer,
   viewport,
   handleRef,
+  onMount,
   onView,
   virtualizer,
   containerRef,
@@ -129,18 +133,24 @@ function Rows({
     [virtualizer],
   )
 
-  // Reading the items brings the range up to date.
+  const hasReported = React.useRef(false)
   const items = virtualizer.getVirtualItems()
-  const { startIndex = 0, endIndex = 0 } = virtualizer.range ?? {}
   const height = virtualizer.getTotalSize()
   const report = React.useEffectEvent(() => {
     const { scrollHeight, scrollTop, clientHeight } = viewport
+    const isRangeStale =
+      Math.abs(scrollTop - (virtualizer.scrollOffset ?? 0)) > 1
+    if (!hasReported.current && isRangeStale) return
+    hasReported.current = true
+    const { startIndex = 0, endIndex = 0 } = virtualizer.calculateRange() ?? {}
     onView({
       first: startIndex,
       end: endIndex + 1,
       isAtEnd: scrollHeight - scrollTop - clientHeight <= END_THRESHOLD,
     })
   })
+  const onListMount = React.useEffectEvent(onMount)
+  React.useLayoutEffect(() => onListMount(), [])
   React.useEffect(() => report())
   React.useEffect(() => {
     const onScroll = () => report()
@@ -151,75 +161,30 @@ function Rows({
   return (
     <div
       ref={containerRef}
-      className="relative mx-auto w-[min(100%-2*var(--pad),720px)]"
+      className={cn("relative", chatColumn)}
       style={{ height }}
     >
       {items.map(({ key, index, start }) => (
-        <MessageRow
+        <ChatMessage
           key={key}
           ref={virtualizer.measureElement}
-          message={messages[index]}
-          index={index}
-          count={messages.length}
-          top={start}
-          hasLayer={hasLayer}
+          className="absolute inset-x-0"
+          style={{ top: start }}
+          data-index={index}
+          isMine={messages[index].isMine}
+          text={messages[index].text}
+          html={
+            messages[index].isMine
+              ? ""
+              : toTemplate(messages[index].text).innerHTML
+          }
+          isMatch={index === chatMatch}
+          authorId={`chat-author-${messages[index].id}`}
+          layerTextId={hasLayer ? `chat-text-${messages[index].id}` : undefined}
+          aria-posinset={index + 1}
+          aria-setsize={messages.length}
         />
       ))}
     </div>
-  )
-}
-
-interface MessageRowProps {
-  message: Message
-  index: number
-  count: number
-  top: number
-  hasLayer: boolean
-  ref: React.Ref<HTMLElement>
-}
-
-function MessageRow({
-  message,
-  index,
-  count,
-  top,
-  hasLayer,
-  ref,
-}: MessageRowProps) {
-  const { id, isMine, text } = message
-  const authorId = `chat-author-${id}`
-  const textClass = cn(getTextClass(message), hasLayer && "invisible")
-  return (
-    <article
-      ref={ref}
-      data-index={index}
-      className="absolute inset-x-0 py-2.5"
-      style={{ top }}
-      aria-labelledby={authorId}
-      aria-posinset={index + 1}
-      aria-setsize={count}
-    >
-      <h4 id={authorId} className="sr-only">
-        {isMine ? "You" : "Assistant"}
-      </h4>
-      {hasLayer && <div aria-owns={`chat-text-${id}`} />}
-      {isMine ? (
-        <div
-          className={cn(
-            "ms-auto w-fit max-w-[85%] rounded-2xl rounded-ee-sm",
-            index === chatMatch
-              ? "bg-[color-mix(in_srgb,#ffd24c_22%,var(--color-fd-background))]"
-              : "bg-muted",
-          )}
-        >
-          <div className={textClass}>{text}</div>
-        </div>
-      ) : (
-        <div
-          className={textClass}
-          dangerouslySetInnerHTML={{ __html: toTemplate(text).innerHTML }}
-        />
-      )}
-    </article>
   )
 }

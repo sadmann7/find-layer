@@ -5,6 +5,7 @@ import assert from "node:assert/strict"
 import path from "node:path"
 import type { Page } from "playwright"
 import { engines, knownIssue } from "./engines.ts"
+import { addLayerReaders } from "./layer-dom.ts"
 import { serve } from "../../bench/lib.ts"
 import type { TextLayer } from "../../src/core/text-layer.ts"
 
@@ -23,16 +24,18 @@ interface Setup {
   scroll?: number
   isShadow?: boolean
   emptyEvery?: number
+  isPlain?: boolean
 }
 
 const COUNT = 2000
 const root = path.resolve(import.meta.dirname, "../..")
 let server: import("node:http").Server, base: string
+let fixture: string
 before(async () => ({ server, base } = await serve(root)))
 after(() => server.close())
 
 async function open(page: Page, setup: Setup) {
-  await page.goto(`${base}test/unit/fixture.html`)
+  await page.goto(`${base}test/unit/${fixture}`)
   await page.waitForFunction(() => window.ready)
   await page.evaluate(
     ({ setup, count }) => {
@@ -44,6 +47,7 @@ async function open(page: Page, setup: Setup) {
         scroll = 0,
         isShadow,
         emptyEvery,
+        isPlain,
       } = setup
       const first = document.getElementById("scroller")!
       const layers: TextLayer[] = []
@@ -87,7 +91,7 @@ async function open(page: Page, setup: Setup) {
               ? { getRowStart: (i) => i * 20, getRowSize: () => 20 }
               : { rowHeight: 20 }),
             groupSize: kind === "single" ? 1 : undefined,
-            selectable: window.mouseSelection,
+            selectable: isPlain ? undefined : window.mouseSelection,
           }),
         )
         scroller.scrollTop = scroll * count * 20
@@ -149,13 +153,23 @@ function assertSame(actual: string, expected: string, message: string) {
 }
 
 test("select all and copy", { concurrency: false }, async (context) => {
-  for (const [name, engine] of engines) {
+  // Chromium keeps blocks uncut in lists hidden from screen readers.
+  const runs = engines.flatMap(([name, engine]) => [
+    { name, engine, label: name, file: "fixture.html" },
+    { name, engine, label: `${name} app text`, file: "fixture.html?apptext" },
+    ...(name === "chromium"
+      ? [{ name, engine, label: "uncut", file: "fixture.html?ariahidden" }]
+      : []),
+  ])
+  for (const { name, engine, label, file } of runs) {
+    fixture = file
     const browser = await engine.launch()
     const page = await browser.newPage()
+    await addLayerReaders(page)
     for (const kind of ["one", "cells", "varying", "single"] as const)
       for (const hasText of [true, false])
         await context.test(
-          `${name}: ${kind}${hasText ? " with text around" : ""}`,
+          `${label}: ${kind}${hasText ? " with text around" : ""}`,
           async () => {
             const setup = { kind, hasText }
             const all = await copyAll(page, { ...setup, isDrawn: true })
@@ -166,7 +180,35 @@ test("select all and copy", { concurrency: false }, async (context) => {
             }
           },
         )
-    await context.test(`${name}: several lists`, async () => {
+    for (const kind of ["cells", "varying", "single"] as const)
+      for (const isPlain of [false, true])
+        await context.test(
+          `${label}: ${kind}${isPlain ? " without mouse selection" : ""}, Shift+Down keeps to rows before a scroll event`,
+          knownIssue(
+            `${name} ${kind === "cells"}`,
+            "firefox false",
+            "Firefox can't extend a selection into an absolutely positioned block",
+          ),
+          async () => {
+            await open(page, { kind, hasText: true, isPlain, emptyEvery: 10 })
+            await page.evaluate(() => {
+              window.addEventListener(
+                "scroll",
+                (event) => event.stopImmediatePropagation(),
+                true,
+              )
+              window.layers[0].select(90, 0, 0, 1)
+            })
+            for (let i = 0; i < 25; i++)
+              await page.keyboard.press("Shift+ArrowDown")
+            const row = await page.evaluate(() => {
+              const { focusNode, focusOffset } = getSelection()!
+              return window.layers[0].rowOf(focusNode!, focusOffset)
+            })
+            assert.equal(row, 115)
+          },
+        )
+    await context.test(`${label}: several lists`, async () => {
       for (const hasText of [true, false]) {
         const setup = { kind: "one", lists: 2, hasText } as const
         const all = await copyAll(page, { ...setup, isDrawn: true })
@@ -174,7 +216,7 @@ test("select all and copy", { concurrency: false }, async (context) => {
         assertSame(text, all.text, hasText ? "text around" : "only lists")
       }
     })
-    await context.test(`${name}: a shadow root`, async () => {
+    await context.test(`${label}: a shadow root`, async () => {
       const setup = { kind: "one", isShadow: true } as const
       const around = { ...setup, hasText: true }
       const all = await copyAll(page, { ...around, isDrawn: true })
@@ -184,7 +226,7 @@ test("select all and copy", { concurrency: false }, async (context) => {
     // There's no drawn page to compare with, because Chromium copies nothing
     // from one that is all shadow root.
     await context.test(
-      `${name}: only a shadow root`,
+      `${label}: only a shadow root`,
       knownIssue(
         name,
         "webkit",
@@ -197,7 +239,7 @@ test("select all and copy", { concurrency: false }, async (context) => {
         assertSame(text.trim(), rows.join("\n"), "only the list")
       },
     )
-    await context.test(`${name}: empty rows`, async () => {
+    await context.test(`${label}: empty rows`, async () => {
       for (const kind of ["one", "single"] as const) {
         await open(page, { kind, hasText: true, emptyEvery: 100 })
         await page.keyboard.press("ControlOrMeta+A")
@@ -215,12 +257,12 @@ test("select all and copy", { concurrency: false }, async (context) => {
         )
       }
     })
-    await context.test(`${name}: the page keeps its format`, async () => {
+    await context.test(`${label}: the page keeps its format`, async () => {
       const { html } = await copyAll(page, { kind: "one", hasText: true })
       assert.match(html, /<i[^>]*>x<\/i>/)
       assert.match(html, /Row 0-1000/)
     })
-    await context.test(`${name}: one end in the list`, async () => {
+    await context.test(`${label}: one end in the list`, async () => {
       const select = (isDrawn: boolean, edge: "h1" | "p:last-of-type") =>
         page.evaluate(
           ({ isDrawn, edge }) => {
@@ -248,7 +290,7 @@ test("select all and copy", { concurrency: false }, async (context) => {
     // themselves have no text.
     for (const isShadow of name === "chromium" ? [false, true] : [])
       await context.test(
-        `${name}: a drag into the list${isShadow ? " in a shadow root" : ""}`,
+        `${label}: a drag into the list${isShadow ? " in a shadow root" : ""}`,
         async () => {
           await open(page, { kind: "one", hasText: true, isShadow })
           await page.evaluate(async () => {
@@ -272,7 +314,7 @@ test("select all and copy", { concurrency: false }, async (context) => {
           rows.slice(0, -1).forEach((row, i) => assert.equal(row, `Row 0-${i}`))
         },
       )
-    await context.test(`${name}: after edits and scrolling`, async () => {
+    await context.test(`${label}: after edits and scrolling`, async () => {
       const setup = { kind: "one", hasText: true } as const
       const all = await copyAll(page, { ...setup, isDrawn: true })
       await open(page, setup)
@@ -292,20 +334,23 @@ test("select all and copy", { concurrency: false }, async (context) => {
       assertSame((await copy(page)).text, all.text, "edited")
     })
     await context.test(
-      `${name}: a copy leaves the list as it was`,
+      `${label}: a copy leaves the list as it was`,
       async () => {
         await open(page, { kind: "cells", hasText: true, scroll: 0.5 })
         const state = () =>
-          page.evaluate(async () => {
-            await new Promise((resolve) =>
-              requestAnimationFrame(() => setTimeout(resolve)),
-            )
-            const { element } = window.layers[0]
-            return [
-              document.getElementById("scroller")!.scrollTop,
-              element.outerHTML,
-            ]
-          })
+          page.evaluate(
+            async (isUncut) => {
+              await new Promise((resolve) =>
+                requestAnimationFrame(() => setTimeout(resolve)),
+              )
+              const { element } = window.layers[0]
+              return [
+                document.getElementById("scroller")!.scrollTop,
+                isUncut ? textOf(element) : element.outerHTML,
+              ]
+            },
+            name === "chromium" && label !== name,
+          )
         await page.waitForTimeout(500)
         await page.keyboard.press("ControlOrMeta+A")
         const before = await state()
@@ -329,7 +374,7 @@ test("select all and copy", { concurrency: false }, async (context) => {
         )
       },
     )
-    await context.test(`${name}: the app's copy handler wins`, async () => {
+    await context.test(`${label}: the app's copy handler wins`, async () => {
       for (const target of ["body", "window"]) {
         await open(page, { kind: "one", hasText: true })
         await page.evaluate((target) => {
@@ -344,6 +389,43 @@ test("select all and copy", { concurrency: false }, async (context) => {
         assert.equal((await copy(page)).text, "from the app")
       }
     })
+    await browser.close()
+  }
+})
+
+test("Safari's rich text gets each hidden row once", async () => {
+  const selected = engines.filter(([name]) => name !== "firefox")
+  for (const [name, engine] of selected) {
+    fixture = "fixture.html?apple"
+    const browser = await engine.launch()
+    const page = await browser.newPage()
+    for (const kind of ["cells", "varying"] as const) {
+      await open(page, { kind, hasText: true })
+      await page.keyboard.press("ControlOrMeta+A")
+      const drawnHidden = page.evaluate(
+        () =>
+          new Promise<number[]>((resolve) => {
+            window.addEventListener("copy", () => {
+              const count = () =>
+                Array.from(
+                  window.layers[0].element.querySelectorAll("[hidden]"),
+                ).filter(
+                  (el) =>
+                    !(el as HTMLElement).style.contentVisibility &&
+                    getComputedStyle(el).display !== "none",
+                ).length
+              const during = count()
+              requestAnimationFrame(() => resolve([during, count()]))
+            })
+            window.isWaiting = true
+          }),
+      )
+      await page.waitForFunction(() => window.isWaiting)
+      await page.keyboard.press("ControlOrMeta+C")
+      const [during, after] = await drawnHidden
+      assert.equal(during, 0, `${name} ${kind}`)
+      assert.ok(after > 0, `${name} ${kind}`)
+    }
     await browser.close()
   }
 })

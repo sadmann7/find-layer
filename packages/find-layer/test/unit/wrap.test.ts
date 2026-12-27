@@ -18,6 +18,46 @@ async function open(page: Page, suffix = "") {
   await page.waitForFunction(() => window.ready)
 }
 
+async function copied(page: Page) {
+  await page.keyboard.press("ControlOrMeta+c")
+  await page.evaluate(() => {
+    const field = document.createElement("textarea")
+    document.body.append(field)
+    field.focus({ preventScroll: true })
+  })
+  await page.keyboard.press("ControlOrMeta+v")
+  return page.evaluate(() => document.querySelector("textarea")!.value)
+}
+
+async function copyAll(
+  page: Page,
+  count: number,
+  around: "" | "prepend" | "append",
+  at: number,
+) {
+  await open(page)
+  await page.evaluate(
+    async ({ count, around, at }) => {
+      const isBlank = (i: number) => count < 100 && (i === 0 || i === count - 1)
+      w.track.style.height = `${count * 20}px`
+      w.createTextLayer({
+        container: w.track,
+        scrollElement: w.scroller,
+        count,
+        wrap: w.wrapText,
+        getText: (i) => (isBlank(i) ? "" : `row ${i}.`),
+        rowHeight: 20,
+      })
+      if (around) document.body[around]("around")
+      w.scroller.scrollTop = at * count * 20
+      await w.frame()
+    },
+    { count, around, at },
+  )
+  await page.keyboard.press("ControlOrMeta+a")
+  return (await copied(page)).match(/row \d+\./g) ?? []
+}
+
 async function bundle(entry: string, mode: string) {
   const { outputFiles, metafile } = await build({
     entryPoints: [path.join(root, entry)],
@@ -426,8 +466,12 @@ for (const [name, type] of engines) {
           const left = await list.evaluate(async ({ grow }, behavior) => {
             const { scroller } = w
             const target = scroller.scrollHeight - scroller.clientHeight
+            let isScrolling = false
+            scroller.addEventListener("scroll", () => (isScrolling = true))
+            scroller.addEventListener("scrollend", () => (isScrolling = false))
             scroller.scrollTo({ top: target, behavior })
-            for (let i = 0; i < 80; i++) {
+            for (let i = 0; i < 600; i++) {
+              if (i >= 80 && !isScrolling) break
               grow(399, 2)
               // A picture loads above the match.
               if (i === 3) grow(100, 30)
@@ -643,12 +687,20 @@ for (const [name, type] of engines) {
         reply.lastElementChild!.replaceWith(render("ab"))
         list.rows[2] = render("new")
         for (let i = 0; i < 3; i++) list.layer.update(i)
+        const { rows } = list.layer
         return Array.from(
           list.layer.element.querySelectorAll(".fl-row"),
-          (row) => row.textContent,
+          (row, i) => [
+            row.textContent,
+            rows.heldText(i) === rows.latestText(i),
+          ],
         )
       })
-      assert.deepEqual(texts, ["hi mango ab", "hi mango ab", "hi mango new"])
+      assert.deepEqual(texts, [
+        ["hi mango ab", true],
+        ["hi mango ab", true],
+        ["hi mango new", true],
+      ])
     })
 
     await t.test("copy includes skipped rows in either direction", async () => {
@@ -807,6 +859,33 @@ for (const [name, type] of engines) {
         })
         assert.match(text, /before/)
         assert.equal(text.match(/row \d+\./g)?.length, 700)
+      },
+    )
+
+    await t.test(
+      "Select All copies every message when the chat starts or ends the page",
+      async () => {
+        for (const around of ["", "prepend", "append"] as const)
+          for (const at of [0, 0.5, 1]) {
+            const rows = await copyAll(page, 2000, around, at)
+            const label = `${around} scrolled ${at}`
+            assert.equal(rows.length, 2000, label)
+            assert.ok(
+              rows.every((row, i) => row === `row ${i}.`),
+              label,
+            )
+          }
+      },
+    )
+
+    await t.test(
+      "Select All copies every message when the first and last are blank",
+      async () => {
+        // One block, so a hidden row is all that's left of each end.
+        for (const at of [0, 1]) {
+          const rows = await copyAll(page, 60, "", at)
+          assert.equal(rows.length, 58, `scrolled ${at}`)
+        }
       },
     )
 
@@ -1158,6 +1237,42 @@ for (const [name, type] of engines) {
     )
 
     await t.test(
+      "a chat created in a hidden tab waits to compare heights until it shows",
+      async () => {
+        await open(page)
+        warnings.length = 0
+        await page.evaluate(() => {
+          Object.defineProperty(document, "hidden", {
+            value: true,
+            configurable: true,
+          })
+          const sizes = [90, 90, 90]
+          const layer = w.createTextLayer({
+            container: w.track,
+            scrollElement: w.scroller,
+            count: 3,
+            wrap: w.wrapText,
+            getText: (i) => `message ${i}`,
+            getRowStart: (i) => i * 90,
+            getRowSize: (i) => sizes[i],
+          })
+          w.show = () => {
+            const row = layer.element.querySelector<HTMLElement>(".fl-row")!
+            sizes[0] = sizes[1] = row.offsetHeight + 14
+            Object.defineProperty(document, "hidden", { value: false })
+            document.dispatchEvent(new Event("visibilitychange"))
+          }
+        })
+        await page.waitForTimeout(700)
+        assert.deepEqual(warnings, [])
+        await page.evaluate(() => w.show!())
+        await page.waitForTimeout(700)
+        assert.equal(warnings.length, 1, warnings.join("\n"))
+        assert.match(warnings[0], /row 2 is 90px tall/)
+      },
+    )
+
+    await t.test(
       "WebKit path opens a block in view when nothing is selected",
       async () => {
         await open(page, "?apple")
@@ -1191,12 +1306,122 @@ for (const [name, type] of engines) {
       },
     )
 
+    await t.test(
+      "WebKit's find scrolls to a match in a list that turns text selection off",
+      { skip: name !== "webkit" },
+      async () => {
+        await open(page)
+        const result = await page.evaluate(async () => {
+          w.scroller.style.webkitUserSelect = "none"
+          const { layer } = w.makeList(
+            Array.from({ length: 1000 }, (_, i) => `message ${i}.`),
+          )
+          const isFound = window.find("message 700.")
+          for (let i = 0; i < 10; i++) await w.frame()
+          return {
+            isFound,
+            selected: String(getSelection()),
+            row: layer.rowOfSelection(),
+            hasScrolled: w.scroller.scrollTop > 0,
+            isInView: w.isInView(w.rangeOn(layer.element, "message 700.")),
+          }
+        })
+        assert.deepEqual(result, {
+          isFound: true,
+          selected: "message 700.",
+          row: 700,
+          hasScrolled: true,
+          isInView: true,
+        })
+
+        const { x, y } = await page.evaluate(() =>
+          w.scroller.getBoundingClientRect().toJSON(),
+        )
+        await page.mouse.click(x + 20, y + 20)
+        assert.equal(
+          await page.evaluate(() => String(getSelection())),
+          "message 700.",
+        )
+      },
+    )
+
+    await t.test(
+      "WebKit's find scrolls the page around a list to its match",
+      { skip: name !== "webkit" },
+      async () => {
+        await open(page)
+        const result = await page.evaluate(async () => {
+          w.scroller.style.margin = "2000px 0"
+          const { layer } = w.makeList(
+            Array.from({ length: 1000 }, (_, i) => `message ${i}.`),
+          )
+          const isFound = window.find("message 700.")
+          for (let i = 0; i < 10; i++) await w.frame()
+          const match = w.rangeOn(layer.element, "message 700.")
+          const { top, bottom } = match.getBoundingClientRect()
+          return {
+            isFound,
+            isInList: w.isInView(match),
+            isInWindow: top >= 0 && bottom <= innerHeight,
+          }
+        })
+        assert.deepEqual(result, {
+          isFound: true,
+          isInList: true,
+          isInWindow: true,
+        })
+      },
+    )
+
+    await t.test(
+      "a drag in WebKit follows the app's own user-select",
+      { skip: name !== "webkit" },
+      async () => {
+        const on = "#scroller{-webkit-user-select:text}"
+        const off = "#scroller{-webkit-user-select:none}"
+        const cases: [string, string, boolean][] = [
+          [off, "text", false],
+          [off, "padding", false],
+          [`${off}#track{margin-left:80px}`, "gutter", false],
+          [`${off}.text{-webkit-user-select:text}`, "text", true],
+          [`${off}.text{-webkit-user-select:text}`, "padding", true],
+          [`${off}.text p{-webkit-user-select:text}`, "padding", true],
+          [on, "text", true],
+          [on, "padding", true],
+        ]
+        for (const [content, from, isSelected] of cases) {
+          await open(page)
+          await page.addStyleTag({ content })
+          const { x, y } = await page.evaluate(() => {
+            const rows = Array.from({ length: 20 }, () =>
+              w.html("<p>message</p>"),
+            )
+            const { layer } = w.makeList(rows)
+            document.body.append("text below the list")
+            const row = layer.element.querySelectorAll(".fl-row")[1]
+            return w.rangeOn(row, "message").getBoundingClientRect().toJSON()
+          })
+          const startX = { text: x + 1, padding: x + 300, gutter: 20 }[from]!
+          await page.mouse.move(startX, y + 8)
+          await page.mouse.down()
+          await page.mouse.move(x + 300, y + 60, { steps: 5 })
+          await page.mouse.up()
+          assert.equal(
+            await page.evaluate(() => /message/.test(String(getSelection()))),
+            isSelected,
+            `${content} from ${from}`,
+          )
+        }
+      },
+    )
+
     // Find on iOS selects nothing. It aims at the match once, glides there, and
     // stops when anything else scrolls the list.
     for (const kind of [
       "rows that grow when drawn",
       "a list that scrolls when a row grows",
       "a list without setRowSize",
+      "a list without setRowSize on a page that stalls",
     ])
       await t.test(`iOS Find ends on each match in ${kind}`, async () => {
         for (const scaled of ["", "page", "list"]) {
@@ -1216,7 +1441,7 @@ for (const [name, type] of engines) {
               )
               const list = w.makeList(
                 rows,
-                kind === "a list without setRowSize"
+                kind.includes("without setRowSize")
                   ? { setRowSize: undefined }
                   : {},
               )
@@ -1239,17 +1464,23 @@ for (const [name, type] of engines) {
                 const range = w.rangeOn(list.layer.element, `mango${index}`)
                 const text = range.startContainer.parentElement!
                 const hidden = text.closest<HTMLElement>("[hidden]")
-                if (hidden) w.reveal(hidden)
-                const from = w.scroller.scrollTop
-                const distance =
-                  middleOf(range.getBoundingClientRect()) -
-                  middleOf(w.scroller.getBoundingClientRect())
-                for (let step = 1; step <= 12; step++) {
-                  w.scroller.scrollTop = from + (distance * step) / 12 / scale
-                  const aimed = w.scroller.scrollTop
-                  await new Promise(requestAnimationFrame)
-                  if (Math.abs(w.scroller.scrollTop - aimed) > 0.5) break
-                }
+                let distance = 0
+                await w.glide(async () => {
+                  if (hidden) w.reveal(hidden)
+                  const from = w.scroller.scrollTop
+                  distance =
+                    middleOf(range.getBoundingClientRect()) -
+                    middleOf(w.scroller.getBoundingClientRect())
+                  for (let step = 1; step <= 12; step++) {
+                    w.scroller.scrollTop = from + (distance * step) / 12 / scale
+                    const aimed = w.scroller.scrollTop
+                    await new Promise(requestAnimationFrame)
+                    if (Math.abs(w.scroller.scrollTop - aimed) > 0.5) break
+                    // Longer than the wait that ends a glide without scrollend.
+                    if (step === 6 && kind.endsWith("stalls"))
+                      await new Promise((done) => setTimeout(done, 200))
+                  }
+                })
                 await new Promise((done) => setTimeout(done, 300))
                 seen.push(w.isInView(range) && Math.abs(distance) < 10000)
               }
@@ -1264,6 +1495,105 @@ for (const [name, type] of engines) {
           )
         }
       })
+
+    // Chrome on Android glides to where the match was at the start, and its
+    // highlight is the only sign of which row matched.
+    if (name === "chromium")
+      for (const kind of ["setRowSize", "no setRowSize", "desktop site mode"])
+        await t.test(`a glide ends on each match with ${kind}`, async () => {
+          await open(page, kind === "desktop site mode" ? "" : "?android")
+          const seen = await page.evaluate(async (kind) => {
+            const matches = [700, 1599, 2999]
+            const rows = Array.from({ length: 3000 }, (_, i) =>
+              matches.includes(i)
+                ? `the mango${i} word`
+                : "some words to wrap ".repeat(5 + (i % 9)),
+            )
+            const list = w.makeList(
+              rows,
+              kind === "no setRowSize" ? { setRowSize: undefined } : {},
+            )
+            const seen: boolean[] = []
+            for (const index of [...matches, 700, 2999, 1599]) {
+              const range = w.rangeOn(list.layer.element, `mango${index}`)
+              const text = range.startContainer.parentElement!
+              const hidden = text.closest<HTMLElement>("[hidden]")
+              if (hidden) w.reveal(hidden)
+              const ended = new Promise((done) =>
+                w.scroller.addEventListener("scrollend", done, { once: true }),
+              )
+              const view = w.scroller.getBoundingClientRect()
+              const box = range.getBoundingClientRect()
+              w.scroller.scrollBy({
+                top: (box.top + box.bottom - view.top - view.bottom) / 2,
+                behavior: "smooth",
+              })
+              await ended
+              await new Promise((done) => setTimeout(done, 200))
+              seen.push(w.isInView(range))
+            }
+            return seen
+          }, kind)
+          assert.deepEqual(seen, [true, true, true, true, true, true])
+        })
+
+    if (name === "chromium")
+      for (const kind of ["a reply streams in", "older messages load"])
+        await t.test(`a glide lands while ${kind}`, async () => {
+          await open(page, "?android")
+          const out = await page.evaluate(async (kind) => {
+            const isReply = kind === "a reply streams in"
+            const rows = Array.from({ length: isReply ? 1550 : 900 }, (_, i) =>
+              i === 1540 ? "the mango word" : "some words ".repeat(9 + (i % 9)),
+            )
+            const list = w.makeList(rows)
+            const add = (at: number, added: string[]) => {
+              rows.splice(at, 0, ...added)
+              list.sizes.splice(at, 0, ...added.map(() => 40))
+              list.place()
+              list.layer.insert(at, added.length)
+            }
+            if (!isReply) {
+              w.scroller.scrollTop = 30000
+              await w.frame()
+              // A first block with room for the messages that load above it.
+              add(
+                0,
+                Array.from({ length: 30 }, (_, i) =>
+                  i === 15 ? "the mango word" : "older words",
+                ),
+              )
+            }
+            const range = w.rangeOn(list.layer.element, "mango")
+            const text = range.startContainer.parentElement!
+            w.reveal(text.closest<HTMLElement>("[hidden]")!)
+            const ended = new Promise((done) =>
+              w.scroller.addEventListener("scrollend", done, { once: true }),
+            )
+            const view = w.scroller.getBoundingClientRect()
+            const box = range.getBoundingClientRect()
+            w.scroller.scrollBy({
+              top: (box.top + box.bottom - view.top - view.bottom) / 2,
+              behavior: "smooth",
+            })
+            await new Promise((done) => setTimeout(done, 150))
+            if (isReply) add(1550, ["a reply"])
+            else add(0, Array<string>(30).fill("even older words"))
+            const last = rows.length - 1
+            const stream = setInterval(() => {
+              rows[last] += " word"
+              list.layer.update(last)
+              list.draw()
+            }, 50)
+            await ended
+            await new Promise((done) => setTimeout(done, 300))
+            const { max, count } = w.drift(list)
+            const isInView = w.isInView(range)
+            clearInterval(stream)
+            return { isInView, isAligned: max < 1 && count > 0 }
+          }, kind)
+          assert.deepEqual(out, { isInView: true, isAligned: true })
+        })
 
     await t.test(
       "rows report the height a list measures in a zoomed or scaled page",

@@ -26,7 +26,9 @@ declare global {
     select: (range: Range) => void
     isInView: (range: Range) => boolean
     reveal: (el: HTMLElement) => void
+    glide: (scroll: () => Promise<void>) => Promise<void>
     scroller: HTMLElement
     track: HTMLElement
+    show?: () => void
   }
 }

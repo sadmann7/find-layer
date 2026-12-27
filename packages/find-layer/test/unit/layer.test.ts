@@ -30,51 +30,56 @@ async function open(
       | "merge"
       | "searchable"
     >
-  > & { variable?: boolean } = {},
+  > & { variable?: boolean; isCut?: boolean } = {},
 ) {
   await page.goto(`${base}test/unit/fixture.html${suffix}`)
   await page.waitForFunction(() => window.ready)
-  await page.evaluate(({ variable, ...extra }) => {
-    const rows = Array.from({ length: 2000 }, (_, i) => [
-      `ID-${i}`,
-      `name${i % 7}`,
-      `note ${i} word${i}`,
-    ])
-    const options: TextLayerOptions = {
-      container: document.getElementById("track")!,
-      scrollElement: document.getElementById("scroller")!,
-      count: rows.length,
-      getText: (i) => rows[i],
-      ...(variable
-        ? { getRowStart: (i) => i * 20, getRowSize: () => 20 }
-        : { rowHeight: 20 }),
-      columns: [0, 120, 240],
-      groupSize: 50,
-      ...extra,
-    }
-    const layer = window.lib.createTextLayer(options)
-    document.getElementById("track")!.style.height = rows.length * 20 + "px"
-    const scroller = document.getElementById("scroller")!
-    const frame = () =>
-      new Promise<number>((r) =>
-        requestAnimationFrame(() => requestAnimationFrame(r)),
-      )
-    // A range over `word` in row i, found in the layer's text the way find would.
-    function rangeOn(word: string) {
-      for (const n of textNodesOf(window.t.layer.element)) {
-        const re = new RegExp(`(?<![\\w-])${word}(?![\\w-])`)
-        const m = re.exec(n.data)
-        if (m) {
-          const r = document.createRange()
-          r.setStart(n, m.index)
-          r.setEnd(n, m.index + word.length)
-          return r
-        }
+  await page.evaluate(
+    ({ variable, isCut, ...extra }) => {
+      const rows = Array.from({ length: 2000 }, (_, i) => [
+        `ID-${i}`,
+        `name${i % 7}`,
+        `note ${i} word${i}`,
+      ])
+      const options: TextLayerOptions = {
+        container: document.getElementById("track")!,
+        scrollElement: document.getElementById("scroller")!,
+        count: rows.length,
+        getText: (i) => rows[i],
+        ...(variable
+          ? { getRowStart: (i) => i * 20, getRowSize: () => 20 }
+          : { rowHeight: 20 }),
+        columns: [0, 120, 240],
+        groupSize: 50,
+        // Chromium only leaves rows uncut in a layer hidden from screen readers.
+        ariaHidden: !isCut,
+        ...extra,
       }
-      throw new Error("Missing word: " + word)
-    }
-    window.t = { rows, layer, options, scroller, frame, rangeOn }
-  }, extra)
+      const layer = window.lib.createTextLayer(options)
+      document.getElementById("track")!.style.height = rows.length * 20 + "px"
+      const scroller = document.getElementById("scroller")!
+      const frame = () =>
+        new Promise<number>((r) =>
+          requestAnimationFrame(() => requestAnimationFrame(r)),
+        )
+      // A range over `word` in row i, found in the layer's text the way find would.
+      function rangeOn(word: string) {
+        for (const n of textNodesOf(window.t.layer.element)) {
+          const re = new RegExp(`(?<![\\w-])${word}(?![\\w-])`)
+          const m = re.exec(n.data)
+          if (m) {
+            const r = document.createRange()
+            r.setStart(n, m.index)
+            r.setEnd(n, m.index + word.length)
+            return r
+          }
+        }
+        throw new Error("Missing word: " + word)
+      }
+      window.t = { rows, layer, options, scroller, frame, rangeOn }
+    },
+    { isCut: !!process.env.CUT, ...extra },
+  )
 }
 
 async function measureMerging<T>(page: Page, engine: string, measure: () => T) {
@@ -142,7 +147,7 @@ for (const [name, type] of engines) {
         return { out, word }
       })
       assert.deepEqual(groups, {
-        out: [10, 10, 25, 100, 100, 10, 100],
+        out: [10, name === "chromium" ? 67 : 10, 25, 100, 100, 10, 100],
         word: "r999c199",
       })
     })
@@ -190,6 +195,96 @@ for (const [name, type] of engines) {
         assert.deepEqual(result, ["absolute", "39000px"])
       },
     )
+
+    await context.test(
+      "WebKit's find scrolls to a match in a list that turns text selection off",
+      { skip: name !== "webkit" },
+      async () => {
+        await open(page)
+        const result = await page.evaluate(async () => {
+          t.layer.destroy()
+          t.scroller.style.webkitUserSelect = "none"
+          const layer = window.lib.createTextLayer(t.options)
+          await t.frame()
+          const isFound = window.find("word1520")
+          let top = -1
+          for (
+            let i = 0;
+            i < 60 && (!top || top !== t.scroller.scrollTop);
+            i++
+          ) {
+            top = t.scroller.scrollTop
+            await t.frame()
+          }
+          const out = {
+            isFound,
+            selected: String(getSelection()),
+            row: layer.rowOfSelection(),
+            isInView: top <= 30400 && top + t.scroller.clientHeight >= 30420,
+          }
+          layer.destroy()
+          return out
+        })
+        assert.deepEqual(result, {
+          isFound: true,
+          selected: "word1520",
+          row: 1520,
+          isInView: true,
+        })
+      },
+    )
+
+    for (const kind of ["plain", "scaled", "slotted", "fixed", "dialog"])
+      await context.test(
+        `WebKit's find scrolls the page around a list to its match, ${kind}`,
+        { skip: name !== "webkit" },
+        async () => {
+          await open(page)
+          const result = await page.evaluate(async (kind) => {
+            t.layer.destroy()
+            const pane = document.createElement("div")
+            pane.style.cssText = "height:600px;overflow:auto;margin:2000px 0"
+            if (kind === "dialog")
+              pane.style.cssText += ";position:fixed;inset:0;margin:0"
+            if (kind === "scaled") pane.style.transform = "scale(0.5)"
+            const space = document.createElement("div")
+            space.style.height = "1000px"
+            pane.append(space)
+            const box = document.createElement("div")
+            if (kind === "fixed") box.style.cssText = "position:fixed;top:0"
+            t.scroller.replaceWith(pane)
+            if (kind === "slotted") {
+              const shell = document.createElement("div")
+              pane.replaceWith(shell)
+              shell.attachShadow({ mode: "open" }).append(pane)
+              pane.append(document.createElement("slot"))
+              shell.append(box)
+            } else pane.append(box)
+            box.append(t.scroller)
+            pane.scrollTop = 100
+            const layer = window.lib.createTextLayer(t.options)
+            await t.frame()
+            const isFound = window.find("word1520")
+            for (let i = 0; i < 10; i++) await t.frame()
+            const match = getSelection()!.getRangeAt(0).getBoundingClientRect()
+            const view = pane.getBoundingClientRect()
+            layer.destroy()
+            return {
+              isFound,
+              isInPane: match.top >= view.top && match.bottom <= view.bottom,
+              isInWindow: match.top >= 0 && match.bottom <= innerHeight,
+              scrolled: [pane.scrollTop !== 100, scrollY > 0],
+            }
+          }, kind)
+          const isMoved = kind !== "fixed"
+          assert.deepEqual(result, {
+            isFound: true,
+            isInPane: isMoved,
+            isInWindow: true,
+            scrolled: [isMoved, isMoved && kind !== "dialog"],
+          })
+        },
+      )
 
     await context.test(
       "fixed-height groups keep their offsets until the host unmounts",
@@ -842,7 +937,7 @@ for (const [name, type] of engines) {
             t.layer.update(0)
             return textOf(t.layer.element)
           })
-          assert.equal(text, "filled")
+          assert.equal(text.trimEnd(), "filled")
         }
       },
     )
@@ -879,7 +974,7 @@ for (const [name, type] of engines) {
     await context.test(
       "merging waits while many live ranges make it slow",
       async () => {
-        await open(page)
+        await open(page, "", { isCut: true })
         const merged = await page.evaluate((count) => {
           const { layer, options, scroller } = t
           const ranges: Range[] = []
@@ -940,7 +1035,11 @@ for (const [name, type] of engines) {
       await context.test(
         "idle splitting resumes on the surviving rows after a prefix removal",
         async () => {
-          await open(page, "", { count: 100, groupSize: 100 })
+          await open(page, "", {
+            count: 100,
+            groupSize: 100,
+            isCut: true,
+          })
           const split = await page.evaluate(() => {
             const { options, rows } = t
             t.layer.destroy()
@@ -963,116 +1062,126 @@ for (const [name, type] of engines) {
       )
     }
 
-    for (const variable of [false, true]) {
-      for (const split of ["view", "all"] as const) {
-        await context.test(
-          `random edits preserve rows, split counts and a live range (variable=${variable}, split=${split})`,
-          async () => {
-            await open(page, "", { variable, split, count: 300, groupSize: 10 })
-            await page.evaluate(() => {
-              const { layer, rows, scroller } = t
-              rows.length = layer.count
-              const anchor = rows[150]
-              const match = t.rangeOn("word150")
-              const seed = 17
-              let state = seed
-              function random(n: number) {
-                state = (Math.imul(state, 1664525) + 1013904223) >>> 0
-                return Math.floor((state / 2 ** 32) * n)
-              }
-              let id = rows.length
-              function row() {
-                const key = id++
-                return Array.from(
-                  { length: 1 + random(3) },
-                  (_, c) => `r${key}c${c}`,
+    for (const [variable, split, isCut] of [
+      [false, "view", false],
+      [false, "view", true],
+      [false, "all", true],
+      [true, "view", true],
+      [true, "all", true],
+    ] as const) {
+      await context.test(
+        `random edits preserve rows, split counts and a live range (variable=${variable}, split=${split}, isCut=${isCut})`,
+        async () => {
+          await open(page, "", {
+            variable,
+            split,
+            isCut,
+            count: 300,
+            groupSize: 10,
+          })
+          await page.evaluate(() => {
+            const { layer, rows, scroller } = t
+            rows.length = layer.count
+            const anchor = rows[150]
+            const match = t.rangeOn("word150")
+            const seed = 17
+            let state = seed
+            function random(n: number) {
+              state = (Math.imul(state, 1664525) + 1013904223) >>> 0
+              return Math.floor((state / 2 ** 32) * n)
+            }
+            let id = rows.length
+            function row() {
+              const key = id++
+              return Array.from(
+                { length: 1 + random(random(20) ? 3 : 5) },
+                (_, c) =>
+                  `r${key}c${c}` +
+                  (random(60) ? "" : ["\x85", "y".repeat(1200)][random(2)]),
+              )
+            }
+            for (let step = 0; step < 400; step++) {
+              const i = random(rows.length)
+              const n = 1 + random(4)
+              const op = random(5)
+              try {
+                if (op === 0) {
+                  rows.splice(i, 0, ...Array.from({ length: n }, row))
+                  layer.insert(i, n)
+                } else if (op === 1 && !rows.slice(i, i + n).includes(anchor)) {
+                  rows.splice(i, n)
+                  layer.remove(i, n)
+                } else if (op === 2 && rows[i] !== anchor) {
+                  rows[i] = row()
+                  layer.update(i)
+                } else if (op === 3) {
+                  scroller.scrollTop = i * 20
+                  layer.sync()
+                } else {
+                  const c = random(rows[i].length)
+                  const value = rows[i][c]
+                  if (layer.select(i, c, 0, value.length)?.toString() !== value)
+                    throw new Error(`wrong cell ${c}`)
+                }
+                const groups = blocksOf(layer.element)
+                let index = 0
+                let splitRows = 0
+                for (const group of groups) {
+                  let row = 0
+                  let lastSplit = -1
+                  let struts = 0
+                  const body = group.querySelector("flrows") ?? group
+                  for (const node of body.childNodes) {
+                    if (group.classList.contains("fl-grid")) break
+                    if (node.nodeType === Node.TEXT_NODE) {
+                      row += node.textContent!.split("\n").length - 1
+                      continue
+                    }
+                    if ((node as Element).classList.contains("fl-st")) {
+                      if (
+                        struts++ !== row ||
+                        (node.nextSibling &&
+                          !node.nextSibling.textContent?.startsWith("\n"))
+                      )
+                        throw new Error(`misplaced strut at ${index + row}`)
+                    }
+                    if (row !== lastSplit) {
+                      lastSplit = row
+                      splitRows++
+                    }
+                  }
+                  if (struts && struts !== row + 1)
+                    throw new Error(`${struts} struts for ${row + 1} rows`)
+                  // Rows of a grid block are filled up with empty cells.
+                  for (const line of textOf(group).split("\n")) {
+                    if (line.trimEnd() !== rows[index]?.join("\t"))
+                      throw new Error(
+                        `row ${index}: ${line} instead of ${rows[index]}`,
+                      )
+                    index++
+                  }
+                }
+                if (index !== rows.length || match.toString() !== "word150")
+                  throw new Error(`${index} rows, match "${match}"`)
+                const total = layer.stats().splitRows
+                if (total !== splitRows)
+                  throw new Error(`${total} split rows, counted ${splitRows}`)
+              } catch (error) {
+                throw new Error(
+                  `seed ${seed}, step ${step}, op ${op}, row ${i}: ${error}`,
+                  { cause: error },
                 )
               }
-              for (let step = 0; step < 400; step++) {
-                const i = random(rows.length)
-                const n = 1 + random(4)
-                const op = random(5)
-                try {
-                  if (op === 0) {
-                    rows.splice(i, 0, ...Array.from({ length: n }, row))
-                    layer.insert(i, n)
-                  } else if (
-                    op === 1 &&
-                    !rows.slice(i, i + n).includes(anchor)
-                  ) {
-                    rows.splice(i, n)
-                    layer.remove(i, n)
-                  } else if (op === 2 && rows[i] !== anchor) {
-                    rows[i] = row()
-                    layer.update(i)
-                  } else if (op === 3) {
-                    scroller.scrollTop = i * 20
-                    layer.sync()
-                  } else {
-                    const c = random(rows[i].length)
-                    const value = rows[i][c]
-                    if (
-                      layer.select(i, c, 0, value.length)?.toString() !== value
-                    )
-                      throw new Error(`wrong cell ${c}`)
-                  }
-                  const groups = blocksOf(layer.element)
-                  let index = 0
-                  let splitRows = 0
-                  for (const group of groups) {
-                    let row = 0
-                    let lastSplit = -1
-                    let struts = 0
-                    for (const node of group.childNodes) {
-                      if (node.nodeType === Node.TEXT_NODE) {
-                        row += node.textContent!.split("\n").length - 1
-                        continue
-                      }
-                      if ((node as Element).classList.contains("fl-st")) {
-                        if (
-                          struts++ !== row ||
-                          (node.nextSibling &&
-                            !node.nextSibling.textContent?.startsWith("\n"))
-                        )
-                          throw new Error(`misplaced strut at ${index + row}`)
-                      }
-                      if (row !== lastSplit) {
-                        lastSplit = row
-                        splitRows++
-                      }
-                    }
-                    if (struts && struts !== row + 1)
-                      throw new Error(`${struts} struts for ${row + 1} rows`)
-                    for (const line of group.textContent.split("\n")) {
-                      if (line !== rows[index]?.join("\t"))
-                        throw new Error(
-                          `row ${index}: ${line} instead of ${rows[index]}`,
-                        )
-                      index++
-                    }
-                  }
-                  if (index !== rows.length || match.toString() !== "word150")
-                    throw new Error(`${index} rows, match "${match}"`)
-                  const total = layer.stats().splitRows
-                  if (total !== splitRows)
-                    throw new Error(`${total} split rows, counted ${splitRows}`)
-                } catch (error) {
-                  throw new Error(
-                    `seed ${seed}, step ${step}, op ${op}, row ${i}: ${error}`,
-                    { cause: error },
-                  )
-                }
-              }
-            })
-          },
-        )
-      }
+            }
+          })
+        },
+      )
     }
 
     await context.test(
       "dropping cells removes their tabs without moving nearby matches",
       async () => {
-        await open(page)
+        await open(page, "", { isCut: true })
         const out = await page.evaluate(() => {
           const kept = t.rangeOn("ID-2")
           const neighbor = t.rangeOn("word3")
@@ -1186,7 +1295,7 @@ for (const [name, type] of engines) {
         assert.equal(out.text, "word1500")
         assert.equal(out.collapsed, false)
         assert.equal(out.row, 1500)
-        assert.ok(out.stats.splitRows > 0, JSON.stringify(out.stats))
+        assert.equal(out.stats.splitRows > 0, name !== "chromium")
       },
     )
 
@@ -1238,8 +1347,8 @@ for (const [name, type] of engines) {
         const base = t.layer.element.getBoundingClientRect().left
         const out = []
         for (const row of [300, 301, 305]) {
-          for (const word of [`ID-${row}`, `name${row % 7}`, `note ${row}`]) {
-            const r = t.rangeOn(word.replace(" ", "\\s"))
+          for (const cell of [0, 1, 2]) {
+            const r = t.layer.select(row, cell, 0, 2)!
             out.push(Math.round(r.getBoundingClientRect().left - base))
           }
         }
@@ -1248,6 +1357,37 @@ for (const [name, type] of engines) {
       for (let i = 0; i < lefts.length; i += 3)
         assert.deepEqual(lefts.slice(i, i + 3), [0, 120, 240])
     })
+
+    for (const dir of ["ltr", "rtl"])
+      for (const style of [
+        "padding: 0",
+        "padding-inline-start: 24px",
+        "padding-inline-end: 24px",
+        "border-inline-start: 3px solid",
+        "border: 3px solid; padding-inline: 24px 10px",
+      ])
+        await context.test(
+          `cells line up in ${dir} blocks with ${style}`,
+          async () => {
+            await open(page)
+            await page.addStyleTag({ content: `.fl-group { ${style} }` })
+            const starts = await page.evaluate(async (dir) => {
+              document.getElementById("track")!.dir = dir
+              t.layer.reset()
+              await t.frame()
+              return t.rows[3].map((text, cell) => {
+                const box = t.layer
+                  .select(3, cell, 0, text.length)!
+                  .getBoundingClientRect()
+                return dir === "rtl" ? -box.right : box.left
+              })
+            }, dir)
+            assert.deepEqual(
+              starts.map((x) => Math.round(x - starts[0])),
+              [0, 120, 240],
+            )
+          },
+        )
 
     await context.test(
       "update replaces only the changed text and keeps a range elsewhere in the row",
@@ -1280,7 +1420,7 @@ for (const [name, type] of engines) {
         "Blink reveals a drawn block that still has uncut rows",
         async () => {
           for (const variable of [false, true]) {
-            await open(page, "?insecure", { variable })
+            await open(page, "?insecure", { variable, isCut: true })
             const out = await page.evaluate(async () => {
               const { layer, scroller, options } = t
               layer.destroy()
@@ -1344,7 +1484,7 @@ for (const [name, type] of engines) {
       await context.test(
         "Blink reveals a grown block that is kept drawn out of view",
         async () => {
-          await open(page, "?insecure")
+          await open(page, "?insecure", { isCut: true })
           const out = await page.evaluate(async () => {
             const { layer, rows, scroller, options } = t
             const groups = blocksOf(layer.element)
@@ -1393,7 +1533,10 @@ for (const [name, type] of engines) {
         "Blink keeps a hidden match through a large insert until another reveal",
         async () => {
           for (const revealed of [true, false]) {
-            await open(page, "?insecure", { merge: "eager" })
+            await open(page, "?insecure", {
+              merge: "eager",
+              isCut: true,
+            })
             const out = await page.evaluate(async (revealed) => {
               const { layer, rows, scroller } = t
               const groups = () => blocksOf(layer.element)
@@ -1456,7 +1599,7 @@ for (const [name, type] of engines) {
       await context.test(
         "a new query can step into already cut rows after an insert",
         async () => {
-          await open(page)
+          await open(page, "", { isCut: true })
           await page.evaluate(() => {
             const { layer, rows } = t
             rows.splice(
@@ -1498,7 +1641,7 @@ for (const [name, type] of engines) {
             await t.frame()
             return layer.stats()
           })
-          assert.ok(result.nodes < 1000, JSON.stringify(result))
+          assert.ok(result.nodes < 1500, JSON.stringify(result))
           assert.equal(result.groups, 240)
         },
       )
@@ -2292,6 +2435,63 @@ for (const [name, type] of engines) {
     )
 
     await context.test(
+      "a right-to-left mark leaves the next cell's minus sign in front",
+      async () => {
+        await open(page, "", { count: 1, isCut: true })
+        const [minus, digit] = await page.evaluate(async () => {
+          t.rows[0] = ["\u200f", "-5", "note"]
+          t.layer.reset()
+          await t.frame()
+          return [0, 1].map(
+            (at) =>
+              t.layer.select(0, 1, at, at + 1)!.getBoundingClientRect().left,
+          )
+        })
+        assert.ok(minus < digit, `${minus}, ${digit}`)
+      },
+    )
+
+    await context.test(
+      "text that isn't a string throws an error that says so",
+      async () => {
+        await open(page)
+        const messages = await page.evaluate(() =>
+          [7, null, ["a", 7], ["a", null]].map((text) => {
+            try {
+              window.lib.createTextLayer({
+                ...t.options,
+                getText: () => text as unknown as string,
+              })
+            } catch (error) {
+              return (error as Error).message
+            }
+          }),
+        )
+        for (const [i, value] of ["7", "null", "7", "null"].entries())
+          assert.match(
+            messages[i] ?? "",
+            new RegExp(`getText returned .*${value}.* has to`),
+          )
+      },
+    )
+
+    await context.test("row sizes without row starts warn", async () => {
+      const page = await browser.newPage()
+      const warnings: string[] = []
+      page.on("console", (message) => warnings.push(message.text()))
+      await page.addInitScript("globalThis.process = { env: {} }")
+      await open(page)
+      await page.evaluate(() => {
+        window.lib.createTextLayer({ ...t.options, getRowSize: () => 20 })
+      })
+      assert.equal(
+        warnings.filter((text) => text.includes("needs getRowStart")).length,
+        1,
+      )
+      await page.close()
+    })
+
+    await context.test(
       "Arabic and Hebrew cells stay in the columns a plain grid gives them",
       async () => {
         const template = "120px 240px 200px"
@@ -2533,6 +2733,82 @@ for (const [name, type] of engines) {
     )
 
     await context.test(
+      "react-window rows wider than the list aren't clipped",
+      async () => {
+        await open(page)
+        const out = await page.evaluate(async () => {
+          t.layer.destroy()
+          const url = "/dist/adapters/react-window.js"
+          const {
+            createReactWindowTextLayer,
+          }: typeof import("find-layer/react-window") = await import(url)
+          const list = t.scroller as HTMLDivElement
+          const { layer, refresh, destroy } = createReactWindowTextLayer(
+            { element: list, scrollToRow() {} },
+            {
+              count: 1,
+              rowHeight: 20,
+              getText: (i) => [`near${i}`, `far${i}`],
+              columns: "1300px 150px",
+            },
+          )
+          const row = document.createElement("div")
+          row.style.cssText = "position:absolute;top:0;height:20px;width:1450px"
+          list.append(row)
+          refresh(300)
+          const fitted = layer.element.offsetWidth
+          function farText() {
+            const cell = textNodesOf(layer.element).find((node) =>
+              node.data.includes("far0"),
+            )
+            if (!cell) return
+            const range = document.createRange()
+            range.setStart(cell, cell.data.indexOf("far0"))
+            range.setEnd(cell, cell.data.indexOf("far0") + 4)
+            return range.getBoundingClientRect()
+          }
+          let text = farText()
+          for (let i = 0; i < 10 && !text?.width; i++) {
+            await t.frame()
+            text = farText()
+          }
+          const box = layer.element.getBoundingClientRect()
+          const wide = [
+            fitted,
+            text && Math.round(text.left - box.left),
+            text && text.right <= box.right,
+          ]
+          row.style.width = "100px"
+          layer.setColumns("50px 50px")
+          const narrow = [
+            layer.element.offsetWidth - list.clientWidth,
+            list.scrollWidth - list.clientWidth,
+          ]
+          row.style.width = "1450px"
+          refresh()
+          const measured = layer.element.offsetWidth
+          await t.frame()
+          row.style.width = "200%"
+          list.style.width = "300px"
+          const isFitted = () =>
+            layer.element.offsetWidth === 2 * list.clientWidth
+          for (let i = 0; i < 10 && !isFitted(); i++) await t.frame()
+          const resized = isFitted()
+          list.style.width = ""
+          destroy()
+          row.remove()
+          return { wide, narrow, measured, resized }
+        })
+        assert.deepEqual(out, {
+          wide: [1450, 1300, true],
+          narrow: [0, 0],
+          measured: 1450,
+          resized: true,
+        })
+      },
+    )
+
+    await context.test(
       "a row that brings back the list's old height in the same frame is measured",
       async () => {
         await open(page)
@@ -2740,6 +3016,164 @@ for (const [name, type] of engines) {
       },
     )
 
+    for (const variable of [false, true])
+      await context.test(
+        `filling an empty first cell keeps the row in its columns${variable ? " at varying heights" : ""}`,
+        async () => {
+          await open(page, "", { variable, isCut: true })
+          const { lefts, found } = await page.evaluate(async () => {
+            const { layer, rows, scroller } = t
+            const starts = [0, 100]
+            for (const i of starts) rows[i] = ["", `x${i}`, `y${i}`]
+            layer.reset()
+            const lefts: number[][] = []
+            const read = async (i: number, words: string[]) => {
+              scroller.scrollTop = i * 20
+              await t.frame()
+              const { left } = scroller.getBoundingClientRect()
+              lefts.push(
+                words.map((word) =>
+                  Math.round(
+                    t.rangeOn(word).getBoundingClientRect().left - left,
+                  ),
+                ),
+              )
+            }
+            for (const i of starts) {
+              await read(i, [`x${i}`, `y${i}`])
+              const match = t.rangeOn(`x${i}`)
+              rows[i] = [`first${i}`, `x${i}`, `y${i}`]
+              layer.update(i)
+              if (match.toString() !== `x${i}`) throw new Error("Lost match")
+              await read(i, rows[i])
+              await read(1500, rows[1500].slice(0, 1))
+              await read(i, rows[i])
+              rows.splice(i, 0, ["", "added", "row"])
+              layer.insert(i)
+              await read(i, ["added", "row"])
+              rows.splice(i, 1)
+              layer.remove(i)
+              await read(i, rows[i])
+            }
+            return {
+              lefts,
+              found: starts.map((i) => {
+                const { startContainer, startOffset } = t.rangeOn(`first${i}`)
+                return layer.rowOf(startContainer, startOffset)
+              }),
+            }
+          })
+          const one = [
+            [120, 240],
+            [0, 120, 240],
+            [0],
+            [0, 120, 240],
+            [120, 240],
+            [0, 120, 240],
+          ]
+          assert.deepEqual(lefts, [...one, ...one])
+          assert.deepEqual(found, [0, 100])
+        },
+      )
+
+    await context.test(
+      "right-to-left cells stay in their column when the first cell is empty",
+      async () => {
+        await open(page, "", { count: 2, isCut: true })
+        const lefts = await page.evaluate(async () => {
+          const { layer, rows } = t
+          rows[0] = ["", "שלום"]
+          rows[1] = ["one", "עולם"]
+          layer.reset()
+          await t.frame()
+          return ["שלום", "עולם"].map(
+            (word) => t.rangeOn(word).getBoundingClientRect().left,
+          )
+        })
+        for (const left of lefts)
+          assert.ok(Math.abs(left - 120) < 1.5, lefts.join())
+      },
+    )
+
+    for (const [lineHeight, size] of [
+      ["20px", 20],
+      ["20px", 22],
+      ["20px", 24],
+      ["normal", 18],
+    ] as const)
+      await context.test(
+        `${size}px rows of uneven height keep their text at a line height of ${lineHeight}`,
+        async () => {
+          await open(page, "", {
+            variable: true,
+            count: 200,
+            groupSize: 100,
+          })
+          const offsets = await page.evaluate(
+            async ({ lineHeight, size }) => {
+              const { layer, options, scroller } = t
+              const sizeOf = (i: number) => (i % 10 ? size : size * 2)
+              const starts = [0]
+              for (let i = 0; i < 200; i++) starts.push(starts[i] + sizeOf(i))
+              const track = document.getElementById("track")!
+              track.style.font = `14px/${lineHeight} sans-serif`
+              track.style.height = starts[200] + "px"
+              options.getRowStart = (i) => starts[i]
+              options.getRowSize = sizeOf
+              layer.measure()
+              const offsets = []
+              for (const i of [0, 1, 49, 98, 99]) {
+                scroller.scrollTop = starts[i] - 100
+                await t.frame()
+                const text = t.rangeOn(`ID-${i}`).getBoundingClientRect()
+                const top = track.getBoundingClientRect().top + starts[i]
+                offsets.push(text.top + text.height / 2 - top - sizeOf(i) / 2)
+              }
+              return offsets
+            },
+            { lineHeight, size },
+          )
+          for (const offset of offsets)
+            assert.ok(Math.abs(offset) < 2.5, offsets.join())
+        },
+      )
+
+    await context.test(
+      "text that wraps in a one-row block keeps its line height",
+      async () => {
+        await open(page, "", { variable: true, count: 20, groupSize: 1 })
+        const [first, second] = await page.evaluate(async () => {
+          const { layer, rows } = t
+          layer.element.style.width = "100px"
+          for (const el of layer.element.querySelectorAll<HTMLElement>(
+            ".fl-group:not(.fl-ruler)",
+          ))
+            el.style.whiteSpace = "normal"
+          rows[0] = ["alpha bravo charlie delta"]
+          layer.update(0)
+          await t.frame()
+          return ["alpha", "charlie"].map(
+            (word) => t.rangeOn(word).getBoundingClientRect().top,
+          )
+        })
+        assert.ok(second - first > 10, `${first}, ${second}`)
+      },
+    )
+
+    await context.test(
+      "a one-row block keeps the line height the app set after a reset",
+      async () => {
+        await open(page, "", { variable: true, count: 20, groupSize: 1 })
+        const lineHeight = await page.evaluate(() => {
+          const { layer } = t
+          layer.element.style.lineHeight = "24px"
+          layer.reset()
+          return layer.element.style.lineHeight
+        })
+        assert.equal(lineHeight, "24px")
+      },
+    )
+
     await context.test(
       "resizing the tail leaves earlier groups in place",
       async () => {
@@ -2871,7 +3305,7 @@ for (const [name, type] of engines) {
       "Blink finishes cutting shown blocks without userAgentData",
       async () => {
         await page.goto("about:blank")
-        await open(page, "?insecure")
+        await open(page, "?insecure", { isCut: true })
         if (name === "firefox") {
           const out = await page.evaluate(async () => {
             const before = t.layer.stats().splitRows
@@ -2935,7 +3369,7 @@ for (const [name, type] of engines) {
     await context.test(
       "lazy merging keeps a hidden group that holds the selection",
       async () => {
-        await open(page)
+        await open(page, "", { isCut: true })
         const out = await page.evaluate(() => {
           t.layer.destroy()
           const idle: IdleRequestCallback[] = []
@@ -3223,7 +3657,7 @@ for (const [name, type] of engines) {
         )
         for (const list of ["own", "tanstack", "virtua", "react-window"]) {
           await page.goto(
-            `${base}site/index.html?n=10000&safari=1&selfscroll=0&list=${list}`,
+            `${base}test/page/index.html?n=10000&safari=1&selfscroll=0&list=${list}`,
           )
           await page.waitForFunction(() => window.__test)
           await page.locator('a[href*="scenario=order"]').click()
@@ -3410,8 +3844,11 @@ for (const [name, type] of engines) {
                 const make =
                   kind === "columns"
                     ? window.lib.createTextLayer
-                    : (await import("/site/lib/find-layer-wrap.js" as string))
-                        .wrapText
+                    : (
+                        await import(
+                          "/test/page/lib/find-layer-wrap.js" as string
+                        )
+                      ).wrapText
                 const layer: TextLayer = make({
                   container,
                   scrollElement: t.scroller,

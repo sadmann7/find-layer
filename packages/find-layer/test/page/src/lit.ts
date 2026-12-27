@@ -2,7 +2,7 @@ import type { ListOptions } from "./shared.ts"
 import { LitVirtualizer } from "@lit-labs/virtualizer"
 import { grid } from "@lit-labs/virtualizer/layouts/grid.js"
 import { html } from "lit"
-import { createLitTextLayer } from "../../src/adapters/lit-virtualizer.ts"
+import { createLitTextLayer } from "../../../src/adapters/lit-virtualizer.ts"
 import { dot, layerOptions } from "./shared.ts"
 
 function items(count: number) {

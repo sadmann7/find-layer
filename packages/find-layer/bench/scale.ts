@@ -56,6 +56,7 @@ async function trial(
     url.searchParams.set("n", String(rows))
     url.searchParams.set("row", "16")
     if (variable) url.searchParams.set("variable", "1")
+    if (process.env.ARIA_HIDDEN) url.searchParams.set("ariahidden", "1")
     if (!baseline && notesOnly) {
       url.searchParams.set("searchable", "0,0,1")
     }

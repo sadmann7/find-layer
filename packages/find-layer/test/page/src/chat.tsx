@@ -4,8 +4,8 @@ import type { TextLayer } from "find-layer"
 import { useVirtualizer } from "@tanstack/react-virtual"
 import { marked } from "marked"
 import { useEffect, useLayoutEffect, useRef, type Ref } from "react"
-import { useTanstackTextLayer } from "../../src/react/index.ts"
-import { wrapText } from "../../src/wrap/index.ts"
+import { useTanstackTextLayer } from "../../../src/react/index.ts"
+import { wrapText } from "../../../src/wrap/index.ts"
 
 export interface Message {
   id: string
