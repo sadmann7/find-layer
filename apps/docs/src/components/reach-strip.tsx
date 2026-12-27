@@ -66,13 +66,15 @@ export function ReachStrip({
   }
 
   return (
-    <canvas
-      ref={canvas}
-      data-reach-strip
-      aria-hidden
-      suppressHydrationWarning
-      onClick={onClick}
-      className="block h-full w-full cursor-pointer bg-background text-foreground"
-    />
+    <div className="relative flex-1">
+      <canvas
+        ref={canvas}
+        data-reach-strip
+        aria-hidden
+        suppressHydrationWarning
+        onClick={onClick}
+        className="absolute inset-0 size-full cursor-pointer bg-background text-foreground"
+      />
+    </div>
   )
 }
