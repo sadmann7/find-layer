@@ -20,6 +20,7 @@ interface Setup {
   kind: "one" | "cells" | "varying" | "single"
   isDrawn?: boolean
   hasText?: boolean
+  field?: keyof typeof fields
   lists?: number
   scroll?: number
   isShadow?: boolean
@@ -28,6 +29,13 @@ interface Setup {
 }
 
 const COUNT = 2000
+const fields = {
+  input: "<input value=field>",
+  textarea: "<textarea>field</textarea>",
+  editor: "<div contenteditable>field</div>",
+  "shadow input":
+    "<div><template shadowrootmode=open><input value=field></template></div>",
+}
 const root = path.resolve(import.meta.dirname, "../..")
 let server: import("node:http").Server, base: string
 let fixture: string
@@ -38,7 +46,7 @@ async function open(page: Page, setup: Setup) {
   await page.goto(`${base}test/unit/${fixture}`)
   await page.waitForFunction(() => window.ready)
   await page.evaluate(
-    ({ setup, count }) => {
+    ({ setup, count, field }) => {
       const {
         kind,
         isDrawn,
@@ -103,9 +111,11 @@ async function open(page: Page, setup: Setup) {
         )
         document.body.insertAdjacentHTML("beforeend", "<p>foot</p>")
       }
+      if (field)
+        document.body.prepend(...Document.parseHTMLUnsafe(field).body.children)
       window.layers = layers
     },
-    { setup, count: COUNT },
+    { setup, count: COUNT, field: setup.field && fields[setup.field] },
   )
   await page.waitForTimeout(100)
 }
@@ -208,6 +218,34 @@ test("select all and copy", { concurrency: false }, async (context) => {
             assert.equal(row, 115)
           },
         )
+    for (const field of ["input", "textarea"] as const)
+      await context.test(`${label}: ${field} first on the page`, async () => {
+        const setup = { kind: "one", field } as const
+        const all = await copyAll(page, { ...setup, isDrawn: true })
+        const { text } = await copyAll(page, { ...setup, scroll: 0.5 })
+        assertSame(text, all.text, field)
+      })
+    for (const field of Object.keys(fields) as (keyof typeof fields)[])
+      await context.test(`${label}: ${field} copies its own text`, async () => {
+        for (const isShadow of [false, true]) {
+          await open(page, { kind: "one", field, isShadow })
+          await page.locator("input,textarea,[contenteditable]").focus()
+          await page.keyboard.press("ControlOrMeta+A")
+          assert.equal((await copy(page)).text, "field", `shadow ${isShadow}`)
+        }
+      })
+    await context.test(`${label}: rows copy while a field has focus`, async () => {
+      await open(page, { kind: "one", field: "input" })
+      const focused = await page.evaluate(() => {
+        document.querySelector("input")!.select()
+        window.layers[0].select(5, 0, 0, 7)
+        return document.activeElement!.localName
+      })
+      assert.equal(focused, "input")
+      // Firefox copies the focused field instead.
+      const expected = name === "firefox" ? "field" : "Row 0-5"
+      assert.equal((await copy(page)).text, expected)
+    })
     await context.test(`${label}: several lists`, async () => {
       for (const hasText of [true, false]) {
         const setup = { kind: "one", lists: 2, hasText } as const
