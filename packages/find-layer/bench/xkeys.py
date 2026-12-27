@@ -10,6 +10,8 @@ Usage: xkeys.py <display> <action>...
   sleep:<ms>       waits
   move:<x>,<y>     moves the pointer
   click:<x>,<y>    moves and clicks button 1
+  down, up         presses or releases button 1
+  hold:<key>,<n>   presses a combo n times, 33 ms apart
   resize:<w>,<h>   resizes the largest window
   stamp            prints the wall clock in ms (to line up with page logs)
 """
@@ -135,6 +137,14 @@ for action in sys.argv[2:]:
             xtst.XTestFakeButtonEvent(dpy, 1, 1, 0)
             xtst.XTestFakeButtonEvent(dpy, 1, 0, 0)
             x11.XSync(dpy, 0)
+    elif kind in ("down", "up"):
+        xtst.XTestFakeButtonEvent(dpy, 1, 1 if kind == "down" else 0, 0)
+        x11.XSync(dpy, 0)
+    elif kind == "hold":
+        key, n = arg.rsplit(",", 1)
+        for _ in range(int(n)):
+            combo(key)
+            time.sleep(0.033)
     elif kind == "resize":
         w, h = (int(v) for v in arg.split(","))
         x11.XResizeWindow(dpy, largest_window(), w, h)

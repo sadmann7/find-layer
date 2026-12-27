@@ -1,5 +1,5 @@
-import { createTextLayer, supportsUntilFound } from "../src/core/index.ts"
-import { createAppSearch, createLocalSource } from "../src/search/index.ts"
+import { createTextLayer, supportsUntilFound } from "../../src/core/index.ts"
+import { createAppSearch, createLocalSource } from "../../src/search/index.ts"
 import { makeRows, plantedTokens } from "./data.ts"
 import { traceSafari } from "./safari.ts"
 import type { RevealDetail } from "find-layer"
@@ -678,6 +678,8 @@ function currentMatch(query: string) {
     const row = layer.rowOfSelection()
     if (row !== undefined) return { row, via: "selection" }
   }
+  // Safari counts from the tab before an app's match until Find selects a word.
+  if (/^\s+$/.test(sel.toString())) return { row: undefined, via: "none" }
   const [a, b] = visibleRows()
   const hits = []
   if (list.chat) {

@@ -70,6 +70,7 @@ export function ReachStrip({
       ref={canvas}
       data-reach-strip
       aria-hidden
+      suppressHydrationWarning
       onClick={onClick}
       className="block h-full w-full cursor-pointer bg-background text-foreground"
     />

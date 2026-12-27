@@ -1,3 +1,25 @@
+declare const process: { env: { NODE_ENV?: string } }
+
+const ORDER_ID = "find-layer-order"
+
+// An !important rule in the first cascade layer beats any CSS reset for [hidden].
+export const hiddenCss =
+  "@layer find-layer{.fl-layer [hidden=until-found]{display:block!important}}"
+
+function warnHidden(hidden: Element) {
+  if (getComputedStyle(hidden).display !== "none") return
+  console.warn(
+    'find-layer: a style gives hidden rows display: none, so Find can only reach the rows in view. Leave them out of it with [hidden]:not([hidden="until-found"]).',
+  )
+}
+
+export let warnHiddenInDev: typeof warnHidden | undefined
+try {
+  if (process.env.NODE_ENV !== "production") warnHiddenInDev = warnHidden
+} catch {
+  // Bundlers replace the expression. Without one, process doesn't exist.
+}
+
 const sheets = new WeakMap<Document, Map<string, CSSStyleSheet>>()
 
 /** Adds a style sheet once to the document or shadow root that holds `container`. */
@@ -37,4 +59,35 @@ export function injectStyles(container: HTMLElement, id: string, css: string) {
   style.textContent = css
   const parent = shadow ?? doc.head
   parent.append(style)
+  declareLayerFirst(shadow ?? doc, parent)
+}
+
+function declareLayerFirst(root: Document | ShadowRoot, parent: ParentNode) {
+  if (root.getElementById(ORDER_ID)) return
+  const order = (root.ownerDocument ?? (root as Document)).createElement(
+    "style",
+  )
+  order.id = ORDER_ID
+  order.textContent = "@layer find-layer;"
+  parent.prepend(order)
+}
+
+const protectedLayers = new WeakMap<ShadowRoot, Set<HTMLElement>>()
+
+// An adopted sheet's layers come after every style element's, and a strict CSP
+// logs an error for each style element.
+export function protectHidden(layer: HTMLElement): (() => void) | undefined {
+  const root = layer.getRootNode() as ShadowRoot
+  if (root.nodeType !== 11) return
+  const probe = layer.ownerDocument.createElement("div")
+  probe.setAttribute("hidden", "until-found")
+  layer.append(probe)
+  if (getComputedStyle(probe).display === "none") declareLayerFirst(root, root)
+  probe.remove()
+  const layers = protectedLayers.get(root) ?? new Set()
+  protectedLayers.set(root, layers.add(layer))
+  return () => {
+    layers.delete(layer)
+    if (!layers.size) root.getElementById(ORDER_ID)?.remove()
+  }
 }

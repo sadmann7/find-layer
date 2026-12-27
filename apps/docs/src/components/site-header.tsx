@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button"
 import { focusRing } from "@/lib/focus-ring"
 import { cn } from "@/lib/utils"
 
-export function SiteHeader() {
+export function SiteHeader({ children }: { children?: React.ReactNode }) {
   const { resolvedTheme, setTheme } = useTheme()
   return (
     <header className="shrink-0 border-b">
@@ -18,15 +18,7 @@ export function SiteHeader() {
         aria-label="Main"
         className="flex h-14 w-full items-center px-5 sm:px-6"
       >
-        <a
-          href="#demo"
-          className={cn(
-            "absolute z-10 rounded-md bg-background px-2 py-1 text-sm not-focus:sr-only",
-            focusRing,
-          )}
-        >
-          Skip to the demo
-        </a>
+        {children}
         <Link
           href="/"
           className={cn(
