@@ -4,6 +4,7 @@ import { join, resolve } from "node:path"
 import { build } from "esbuild"
 import { PNG } from "pngjs"
 import { capture, launch, serve, sleep, x } from "../../bench/lib.ts"
+import type { Row } from "./measured-rows.tsx"
 
 const [name = "chromium"] = process.argv.slice(2)
 const root = resolve(import.meta.dirname, "../..")
@@ -95,7 +96,7 @@ for (const query of ["", "?wrap"]) {
   await step(`${mode} up near`, "shift+Return", 2500)
   await page.evaluate(() => {
     const { rows, setRows } = window.measured
-    const added = Array.from({ length: 30 }, (_, i) => ({
+    const added: Row[] = Array.from({ length: 30 }, (_, i) => ({
       id: rows.length + i,
       text: `Older ${i} ${"and more words ".repeat(i % 9)}`,
     }))

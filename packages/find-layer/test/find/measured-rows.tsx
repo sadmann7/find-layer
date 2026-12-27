@@ -11,7 +11,7 @@ import type { TextLayer } from "find-layer"
 import { useReactWindowTextLayer } from "../../src/react/index.ts"
 import { wrapText } from "../../src/wrap/index.ts"
 
-interface Row {
+export interface Row {
   id: number
   text: string
 }
