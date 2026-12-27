@@ -31,7 +31,7 @@ async function open(page: Page, setup: Setup = {}) {
       const row = document.createElement("div")
       row.style.cssText = `position:absolute;top:${i * 20}px;height:20px;left:0;right:0`
       row.style.userSelect = setup.rowUserSelect ?? ""
-      row.innerHTML = `<button style="position:absolute;left:450px;width:40px;height:20px"></button><span style="position:absolute;left:520px">own text</span>`
+      row.innerHTML = `<button style="position:absolute;left:450px;width:40px;height:20px"></button><span style="position:absolute;left:520px">own text</span><img style="position:absolute;left:350px;width:40px;height:20px">`
       row.addEventListener("click", () => log.push(`click ${i}`))
       row.addEventListener("contextmenu", (event) => {
         log.push(`menu ${i}`)
@@ -108,17 +108,22 @@ for (const [name, engine] of engines) {
     })
     await context.test("until the touch scrolls", async () => {
       await open(page)
+      await selectBlock(page)
       await touch(cdp, "touchStart", 130, 200)
       for (let y = 180; y > 60; y -= 20) await touch(cdp, "touchMove", 130, y)
       await page.waitForTimeout(HELD_MS)
       assert.equal(await isOnText(page, 130, 60), false)
       await touch(cdp, "touchEnd")
     })
-    await context.test("but not over a button or the row's text", async () => {
-      await open(page)
-      assert.equal(await hold(470, 30), false)
-      assert.equal(await hold(540, 30), false)
-    })
+    await context.test(
+      "but not over a button, an image or the row's text",
+      async () => {
+        await open(page)
+        assert.equal(await hold(470, 30), false)
+        assert.equal(await hold(540, 30), false)
+        assert.equal(await hold(370, 30), false)
+      },
+    )
     await context.test("but not where selection is off", async () => {
       for (const setup of [
         { selectable: false },

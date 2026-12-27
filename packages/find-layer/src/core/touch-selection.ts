@@ -22,12 +22,13 @@ export function touchSelection(host: SelectionHost): () => void {
 
   function holdsSelection() {
     const root = layer.getRootNode() as Document
-    const { anchorNode, anchorOffset, isCollapsed } = (root.getSelection?.() ??
-      doc.getSelection())!
+    const { anchorNode, anchorOffset, focusNode, focusOffset, isCollapsed } =
+      (root.getSelection?.() ?? doc.getSelection())!
+    const isInLayer = (node: Node | null, offset: number) =>
+      !!node && rowOf(node, offset) !== undefined
     return (
       !isCollapsed &&
-      !!anchorNode &&
-      rowOf(anchorNode, anchorOffset) !== undefined
+      (isInLayer(anchorNode, anchorOffset) || isInLayer(focusNode, focusOffset))
     )
   }
 
@@ -38,6 +39,7 @@ export function touchSelection(host: SelectionHost): () => void {
       .filter((node): node is Element => (node as Node).nodeType === 1)
     const target = path[0] as Element
     return (
+      !target.matches("img,video,audio") &&
       !inside.some(
         (el) =>
           el.matches(INTERACTIVE) || el.querySelector(":scope > .fl-layer"),
@@ -80,7 +82,7 @@ export function touchSelection(host: SelectionHost): () => void {
   // The click after a tap goes to the row, even while other text is selected.
   const onPointerUp = () => takeTouches(hasSelected && holdsSelection())
   // Dragging a selection handle only finds text that takes touches.
-  const onPointerCancel = () => takeTouches(holdsSelection())
+  const onPointerCancel = () => takeTouches(isTaking && holdsSelection())
 
   function onSelectionChange() {
     if (isTaking && !holdsSelection()) takeTouches(false)
