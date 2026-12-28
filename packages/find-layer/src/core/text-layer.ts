@@ -476,9 +476,10 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   }
 
   const selectionIn = (g: Group) => {
-    const sel = doc.getSelection()
+    const range = selected()
     return (
-      !!sel && (g.el.contains(sel.anchorNode) || g.el.contains(sel.focusNode))
+      !!range &&
+      (g.el.contains(range.startContainer) || g.el.contains(range.endContainer))
     )
   }
 
@@ -677,14 +678,15 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       groups
         .slice(groups.indexOf(from), groups.indexOf(to) + 1)
         .map((g) => textIn(g.el, range))
-        .join("\n"),
+        .join("\n")
+        .replaceAll("\u00a0", " "),
     )
     event.preventDefault()
   }
 
   // Keys can arrive faster than the scroll events that draw the next rows.
   function onKeyDown({ shiftKey, key }: KeyboardEvent) {
-    if (!shiftKey || !/^Arrow/.test(key)) return
+    if (!shiftKey || !key.startsWith("Arrow")) return
     const { focusNode, focusOffset } =
       (layer.getRootNode() as Document).getSelection?.() ?? doc.getSelection()!
     const row = focusNode && rowOf(focusNode, focusOffset)
@@ -719,18 +721,22 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   function focusRow(index: number) {
     const row = rowElement(index)
     if (!row) return
-    const range = selected() as Range | undefined
+    const range = selected()
     pinned = groupOf(row)!
     show(pinned)
     // Blink searches from the selection, and ignores aria-hidden around focus.
     if (options.ariaHidden && win.navigator.vendor === "Google Inc.") return
     pinned.el.tabIndex = -1
     pinned.el.focus({ preventScroll: true })
-    if (range) {
-      const sel = doc.getSelection()!
-      sel.removeAllRanges()
-      sel.addRange(range)
-    }
+    if (range)
+      doc
+        .getSelection()!
+        .setBaseAndExtent(
+          range.startContainer,
+          range.startOffset,
+          range.endContainer,
+          range.endOffset,
+        )
   }
 
   build()
