@@ -294,6 +294,7 @@ export function followRows(
       if (changedSamples(next).length) apply(next, false)
       if (changedSamples(next).length) isTextStable = false
       layer.measure()
+      if (changedSamples(next).length) apply(next, false)
     }
     queueCheck()
     return isNewCount || hasChanged

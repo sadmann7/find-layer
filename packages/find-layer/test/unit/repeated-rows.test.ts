@@ -204,7 +204,11 @@ for (const [name, engine] of engines)
         const { changeOutOfView }: Fixture = await import(url)
         return changeOutOfView()
       }, "/test/page/lib/repeated-rows.js")
-      assert.deepEqual(result, { isBelowInView: true, isCurrent: true })
+      assert.deepEqual(result, {
+        isBelowInView: true,
+        isBelowCurrent: true,
+        isCurrent: true,
+      })
     })
     await t.test("many rows are added and others dropped", async () => {
       const result = await run(async (url) => {

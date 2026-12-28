@@ -369,12 +369,13 @@ export async function changeOutOfView() {
   rows = rows.with(0, "Short").with(below, "Edited")
   follower.follow()
   const isBelowInView = layer.rows.inView()[1] >= below
+  const isBelowCurrent = layer.rows.heldText(below) === "Edited"
   rows = rows.toReversed()
   follower.follow()
   const isCurrent = rows.every((text, i) => layer.rows.heldText(i) === text)
   layer.destroy()
   scroller.remove()
-  return { isBelowInView, isCurrent }
+  return { isBelowInView, isBelowCurrent, isCurrent }
 }
 
 export function addBeforeDropping() {
