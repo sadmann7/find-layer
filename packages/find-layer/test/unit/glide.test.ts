@@ -68,7 +68,7 @@ for (const [name, browserType] of engines) {
       const out = await page.evaluate(async () => {
         const { find, check, scroller } = window.glide
         await find(3050, () => {
-          scroller.dispatchEvent(new Event("touchstart"))
+          scroller.dispatchEvent(new Event("pointerdown"))
           return false
         })
         scroller.scrollTop = 0
