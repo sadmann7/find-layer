@@ -348,8 +348,7 @@ for (const [name, type] of engines) {
         await open(page)
         const found = await page.evaluate(() => {
           g.makeLong(1000)
-          // @ts-expect-error -- window.find() isn't in lib.dom.
-          return window.find("ID-700\tname 700") as boolean
+          return window.find("ID-700\tname 700")
         })
         assert.ok(found)
       },
