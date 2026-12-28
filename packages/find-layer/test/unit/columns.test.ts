@@ -525,8 +525,7 @@ for (const [name, type] of engines) {
           })
           return [reads, layer.stats().groups]
         })
-        // Chromium reads the first rows again when they turn out too wide for a grid.
-        assert.deepEqual(out, [name === "chromium" ? 1002 : 1000, 100])
+        assert.deepEqual(out, [1000, 100])
       },
     )
 
