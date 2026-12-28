@@ -54,11 +54,7 @@ function App() {
   useLayoutEffect(() => {
     document.documentElement.dataset.committed = "1"
   }, [])
-  return location.search === "?react-window" ? (
-    <ReactWindowList />
-  ) : (
-    <OwnList />
-  )
+  return location.search === "?react-window" ? <ReactWindowList /> : <OwnList />
 }
 
 createRoot(document.getElementById("root")!).render(<App />)
