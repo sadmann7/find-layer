@@ -452,7 +452,7 @@ function longestRun(pairs: number[][]) {
   })
   const run: number[][] = []
   for (let k = tails.at(-1) ?? -1; k >= 0; k = before[k]) run.push(pairs[k])
-  return run.toReversed()
+  return run.reverse()
 }
 
 export function createTextLayer(options: TextLayerOptions): TextLayer {
