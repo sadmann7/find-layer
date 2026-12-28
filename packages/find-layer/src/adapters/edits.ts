@@ -321,15 +321,7 @@ export function boundRows(
 ) {
   return {
     getRowStart:
-      getRowStart &&
-      ((i: number) => {
-        const last = count() - 1
-        if (i <= last) return getRowStart(i)
-        if (last < 0) return 0
-        const start = getRowStart(last)
-        const isPlaced = last === 0 || start > 0
-        return isPlaced ? start + (getRowSize?.(last) ?? 0) : 0
-      }),
+      getRowStart && ((i: number) => (i < count() ? getRowStart(i) : 0)),
     getRowSize:
       getRowSize && ((i: number) => (i < count() ? getRowSize(i) : 0)),
   }
