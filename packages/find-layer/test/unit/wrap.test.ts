@@ -173,6 +173,121 @@ for (const [name, type] of engines) {
       },
     )
 
+    await t.test("lays out hidden blocks once find opens", async () => {
+      await open(page)
+      const result = await page.evaluate(() => {
+        let now = 0
+        let cost = 0
+        let id = 0
+        let tasks = new Map<number, IdleRequestCallback>()
+        let read: Element[] = []
+        performance.now = () => now
+        window.requestIdleCallback = (task) => {
+          tasks.set(++id, task)
+          return id
+        }
+        window.cancelIdleCallback = (id) => void tasks.delete(id)
+        const { get } = Object.getOwnPropertyDescriptor(
+          HTMLElement.prototype,
+          "offsetHeight",
+        )!
+        Object.defineProperty(HTMLElement.prototype, "offsetHeight", {
+          get() {
+            if (this.matches(".fl-block[hidden]>.fl-row")) {
+              read.push(this.parentElement)
+              now += cost
+            }
+            return get!.call(this)
+          },
+        })
+        const idle = (left: number) => {
+          const ready = tasks
+          tasks = new Map()
+          for (const task of ready.values())
+            task({ didTimeout: false, timeRemaining: () => left })
+        }
+        const drain = () => {
+          for (let i = 0; tasks.size && i < 1000; i++) idle(50)
+          return tasks.size
+        }
+        const press = (key: string, ctrlKey = false) => {
+          read = []
+          document.dispatchEvent(new KeyboardEvent("keydown", { key, ctrlKey }))
+          return tasks.size
+        }
+        const { layer } = w.makeList(
+          Array.from({ length: 1000 }, (_, i) => `message ${i}`),
+        )
+        const missed = () =>
+          Array.from(
+            layer.element.querySelectorAll(".fl-block[hidden]"),
+          ).filter((block) => block.firstChild && !read.includes(block)).length
+
+        const early = [tasks.size, press("f"), press("c", true)]
+        const pressed = [press("F3"), press("g", true), press("f", true)]
+        const waiting = missed()
+        const left = [drain(), missed()]
+
+        cost = 5
+        press("f", true)
+        idle(50)
+        const step = read.length
+        layer.remove(500, 300)
+        layer.insert(400, 1)
+        layer.insert(701, 299)
+        const edited = [drain(), missed()]
+
+        press("f", true)
+        idle(50)
+        layer.reset(900)
+        const reset = [drain(), missed()]
+
+        press("f", true)
+        layer.element.querySelector(".fl-block[hidden]")!.replaceChildren()
+        const empty = [drain(), missed()]
+
+        cost = 20
+        press("f", true)
+        for (let i = 0; i < 100; i++) idle(12)
+        const busy = [read.length, tasks.size]
+        now += 5000
+        idle(12)
+        const ended = [read.length, tasks.size]
+
+        press("f", true)
+        layer.destroy()
+        const destroyed = [tasks.size, press("f", true)]
+        return {
+          early,
+          pressed,
+          waiting,
+          left,
+          step,
+          edited,
+          reset,
+          empty,
+          busy,
+          ended,
+          destroyed,
+        }
+      })
+      assert.deepEqual(result.early, [0, 0, 0])
+      assert.deepEqual(result.destroyed, [0, 0])
+      if (name !== "chromium") {
+        assert.deepEqual(result.pressed, [0, 0, 0])
+        return
+      }
+      assert.deepEqual(result.pressed, [1, 1, 1])
+      assert.ok(result.waiting > 5, `${result.waiting} blocks`)
+      assert.deepEqual(result.left, [0, 0])
+      assert.equal(result.step, 2)
+      assert.deepEqual(result.edited, [0, 0])
+      assert.deepEqual(result.reset, [0, 0])
+      assert.deepEqual(result.empty, [0, 0])
+      assert.deepEqual(result.busy, [1, 1])
+      assert.deepEqual(result.ended, [1, 0])
+    })
+
     await t.test(
       "a hidden block keeps its rows out of wrapping and positioning",
       async () => {

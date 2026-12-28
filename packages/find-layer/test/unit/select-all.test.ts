@@ -379,16 +379,19 @@ test("select all and copy", { concurrency: false }, async (context) => {
       async () => {
         await open(page, { kind: "cells", hasText: true, scroll: 0.5 })
         const state = () =>
-          page.evaluate(async (isUncut) => {
-            await new Promise((resolve) =>
-              requestAnimationFrame(() => setTimeout(resolve)),
-            )
-            const { element } = window.layers[0]
-            return [
-              document.getElementById("scroller")!.scrollTop,
-              isUncut ? textOf(element) : element.outerHTML,
-            ]
-          }, name === "chromium")
+          page.evaluate(
+            async (isUncut) => {
+              await new Promise((resolve) =>
+                requestAnimationFrame(() => setTimeout(resolve)),
+              )
+              const { element } = window.layers[0]
+              return [
+                document.getElementById("scroller")!.scrollTop,
+                isUncut ? textOf(element) : element.outerHTML,
+              ]
+            },
+            name === "chromium" && label !== name,
+          )
         await page.waitForTimeout(500)
         await page.keyboard.press("ControlOrMeta+A")
         const before = await state()
