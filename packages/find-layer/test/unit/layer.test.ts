@@ -916,6 +916,33 @@ for (const [name, type] of engines) {
       )
 
     await context.test(
+      "a list whose rows all start at 0 reads each start a few times",
+      async () => {
+        await open(page)
+        const out = await page.evaluate(() => {
+          t.layer.destroy()
+          let reads = 0
+          t.layer = window.lib.createTextLayer({
+            ...t.options,
+            count: 2000,
+            groupSize: 1,
+            columns: [0, 100],
+            getText: (i) => [`row ${i}`, "b"],
+            getRowStart: () => (reads++, 0),
+            getRowSize: () => 20,
+          })
+          const built = reads
+          t.layer.measure()
+          return {
+            height: t.layer.element.offsetHeight,
+            isLinear: built < 2000 * 50 && reads < 2000 * 100,
+          }
+        })
+        assert.deepEqual(out, { height: 40000, isLinear: true })
+      },
+    )
+
+    await context.test(
       "rows with struts and column spacers count once across edits",
       async () => {
         await open(page, "", { variable: true, count: 45, merge: "never" })
