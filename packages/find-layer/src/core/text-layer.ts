@@ -325,10 +325,12 @@ export const textLayerCss = `${hiddenCss}
 flfont{position:absolute!important;max-width:none}flfont::before{content:"Aimw 01"}
 @layer find-layer{flbreak{all:initial!important;display:block!important;pointer-events:none!important;-webkit-user-select:inherit!important;user-select:none!important}.fl-flow>flbreak{display:none!important}}
 .fl-group:focus{outline:none}
-flgrid,flrows{display:block;max-width:none}
+flgrid,flrows{display:contents}
+.fl-grid:not([hidden]) :is(flgrid,flrows){display:block;max-width:none}
 .fl-grid ::selection{color:currentcolor;background:none}
 .fl-grid ::highlight(fl-selected){color:var(--fl-selected-text,HighlightText);background:var(--fl-selected,Highlight)}
 .fl-grid[hidden]{font-family:fl-blank!important}
+.fl-grid[data-read]::before{content:attr(data-read);position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:pre}
 .fl-grid:not([hidden])>flgrid{width:calc(var(--fl-n)*1px);columns:var(--fl-n);gap:0;column-fill:auto;column-height:var(--fl-row);column-wrap:wrap}
 .fl-grid:not([hidden]) flrows{width:calc(1.9*var(--fl-back));font-variation-settings:var(--fl-steps);margin-inline-start:calc(-1*var(--fl-back));text-indent:0;font-family:var(--fl-font)!important;text-align:start;white-space:pre-wrap;text-wrap-style:auto;line-break:auto;overflow-wrap:normal;word-break:normal;orphans:1;widows:1}
 flfont>flfont{white-space:pre;text-indent:0;font-family:fl-step}flfont>flfont::before{content:"\\1f"}
@@ -449,6 +451,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   let hiddenAttribute = "hidden"
   let hiddenValue = reaches ? "until-found" : ""
   let groupTemplate: HTMLElement
+  let gridTemplate: HTMLElement
   let groupSize = 1
   let cellCount = 1
   let allCells = 1
@@ -469,8 +472,9 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   const oversized = new Set<Group>()
   // Only Blink needs idle completion to keep its find highlights.
   const completeShown = isBlinkFind(win)
+  // Screen readers read the drawn blocks of the other lists.
+  const keepsGrid = !!options.ariaHidden || placesAll
   let canUseGrid =
-    (!!options.ariaHidden || placesAll) &&
     completeShown &&
     fixed &&
     !cutAll &&
@@ -654,7 +658,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   // row after find lands in it drops the highlight. A block that still has
   // uncut rows is drawn with the attribute on, so find reveals it first.
   function showGroup(g: Group) {
-    leaveIfSelected(g)
+    leaveIfNeeded(g)
     if (nestGroups && !shown.has(g)) {
       measureGroup(g)
       for (
@@ -674,6 +678,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       if (g.el.hasAttribute(hiddenAttribute))
         g.el.removeAttribute(hiddenAttribute)
     }
+    if (!shown.has(g)) readGrid(g)
     shown.add(g)
     styleGrid(g)
   }
@@ -744,13 +749,12 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     const hasCellNodes = isWebKit
       ? total * cellCount <= WEBKIT_CELL_NODES
       : placesAll && !completeShown
-    const el = groupTemplate.cloneNode() as HTMLElement
+    const el = (inGrid ? gridTemplate : groupTemplate).cloneNode(
+      true,
+    ) as HTMLElement
     let body = el
     if (inGrid) {
-      el.classList.add("fl-grid")
-      body = el
-        .appendChild(doc.createElement("flgrid"))
-        .appendChild(doc.createElement("flrows"))
+      body = el.firstChild!.firstChild as HTMLElement
       const n = Math.ceil(GRID_CELLS / cells)
       breakLines(lines, 0, cells)
       for (let k = 0; k < lines.length; k += n)
@@ -861,6 +865,11 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     groupTemplate = doc.createElement("div")
     groupTemplate.className = "fl-group"
     groupTemplate.setAttribute(hiddenAttribute, hiddenValue)
+    gridTemplate = groupTemplate.cloneNode() as HTMLElement
+    gridTemplate.className += " fl-grid"
+    gridTemplate
+      .appendChild(doc.createElement("flgrid"))
+      .append(doc.createElement("flrows"))
     if (before !== hiddenAttribute)
       for (const { el } of groups)
         if (el.hasAttribute(before)) {
@@ -1085,12 +1094,17 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   }
 
   function gridBreaks(g: Group) {
-    const breaks: { node: Text; offset: number; isRow: boolean }[] = []
+    const breaks: {
+      node: Text
+      data: string
+      offset: number
+      isRow: boolean
+    }[] = []
     for (const node of textNodes(g.body)) {
       const { data } = node
       for (let k = 0; k < data.length; k++) {
         const c = breakAt(g, data, k)
-        if (c) breaks.push({ node, offset: k, isRow: c === NEWLINE })
+        if (c) breaks.push({ node, data, offset: k, isRow: c === NEWLINE })
       }
     }
     return breaks
@@ -1100,17 +1114,26 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     if (!g.isGrid) return
     const breaks = gridBreaks(g)
     for (let k = breaks.length - 1; k >= 0; k--) {
-      const { node, offset, isRow } = breaks[k]
-      const isGone = !k || node.data[offset + 1] === MISSING_CELL
+      const { node, data, offset, isRow } = breaks[k]
+      const isGone = !k || data[offset + 1] === MISSING_CELL
       const text = isGone ? "" : isRow ? "\n" : "\t"
-      const length = node.data.indexOf(GRID_TEXT, offset) + 1 - offset
+      const length = data.indexOf(GRID_TEXT, offset) + 1 - offset
       // Inserting first keeps a range that starts after the separator in place.
       node.insertData(offset, text)
       node.deleteData(offset + text.length, length)
     }
     g.isGrid = false
     g.el.classList.remove("fl-grid")
+    delete g.el.dataset.read
+    g.body.parentElement!.ariaHidden = null
     return true
+  }
+
+  // Screen readers get the plain text of a block that Find keeps uncut.
+  function readGrid(g: Group) {
+    if (keepsGrid || !g.isGrid) return
+    g.el.dataset.read = replaceSeparators(g.body.textContent!).slice(1)
+    g.body.parentElement!.ariaHidden = "true"
   }
 
   function addMissingCells(g: Group) {
@@ -1148,12 +1171,12 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   }
 
   // Chromium checks every open Find match on each text edit, even off the page.
-  function areEditsSlow() {
+  function areEditsSlow(edits = 20) {
     if (now() - slowEditAt < 500) return true
     const text = doc.createTextNode("")
     for (let tries = 0; tries < 3; tries++) {
       const t = now()
-      for (let i = 0; i < 20 && now() - t <= 0.5; i++) text.deleteData(0, 0)
+      for (let i = 0; i < edits && now() - t <= 0.5; i++) text.deleteData(0, 0)
       if (now() - t <= 0.5) return false
     }
     slowEditAt = now()
@@ -1161,18 +1184,21 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   }
 
   // In a selected grid block, Shift with an arrow key would move by cell.
-  function leaveIfSelected(g: Group) {
+  function leaveIfNeeded(g: Group) {
     if (!g.isGrid) return
+    const isRead = !keepsGrid && !shown.has(g)
     if (
       !isGrid ||
-      ([g.el.previousSibling, g.el, g.el.nextSibling].some(isSelected) &&
-        !areEditsSlow())
+      (isRead
+        ? !areEditsSlow(100)
+        : [g.el.previousSibling, g.el, g.el.nextSibling].some(isSelected) &&
+          !areEditsSlow())
     )
       return leaveGrid(g)
   }
 
   function onSelect() {
-    if ([...shown].filter(leaveIfSelected).length) syncSelected()
+    if ([...shown].filter(leaveIfNeeded).length) syncSelected()
     else paintSelectionInView()
   }
 
@@ -1862,7 +1888,11 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     // Setting the attribute on a focused block would blur it.
     const focused = (layer.getRootNode() as Document | ShadowRoot).activeElement
     if (completeShown)
-      for (const g of shown) if (g.el === focused) splitAll(g, spacers)
+      for (const g of shown)
+        if (g.el === focused) {
+          leaveIfNeeded(g)
+          splitAll(g, spacers)
+        }
     if (isGrid && visibleText) {
       for (const g of inWindow) {
         shown.add(g)
@@ -2162,8 +2192,9 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     if (completeShown) findGroups = new WeakSet([g])
     lastRevealAt = now()
     pinned = g
-    leaveIfSelected(g)
+    leaveIfNeeded(g)
     const wasShown = shown.has(g)
+    if (!wasShown) readGrid(g)
     shown.add(g)
     styleGrid(g)
     g.lastShown = lastRevealAt
@@ -2261,6 +2292,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       if (cell.start === (c && 1) && isElement(before, SPACER))
         remeasure.push(before as Spacer)
     }
+    if (shown.has(g)) readGrid(g)
     // Firefox draws right-to-left text backwards when it's edited into a line
     // of a contained block. A style that differs from the last one reorders it.
     if (hasRtl && !isWebKit) g.el.style.tabSize = `${++rtlEdits * 1e-9}px`
@@ -2511,7 +2543,11 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   function afterResize(from: number) {
     staleFrom = Math.min(staleFrom, from)
     if (inFlow) placeFrom(from)
-    for (const g of shown) if (g.first >= groups[from]?.first) measureGroup(g)
+    for (const g of shown)
+      if (g.first >= groups[from]?.first) {
+        measureGroup(g)
+        readGrid(g)
+      }
     layer.style.height = totalSize() + "px"
     if (isBatching) return
     isBatching = true
