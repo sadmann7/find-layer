@@ -199,12 +199,41 @@ for (const [name, engine] of engines)
         { isCurrent: true, count: 999, place: 989 },
       ])
     })
+    await t.test("an edited row comes into view with the update", async () => {
+      const result = await run(async (url) => {
+        const { changeOutOfView }: Fixture = await import(url)
+        return changeOutOfView()
+      }, "/test/page/lib/repeated-rows.js")
+      assert.deepEqual(result, {
+        isBelowInView: true,
+        isBelowCurrent: true,
+        isCurrent: true,
+      })
+    })
+    await t.test("many rows are added and others dropped", async () => {
+      const result = await run(async (url) => {
+        const { addBeforeDropping }: Fixture = await import(url)
+        return addBeforeDropping()
+      }, "/test/page/lib/repeated-rows.js")
+      assert.deepEqual(result, { count: 260, isCurrent: true })
+    })
     await t.test("rows change while they are compared", async () => {
       const result = await run(async (url) => {
         const { changeWhileComparing }: Fixture = await import(url)
         return changeWhileComparing()
       }, "/test/page/lib/repeated-rows.js")
       assert.deepEqual(result, { isCurrent: true, place: 8998 })
+    })
+    await t.test("a sort measures the layer once, not per move", async () => {
+      const result = await run(async (url) => {
+        const { sortRows }: Fixture = await import(url)
+        return sortRows()
+      }, "/test/page/lib/repeated-rows.js")
+      assert.ok(result.isCurrent)
+      assert.ok(
+        result.measures > 0 && result.measures < 10,
+        `${result.measures} measures`,
+      )
     })
     await t.test("react-window: a tall row moves", async () => {
       const result = await run(async (url) => {

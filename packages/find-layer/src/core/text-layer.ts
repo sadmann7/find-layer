@@ -17,6 +17,7 @@ import { codeAt, extendSelection, type TextPoint } from "./extend-selection"
 import { checkText, cleanCell, warnRowSizeInDev } from "./row-options"
 import { partOf, replaceSeparators, textIn } from "./selected-text"
 import { isBlinkFind, supportsUntilFound } from "./support"
+import { touchSelection } from "./touch-selection"
 import { FIELDS } from "./user-select"
 import {
   MISSING_CELL,
@@ -184,6 +185,7 @@ export interface LayerRows {
   inView(): number[]
   heldText(index: number): string
   latestText(index: number): string
+  batch?(edit: () => void): void
 }
 
 export interface TextLayerStats {
@@ -301,6 +303,7 @@ const STYLE_ID = "find-layer-styles"
 const STEP_SETTLE_MS = 1000
 // Some apps draw their rows after the layer handles a scroll.
 const COVER_SETTLE_MS = 100
+const LAND_FRAMES = 10
 const ROWS_PER_PARENT = 100
 const MAX_READ_GROUPS = 50
 const GROUPS_PER_ROOT = 10
@@ -465,6 +468,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   let splitTotal = 0
   let pinned: Group | undefined
   let pendingMatch: Group | undefined
+  let glide: [first: number, starts: number[], end: number] | undefined
+  let landing = 0
   let findGroups = new WeakSet<Group>()
   let lastRevealAt = -Infinity
   let lastScrollAt = -Infinity
@@ -804,6 +809,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     splitTotal = 0
     pinned = undefined
     pendingMatch = undefined
+    endGlide()
     oversized.clear()
     incomplete.clear()
     isGrid = hasTriedGrid = false
@@ -1905,7 +1911,12 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       rowAt(Math.max(0, view.top + view.height)) + overscan,
     )
     rowsInView = [a, b]
-    if (pinned && pinned.first + pinned.count > a && pinned.first <= b)
+    if (
+      !glide &&
+      pinned &&
+      pinned.first + pinned.count > a &&
+      pinned.first <= b
+    )
       pinned = undefined
     const t = now()
     hasNoSelection = !doc.getSelection()?.rangeCount
@@ -2119,27 +2130,62 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       .join("\n")
   }
 
+  // Chrome on Android glides to where the match was when Find revealed it, and
+  // rows measured on the way move it. This keeps the rows' places before that.
+  function startGlide({ first, count }: Group) {
+    endGlide()
+    const starts = Array.from({ length: count }, (_, i) => rowStart(first + i))
+    glide = [first, starts, totalSize()]
+    // Rows shorter than their guess would end the glide early.
+    layer.style.minHeight = height + "px"
+  }
+
+  function endGlide() {
+    win.cancelAnimationFrame(landing)
+    glide = undefined
+    layer.style.minHeight = ""
+  }
+
+  function landGlide() {
+    if (!glide) return
+    const [first, starts, end] = glide
+    const { top, height } = viewport()
+    if (top + height < starts[0] || top > starts.at(-1)!) return
+    endGlide()
+    // Find centers the match, unless the list ends first.
+    const y = top + height < end - 1 ? top + height / 2 : end
+    if (top > 1) landOn(first + starts.slice(1).filter((x) => x <= y).length)
+  }
+
+  // The rows around the match are measured only once they're drawn, and the list
+  // can correct the scroll for them from the place it knew before.
+  function landOn(row: number, frames = LAND_FRAMES) {
+    centerRow(row, "instant")
+    if (frames)
+      landing = win.requestAnimationFrame(() => landOn(row, frames - 1))
+  }
+
   function rowInView(i: number): boolean {
     const view = viewport()
     const top = rowStart(i)
     return top >= view.top && top + rowSize(i) <= view.top + view.height
   }
 
-  function scrollBy(delta: number) {
-    if (isWindow) win.scrollBy(0, delta)
-    else (scrollElement as HTMLElement).scrollTop += delta
+  function scrollBy(top: number, behavior?: ScrollBehavior) {
+    scrollElement.scrollBy({ top, behavior })
+  }
+
+  function centerRow(i: number, behavior?: ScrollBehavior) {
+    const view = viewport()
+    const top = rowStart(i) - (view.height - rowSize(i)) / 2 - view.top
+    scrollBy(top * view.scale, behavior)
+    return view.scale
   }
 
   function scrollToRow(i: number) {
     if (options.scrollToRow) return options.scrollToRow(i)
     // The scroller's scale is rounded, so the second pass corrects a long jump.
-    for (let pass = 0; pass < 2; pass++) {
-      const view = viewport()
-      scrollBy(
-        (rowStart(i) - (view.height - rowSize(i)) / 2 - view.top) * view.scale,
-      )
-      if (view.scale === 1) break
-    }
+    if (centerRow(i) !== 1) centerRow(i)
   }
 
   // Centering a row taller than the view can push its match out of view.
@@ -2219,6 +2265,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     if (nestGroups) measureGroup(g)
     if (completeShown) findGroups = new WeakSet([g])
     lastRevealAt = now()
+    if (!fixed && /Android/.test(win.navigator.userAgent)) startGlide(g)
     pinned = g
     leaveIfNeeded(g)
     const wasShown = shown.has(g)
@@ -2261,6 +2308,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   }
 
   function shiftGroups(from: number, delta: number) {
+    endGlide()
     for (let k = from; k < groups.length; k++) groups[k].first += delta
   }
 
@@ -2772,6 +2820,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   const visibleText = options.visibleText?.(host)
   const scrollTarget: EventTarget = isWindow ? win : scrollElement
   scrollTarget.addEventListener("scroll", onScroll, { passive: true })
+  scrollTarget.addEventListener("scrollend", landGlide)
+  scrollTarget.addEventListener("pointerdown", endGlide)
   win.addEventListener("resize", sync)
   layer.addEventListener("beforematch", onBeforeMatch)
   if (completeShown) doc.addEventListener("keydown", onKeyDown, true)
@@ -2797,6 +2847,10 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   doc.fonts?.addEventListener?.("loadingdone", onFonts)
   const addSelection = selectable ?? warnOnDragInDev
   const removeSelection = addSelection ? addSelection(host) : undefined
+  const removeTouch =
+    options.selectable !== false && win.navigator.vendor === "Google Inc."
+      ? touchSelection(host)
+      : undefined
   sync()
   const rows = {
     inView: () => rowsInView,
@@ -2848,8 +2902,12 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       for (const range of painted)
         win.CSS.highlights.get(SELECTED)?.delete(range)
       removeSelection?.()
+      removeTouch?.()
       visibleText?.destroy()
       scrollTarget.removeEventListener("scroll", onScroll)
+      scrollTarget.removeEventListener("scrollend", landGlide)
+      scrollTarget.removeEventListener("pointerdown", endGlide)
+      endGlide()
       win.removeEventListener("resize", sync)
       layer.removeEventListener("beforematch", onBeforeMatch)
       if (completeShown) doc.removeEventListener("keydown", onKeyDown, true)

@@ -150,6 +150,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
   let isDestroyed = false
   let rowsInView = [0, -1]
   let hasNodes = false
+  let isBatching = false
   // Custom elements can add text to the copy the layer makes.
   const templateTexts = new WeakMap<HTMLElement, string>()
 
@@ -288,14 +289,15 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     return fragment
   }
 
-  function addBlocks(from: number, to: number, at: number) {
+  function addBlocks(from: number, to: number, at: number, rows?: Element[]) {
     const before = blocks[at]?.el ?? null
     const fragment = doc.createDocumentFragment()
     const added: Block[] = []
     for (let first = from; first < to; first += BLOCK_SIZE) {
       const end = Math.min(to, first + BLOCK_SIZE)
       const el = blockTemplate.cloneNode(false) as HTMLElement
-      el.append(makeRows(first, end))
+      if (rows) el.append(...rows.splice(0, BLOCK_SIZE))
+      else el.append(makeRows(first, end))
       const block = { el, first, count: end - first }
       blockOf.set(el, block)
       added.push(block)
@@ -1133,7 +1135,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     }
   }
 
-  // Splitting replaces text nodes, so it waits until Find and the selection
+  // Splitting moves text nodes, so it waits until Find and the selection
   // have left the block.
   function canSplit(block: Block) {
     return !shown.has(block) && !held.has(block) && !block.el.matches(":target")
@@ -1143,9 +1145,10 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     oversized.delete(block)
     const at = blocks.indexOf(block)
     if (at < 0) return
+    const { el, first, count } = block
     blocks.splice(at, 1)
-    addBlocks(block.first, block.first + block.count, at)
-    block.el.remove()
+    addBlocks(first, first + count, at, Array.from(el.children))
+    el.remove()
   }
 
   function shiftBlocks(from: number, delta: number) {
@@ -1181,7 +1184,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
       const added = addBlocks(index, index + n, k)
       shiftBlocks(k + added, n)
     }
-    measure()
+    if (!isBatching) measure()
   }
 
   function remove(index: number, n = 1) {
@@ -1219,7 +1222,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     }
     shiftBlocks(k, -n)
     count -= n
-    measure()
+    if (!isBatching) measure()
   }
 
   function update(index: number) {
@@ -1360,6 +1363,15 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     inView: () => rowsInView,
     heldText,
     latestText,
+    batch(edit: () => void) {
+      isBatching = true
+      try {
+        edit()
+      } finally {
+        isBatching = false
+        measure()
+      }
+    },
   }
   const stopWatching = watchInDev?.(
     layer,
