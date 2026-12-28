@@ -19,8 +19,8 @@ interface Grid {
   make(options?: Partial<TextLayerOptions>): TextLayer
   /** A list screen readers can read. From 100,000 cells, Chromium gets grids. */
   makeLong(count: number, options?: Partial<TextLayerOptions>): TextLayer
-  /** Makes each empty edit take this long, as many open matches do. */
-  slowEdits(ms: number): () => void
+  /** Makes one in `every` empty edits take this long, as open matches do. */
+  slowEdits(ms: number, every?: number): () => void
   frame(): Promise<number>
   place(layer: TextLayer, row: number): number[]
   /** Whether a row's cells start at their columns, 70 px apart. */
@@ -71,10 +71,12 @@ async function open(page: Page) {
           ...options,
         })
       },
-      slowEdits(ms) {
+      slowEdits(ms, every = 1) {
         const { deleteData } = CharacterData.prototype
+        let edits = 0
         CharacterData.prototype.deleteData = function (offset, count) {
-          const end = performance.now() + (count ? 0 : ms)
+          const isSlow = !count && ++edits % every === 0
+          const end = performance.now() + (isSlow ? ms : 0)
           while (performance.now() < end);
           deleteData.call(this, offset, count)
         }
@@ -359,7 +361,7 @@ for (const [name, type] of engines) {
       async () => {
         await open(page)
         const out = await page.evaluate(async () => {
-          const restore = g.slowEdits(0.012)
+          const restore = g.slowEdits(0.1, 10)
           const layer = g.makeLong(100_000)
           await g.frame()
           const [block] = blocksOf(layer.element)
