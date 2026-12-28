@@ -6,7 +6,7 @@ import {
 } from "./styles"
 import { warnOnDragInDev, watchInDev } from "./dev-warnings"
 import { checkText, cleanCell, warnRowSizeInDev } from "./row-options"
-import { cellsIn, textIn } from "./selected-text"
+import { cellsIn, textIn, textOf } from "./selected-text"
 import { supportsUntilFound } from "./support"
 import { touchSelection } from "./touch-selection"
 import type { TextPoint } from "./extend-selection"
@@ -239,12 +239,11 @@ const CELL = "flcell"
 
 export const textLayerCss = `${hiddenCss}
 .fl-layer{position:absolute;top:0;left:0;right:0;z-index:1;contain:size layout style;pointer-events:none;overflow-anchor:none}
-.fl-group{position:absolute;left:0;right:0;contain:size layout;white-space:pre}
+.fl-group{position:absolute;left:0;right:0;contain:size layout;white-space:pre;tab-size:0}
 .fl-group[hidden]{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 .fl-group[aria-hidden]{content-visibility:auto}
 .fl-group:focus{outline:none}
 flrow{display:block;height:var(--fl-row)}
-flcell{display:inline-block}
 .fl-group:not([hidden])>flrow{display:grid;grid-template-columns:var(--fl-columns);align-content:center}
 .fl-group:not([hidden])>flrow>flcell{display:block;padding-inline-start:var(--fl-pad)}
 `
@@ -363,7 +362,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     row.replaceChildren(
       ...cells.map((text, k) => {
         const cell = doc.createElement(CELL)
-        cell.append(text)
+        // The tab keeps Find from matching across two cells of a hidden row.
+        cell.append(k < cells.length - 1 ? text + "\t" : text)
         const c = searchable ? keptColumn(k) : k
         if (searchable) cell.style.gridColumn = c + 1 + ""
         if (typeof cellPadding !== "number")
@@ -590,7 +590,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     const held = cellsIn(row)
     if (held.length !== next.length) return fillRow(row, next)
     held.forEach((node, c) => {
-      const old = node.data
+      const old = textOf(node)
       if (old === next[c]) return
       // Only the changed middle is replaced, so a match elsewhere in the cell
       // keeps its range.
@@ -694,8 +694,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     pinned = groupOf(cell)!
     show(pinned)
     const range = doc.createRange()
-    range.setStart(cell, Math.min(cell.length, start))
-    range.setEnd(cell, Math.min(cell.length, end))
+    range.setStart(cell, Math.min(textOf(cell).length, start))
+    range.setEnd(cell, Math.min(textOf(cell).length, end))
     const sel = doc.getSelection()!
     sel.removeAllRanges()
     sel.addRange(range)
@@ -738,7 +738,11 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       const row = rowElement(i)
       return (
         row &&
-        cellsIn(row).map((node) => ({ node, start: 0, end: node.length }))
+        cellsIn(row).map((node) => ({
+          node,
+          start: 0,
+          end: textOf(node).length,
+        }))
       )
     },
     rowOf,
@@ -757,7 +761,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     heldText: (i) =>
       cellsIn(rowElement(i)!)
         .map((cell) => cell.data)
-        .join("\t")
+        .join("")
         .trimEnd(),
     latestText: (i) => readRow(i).join("\t").trimEnd(),
   }

@@ -13,6 +13,8 @@ export const cellsIn = (row: Element) =>
     (cell) => cell.firstChild as Text,
   )
 
+export const textOf = (cell: Text) => cell.data.replace(/\t$/, "")
+
 /** The selected text of a block, with a tab between cells and a line break between rows. */
 export function textIn(block: Element, range: AbstractRange): string {
   const part = partOf(block, range)
@@ -22,7 +24,7 @@ export function textIn(block: Element, range: AbstractRange): string {
       cellsIn(row)
         .filter((cell) => part.intersectsNode(cell))
         .map((cell) => partOf(cell, part))
-        .join("\t"),
+        .join(""),
     )
     .join("\n")
 }
