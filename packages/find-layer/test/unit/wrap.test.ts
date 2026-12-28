@@ -2471,18 +2471,33 @@ for (const [name, type] of engines) {
     await t.test("messages keep their style containment in view", async () => {
       await open(page)
       const contains = await page.evaluate(() => {
-        const style = document.createElement("style")
-        style.textContent = "@layer app{.own{contain:paint}}"
-        document.head.append(style)
-        const { layer } = w.makeList(["one", "two"], {
-          getRowClass: (i) => (i ? "own" : ""),
+        const css = "<style>@layer app{.own{contain:paint}}</style>"
+        const host = document.createElement("div")
+        host.attachShadow({ mode: "open" }).innerHTML = css
+        document.body.append(host)
+        document.head.insertAdjacentHTML("beforeend", css)
+        return [document.body, host.shadowRoot!].map((root) => {
+          const container = document.createElement("div")
+          root.append(container)
+          const { element } = w.createTextLayer({
+            container,
+            scrollElement: w.scroller,
+            count: 2,
+            wrap: w.wrapText,
+            getText: (i) => `message ${i}`,
+            getRowClass: (i) => (i ? "own" : ""),
+          })
+          const block = element.firstElementChild!
+          return [block, ...block.children].map(
+            (el) => getComputedStyle(el).contain,
+          )
         })
-        const block = layer.element.firstElementChild!
-        return [block, ...block.children].map(
-          (el) => getComputedStyle(el).contain,
-        )
       })
-      assert.deepEqual(contains, ["layout style", "style", "paint"])
+      assert.deepEqual(contains, [
+        ["layout style", "style", "paint"],
+        // An app's cascade layer comes before the library's in a shadow root.
+        ["layout style", "none", "paint"],
+      ])
     })
 
     await t.test("no page errors", () => assert.deepEqual(errors, []))
