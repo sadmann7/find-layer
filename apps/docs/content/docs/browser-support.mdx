@@ -89,7 +89,7 @@ To check before you create a layer, call `supportsUntilFound()` from `find-layer
 
 Links such as `#:~:text=invoice` can open a row that isn’t on screen.
 
-- In Firefox, create the layer before the page’s `load` event. A React app that mounts late can miss the link.
+- In Firefox, a link to text can open the top of the page in a React list, or in any list that appears after the page loads. Outside React, create the layer before the page’s `load` event.
 - In Safari, these links can [freeze a long chat](/docs/chat#know-the-limits).
 
 ### Hide empty boxes around the list
