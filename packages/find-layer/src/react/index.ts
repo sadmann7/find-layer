@@ -125,15 +125,14 @@ function useLayer<T extends RowOptions>(
     // Every layout effect runs first, since getText can read a ref one fills.
     queueMicrotask(() => {
       if (!isCurrent || attached.current) return
-      const container = target(rowsRef, countRef)?.container
-      const last = container?.lastChild
+      const children = target(rowsRef, countRef)?.container.childNodes ?? []
+      const before = children.length
       try {
         if (attach()) attached.current!.isEarly = true
       } catch {
         // A passive effect can still fill the rows, and the hook's own then
         // tries again.
-        while (container && container.lastChild !== last)
-          container.lastChild!.remove()
+        for (const added of Array.from(children).slice(before)) added.remove()
       }
     })
     return () => {
