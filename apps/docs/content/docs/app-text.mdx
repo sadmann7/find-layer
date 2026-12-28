@@ -122,6 +122,10 @@ all the text in those cells, including buttons and badges.
 [Ant Design](#add-it-to-ant-design) and [Glide Data Grid](#add-it-to-glide-data-grid) have
 full examples below.
 
+After you edit or reorder rows out of view, call `update(i)` or `reset()` on the layer that
+`useTextLayer` returns, or Find can keep the old text. See
+[Update rows](/docs/react#update-rows).
+
 ## Add it to AG Grid
 
 The grid sorts, filters and formats inside itself, so read the rows and columns back from
@@ -398,8 +402,10 @@ export function Orders({ rows }: { rows: Order[] }) {
 
     holder.style.overflowY = "auto"
     holder.style.scrollbarWidth = "none"
+    holder.tabIndex = -1
 
     const side = document.createElement("div")
+    side.tabIndex = -1
     side.style.cssText =
       "position: absolute; inset: 0; overflow: auto hidden; scrollbar-width: none; pointer-events: none"
     const track = document.createElement("div")
@@ -457,6 +463,8 @@ export function Orders({ rows }: { rows: Order[] }) {
 
 - **Sideways:** the track sits in a box that scrolls sideways. The box and the table
   follow each other, also from right to left.
+- **Tab key:** browsers let people tab to a box that scrolls. `tabIndex = -1` skips both boxes,
+  as in Ant Design’s own table.
 - **Sizes:** `width` is the table’s `scroll.x`, and `rowHeight` is the height of its rows.
 - **Types:** the table’s `scrollTo` accepts `left`, but its types don’t list it yet.
 
@@ -470,7 +478,9 @@ import { useMemo, useState } from "react"
 import type { FilterValue, SorterResult } from "antd/es/table/interface"
 
 const columns: TableColumnsType<Order> = [
+  { dataIndex: "id", title: "ID", width: 150 },
   { dataIndex: "customer", title: "Customer", width: 300, sorter: true },
+  { dataIndex: "note", title: "Note", width: 700 },
   {
     dataIndex: "tag",
     title: "Tag",
@@ -488,7 +498,7 @@ const shown = useMemo(() => {
     : rows
   if (!sorter.order) return kept
   const sign = sorter.order === "ascend" ? 1 : -1
-  return kept.toSorted((a, b) => sign * a.customer.localeCompare(b.customer))
+  return [...kept].sort((a, b) => sign * a.customer.localeCompare(b.customer))
 }, [rows, filters, sorter])
 
 // On the table:
@@ -640,8 +650,8 @@ People can drag, double-click a word, triple-click a row or **Shift**-click to s
 text, and **Ctrl+A** or **Cmd+A** copies every row. Pass `selectable: false` to turn this
 off. In a grid with `user-select: none`, such as AG Grid, the mouse selects nothing, and
 only Safari includes the rows in **Cmd+A**.
-[Let people select text](/docs/core#let-people-select-text) covers draggable rows and lists
-inside a row.
+[Let people select text](/docs/core#let-people-select-text) covers draggable rows, lists
+inside a row, and when **Cmd+A** misses rows in Safari.
 
 ## Know the limits
 
@@ -657,4 +667,6 @@ inside a row.
   sideways to see its text.
 - After a column resize that doesn’t change the list’s width, call `layer.measure()`.
 - Find only sees text in a grid inside a row while that row is drawn.
+- In Firefox, Find can reach a row just below the view without scrolling sideways to the
+  match. Typing one more letter corrects it.
 - Scrolling does more work than with empty cells, most of all in Firefox.
