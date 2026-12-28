@@ -131,6 +131,7 @@ export function mouseSelection(host: SelectionHost): () => void {
     positioned.add(group)
     for (let el = group; el !== layer; el = el.parentElement!) {
       if (!isHidden(el)) continue
+      if (el !== group) el.classList.add("fl-drawn")
       el.style.contentVisibility = "visible"
       el.style.setProperty("display", "block", "important")
       drawn.add(el)
@@ -210,7 +211,10 @@ export function mouseSelection(host: SelectionHost): () => void {
       el.style.position = el.style.contain = ""
       if (el.shadowRoot) el.style.display = "contents"
     }
-    for (const el of drawn) el.style.contentVisibility = el.style.display = ""
+    for (const el of drawn) {
+      el.classList.remove("fl-drawn")
+      el.style.contentVisibility = el.style.display = ""
+    }
     boxes = []
     positioned.clear()
     drawn.clear()

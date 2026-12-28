@@ -316,14 +316,14 @@ export const textLayerCss = `${hiddenCss}
 .fl-flow>.fl-group:not(.fl-ruler){position:relative;box-sizing:border-box}
 .fl-group[aria-hidden=true]:not(.fl-ruler){color:transparent;content-visibility:auto}
 .fl-layer [hidden]>.fl-group{position:static;text-wrap:nowrap}
-@supports selector(::search-text){.fl-layer [hidden]:not([style*=visible])>.fl-group{content-visibility:visible}}
+@supports selector(::search-text){.fl-layer [hidden]:not(.fl-drawn)>.fl-group{content-visibility:visible}}
 .fl-group[hidden]{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 .fl-sp{display:inline}
 .fl-bidi::before{content:var(--fl-mark,"\\200e")}.fl-rtl{--fl-mark:"\\200f"}
 .fl-st{display:inline-block;width:0;vertical-align:middle}
 .fl-ruler{display:grid!important;visibility:hidden;height:0;top:0;left:0;right:0}
 flfont{position:absolute!important;max-width:none}flfont::before{content:"Aimw 01"}
-flbreak{display:block}
+@layer find-layer{flbreak{all:initial!important;display:block!important;pointer-events:none!important;-webkit-user-select:inherit!important;user-select:none!important}.fl-flow>flbreak{display:none!important}}
 .fl-group:focus{outline:none}
 flgrid,flrows{display:block;max-width:none}
 .fl-grid ::selection{color:currentcolor;background:none}
@@ -570,9 +570,11 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
 
   function appendGroup(fragment: DocumentFragment, g: Group) {
     if (!nestGroups && !isRooted) {
-      // Detaching an absolutely positioned element in WebKit walks its siblings
-      // up to one in normal flow, so a long list needs a few of those.
-      if (isWebKit && ++madeGroups % GROUPS_PER_BREAK === 0)
+      // Moving or detaching an absolutely positioned element in WebKit and
+      // Chromium walks its siblings up to one in normal flow, so a long list
+      // needs a few of those.
+      const needsBreaks = isWebKit || (completeShown && groupSize === 1)
+      if (needsBreaks && ++madeGroups % GROUPS_PER_BREAK === 0)
         fragment.append(doc.createElement(BREAK))
       return fragment.append(g.el)
     }

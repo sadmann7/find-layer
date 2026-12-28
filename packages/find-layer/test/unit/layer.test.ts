@@ -309,12 +309,13 @@ for (const [name, type] of engines) {
       },
     )
 
-    // WebKit walks these runs for every group it detaches, and most frameworks
-    // remove the list before they destroy the layer.
+    // WebKit walks these runs for every group it detaches, and Chromium for every
+    // group it moves. Most frameworks remove the list before they destroy the
+    // layer.
     for (const kind of ["varying", "fractional", "zoomed", "zoomed back"])
       await context.test(
-        `WebKit keeps runs of absolute groups short (${kind})`,
-        { skip: name !== "webkit" },
+        `runs of absolute groups stay short (${kind})`,
+        { skip: name === "firefox" },
         async () => {
           await open(page)
           const result = await page.evaluate(async (kind) => {
@@ -329,10 +330,12 @@ for (const [name, type] of engines) {
               starts = sizes.map((size) => (start += size) - size)
             }
             measure()
+            const groupSize =
+              kind === "varying" || navigator.vendor === "Google Inc." ? 1 : 2
             const layer = window.lib.createTextLayer({
               ...t.options,
               count: sizes.length,
-              groupSize: 2,
+              groupSize,
               getText: (i) => [`row ${i}`, "note"],
               ...(kind === "varying"
                 ? {
@@ -373,7 +376,7 @@ for (const [name, type] of engines) {
                   drift,
                   Math.abs(box.top - top - starts[row] * zoom),
                 )
-                row += el.textContent.split("\n").length
+                row += textOf(el).split("\n").length
               }
               return { row, drift, longest, breaks }
             }
@@ -396,7 +399,7 @@ for (const [name, type] of engines) {
             root.style.zoom = ""
             t.scroller.remove()
             layer.destroy()
-            return { mounted, scrolled, removed, text }
+            return { mounted, scrolled, removed, text, groupSize }
           }, kind)
           for (const [state, rows] of [
             [result.mounted, 6000],
@@ -406,7 +409,10 @@ for (const [name, type] of engines) {
             assert.equal(state.row, rows)
             assert.ok(state.drift < 0.1, `${state.drift}px off`)
             assert.ok(state.longest <= 100, `${state.longest} in a row`)
-            assert.ok(state.breaks <= rows / 200 + 1, `${state.breaks} breaks`)
+            assert.ok(
+              state.breaks <= rows / result.groupSize / 100 + 1,
+              `${state.breaks} breaks`,
+            )
           }
           assert.equal(result.text, "row 5999")
         },
