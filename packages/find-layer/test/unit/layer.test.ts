@@ -1305,6 +1305,32 @@ for (const [name, type] of engines) {
       },
     )
 
+    await context.test(
+      "an edit reads its block's text once, however far down the row is",
+      async () => {
+        await open(page)
+        const reads = await page.evaluate(() => {
+          const data = Object.getOwnPropertyDescriptor(
+            CharacterData.prototype,
+            "data",
+          )!
+          let reads = 0
+          Object.defineProperty(CharacterData.prototype, "data", {
+            ...data,
+            get() {
+              reads++
+              return data.get!.call(this)
+            },
+          })
+          t.rows[1949][1] = "edited"
+          t.layer.update(1949)
+          Object.defineProperty(CharacterData.prototype, "data", data)
+          return reads
+        })
+        assert.ok(reads < 20, `${reads} reads`)
+      },
+    )
+
     await context.test("searchable can omit the only column", async () => {
       await open(page)
       const result = await page.evaluate(() => {
