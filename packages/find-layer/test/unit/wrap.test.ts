@@ -133,30 +133,33 @@ for (const [name, type] of engines) {
       assert.ok(worst.max < 0.1, JSON.stringify(worst))
     })
 
-    await t.test("a longer chat doesn't slow down a growing reply", async () => {
-      const time = async (count: number) => {
-        await open(page)
-        return page.evaluate(async (count) => {
-          const { layer } = w.makeList(
-            Array.from({ length: count }, (_, i) => `message ${i}`),
-          )
-          await w.frame()
-          const { style } = layer.element
-          const height = parseFloat(style.height)
-          const times = Array.from({ length: 5 }, () => {
-            const start = performance.now()
-            for (let i = 0; i < 100; i++) {
-              style.height = `${height + (i % 2)}px`
-              void layer.element.offsetHeight
-            }
-            return performance.now() - start
-          })
-          return Math.min(...times)
-        }, count)
-      }
-      const [short, long] = [await time(1000), await time(10_000)]
-      assert.ok(long < short * 4 + 10, `${long} ms, not ${short} ms`)
-    })
+    await t.test(
+      "a longer chat doesn't slow down a growing reply",
+      async () => {
+        const time = async (count: number) => {
+          await open(page)
+          return page.evaluate(async (count) => {
+            const { layer } = w.makeList(
+              Array.from({ length: count }, (_, i) => `message ${i}`),
+            )
+            await w.frame()
+            const { style } = layer.element
+            const height = parseFloat(style.height)
+            const times = Array.from({ length: 5 }, () => {
+              const start = performance.now()
+              for (let i = 0; i < 100; i++) {
+                style.height = `${height + (i % 2)}px`
+                void layer.element.offsetHeight
+              }
+              return performance.now() - start
+            })
+            return Math.min(...times)
+          }, count)
+        }
+        const [short, long] = [await time(1000), await time(10_000)]
+        assert.ok(long < short * 4 + 10, `${long} ms, not ${short} ms`)
+      },
+    )
 
     await t.test(
       "a hidden block keeps its rows out of wrapping and positioning",
