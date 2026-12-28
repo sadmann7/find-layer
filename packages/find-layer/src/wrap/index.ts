@@ -49,7 +49,8 @@ const SETTLE_MS = 500
 const LAND_MS = 150
 const HOLD_MS = 1000
 const LOAD_MS = 30_000
-const WARM_MS = 8
+const WARM_MS = 5000
+const WARM_STEP_MS = 8
 const STYLE_ID = "find-layer-wrap-styles"
 
 // Rows inherit pointer-events from the block, so a class in any cascade layer
@@ -975,22 +976,28 @@ export function wrapText(options: TextLayerOptions): TextLayer {
 
   // Chromium's first search styles and lays out every hidden block at once, and
   // keeps the result, so blocks that are done early leave it less to do.
-  function warmUp(next = 0, cost = 0) {
+  function warmUp(
+    cold = blocks.slice(),
+    end = performance.now() + WARM_MS,
+    cost = 0,
+  ) {
     win.cancelIdleCallback(warmTask)
     warmTask = win.requestIdleCallback((deadline) => {
-      const from = performance.now()
-      let now = from
+      const start = performance.now()
+      let now = start
       while (
-        next < blocks.length &&
-        now - from < WARM_MS &&
+        cold.length &&
+        now < end &&
+        now - start < WARM_STEP_MS &&
         deadline.timeRemaining() > cost
       ) {
-        void (blocks[next++].el.firstElementChild as HTMLElement).offsetHeight
-        const start = now
+        const row = cold.pop()!.el.firstElementChild as HTMLElement | null
+        void row?.offsetHeight
+        const before = now
         now = performance.now()
-        cost = Math.min(now - start, 40)
+        cost = Math.min(now - before, 40)
       }
-      if (next < blocks.length) warmUp(next, cost)
+      if (cold.length && now < end) warmUp(cold, end, cost)
     })
   }
 
