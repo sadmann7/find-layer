@@ -5,7 +5,7 @@ import assert from "node:assert/strict"
 import fs from "node:fs"
 import path from "node:path"
 import { build, type BuildOptions } from "esbuild"
-import { svelte } from "../../scripts/lists.ts"
+import { svelte, wrapPaths } from "../../scripts/lists.ts"
 import { serve } from "../../bench/lib.ts"
 import { engines } from "./engines.ts"
 import { addLayerReaders } from "./layer-dom.ts"
@@ -51,15 +51,25 @@ body{margin:0;font:12px/1 monospace}
     logLevel: "warning",
   }
   const entry = (name: string) => `test/unit/rolling/${name}`
-  await build({
+  async function buildLogs(options: BuildOptions) {
+    await build({
+      ...options,
+      entryPoints: ["react.tsx", "vue.ts", "svelte.ts", "angular.ts"].map(
+        entry,
+      ),
+    })
+    await build({ ...options, entryPoints: [entry("solid-virtua.ts")] })
+    await build({
+      ...options,
+      entryPoints: [entry("solid-tanstack.ts")],
+      alias: { "solid-js": "solid-js-1" },
+    })
+  }
+  await buildLogs(options)
+  await buildLogs({
     ...options,
-    entryPoints: ["react.tsx", "vue.ts", "svelte.ts", "angular.ts"].map(entry),
-  })
-  await build({ ...options, entryPoints: [entry("solid-virtua.ts")] })
-  await build({
-    ...options,
-    entryPoints: [entry("solid-tanstack.ts")],
-    alias: { "solid-js": "solid-js-1" },
+    outdir: path.join(out, "wrap"),
+    plugins: [svelte, wrapPaths],
   })
   ;({ server, base } = await serve(root))
 })
@@ -407,9 +417,12 @@ for (const [, engine] of engines)
     const estimated = inputs
       .filter(({ kind, mode }) => kind === "tanstack" && mode !== "fixed")
       .map((input) => ({ ...input, isEstimated: true }))
+    const wrapped = inputs
+      .filter(({ mode }) => mode === "wrap")
+      .map((input) => ({ ...input, bundle: `wrap/${input.bundle}` }))
     const untold = inputs.map((input) => ({ ...input, isUntold: true }))
     await Promise.all(
-      [...inputs, ...estimated, ...untold].map((input) =>
+      [...inputs, ...estimated, ...untold, ...wrapped].map((input) =>
         t.test(
           `${input.bundle} ${input.kind}, ${input.isEstimated ? "estimated " : ""}${input.mode} heights${input.isUntold ? ", without edits" : ""}`,
           () => run(input),
