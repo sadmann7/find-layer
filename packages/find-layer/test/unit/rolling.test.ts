@@ -256,7 +256,7 @@ async function exercise(input: Input) {
   for (const order of ["rows", "layer", "effect"] as const) {
     // React can render the old rows again after an edit made before them, so
     // the docs ask for edits in a layout effect.
-    if (bundle === "react" && order === "layer") continue
+    if (bundle.endsWith("react") && order === "layer") continue
     for (let i = 0; i < 2; i++) {
       roll(1, 1, order)
       await check(`one line, ${order}`)
