@@ -2,7 +2,6 @@ import { defineConfig } from "tsdown"
 import { preparePackage } from "./scripts/package.ts"
 import { buildPages } from "./scripts/pages.ts"
 import { workerModule } from "./scripts/worker.ts"
-import { wrapBindings, wrapEntries } from "./scripts/wrap-bindings.ts"
 
 const worker = await workerModule()
 
@@ -23,7 +22,6 @@ export default defineConfig({
     "svelte/index": "src/svelte/index.ts",
     "solid/index": "src/solid/index.ts",
     "angular/index": "src/angular/index.ts",
-    ...wrapEntries,
   },
   format: ["esm"],
   dts: { cwd: import.meta.dirname, entry: "src/**/*.ts" },
@@ -47,7 +45,6 @@ export default defineConfig({
     },
   },
   plugins: [
-    wrapBindings,
     {
       name: "inline-worker",
       load(id) {

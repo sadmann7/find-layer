@@ -1,5 +1,8 @@
-import type { TextLayer, TextLayerOptions } from "../core/text-layer"
-import { createTextLayer } from "./layer"
+import {
+  createTextLayer,
+  type TextLayer,
+  type TextLayerOptions,
+} from "../core/text-layer"
 import {
   createTanstackTextLayer,
   type TanstackTextLayerOptions,

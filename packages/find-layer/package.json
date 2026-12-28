@@ -91,42 +91,6 @@
     "./angular": {
       "types": "./dist/angular/index.d.ts",
       "default": "./dist/angular/index.js"
-    },
-    "./wrap/tanstack-virtual": {
-      "types": "./dist/adapters/tanstack-virtual.d.ts",
-      "default": "./dist/wrap/tanstack-virtual.js"
-    },
-    "./wrap/virtua": {
-      "types": "./dist/adapters/virtua.d.ts",
-      "default": "./dist/wrap/virtua.js"
-    },
-    "./wrap/react-window": {
-      "types": "./dist/adapters/react-window.d.ts",
-      "default": "./dist/wrap/react-window.js"
-    },
-    "./wrap/lit-virtualizer": {
-      "types": "./dist/adapters/lit-virtualizer.d.ts",
-      "default": "./dist/wrap/lit-virtualizer.js"
-    },
-    "./wrap/react": {
-      "types": "./dist/adapters/react.d.ts",
-      "default": "./dist/wrap/react.js"
-    },
-    "./wrap/vue": {
-      "types": "./dist/vue/index.d.ts",
-      "default": "./dist/wrap/vue.js"
-    },
-    "./wrap/svelte": {
-      "types": "./dist/svelte/index.d.ts",
-      "default": "./dist/wrap/svelte.js"
-    },
-    "./wrap/solid": {
-      "types": "./dist/solid/index.d.ts",
-      "default": "./dist/wrap/solid.js"
-    },
-    "./wrap/angular": {
-      "types": "./dist/angular/index.d.ts",
-      "default": "./dist/wrap/angular.js"
     }
   },
   "files": [
