@@ -977,7 +977,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
   // Chromium's first search styles and lays out every hidden block at once, and
   // keeps the result, so blocks that are done early leave it less to do.
   function warmUp(
-    cold = blocks.slice(),
+    warm = new WeakSet<Block>(),
     end = performance.now() + WARM_MS,
     cost = 0,
   ) {
@@ -985,19 +985,20 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     warmTask = win.requestIdleCallback((deadline) => {
       const start = performance.now()
       let now = start
+      let block: Block | undefined
       while (
-        cold.length &&
+        (block = blocks.find((block) => !warm.has(block))) &&
         now < end &&
         now - start < WARM_STEP_MS &&
         deadline.timeRemaining() > cost
       ) {
-        const row = cold.pop()!.el.firstElementChild as HTMLElement | null
-        void row?.offsetHeight
+        warm.add(block)
+        void (block.el.firstElementChild as HTMLElement | null)?.offsetHeight
         const before = now
         now = performance.now()
         cost = Math.min(now - before, 40)
       }
-      if (cold.length && now < end) warmUp(cold, end, cost)
+      if (block && now < end) warmUp(warm, end, cost)
     })
   }
 

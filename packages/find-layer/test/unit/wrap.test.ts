@@ -233,13 +233,14 @@ for (const [name, type] of engines) {
         idle(50)
         const step = read.length
         layer.remove(500, 300)
-        layer.insert(0, 1)
+        layer.insert(400, 1)
+        layer.insert(701, 299)
         const edited = [drain(), missed()]
 
         press("f", true)
         idle(50)
-        layer.reset(300)
-        const reset = drain()
+        layer.reset(900)
+        const reset = [drain(), missed()]
 
         press("f", true)
         layer.element.querySelector(".fl-block[hidden]")!.replaceChildren()
@@ -281,7 +282,7 @@ for (const [name, type] of engines) {
       assert.deepEqual(result.left, [0, 0])
       assert.equal(result.step, 2)
       assert.deepEqual(result.edited, [0, 0])
-      assert.equal(result.reset, 0)
+      assert.deepEqual(result.reset, [0, 0])
       assert.deepEqual(result.empty, [0, 0])
       assert.deepEqual(result.busy, [1, 1])
       assert.deepEqual(result.ended, [1, 0])
