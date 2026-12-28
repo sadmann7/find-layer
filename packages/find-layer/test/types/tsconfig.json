@@ -6,6 +6,10 @@
     "skipLibCheck": false,
     "paths": {
       "find-layer": ["../../dist/index.d.ts"],
+      "find-layer/wrap/*": [
+        "../../dist/adapters/*.d.ts",
+        "../../dist/*/index.d.ts"
+      ],
       "find-layer/*": ["../../dist/adapters/*.d.ts", "../../dist/*/index.d.ts"]
     }
   },
