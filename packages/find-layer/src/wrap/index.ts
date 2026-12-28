@@ -49,6 +49,8 @@ const SETTLE_MS = 500
 const LAND_MS = 150
 const HOLD_MS = 1000
 const LOAD_MS = 30_000
+const WARM_MS = 5000
+const WARM_STEP_MS = 8
 const STYLE_ID = "find-layer-wrap-styles"
 
 // Rows inherit pointer-events from the block, so a class in any cascade layer
@@ -143,6 +145,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
   let warnHidden = reaches ? warnHiddenInDev : undefined
   let width = 0
   let observeFrame = 0
+  let warmTask = 0
   let isDestroyed = false
   let rowsInView = [0, -1]
   let hasNodes = false
@@ -971,14 +974,44 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     layer.style.webkitUserSelect = "text"
   }
 
+  // Chromium's first search styles and lays out every hidden block at once, and
+  // keeps the result, so blocks that are done early leave it less to do.
+  function warmUp(
+    warm = new WeakSet<Block>(),
+    end = performance.now() + WARM_MS,
+    cost = 0,
+  ) {
+    win.cancelIdleCallback(warmTask)
+    warmTask = win.requestIdleCallback((deadline) => {
+      const start = performance.now()
+      let now = start
+      let block: Block | undefined
+      while (
+        (block = blocks.find((block) => !warm.has(block))) &&
+        now < end &&
+        now - start < WARM_STEP_MS &&
+        deadline.timeRemaining() > cost
+      ) {
+        warm.add(block)
+        void (block.el.firstElementChild as HTMLElement | null)?.offsetHeight
+        const before = now
+        now = performance.now()
+        cost = Math.min(now - before, 40)
+      }
+      if (block && now < end) warmUp(warm, end, cost)
+    })
+  }
+
   // Chromium reveals nothing when the match is already visible.
   function onFindKey(event: KeyboardEvent) {
     const { key, ctrlKey, metaKey, altKey } = event
     if (
       key === "F3" ||
       ((ctrlKey || metaKey) && !altKey && /^[fg]$/i.test(key))
-    )
+    ) {
       for (const block of shown) held.add(block)
+      if (isBlink) warmUp()
+    }
   }
 
   // WebKit can select a match without revealing it when it found the match
@@ -1366,6 +1399,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     },
     destroy() {
       isDestroyed = true
+      if (isBlink) win.cancelIdleCallback(warmTask)
       stopWatching?.()
       clearTimeout(settleTimer)
       clearTimeout(landTimer)
