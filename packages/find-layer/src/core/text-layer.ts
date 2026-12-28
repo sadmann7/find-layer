@@ -5,16 +5,11 @@ import {
   viewEdgesOf,
   viewportOf,
 } from "./scale"
-import {
-  hiddenCss,
-  injectStyles,
-  protectHidden,
-  warnHiddenInDev,
-} from "./styles"
-import { warnOnDragInDev, watchInDev } from "./dev-warnings"
+import { hiddenCss, injectStyles, protectHidden } from "./styles"
+import { watchInDev } from "./dev-warnings"
 import { clearGhostSelection } from "./ghost-selection"
 import { codeAt, extendSelection, type TextPoint } from "./extend-selection"
-import { checkText, cleanCell, warnRowSizeInDev } from "./row-options"
+import { checkText, cleanCell } from "./row-options"
 import { partOf, replaceSeparators, textIn } from "./selected-text"
 import { isBlinkFind, supportsUntilFound } from "./support"
 import { FIELDS } from "./user-select"
@@ -410,7 +405,6 @@ function commonEnds(a: string, b: string): [number, number] {
 }
 
 export function createTextLayer(options: TextLayerOptions): TextLayer {
-  warnRowSizeInDev?.(options)
   if (options.wrap) return options.wrap(options)
   const {
     container,
@@ -552,7 +546,6 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   }
   let height = 0
   let warned = false
-  let warnHidden = reaches ? warnHiddenInDev : undefined
 
   function totalSize() {
     height = count ? rowStart(count - 1) + rowSize(count - 1) : 0
@@ -1948,11 +1941,6 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     scheduleComplete()
     scheduleMerge()
     paintSelectionInView()
-    const hidden = warnHidden && groups.find((g) => !shown.has(g))
-    if (hidden) {
-      warnHidden!(hidden.el)
-      warnHidden = undefined
-    }
   }
 
   function onScroll() {
@@ -2791,20 +2779,14 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     else observe()
   }
   doc.fonts?.addEventListener?.("loadingdone", onFonts)
-  const addSelection = selectable ?? warnOnDragInDev
-  const removeSelection = addSelection ? addSelection(host) : undefined
+  const removeSelection = selectable ? selectable(host) : undefined
   sync()
   const rows = {
     inView: () => rowsInView,
     heldText,
     latestText,
   }
-  const stopWatching = watchInDev?.(
-    layer,
-    isWindow ? container : (scrollElement as HTMLElement),
-    rows,
-    placesAll,
-  )
+  const stopWatching = watchInDev?.(layer, options, rows)
 
   return {
     get element() {

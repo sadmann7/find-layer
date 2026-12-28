@@ -11,12 +11,7 @@ import {
   viewportOf,
 } from "../core/scale"
 import { checkText } from "../core/row-options"
-import {
-  hiddenCss,
-  injectStyles,
-  protectHidden,
-  warnHiddenInDev,
-} from "../core/styles"
+import { hiddenCss, injectStyles, protectHidden } from "../core/styles"
 import { isBlinkFind, supportsUntilFound } from "../core/support"
 import type { TextLayer, TextLayerOptions } from "../core/text-layer"
 import { followDrag, selectionIn } from "./drag"
@@ -140,7 +135,6 @@ export function wrapText(options: TextLayerOptions): TextLayer {
   let lastUpdateAt = -Infinity
   let hasWarnedTall = false
   let warn = warnInDev
-  let warnHidden = reaches ? warnHiddenInDev : undefined
   let width = 0
   let observeFrame = 0
   let isDestroyed = false
@@ -1070,12 +1064,6 @@ export function wrapText(options: TextLayerOptions): TextLayer {
         `find-layer: at ${Math.round(height)}px, native Find may scroll to the wrong row or miss matches. Paginate or load fewer rows.`,
       )
     }
-    const hidden =
-      warnHidden && layer.querySelector(":scope>[hidden],:scope>*>[hidden]")
-    if (hidden) {
-      warnHidden!(hidden)
-      warnHidden = undefined
-    }
     const to = rowAt(view.top + view.height - 1)
     for (let i = rowAt(view.top); i <= to; i++) {
       const row = rowElement(i)
@@ -1321,12 +1309,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     heldText,
     latestText,
   }
-  const stopWatching = watchInDev?.(
-    layer,
-    isWindow ? container : scroller,
-    rows,
-    false,
-  )
+  const stopWatching = watchInDev?.(layer, options, rows)
 
   return {
     element: layer,

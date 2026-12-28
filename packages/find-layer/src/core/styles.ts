@@ -1,24 +1,8 @@
-declare const process: { env: { NODE_ENV?: string } }
-
 const ORDER_ID = "find-layer-order"
 
 // An !important rule in the first cascade layer beats any CSS reset for [hidden].
 export const hiddenCss =
   "@layer find-layer{.fl-layer [hidden=until-found]{display:block!important}}"
-
-function warnHidden(hidden: Element) {
-  if (getComputedStyle(hidden).display !== "none") return
-  console.warn(
-    'find-layer: a style gives hidden rows display: none, so Find can only reach the rows in view. Leave them out of it with [hidden]:not([hidden="until-found"]).',
-  )
-}
-
-export let warnHiddenInDev: typeof warnHidden | undefined
-try {
-  if (process.env.NODE_ENV !== "production") warnHiddenInDev = warnHidden
-} catch {
-  // Bundlers replace the expression. Without one, process doesn't exist.
-}
 
 const sheets = new WeakMap<Document, Map<string, CSSStyleSheet>>()
 
