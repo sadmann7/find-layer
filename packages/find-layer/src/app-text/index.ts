@@ -1,3 +1,5 @@
+import { gridText } from "../core/text-layer"
+export { gridText }
 import { PUSHES } from "../core/grid-fonts"
 import { scaleOf } from "../core/scale"
 import { injectStyles } from "../core/styles"
@@ -217,6 +219,7 @@ export function appText({ cells }: AppTextOptions = {}): VisibleTextOption {
   }
   return Object.assign(keep, {
     rootCss: SELECTION_CSS,
+    layout: gridText,
     selectable: mouseSelection,
   })
 }

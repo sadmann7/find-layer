@@ -33,6 +33,7 @@ import {
 export type RowText = string | readonly string[]
 
 export interface TextLayerOptions {
+  layout?: (options: TextLayerOptions) => TextLayer
   /**
    * The element whose top edge is row 0's top edge, such as a virtualizer's
    * inner element sized to the whole list. The layer is appended to it.
@@ -167,6 +168,7 @@ export interface VisibleTextHost extends SelectionHost {
 
 /** What `appText` returns. It's internal and can change in any release. */
 export interface VisibleTextOption {
+  layout?: (options: TextLayerOptions) => TextLayer
   (host: VisibleTextHost): VisibleText
   /** Styles for blocks in shadow roots, which the page's styles don't reach. */
   rootCss: string
@@ -315,7 +317,7 @@ const WEBKIT_CELL_NODES = 100_000
 // The layer sits above the rows so their backgrounds never cover the text.
 // Groups skip style containment: with it, Firefox 162 doesn't lay out a group's
 // text after hidden="until-found" is removed until something inside changes.
-export const textLayerCss = `${hiddenCss}
+const textLayerCss = `${hiddenCss}
 .fl-layer{position:absolute;top:0;left:0;right:0;z-index:1;contain:strict;pointer-events:none;overflow-anchor:none}
 .fl-group{position:absolute;left:var(--fl-left,0);right:calc(-1*var(--fl-left,0px));margin-inline-end:var(--fl-extra);contain:size layout paint;white-space:pre;tab-size:0}
 .fl-flow>.fl-group:not(.fl-ruler){position:relative;box-sizing:border-box}
@@ -412,7 +414,7 @@ function commonEnds(a: string, b: string): [number, number] {
   return [p, s]
 }
 
-export function createTextLayer(options: TextLayerOptions): TextLayer {
+export function gridText(options: TextLayerOptions): TextLayer {
   warnRowSizeInDev?.(options)
   if (options.wrap) return options.wrap(options)
   const {
@@ -2924,3 +2926,4 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     },
   }
 }
+export { createTextLayer, textLayerCss } from "./lines"
