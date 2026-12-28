@@ -48,7 +48,10 @@ interface Target {
 function useLayer<T extends RowOptions>(
   count: number,
   rows: T,
-  target: (latest: RefObject<T>) => Target | undefined,
+  target: (
+    latest: RefObject<T>,
+    countRef: RefObject<number>,
+  ) => Target | undefined,
 ): TextLayer | null {
   const [handle, setHandle] = useState<Handle | null>(null)
   const rowsRef = useRef(rows)
@@ -71,7 +74,7 @@ function useLayer<T extends RowOptions>(
     let delay = 32
     function attach() {
       clearTimeout(timer)
-      const next = target(rowsRef)
+      const next = target(rowsRef, countRef)
       const current = attached.current
       if (current) {
         if (
@@ -226,10 +229,19 @@ export function useTanstackTextLayer(
   virtualizer: TanstackVirtualizer,
   options: UseTanstackTextLayerOptions,
 ): TextLayer | null {
-  return useLayer(virtualizer.options.count, options, () => {
+  const { count } = virtualizer.options
+  const renderedCount = useRef(count)
+  // oxlint-disable-next-line react/refs -- Renders that don't commit count too.
+  renderedCount.current = count
+  return useLayer(count, options, (_, countRef) => {
+    // A memoized component can miss the render that changed the count.
+    function isCommitted() {
+      const { count } = virtualizer.options
+      return count === countRef.current || count !== renderedCount.current
+    }
     const container = options.containerRef.current
     const scrollElement = options.scrollElement ?? virtualizer.scrollElement
-    if (!container || !scrollElement) return undefined
+    if (!container || !scrollElement || !isCommitted()) return undefined
     return {
       container,
       scrollElement,
@@ -239,6 +251,10 @@ export function useTanstackTextLayer(
           ...rows,
           container,
         })
+        const { refresh } = handle
+        handle.refresh = () => {
+          if (isCommitted()) refresh()
+        }
         return { ...handle, follow: handle.refresh }
       },
     }
