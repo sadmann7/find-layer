@@ -21,6 +21,8 @@ const heightOf = (i: number) => 40 + ((i * 7) % 5) * 14
 const scroller = document.getElementById("scroller")!
 const track = document.getElementById("track")!
 if (query.has("smooth")) scroller.style.scrollBehavior = "smooth"
+const header = query.has("header") ? 300 : 0
+track.style.marginTop = `${header}px`
 const drawn = new Map<number, HTMLElement>()
 let isGliding = false
 let list: ReturnType<typeof createTanstackTextLayer> | undefined
@@ -30,6 +32,7 @@ const virtualizer = new Virtualizer<HTMLElement, HTMLElement>({
   getScrollElement: () => scroller,
   estimateSize: () => guess,
   overscan: 4,
+  scrollMargin: header,
   // Chrome's glide goes on to its own target when the page scrolls meanwhile.
   scrollToFn: (...args) => {
     if (!isGliding) elementScroll(...args)
@@ -58,7 +61,7 @@ function draw() {
       drawn.set(index, row)
       track.append(row)
     }
-    row.style.transform = `translateY(${start}px)`
+    row.style.transform = `translateY(${start - header}px)`
     virtualizer.measureElement(row)
   }
   list?.refresh()
@@ -124,7 +127,7 @@ async function find(index: number, onStep?: () => boolean) {
   await new Promise(requestAnimationFrame)
   isGliding = false
   scroller.dispatchEvent(new Event("scrollend"))
-  await new Promise((done) => setTimeout(done, 400))
+  await new Promise((done) => setTimeout(done, 600))
 }
 
 function check(index: number) {

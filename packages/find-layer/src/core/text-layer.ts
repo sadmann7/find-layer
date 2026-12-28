@@ -463,15 +463,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   let splitTotal = 0
   let pinned: Group | undefined
   let pendingMatch: Group | undefined
-  let glide:
-    | {
-        first: number
-        starts: number[]
-        end: number
-        total: number
-        isMoving?: boolean
-      }
-    | undefined
+  let glide: { first: number; starts: number[]; end: number } | undefined
   let landing = 0
   let findGroups = new WeakSet<Group>()
   let lastRevealAt = -Infinity
@@ -1956,11 +1948,6 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   function onScroll() {
     lastScrollAt = now()
     const view = viewport()
-    if (glide && !glide.isMoving) {
-      glide.isMoving = true
-      // Other browsers jump straight to the match.
-      if (isAtMatch(view)) endGlide()
-    }
     sync()
     // After a jump, Firefox can pick its scroll anchor before the app draws its
     // rows, and keep it. Being the anchor for a moment makes it pick again.
@@ -2119,12 +2106,10 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
 
   // Chrome on Android glides to where the match was when Find revealed it, and
   // rows measured on the way move it. This keeps the rows' places before that.
-  function startGlide({ first, count: size }: Group) {
+  function startGlide({ first, count }: Group) {
     endGlide()
-    const starts = Array.from({ length: size }, (_, i) => rowStart(first + i))
-    const last = first + size - 1
-    const end = starts[size - 1] + rowSize(last)
-    glide = { first, starts, end, total: totalSize() }
+    const starts = Array.from({ length: count }, (_, i) => rowStart(first + i))
+    glide = { first, starts, end: totalSize() }
     // Rows shorter than their guess would end the glide early.
     layer.style.minHeight = height + "px"
   }
@@ -2135,24 +2120,21 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     layer.style.minHeight = ""
   }
 
-  const isAtMatch = ({ top, height }: { top: number; height: number }) =>
-    top < glide!.end && top + height > glide!.starts[0]
-
   function landGlide() {
-    const view = viewport()
-    if (!glide?.isMoving || !isAtMatch(view)) return
-    const { first, starts, total } = glide
-    // Find centers the match, unless the list starts or ends first.
-    const isAtEnd = view.top + view.height >= total - 1
-    const y = view.top <= 0 ? 0 : isAtEnd ? total : view.top + view.height / 2
-    const at = starts.filter((start) => start <= y).length - 1
+    if (!glide) return
+    const { first, starts, end } = glide
+    const { top, height } = viewport()
+    const bottom = top + height
+    if (bottom < starts[0] || top > starts.at(-1)!) return
     endGlide()
-    landOn(first + Math.max(0, at), LAND_FRAMES)
+    // Find centers the match, unless the list ends first.
+    const y = bottom < end - 1 ? top + height / 2 : end
+    if (top > 0) landOn(first + starts.slice(1).filter((x) => x <= y).length)
   }
 
-  // The rows around the match are measured only once they're drawn.
-  function landOn(row: number, frames: number) {
-    if (destroyed) return
+  // The rows around the match are measured only once they're drawn, and the list
+  // can correct the scroll for them from the place it knew before.
+  function landOn(row: number, frames = LAND_FRAMES) {
     centerRow(row, "instant")
     if (frames)
       landing = win.requestAnimationFrame(() => landOn(row, frames - 1))
@@ -2165,8 +2147,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   }
 
   function scrollBy(top: number, behavior?: ScrollBehavior) {
-    const target: HTMLElement | Window = isWindow ? win : scrollElement
-    target.scrollBy({ top, behavior })
+    scrollElement.scrollBy({ top, behavior })
   }
 
   function centerRow(i: number, behavior?: ScrollBehavior) {
@@ -2259,7 +2240,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     if (nestGroups) measureGroup(g)
     if (completeShown) findGroups = new WeakSet([g])
     lastRevealAt = now()
-    if (!fixed && win.navigator.vendor === "Google Inc.") startGlide(g)
+    if (!fixed && /Android/.test(win.navigator.userAgent)) startGlide(g)
     pinned = g
     leaveIfNeeded(g)
     const wasShown = shown.has(g)
@@ -2302,6 +2283,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   }
 
   function shiftGroups(from: number, delta: number) {
+    endGlide()
     for (let k = from; k < groups.length; k++) groups[k].first += delta
   }
 
@@ -2459,7 +2441,6 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     if (n <= 0) return
     readTexts.clear()
     index = Math.max(0, Math.min(index, count))
-    if (index < count) endGlide()
     if (!groups.length) {
       count += n
       build()
@@ -2549,7 +2530,6 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     n = Math.min(n, count - index)
     if (n <= 0) return
     readTexts.clear()
-    endGlide()
     let left = n
     const first = groupIndexOfRow(index)
     let k = first
@@ -2897,6 +2877,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       scrollTarget.removeEventListener("scroll", onScroll)
       scrollTarget.removeEventListener("scrollend", landGlide)
       scrollTarget.removeEventListener("pointerdown", endGlide)
+      endGlide()
       win.removeEventListener("resize", sync)
       layer.removeEventListener("beforematch", onBeforeMatch)
       if (completeShown) doc.removeEventListener("keydown", onKeyDown, true)

@@ -34,7 +34,9 @@ for (const [name, browserType] of engines) {
   test("a glide in a list with guessed heights", async (t) => {
     const browser = await browserType.launch()
     t.after(() => browser.close())
-    const page = await browser.newPage()
+    const page = await browser.newPage({
+      userAgent: "Mozilla/5.0 (Linux; Android 10; K) Chrome/149.0.0.0 Mobile",
+    })
 
     const matches = [3050, 6100, 9150, 9999, 5000, 9990, 20, 9997, 0]
     for (const [kind, query] of [
@@ -79,24 +81,31 @@ for (const [name, browserType] of engines) {
       assert.deepEqual(out, [{ isInView: true, isOnRow: true }, true])
     })
 
-    await t.test("starts at the end and ends on the first rows", async () => {
-      await open(page)
-      const seen = await page.evaluate(async () => {
-        const { find, check, scroller } = window.glide
-        const seen: unknown[] = []
-        for (const index of [0, 1, 4]) {
-          scroller.scrollTop = scroller.scrollHeight
-          await new Promise((done) => setTimeout(done, 200))
-          await find(index)
-          seen.push(check(index))
-        }
-        return seen
-      })
-      assert.deepEqual(
-        seen,
-        [0, 1, 4].map(() => ({ isInView: true, isOnRow: true })),
+    for (const [kind, query, rows] of [
+      ["", "", [0, 1, 4]],
+      [" under a header", "?header", [0, 3, 6]],
+    ] as const)
+      await t.test(
+        `starts at the end and ends on the first rows${kind}`,
+        async () => {
+          await open(page, query)
+          const seen = await page.evaluate(async (rows) => {
+            const { find, check, scroller } = window.glide
+            const seen: unknown[] = []
+            for (const index of rows) {
+              scroller.scrollTop = scroller.scrollHeight
+              await new Promise((done) => setTimeout(done, 200))
+              await find(index)
+              seen.push(check(index))
+            }
+            return seen
+          }, rows)
+          assert.deepEqual(
+            seen,
+            rows.map(() => ({ isInView: true, isOnRow: true })),
+          )
+        },
       )
-    })
 
     await t.test("leaves the next step to a match nearby alone", async () => {
       await open(page)
