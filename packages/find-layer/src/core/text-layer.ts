@@ -449,6 +449,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   let groupTemplate: HTMLElement
   let gridTemplate: HTMLElement
   let groupSize = 1
+  let plainSize = 1
   let cellCount = 1
   let allCells = 1
   let kept: number[] = []
@@ -477,6 +478,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     !!doc.fonts &&
     win.CSS.supports("column-wrap", "wrap")
   let isGrid = false
+  let hasTriedGrid = false
   let hasOddCell = false
   // Chromium lays out the page to answer this, so a sync asks once, up front.
   let hasNoSelection = false
@@ -718,7 +720,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   function readRows(
     first: number,
     n: number,
-    inGrid = isGrid && isLong(Math.max(count, first + n)),
+    inGrid = isGrid && isLong(count),
   ): Rows {
     hasOddCell = false
     let lines: string[] = []
@@ -736,10 +738,12 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       : { lines, inGrid, cells: cellCount }
   }
 
-  function readGroups(first: number, n: number): Rows[] {
+  function readGroups(first: number, n: number, total = count): Rows[] {
     const read: Rows[] = []
-    for (let k = 0; k < n; k += read.at(-1)!.lines.length)
-      read.push(readRows(first + k, n - k))
+    for (let k = 0; k < n; k += read.at(-1)!.lines.length) {
+      if (startGrid(total)) placeSteps(win.getComputedStyle(fontSample))
+      read.push(readRows(first + k, n - k, isGrid && isLong(total)))
+    }
     return read
   }
 
@@ -795,7 +799,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     pendingMatch = undefined
     oversized.clear()
     incomplete.clear()
-    isGrid = false
+    isGrid = hasTriedGrid = false
     countCells(1)
     startGrid(count)
     // Only Gecko has an empty vendor.
@@ -812,7 +816,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       const rows = readRows(first, count - first)
       // Wrapping rows need separate boxes. A hidden parent lets the browser skip
       // their layout together.
-      if (!first) {
+      if (!first)
         nestGroups =
           groupSize === 1 &&
           allCells === 1 &&
@@ -820,8 +824,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
           !cutAll &&
           !placesAll &&
           reaches
-        startGrid(count)
-      }
+      startGrid(count)
       const g = makeGroup(first, rows, count)
       groups.push(g)
       appendGroup(fragment, g)
@@ -836,7 +839,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   }
 
   function startGrid(rows: number) {
-    if (isGrid || !canUseGrid || !isLong(rows)) return
+    if (hasTriedGrid || !canUseGrid || !isLong(rows)) return
+    hasTriedGrid = true
     isGrid = hasGridStyle(win.getComputedStyle(fontSample))
     countCells(allCells)
     if (isGrid) fontSample.append(wideSample)
@@ -850,15 +854,16 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     )
     cellCount = kept.length
     if (cellCount > maxGridCells) isGrid = false
-    const blockCells = isGrid ? GRID_CELLS : 2000
     // Showing a row lays out its whole block, so wide rows go in smaller blocks.
-    groupSize = Math.max(
-      1,
-      Math.floor(
-        options.groupSize ??
-          Math.max(10, Math.min(100, blockCells / cellCount)),
-      ) || 1,
-    )
+    const sizeFor = (cells: number) =>
+      Math.max(
+        1,
+        Math.floor(
+          options.groupSize ?? Math.max(10, Math.min(100, cells / cellCount)),
+        ) || 1,
+      )
+    groupSize = sizeFor(isGrid ? GRID_CELLS : 2000)
+    plainSize = keepsGrid ? groupSize : sizeFor(2000)
     if (groupSize < 2) isGrid = false
     // Text as tall as its row makes the line taller than its strut.
     if (!fixed && groupSize > 1) layer.style.lineHeight = "0"
@@ -2407,23 +2412,23 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       sync()
       return
     }
-    if (startGrid(count + n)) placeSteps(win.getComputedStyle(fontSample))
     // Blocks stay at groupSize: appended rows fill the last block, then get
     // blocks of their own, and only small inserts go inside a block.
     const k = index === count ? groups.length - 1 : groupIndexOfRow(index)
     const g = groups[k]
     const j = index - g.first
     const isEnd = index === count
+    const isTooBig = () => g.count + n > (g.isGrid ? groupSize : plainSize) * 2
     let grown = n
     if (isEnd) grown = Math.min(n, Math.max(0, groupSize - g.count))
-    else if (j === 0 && (nestGroups || g.count + n > groupSize * 2)) grown = 0
-    else if (g.count + n > groupSize * 2 && shown.has(g)) leaveGrid(g)
+    else if (j === 0 && (nestGroups || isTooBig())) grown = 0
+    else if (isTooBig() && shown.has(g)) leaveGrid(g)
     const texts = Array.from({ length: grown }, (_, i) =>
       [textOf(index + i)].flat().map(cleanCell),
     )
     if (!isEnd || canFitGrid(g, texts)) fitGrid(g, texts)
     else grown = 0
-    const rows = readGroups(index + grown, n - grown)
+    const rows = readGroups(index + grown, n - grown, count + n)
     const rowBreak = g.isGrid ? "" : "\n"
     const lines = texts.slice(0, grown).map((text) => lineOf(text, g))
     if (isEnd) {
@@ -2455,8 +2460,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
         )
       }
       shiftGroups(k + 1, n)
-      if (g.count + n > groupSize * 2 && hiddenAttribute === "hidden")
-        oversized.add(g)
+      if (isTooBig() && hiddenAttribute === "hidden") oversized.add(g)
     }
     if (grown) {
       g.count += grown
