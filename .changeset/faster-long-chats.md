@@ -2,4 +2,4 @@
 "find-layer": patch
 ---
 
-Streaming a reply no longer slows down as a `wrapText` chat grows in Firefox. In a chat of 10,000 messages, most of the time find-layer added to each update is gone.
+Streaming a reply no longer gets slower as a `wrapText` chat grows in Firefox. Every update made Firefox lay out all the hidden messages again, and each new list item made it renumber every hidden list.
