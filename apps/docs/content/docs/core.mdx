@@ -257,7 +257,8 @@ This doesn’t apply to `groupSize: 1`, wrapped text, or `mouseSelection` withou
 `appText()`.
 
 In Chrome, `textContent` can include control characters in
-[lists with `ariaHidden` or `appText()`](/docs/performance#lists-with-ariahidden).
+[long lists with one `rowHeight`](/docs/performance#long-lists-with-one-row-height), and in
+lists with `ariaHidden` or `appText()`.
 Copied text doesn’t.
 
 ### Use a strict security policy
@@ -290,16 +291,16 @@ your first stylesheet, before any `@import`:
 
 The defaults suit most lists.
 
-| Option         | Default  | What it controls                                                                                                                                                                                                                              |
-| -------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `groupSize`    | `100`    | Rows per hidden block. Rows with many cells default to smaller blocks, down to 10 rows, to scroll faster.                                                                                                                                     |
-| `overscan`     | `3`      | Extra rows to lay out above and below the view. With `wrap`, the TanStack Virtual adapter uses the virtualizer’s value.                                                                                                                       |
-| `split`        | `"view"` | `"all"` splits every row into cells up front. Scrolling does less work, but it uses more memory.                                                                                                                                              |
-| `merge`        | `"lazy"` | When to clean up rows that left the view: when idle, `"eager"` for right away, or `"never"`.                                                                                                                                                  |
-| `maxSplitRows` | `1500`   | How many rows can stay split into cells before the idle cleanup starts.                                                                                                                                                                       |
-| `injectStyles` | `true`   | With `false`, include `textLayerCss` from `find-layer` yourself, in the same shadow root if there is one. Use `wrapCss` from `find-layer/wrap` with `wrap`, and add `appTextCss` from `find-layer/app-text` with `appText()`.                 |
-| `ariaHidden`   | `false`  | Hide the layer from assistive technology when your [rows or cells](/docs/screen-readers#label-rows-and-cells) already expose the text. In Chrome, Find is also [faster](/docs/performance#lists-with-ariahidden) if you pass one `rowHeight`. |
-| `visibleText`  | none     | Pass `appText()` to [keep the text your cells draw](/docs/app-text).                                                                                                                                                                          |
+| Option         | Default  | What it controls                                                                                                                                                                                                                                                        |
+| -------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `groupSize`    | `100`    | Rows per hidden block. Rows with many cells default to smaller blocks, down to 10 rows, to scroll faster.                                                                                                                                                               |
+| `overscan`     | `3`      | Extra rows to lay out above and below the view. With `wrap`, the TanStack Virtual adapter uses the virtualizer’s value.                                                                                                                                                 |
+| `split`        | `"view"` | `"all"` splits every row into cells up front. Scrolling does less work, but it uses more memory.                                                                                                                                                                        |
+| `merge`        | `"lazy"` | When to clean up rows that left the view: when idle, `"eager"` for right away, or `"never"`.                                                                                                                                                                            |
+| `maxSplitRows` | `1500`   | How many rows can stay split into cells before the idle cleanup starts.                                                                                                                                                                                                 |
+| `injectStyles` | `true`   | With `false`, include `textLayerCss` from `find-layer` yourself, in the same shadow root if there is one. Use `wrapCss` from `find-layer/wrap` with `wrap`, and add `appTextCss` from `find-layer/app-text` with `appText()`.                                           |
+| `ariaHidden`   | `false`  | Hide the layer from assistive technology when your [rows or cells](/docs/screen-readers#label-rows-and-cells) already expose the text. In Chrome, short lists are also [searched faster](/docs/performance#long-lists-with-one-row-height) if you pass one `rowHeight`. |
+| `visibleText`  | none     | Pass `appText()` to [keep the text your cells draw](/docs/app-text).                                                                                                                                                                                                    |
 
 `layer.element` is the layer’s root, and `layer.count` is its row count. After rows load,
 `layer.reachesHiddenRows` says whether [this browser](/docs/browser-support) can find rows
