@@ -263,7 +263,8 @@ Outside a shadow root, the layer adds its styles to the page’s `<head>`. It al
 `<style id="find-layer-order">` first there, so Find reaches hidden rows even if your CSS
 sets `[hidden] { display: none }`. If your Content Security Policy blocks inline styles,
 the browser logs an error for each. Pass `injectStyles: false`, and add
-[the layer’s CSS](#tune-the-layer) once, as a stylesheet the policy allows without a nonce:
+[the layer’s CSS](#tune-the-layer) once in the browser, as a stylesheet the policy allows
+without a nonce:
 
 ```ts
 import { textLayerCss } from "find-layer"

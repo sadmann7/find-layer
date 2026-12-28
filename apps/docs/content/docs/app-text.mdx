@@ -217,7 +217,8 @@ export function Orders({ rows }: { rows: Order[] }) {
 - **Safari:** Find scrolls to each match with no extra setup in find-layer 0.7.0 or later.
   In older versions, turn on `enableCellTextSelection`, or set
   `layer.element.style.webkitUserSelect = "text"`.
-- **`autoHeight`:** not supported, because the layer draws each cell on one line.
+- **Not supported:** `autoHeight`, because the layer draws each cell on one line, and
+  `pagination`.
 
 With `getRowHeight`, AG Grid works out heights as rows come into view, which moves the rows
 below. Replace `rowHeight` in the hook, and measure again as they change:
@@ -246,7 +247,6 @@ import {
   useGridApiRef,
   type GridColDef,
   type GridRowId,
-  type GridStateColDef,
 } from "@mui/x-data-grid"
 import { appText } from "find-layer/app-text"
 import { useTextLayer } from "find-layer/react"
@@ -275,7 +275,9 @@ export function Orders({ rows }: { rows: Order[] }) {
   const scrollRef = useRef<HTMLElement>(null)
   const containerRef = useRef<HTMLElement>(null)
   const [ids, setIds] = useState<GridRowId[]>([])
-  const [shown, setShown] = useState<GridStateColDef[]>([])
+  const [shown, setShown] = useState<
+    ReturnType<typeof gridVisibleColumnDefinitionsSelector>
+  >([])
   const widths = shown.map((column) => column.computedWidth)
   const columns = widths.map((width) => `${width}px`).join(" ")
 
@@ -476,7 +478,7 @@ const columns: TableColumnsType<Order> = [
   },
 ]
 
-// In Orders, use `shown` in place of `rows` for the layer and `dataSource`.
+// In Orders, use `shown` in place of `rows` below this, also for `hasRows`.
 const [filters, setFilters] = useState<Record<string, FilterValue | null>>({})
 const [sorter, setSorter] = useState<SorterResult<Order>>({})
 const shown = useMemo(() => {
@@ -575,6 +577,8 @@ export function Orders({ rows }: { rows: Order[] }) {
           }
         }}
         onVisibleRegionChanged={addTrack}
+        smoothScrollX
+        smoothScrollY
         theme={{ fontFamily }}
         width={900}
         height={480}
@@ -588,6 +592,8 @@ export function Orders({ rows }: { rows: Order[] }) {
 
 - **Track:** Glide adds its scroller after it mounts and hides what’s inside.
   `visibility: visible` lets Find see the track.
+- **`smoothScrollX` and `smoothScrollY`:** without them, Glide snaps to whole rows and
+  columns, and highlights land beside the text.
 - **Sizes:** `columns`, `cellPadding` and the font match what Glide draws.
 - **Firefox:** Glide keeps a hidden table of the rows on screen for screen readers. Firefox
   counts a match there too, so the total can be one too high, and Find can stop on it.
