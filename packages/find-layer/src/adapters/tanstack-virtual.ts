@@ -1,5 +1,8 @@
-import type { TextLayer, TextLayerOptions } from "../core/text-layer"
-import { alwaysWraps, createTextLayer } from "./layer"
+import {
+  createTextLayer,
+  type TextLayer,
+  type TextLayerOptions,
+} from "../core/text-layer"
 
 interface Row {
   readonly start: number
@@ -96,7 +99,7 @@ export function createTanstackTextLayer(
     // A wrapped row's text belongs to the row the app draws, so both draw the same ones.
     overscan:
       options.overscan ??
-      (options.wrap || alwaysWraps ? virtualizer.options.overscan : undefined),
+      (options.wrap ? virtualizer.options.overscan : undefined),
     scrollElement,
     count: virtualizer.options.count,
     getRowStart: fixed ? undefined : rowStart,

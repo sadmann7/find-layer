@@ -184,19 +184,10 @@ for (const [name, type] of engines) {
       },
     )
 
-    for (const [row, bundle] of [
-      [0, "chat-page"],
-      [100, "chat-page"],
-      [100, "chat-page-wrap"],
-    ] as const)
+    for (const row of [0, 100])
       await t.test(
-        `a ${bundle} at message ${row} shows text only in the messages it draws`,
+        `a chat at message ${row} shows text only in the messages it draws`,
         async () => {
-          await page.route("**/lib/chat-page.js", (route) =>
-            route.fulfill({
-              path: path.join(root, `test/page/lib/${bundle}.js`),
-            }),
-          )
           await page.goto(`${base}test/page/chat.html?n=200&plain=1`)
           await page.waitForSelector("html[data-ready]")
           const { drawn, silent, stray } = await page.evaluate(async (row) => {
