@@ -316,13 +316,14 @@ export const textLayerCss = `${hiddenCss}
 .fl-flow>.fl-group:not(.fl-ruler){position:relative;box-sizing:border-box}
 .fl-group[aria-hidden=true]:not(.fl-ruler){color:transparent;content-visibility:auto}
 .fl-layer [hidden]>.fl-group{position:static;text-wrap:nowrap}
+@supports selector(::search-text){.fl-layer [hidden]:not(.fl-drawn)>.fl-group{content-visibility:visible}}
 .fl-group[hidden]{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 .fl-sp{display:inline}
 .fl-bidi::before{content:var(--fl-mark,"\\200e")}.fl-rtl{--fl-mark:"\\200f"}
 .fl-st{display:inline-block;width:0;vertical-align:middle}
 .fl-ruler{display:grid!important;visibility:hidden;height:0;top:0;left:0;right:0}
 flfont{position:absolute!important;max-width:none}flfont::before{content:"Aimw 01"}
-flbreak{display:block}
+@layer find-layer{flbreak{all:initial!important;display:block!important;pointer-events:none!important;-webkit-user-select:inherit!important;user-select:none!important}.fl-flow>flbreak{display:none!important}}
 .fl-group:focus{outline:none}
 flgrid,flrows{display:block;max-width:none}
 .fl-grid ::selection{color:currentcolor;background:none}
@@ -530,9 +531,19 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   const unprotect =
     options.injectStyles !== false ? protectHidden(layer) : undefined
 
-  const rowStart = (i: number) =>
-    fixed ? i * rowHeight : options.getRowStart!(i)
-  const rowSize = (i: number) => (fixed ? rowHeight : options.getRowSize!(i))
+  const rowSize = (i: number) =>
+    fixed ? rowHeight : (options.getRowSize!(i) ?? rowHeight)
+
+  // A list can add a row before it knows where the row starts.
+  function rowStart(i: number, from = 0, fromTop = 0) {
+    if (fixed) return i * rowHeight
+    let first = i
+    let top = options.getRowStart!(i)
+    while (first > from && !(top > 0)) top = options.getRowStart!(--first)
+    if (from ? !(top > 0) : !top) top = fromTop
+    while (first < i) top += rowSize(first++)
+    return top
+  }
   let height = 0
   let warned = false
   let warnHidden = reaches ? warnHiddenInDev : undefined
@@ -542,18 +553,28 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     return height
   }
 
-  function placeGroup(g: Group) {
-    const top = rowStart(g.first)
+  function placeGroup(g: Group, prevEnd?: number) {
+    const from = prevEnd === undefined ? 0 : g.first
+    const top = rowStart(g.first, from, prevEnd)
     const last = g.first + g.count - 1
+    const end = rowStart(last, g.first, top) + rowSize(last)
     if (!inFlow) g.el.style.top = top + "px"
-    g.el.style.height = rowStart(last) + rowSize(last) - top + "px"
+    g.el.style.height = end - top + "px"
+    return end
+  }
+
+  function placeGroups(list: Group[]) {
+    let end: number | undefined
+    for (const g of list) end = placeGroup(g, end)
   }
 
   function appendGroup(fragment: DocumentFragment, g: Group) {
     if (!nestGroups && !isRooted) {
-      // Detaching an absolutely positioned element in WebKit walks its siblings
-      // up to one in normal flow, so a long list needs a few of those.
-      if (isWebKit && ++madeGroups % GROUPS_PER_BREAK === 0)
+      // Moving or detaching an absolutely positioned element in WebKit and
+      // Chromium walks its siblings up to one in normal flow, so a long list
+      // needs a few of those.
+      const needsBreaks = isWebKit || (completeShown && groupSize === 1)
+      if (needsBreaks && ++madeGroups % GROUPS_PER_BREAK === 0)
         fragment.append(doc.createElement(BREAK))
       return fragment.append(g.el)
     }
@@ -754,7 +775,6 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       lastShown: 0,
       measured: true,
     }
-    if (!nestGroups) placeGroup(g)
     if (cutAll) cutWhole(g)
     return g
   }
@@ -799,6 +819,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       appendGroup(fragment, g)
       first += g.count
     }
+    if (!nestGroups) placeGroups(groups)
     layer.style.height = totalSize() + "px"
     const hadGrid = canUseGrid
     readColumns()
@@ -1155,14 +1176,16 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     else paintSelectionInView()
   }
 
+  function cutRow(row: number) {
+    const g = groups[groupIndexOfRow(row)]
+    const spacers: Spacer[] = []
+    layoutRows(g, row - g.first, row - g.first, spacers)
+    measureSpacers(spacers)
+  }
+
   function syncSelected() {
     const row = rowOfSelection()
-    if (row !== undefined) {
-      const g = groups[groupIndexOfRow(row)]
-      const spacers: Spacer[] = []
-      layoutRows(g, row - g.first, row - g.first, spacers)
-      measureSpacers(spacers)
-    }
+    if (row !== undefined) cutRow(row)
     sync()
   }
 
@@ -1805,7 +1828,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       inFlow = false
       layer.classList.remove("fl-flow")
       if (isRooted) styleRoots()
-      for (const g of groups) placeGroup(g)
+      placeGroups(groups)
     }
     if (!warned) {
       // Chromium can't scroll Find past 2 ** 24 device pixels, so zoom and
@@ -2111,6 +2134,10 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   function onSelectionChange() {
     if (!isWebKit) {
       if (nestGroups) clearGhostSelection(doc)
+      const row = win.navigator.vendor ? undefined : rowOfSelection()
+      // Firefox scrolls to a match right after this, so it has to be in its column.
+      if (row !== undefined && shown.has(groups[groupIndexOfRow(row)]))
+        cutRow(row)
       onSelect()
       return
     }
@@ -2286,6 +2313,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       if (inside) fragment.append(g.el)
       else appendGroup(fragment, g)
     }
+    if (!nestGroups) placeGroups(added)
     if (next) next.before(fragment)
     else (inside ?? layer).append(fragment)
     if (added.length === 1) {
@@ -2504,11 +2532,15 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     // A nested block is placed when it shows. In normal flow only the partial
     // blocks at the two edges can change height.
     if (nestGroups) return
-    for (const g of groups.slice(k, inFlow ? k + 2 : count)) placeGroup(g)
+    placeGroups(groups.slice(k, inFlow ? k + 2 : count))
   }
 
   function measureGroup(g: Group) {
     placeGroup(g)
+    sizeStruts(g)
+  }
+
+  function sizeStruts(g: Group) {
     if (!g.hasStruts) return
     let row = 0
     for (let node = g.el.firstChild; node; node = node.nextSibling) {
@@ -2520,7 +2552,11 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
 
   function measure() {
     alignColumns()
-    for (const g of nestGroups ? shown : groups) measureGroup(g)
+    if (nestGroups) for (const g of shown) measureGroup(g)
+    else {
+      placeGroups(groups)
+      for (const g of groups) sizeStruts(g)
+    }
     layer.style.height = totalSize() + "px"
     sync()
   }

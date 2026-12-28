@@ -470,3 +470,152 @@ test("Safari's rich text gets each hidden row once", async () => {
     await browser.close()
   }
 })
+
+test("Ctrl+A is as fast in Chromium with one row a block", async (t) => {
+  for (const [name, engine] of engines) {
+    if (name !== "chromium") continue
+    const browser = await engine.launch()
+    t.after(() => browser.close())
+    const page = await browser.newPage()
+    const time = async (groupSize: number) => {
+      await page.goto(`${base}test/unit/fixture.html`)
+      await page.waitForFunction(() => window.ready)
+      await page.evaluate((groupSize) => {
+        const count = 10_000
+        const track = document.getElementById("track")!
+        track.style.height = `${count * 20}px`
+        window.lib.createTextLayer({
+          container: track,
+          scrollElement: document.getElementById("scroller")!,
+          count,
+          getText: (i) => `Row ${i}`,
+          getRowStart: (i) => i * 20,
+          getRowSize: () => 20,
+          groupSize,
+        })
+      }, groupSize)
+      await page.waitForTimeout(100)
+      const start = performance.now()
+      await page.keyboard.press("ControlOrMeta+A")
+      await page.evaluate(() => new Promise(requestAnimationFrame))
+      return performance.now() - start
+    }
+    const [two, one] = [await time(2), await time(1)]
+    assert.ok(one < two * 5 + 100, `${one} ms, not ${two} ms`)
+  }
+})
+
+test("a new row leaves the other rows' styles alone", async (t) => {
+  for (const [name, engine] of engines) {
+    if (name !== "chromium") continue
+    const browser = await engine.launch()
+    t.after(() => browser.close())
+    const page = await browser.newPage()
+    await page.goto(`${base}test/unit/fixture.html`)
+    await page.waitForFunction(() => window.ready)
+    await page.evaluate(() => {
+      const layer = window.lib.createTextLayer({
+        container: document.getElementById("track")!,
+        scrollElement: document.getElementById("scroller")!,
+        count: 1000,
+        columns: [0, 100],
+        getText: (i) => [`Row ${i}`, "b"],
+        getRowStart: (i) => i * 20,
+        getRowSize: () => 20,
+        groupSize: 1,
+      })
+      Object.assign(window, { layer })
+    })
+    await page.waitForTimeout(500)
+    await browser.startTracing(page, { categories: ["devtools.timeline"] })
+    await page.evaluate(() => {
+      const { layer } = window as unknown as { layer: TextLayer }
+      layer.insert(1000)
+      layer.sync()
+    })
+    const { traceEvents } = JSON.parse(String(await browser.stopTracing()))
+    const restyled = (
+      traceEvents as { name: string; args: { elementCount?: number } }[]
+    )
+      .filter((event) => event.name === "UpdateLayoutTree")
+      .map((event) => event.args.elementCount ?? 0)
+    assert.ok(restyled.length)
+    assert.ok(Math.max(...restyled) < 100, `${restyled} elements`)
+  }
+})
+
+test("breaks between rows change no text or positions", async (t) => {
+  for (const [name, engine] of engines) {
+    if (name !== "chromium") continue
+    const browser = await engine.launch()
+    t.after(() => browser.close())
+    const page = await browser.newPage()
+    await page.goto(`${base}test/unit/fixture.html`)
+    await page.waitForFunction(() => window.ready)
+    await page.addStyleTag({
+      content: "#track *{user-select:text!important;padding:4px!important}",
+    })
+    const result = await page.evaluate(async () => {
+      const scroller = document.getElementById("scroller")!
+      const track = document.getElementById("track")!
+      track.style.height = "20000px"
+      const options = {
+        container: track,
+        scrollElement: scroller,
+        count: 1000,
+        columns: [0, 100],
+        getText: (i: number) => [`${i}`, "b"],
+        groupSize: 1,
+      }
+      const blocksOf = (layer: TextLayer) =>
+        layer.element.querySelectorAll<HTMLElement>(".fl-group:not(.fl-ruler)")
+      const inFlow = window.lib.createTextLayer({ ...options, rowHeight: 20 })
+      const inFlowRows = blocksOf(inFlow)
+      const distance = inFlowRows[900].offsetTop - inFlowRows[0].offsetTop
+      inFlow.destroy()
+      const layer = window.lib.createTextLayer({
+        ...options,
+        getRowStart: (i) => i * 20,
+        getRowSize: () => 20,
+      })
+      scroller.scrollTop = 96 * 20
+      await new Promise((resolve) => setTimeout(resolve, 300))
+      const rows = blocksOf(layer)
+      getSelection()!.setBaseAndExtent(rows[98], 0, rows[101], 0)
+      const between = document.createRange()
+      between.setStartBefore(rows[98])
+      between.setEndBefore(rows[101])
+      return {
+        distance,
+        text: getSelection()!.toString(),
+        hasBreak: !!between.cloneContents().querySelector("flbreak"),
+        breakHeight: layer.element
+          .querySelector("flbreak")!
+          .getBoundingClientRect().height,
+      }
+    })
+    assert.deepEqual(result, {
+      distance: 18000,
+      text: "98\tb99\tb100\tb",
+      hasBreak: true,
+      breakHeight: 0,
+    })
+  }
+})
+
+test("Find reaches rows in a hidden parent", async (t) => {
+  fixture = "fixture.html"
+  for (const [name, engine] of engines) {
+    const browser = await engine.launch()
+    t.after(() => browser.close())
+    const page = await browser.newPage()
+    await open(page, { kind: "single" })
+    const found = await page.evaluate(() =>
+      [150, 777, 1999].map((row) => {
+        getSelection()!.removeAllRanges()
+        return window.find(`Row 0-${row}`) as boolean
+      }),
+    )
+    assert.deepEqual(found, [true, true, true], name)
+  }
+})

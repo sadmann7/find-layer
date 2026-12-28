@@ -1,8 +1,5 @@
-import {
-  createTextLayer,
-  type TextLayer,
-  type TextLayerOptions,
-} from "../core/text-layer"
+import type { TextLayer, TextLayerOptions } from "../core/text-layer"
+import { createTextLayer } from "./layer"
 import {
   createTanstackTextLayer,
   type TanstackTextLayerOptions,
@@ -71,7 +68,12 @@ export function textSource(options: LayerOptions): Source {
       if (!container || !scrollElement) return
       const layer = createTextLayer({
         ...options,
-        ...boundRows(options.count, options.getRowStart, options.getRowSize),
+        ...boundRows(
+          options.count,
+          options.getRowStart,
+          options.getRowSize,
+          options.rowHeight,
+        ),
         container,
         scrollElement,
         count: options.count(),
@@ -224,8 +226,12 @@ export function bindLayer(
     }
     const { count } = next
     if (handle && count === previous?.count) {
-      if (handle.layer.count === count && next.hasNewRows) handleEdit()
-      else handle.follow?.()
+      const isInStep = handle.layer.count === count
+      if (isInStep && next.hasNewRows) handleEdit()
+      else {
+        if (isInStep) follower?.follow()
+        handle.follow?.()
+      }
       return
     }
     previous = next
@@ -236,7 +242,7 @@ export function bindLayer(
         previous = read()
         if (frame) cancelAnimationFrame(frame)
         frame = 0
-        follower = followRows(handle.layer, handleEdit)
+        follower = followRows(handle.layer, handleEdit, source.count)
         publish(handle.layer)
       } else if (!frame) {
         // Virtualizers can fill their scroll element a frame after mount.

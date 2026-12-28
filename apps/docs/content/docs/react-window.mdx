@@ -72,7 +72,7 @@ useReactWindowTextLayer({
 
 ## Use the adapter
 
-Outside React, or when heights change at a fixed count, use this instead of the hook. Create it after the list mounts. In React, `list` is `listRef.current`.
+Outside React, or when heights change at a fixed count, use this instead of the hook. In React, get `list` from react-window's `useListCallbackRef`, and create the adapter in an effect that depends on `list`, once `list.element` is set. A list has no element in the first effect after it mounts.
 
 ```ts
 import { createReactWindowTextLayer } from "find-layer/react-window"

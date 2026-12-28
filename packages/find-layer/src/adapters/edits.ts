@@ -3,15 +3,34 @@ import type { TextLayer } from "../core/text-layer"
 const MAX_SHIFT = 1000
 const MAX_EDITS = 500
 const MAX_DIFF = 2000
+const MAX_CHECK_EDITS = 50
+const MAX_CHECK_SHIFT = 100
+const MAX_CHECK_STEPS = 2_000_000
+const CHECK_DELAY_MS = 200
+const CHECK_REST_RATIO = 20
+const CHECK_SLICE_MS = 4
+const CHECK_PAUSE_MS = 16
 
 export interface RowFollower {
   changedSamples(count: number): number[]
   follow(): boolean
 }
 
-export function followRows(layer: TextLayer, onEdit: () => void): RowFollower {
-  const { rows, setCount, update, insert, remove, reset } = layer
+export function followRows(
+  layer: TextLayer,
+  onEdit: () => void,
+  appCount: () => number,
+  refresh?: () => void,
+): RowFollower {
+  const { rows, setCount, update, insert, remove, reset, destroy } = layer
   let isTextStable = true
+  let checkTimer: ReturnType<typeof setTimeout> | undefined
+  let needsCheck = false
+  let nextCheckAt = 0
+  let cost = 0
+  let held: string[] = []
+  let latest: string[] = []
+  let canCheck = true
 
   const isSame = (held: number, latest: number) =>
     rows.heldText(held) === rows.latestText(latest)
@@ -143,6 +162,118 @@ export function followRows(layer: TextLayer, onEdit: () => void): RowFollower {
     return false
   }
 
+  function findCheapestShift(start: number, mostCommonText: string) {
+    const { length } = held
+    let shift = 0
+    let best = Infinity
+    function costOf(from: string[], to: string[], n: number) {
+      let cost = 0
+      for (let i = start; i < length && cost < best; i++) {
+        if (i < start + n && to[i] !== mostCommonText) cost++
+        if (from[i] !== (i < length - n ? to[i + n] : mostCommonText)) cost++
+      }
+      return cost
+    }
+    best = costOf(held, latest, 0)
+    const maxShift = Math.min(MAX_CHECK_SHIFT, MAX_CHECK_STEPS / length)
+    for (let n = 1; n <= maxShift && start + n < length; n++)
+      for (const [from, to, sign] of [
+        [held, latest, 1],
+        [latest, held, -1],
+      ] as const) {
+        if (from[start] !== to[start + n]) continue
+        const cost = costOf(from, to, n)
+        if (cost >= best) continue
+        best = cost
+        shift = n * sign
+      }
+    return shift
+  }
+
+  function fixRows(first: number) {
+    const counts = new Map<string, number>()
+    let mostCommonText = latest[0]
+    for (const text of latest) {
+      counts.set(text, (counts.get(text) ?? 0) + 1)
+      if (counts.get(text)! > counts.get(mostCommonText)!) mostCommonText = text
+    }
+    while (held.at(-1) === latest.at(-1)) {
+      held.pop()
+      latest.pop()
+    }
+    const { length } = held
+    let edits = 0
+    for (let i = 0; i < length; i++) {
+      if (held[i] === latest[i]) continue
+      if (++edits > MAX_CHECK_EDITS) return apply(layer.count, false)
+      const shift = findCheapestShift(i, mostCommonText)
+      const n = Math.abs(shift)
+      if (!n) {
+        update(first + i)
+        if (!isSame(first + i, first + i)) canCheck = false
+        continue
+      }
+      const [from, to] = shift > 0 ? [length - n, i] : [i, length - n]
+      remove(first + from, n)
+      insert(first + to, n)
+      held.splice(from, n)
+      held.splice(to, 0, ...latest.slice(to, to + n))
+    }
+  }
+
+  function compareRowsFrom(at: number) {
+    if (!at) {
+      needsCheck = false
+      cost = 0
+    }
+    const start = performance.now()
+    let isPaused = false
+    let rest = CHECK_REST_RATIO
+    try {
+      while (at < layer.count && !isPaused) {
+        const texts = [rows.heldText(at), rows.latestText(at)]
+        if (held.length || texts[0] !== texts[1]) {
+          held.push(texts[0])
+          latest.push(texts[1])
+        }
+        at++
+        isPaused = performance.now() > start + CHECK_SLICE_MS
+      }
+      cost += performance.now() - start
+      if (at < layer.count) {
+        checkTimer = setTimeout(compareRowsFrom, CHECK_PAUSE_MS, at)
+        return
+      }
+      const first = at - held.length
+      if (held.length && appCount() === layer.count) {
+        // A virtualizer's count can be behind, so this throws before rows move.
+        rows.latestText(layer.count - 1)
+        const isStale =
+          (first && !isSame(first - 1, first - 1)) ||
+          held.some((text, i) => text !== rows.heldText(first + i))
+        if (isStale) needsCheck = true
+        else fixRows(first)
+        layer.measure()
+        refresh?.()
+        rest = 0
+      }
+    } catch {
+      // getText can fail until the new count, which brings another check.
+    }
+    held = []
+    latest = []
+    checkTimer = undefined
+    nextCheckAt = performance.now() + cost * rest
+    if (needsCheck) queueCheck()
+  }
+
+  function queueCheck() {
+    needsCheck = true
+    if (!isTextStable || !canCheck) return
+    const delay = Math.max(CHECK_DELAY_MS, nextCheckAt - performance.now())
+    checkTimer ??= setTimeout(compareRowsFrom, delay, 0)
+  }
+
   function follow(next = layer.count) {
     const isNewCount = next !== layer.count
     let hasChanged: boolean
@@ -156,9 +287,11 @@ export function followRows(layer: TextLayer, onEdit: () => void): RowFollower {
     if (!hasChanged) setCount(next)
     else {
       if (!updateOne(next)) apply(next)
+      if (changedSamples(next).length) apply(next, false)
       layer.measure()
       if (changedSamples(next).length) isTextStable = false
     }
+    queueCheck()
     return isNewCount || hasChanged
   }
 
@@ -171,6 +304,10 @@ export function followRows(layer: TextLayer, onEdit: () => void): RowFollower {
     remove(index, n)
     onEdit()
   }
+  layer.destroy = () => {
+    clearTimeout(checkTimer)
+    destroy()
+  }
   return { changedSamples, follow }
 }
 
@@ -181,14 +318,21 @@ export function boundRows(
   count: () => number,
   getRowStart: RowGetter | undefined,
   getRowSize: RowGetter | undefined,
+  rowHeight = 24,
 ) {
   return {
     getRowStart:
       getRowStart &&
       ((i: number) => {
-        const last = count() - 1
-        if (i <= last) return getRowStart(i)
-        return last < 0 ? 0 : getRowStart(last) + (getRowSize?.(last) ?? 0)
+        let row = count()
+        if (i < row) return getRowStart(i)
+        let size = 0
+        while (row--) {
+          size += getRowSize?.(row) ?? rowHeight
+          const start = getRowStart(row)
+          if (start > 0 || !row) return (start || 0) + size
+        }
+        return 0
       }),
     getRowSize:
       getRowSize && ((i: number) => (i < count() ? getRowSize(i) : 0)),

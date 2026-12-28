@@ -1,8 +1,5 @@
-import {
-  createTextLayer,
-  type TextLayer,
-  type TextLayerOptions,
-} from "../core/text-layer"
+import type { TextLayer, TextLayerOptions } from "../core/text-layer"
+import { alwaysWraps, createTextLayer } from "./layer"
 
 interface Row {
   readonly start: number
@@ -99,7 +96,7 @@ export function createTanstackTextLayer(
     // A wrapped row's text belongs to the row the app draws, so both draw the same ones.
     overscan:
       options.overscan ??
-      (options.wrap ? virtualizer.options.overscan : undefined),
+      (options.wrap || alwaysWraps ? virtualizer.options.overscan : undefined),
     scrollElement,
     count: virtualizer.options.count,
     getRowStart: fixed ? undefined : rowStart,
@@ -126,7 +123,7 @@ export function createTanstackTextLayer(
     // height, which a ResizeObserver doesn't report.
     cancelAnimationFrame(frame)
     frame = requestAnimationFrame(() => {
-      if (layer.count === virtualizer.options.count) refresh()
+      if (layer.count === virtualizer.options.count) handle.refresh()
     })
   }
 
@@ -158,7 +155,7 @@ export function createTanstackTextLayer(
       : new ResizeObserver(() => {
           if (isWaiting) observeNextFrame()
           isWaiting = false
-          refresh()
+          handle.refresh()
         })
   observer?.observe(options.container)
   // The app can resize the container while its rows report their heights, and
@@ -179,13 +176,12 @@ export function createTanstackTextLayer(
     // The app can still edit the layer before the browser reports this child.
     if (isWaiting)
       observer?.observe(layer.element.firstElementChild ?? layer.element)
-    else refresh()
+    else handle.refresh()
   })
   if (!fixed)
     styleObserver.observe(options.container, { attributeFilter: ["style"] })
-  refresh()
 
-  return {
+  const handle: TanstackTextLayer = {
     layer,
     refresh,
     destroy() {
@@ -196,4 +192,6 @@ export function createTanstackTextLayer(
       layer.destroy()
     },
   }
+  refresh()
+  return handle
 }

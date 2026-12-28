@@ -1,8 +1,5 @@
-import {
-  createTextLayer,
-  type TextLayer,
-  type TextLayerOptions,
-} from "../core/text-layer"
+import type { TextLayer, TextLayerOptions } from "../core/text-layer"
+import { createTextLayer } from "./layer"
 
 /** The parts of react-window 2's `ListImperativeAPI` the layer reads. */
 export interface ReactWindowListApi {
@@ -38,7 +35,10 @@ export function createReactWindowTextLayer(
   options: ReactWindowTextLayerOptions,
 ): ReactWindowTextLayer {
   const element = list.element
-  if (!element) throw new Error("find-layer: the list isn't mounted yet")
+  if (!element)
+    throw new Error(
+      "find-layer: the list has no element yet; create the layer after its next render",
+    )
   const { rowHeight } = options
   let starts: Float64Array | undefined
 
@@ -48,6 +48,17 @@ export function createReactWindowTextLayer(
     for (let i = 0; i < count; i++) starts[i + 1] = starts[i] + rowHeight(i)
   }
   offsets(options.count)
+
+  // The list can measure a row as slightly taller than its text, and its size wins.
+  const sentSizes = new Map<number, number>()
+  function setRowSize(index: number, size: number) {
+    if (sentSizes.get(index) === size) return
+    sentSizes.set(index, size)
+    options.setRowSize!(index, size)
+    if (!starts) return
+    const change = size - starts[index + 1] + starts[index]
+    for (let i = index + 1; i < starts.length; i++) starts[i] += change
+  }
 
   const layer = createTextLayer({
     ...options,
@@ -59,17 +70,25 @@ export function createReactWindowTextLayer(
       typeof rowHeight === "number"
         ? undefined
         : (i) => starts![i + 1] - starts![i],
+    setRowSize: options.setRowSize && setRowSize,
     scrollToRow:
       options.scrollToRow ??
       ((index) =>
         list.scrollToRow({ index, align: "center", behavior: "instant" })),
   })
 
+  const { measure } = layer
+  layer.measure = () => {
+    offsets(layer.count)
+    measure()
+  }
+
   return {
     layer,
     refresh(count = layer.count) {
-      offsets(count)
+      sentSizes.clear()
       if (count !== layer.count) {
+        offsets(count)
         layer.setCount(count)
         if (typeof rowHeight === "number") return
       }
