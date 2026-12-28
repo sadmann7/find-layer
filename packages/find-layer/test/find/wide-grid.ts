@@ -92,12 +92,23 @@ async function check(label: string, row: number, word: string) {
   console.log(isPass ? "PASS" : "FAIL", label, isPass ? "" : detail)
 }
 
-async function open(params: string, word: string) {
+async function open(params: string, word: string, isPasted = false) {
   x("key:Escape", "sleep:200")
   await page.goto(`${base}test/find/wide-grid.html?${params}`)
   await page.waitForSelector("html[data-ready]")
+  if (isPasted)
+    await page.evaluate((word) => {
+      const field = document.createElement("textarea")
+      field.style.cssText = "position:fixed;top:600px"
+      field.value = word
+      document.body.append(field)
+      field.select()
+      document.execCommand("copy")
+      field.remove()
+    }, word)
   await sleep(300)
-  x("move:1240,880", "key:ctrl+f", "sleep:200", "key:ctrl+a", `type:${word}`)
+  x("move:1240,880", "key:ctrl+f", "sleep:200", "key:ctrl+a")
+  x(isPasted ? "key:ctrl+v" : `type:${word}`)
   await sleep(700)
 }
 
@@ -190,6 +201,11 @@ for (const id of only?.split(",") ?? Object.keys(CASES)) {
   const params = CASES[id]
   // Find can stop with a match under a pinned column, as on a plain page.
   const isPinned = params.includes("pinned")
+  if (!isPinned) {
+    // Typing letter by letter searches again after the row is in view.
+    await open(`${params}&at=25`, "quince", true)
+    await check(`${id}: a match just below the view`, 25, "quince")
+  }
   await open(params, "quince")
   if (isPinned) await show(300, "quince")
   await check(`${id}: a match past the edge`, 300, "quince")
