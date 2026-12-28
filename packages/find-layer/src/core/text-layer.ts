@@ -2755,18 +2755,22 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   build()
   const visibleText = options.visibleText?.(host)
   const scrollTarget: EventTarget = isWindow ? win : scrollElement
-  scrollTarget.addEventListener("scroll", onScroll, { passive: true })
-  win.addEventListener("resize", sync)
-  layer.addEventListener("beforematch", onBeforeMatch)
-  if (completeShown) doc.addEventListener("keydown", onKeyDown, true)
-  if (canUseGrid) {
-    doc.addEventListener("copy", leaveGridsBrowserCopies, true)
-    doc.addEventListener("dragstart", onDragStart, true)
-    resizeObserver?.observe(wideSample)
+  const couldUseGrid = canUseGrid
+  function toggleListeners(method: "addEventListener" | "removeEventListener") {
+    scrollTarget[method]("scroll", onScroll, { passive: true })
+    win[method]("resize", sync)
+    layer[method]("beforematch", onBeforeMatch)
+    if (completeShown) doc[method]("keydown", onKeyDown as EventListener, true)
+    if (couldUseGrid) {
+      doc[method]("copy", leaveGridsBrowserCopies, true)
+      doc[method]("dragstart", onDragStart as EventListener, true)
+    }
+    doc[method]("keydown", onSelectKey as EventListener)
+    doc[method]("selectionchange", onSelectionChange)
+    if (!selectable) win[method]("copy", queueCopy, true)
   }
-  doc.addEventListener("keydown", onSelectKey)
-  doc.addEventListener("selectionchange", onSelectionChange)
-  if (!selectable) win.addEventListener("copy", queueCopy, true)
+  toggleListeners("addEventListener")
+  if (couldUseGrid) resizeObserver?.observe(wideSample)
   // The layer's own height can change while other sizes are being reported.
   resizeObserver?.observe(widthSample)
   resizeObserver?.observe(fontSample)
@@ -2827,15 +2831,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
         win.CSS.highlights.get(SELECTED)?.delete(range)
       removeSelection?.()
       visibleText?.destroy()
-      scrollTarget.removeEventListener("scroll", onScroll)
-      win.removeEventListener("resize", sync)
-      layer.removeEventListener("beforematch", onBeforeMatch)
-      if (completeShown) doc.removeEventListener("keydown", onKeyDown, true)
-      doc.removeEventListener("copy", leaveGridsBrowserCopies, true)
-      doc.removeEventListener("dragstart", onDragStart, true)
-      doc.removeEventListener("keydown", onSelectKey)
-      doc.removeEventListener("selectionchange", onSelectionChange)
-      win.removeEventListener("copy", queueCopy, true)
+      toggleListeners("removeEventListener")
       win.removeEventListener("copy", onCopy)
       resizeObserver?.disconnect()
       doc.fonts?.removeEventListener?.("loadingdone", onFonts)
