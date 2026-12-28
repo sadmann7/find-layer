@@ -212,7 +212,10 @@ for (const [name, engine] of engines)
         return sortRows()
       }, "/test/page/lib/repeated-rows.js")
       assert.ok(result.isCurrent)
-      assert.ok(result.measures < 10, `${result.measures} measures`)
+      assert.ok(
+        result.measures > 0 && result.measures < 10,
+        `${result.measures} measures`,
+      )
     })
     await t.test("react-window: a tall row moves", async () => {
       const result = await run(async (url) => {
