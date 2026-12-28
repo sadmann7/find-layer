@@ -107,6 +107,28 @@ for (const [name, browserType] of engines) {
         },
       )
 
+    await t.test("leaves Find alone in other browsers", async (t) => {
+      const desktop = await browser.newPage()
+      t.after(() => desktop.close())
+      const heights: string[] = []
+      for (const target of [page, desktop]) {
+        await open(target)
+        heights.push(
+          await target.evaluate(async () => {
+            let height = ""
+            await window.glide.find(3050, () => {
+              const layer = document.querySelector<HTMLElement>(".fl-layer")!
+              height = layer.style.minHeight
+              return false
+            })
+            return height
+          }),
+        )
+      }
+      assert.notEqual(heights[0], "")
+      assert.equal(heights[1], "")
+    })
+
     await t.test("leaves the next step to a match nearby alone", async () => {
       await open(page)
       const out = await page.evaluate(async () => {

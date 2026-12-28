@@ -463,7 +463,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   let splitTotal = 0
   let pinned: Group | undefined
   let pendingMatch: Group | undefined
-  let glide: { first: number; starts: number[]; end: number } | undefined
+  let glide: [first: number, starts: number[], end: number] | undefined
   let landing = 0
   let findGroups = new WeakSet<Group>()
   let lastRevealAt = -Infinity
@@ -2109,7 +2109,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   function startGlide({ first, count }: Group) {
     endGlide()
     const starts = Array.from({ length: count }, (_, i) => rowStart(first + i))
-    glide = { first, starts, end: totalSize() }
+    glide = [first, starts, totalSize()]
     // Rows shorter than their guess would end the glide early.
     layer.style.minHeight = height + "px"
   }
@@ -2122,14 +2122,13 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
 
   function landGlide() {
     if (!glide) return
-    const { first, starts, end } = glide
+    const [first, starts, end] = glide
     const { top, height } = viewport()
-    const bottom = top + height
-    if (bottom < starts[0] || top > starts.at(-1)!) return
+    if (top + height < starts[0] || top > starts.at(-1)!) return
     endGlide()
     // Find centers the match, unless the list ends first.
-    const y = bottom < end - 1 ? top + height / 2 : end
-    if (top > 0) landOn(first + starts.slice(1).filter((x) => x <= y).length)
+    const y = top + height < end - 1 ? top + height / 2 : end
+    if (top > 1) landOn(first + starts.slice(1).filter((x) => x <= y).length)
   }
 
   // The rows around the match are measured only once they're drawn, and the list
