@@ -22,12 +22,31 @@ before(async () => {
 after(() => server?.close())
 
 async function readOffsets(isWrapped: boolean) {
-  const settled = () => new Promise((resolve) => setTimeout(resolve, 400))
+  const drawnRows = () =>
+    Array.from(document.querySelectorAll<HTMLElement>("[data-index]"))
+  const rowInView = () =>
+    drawnRows().find((el) => el.getBoundingClientRect().top >= 200)
+  async function settled() {
+    const deadline = performance.now() + 10_000
+    let previous = ""
+    let sameFrames = 0
+    while (sameFrames < 24) {
+      if (performance.now() > deadline)
+        throw new Error("The rows never settled")
+      await new Promise(requestAnimationFrame)
+      const current = drawnRows()
+        .map((el) => {
+          const { top, height } = el.getBoundingClientRect()
+          return `${el.dataset.index}:${top}:${height}`
+        })
+        .join()
+      sameFrames = rowInView() && current === previous ? sameFrames + 1 : 0
+      previous = current
+    }
+  }
   // Selecting a row draws its text, so every read is of a row in view.
   function offsetInView() {
-    const row = Array.from(
-      document.querySelectorAll<HTMLElement>("[data-index]"),
-    ).find((el) => el.getBoundingClientRect().top >= 200)!
+    const row = rowInView()!
     const index = Number(row.dataset.index)
     const text = window.measured
       .layer!.select(index, 0, 0, 5)!
