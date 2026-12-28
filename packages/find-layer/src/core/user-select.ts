@@ -21,3 +21,5 @@ export function allowsSelection(el: Element) {
   }
   return true
 }
+
+export const CONTENT = `${FIELDS},select,img,video,audio,iframe,object,embed`

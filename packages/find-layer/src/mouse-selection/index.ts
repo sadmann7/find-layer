@@ -1,13 +1,18 @@
 import { scaleOf, viewEdgesOf } from "../core/scale"
-import type { TextPoint } from "../core/extend-selection"
+import { extendSelection, type TextPoint } from "../core/extend-selection"
 import { partOf, textIn } from "../core/selected-text"
-import { allowsSelection, FIELDS, INTERACTIVE } from "../core/user-select"
+import {
+  allowsSelection,
+  CONTENT,
+  FIELDS,
+  INTERACTIVE,
+} from "../core/user-select"
 import type { CellSpan, SelectionHost } from "../core/text-layer"
 
 const DRAG_THRESHOLD = 3
 const STAND_IN_SIZE = 2000
 
-const bodyOf = (group: HTMLElement) => group.querySelector("flrows") ?? group
+const bodyOf = (group: HTMLElement) => group
 
 /** Lets people select a list's text with the mouse and copy it, as the `selectable` option of a text layer. */
 export function mouseSelection(host: SelectionHost): () => void {
@@ -22,13 +27,6 @@ export function mouseSelection(host: SelectionHost): () => void {
     cellsOf,
     rowOf,
     sync,
-    onStart,
-    onSelect,
-    leaveGrid,
-    shadowRoots,
-    composedRange,
-    isBlank,
-    nearestIn,
   } = host
   const doc = container.ownerDocument
   const win = doc.defaultView!
@@ -41,6 +39,33 @@ export function mouseSelection(host: SelectionHost): () => void {
     container.getRootNode() instanceof win.ShadowRoot
       ? (container.getRootNode() as ShadowRoot)
       : doc
+  const { nearestIn } = extendSelection({
+    layer,
+    win,
+    scroller: isWindow ? undefined : (scrollElement as HTMLElement),
+    rowOf,
+    cellsOf,
+  })
+  const shadowRoots = () => (root === doc ? [] : [root as ShadowRoot])
+  const composedRange = (selection: Selection) =>
+    selection.getComposedRanges?.({ shadowRoots: shadowRoots() })[0]
+
+  function isBlank(selection: Selection) {
+    if (selection.isCollapsed || selection.rangeCount > 1) return false
+    const range = selection.getRangeAt(0)
+    if (!range.intersectsNode(container) || range.intersectsNode(layer))
+      return false
+    // The text leaves out shadow roots, and a closed one can't be seen.
+    const hasContent = (el: Element) =>
+      el.matches(CONTENT) || !!el.shadowRoot || /^(?!fl).+-/.test(el.localName)
+    return (
+      !/[^\r\n]/.test(selection.toString()) &&
+      !Array.from((root as ParentNode).querySelectorAll("*")).some(
+        (el) => hasContent(el) && range.intersectsNode(el),
+      )
+    )
+  }
+
   // A live range follows the text when the layer cuts or joins its nodes.
   let anchor: Range | undefined
   let unit: "word" | "row" | undefined
@@ -175,7 +200,6 @@ export function mouseSelection(host: SelectionHost): () => void {
       if (!hidden) {
         flush()
         box = undefined
-        leaveGrid(group)
         draw(group)
         if (endsEmpty(group.textContent!)) {
           const line = makeBox()
@@ -273,7 +297,6 @@ export function mouseSelection(host: SelectionHost): () => void {
         to.node,
         to.offset,
       )
-    onSelect()
   }
 
   function autoScroll() {
@@ -369,7 +392,6 @@ export function mouseSelection(host: SelectionHost): () => void {
     // A focus or blur handler can change the rows.
     const point = press()
     if (!point) return
-    onStart()
     const extended = event.shiftKey ? selectedAnchor() : undefined
     unit = undefined
     anchor = extended ?? doc.createRange()
@@ -448,7 +470,6 @@ export function mouseSelection(host: SelectionHost): () => void {
       )
         return
     }
-    onSelect()
     layer.style.pointerEvents = "auto"
     win.requestAnimationFrame(
       () => (layer.style.pointerEvents = layer.style.translate = ""),

@@ -1,16 +1,3 @@
-// oxlint-disable-next-line no-control-regex
-const SEPARATOR = /\n?[\n\x85]([\x80-\x9f])[\x93-\x9e]*\x1f/g
-// oxlint-disable-next-line no-control-regex
-const UNFINISHED_SEPARATOR = /[\n\x85][\x80-\x9f]*$/
-
-export const replaceSeparators = (text: string) =>
-  text.replace(SEPARATOR, (_, code) =>
-    code === "\x80" ? "\n" : code === "\x9f" ? "" : "\t",
-  )
-
-const plainStartOf = (text: string) =>
-  replaceSeparators(text.replace(UNFINISHED_SEPARATOR, "")).slice(1)
-
 export function partOf(block: Node, range: AbstractRange): Range {
   const part = block.ownerDocument!.createRange()
   part.selectNodeContents(block)
@@ -21,14 +8,21 @@ export function partOf(block: Node, range: AbstractRange): Range {
   return part
 }
 
+export const cellsIn = (row: Element) =>
+  (row.childElementCount ? Array.from(row.children) : [row]).map(
+    (cell) => cell.firstChild as Text,
+  )
+
+/** The selected text of a block, with a tab between cells and a line break between rows. */
 export function textIn(block: Element, range: AbstractRange): string {
   const part = partOf(block, range)
-  if (!block.classList.contains("fl-grid")) return part.toString()
-  const before = part.cloneRange()
-  before.setStart(block, 0)
-  before.setEnd(part.startContainer, part.startOffset)
-  part.setStart(block, 0)
-  return plainStartOf(part.toString()).slice(
-    plainStartOf(before.toString()).length,
-  )
+  return Array.from(block.children)
+    .filter((row) => part.intersectsNode(row))
+    .map((row) =>
+      cellsIn(row)
+        .filter((cell) => part.intersectsNode(cell))
+        .map((cell) => partOf(cell, part))
+        .join("\t"),
+    )
+    .join("\n")
 }
