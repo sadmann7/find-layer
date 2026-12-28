@@ -63,7 +63,7 @@ export const wrapCss = `${hiddenCss}
 .fl-block[hidden]>.fl-row,.fl-copy>.fl-block,.fl-copy>.fl-block>.fl-row{position:static}
 .fl-block[hidden] *,.fl-row[hidden],.fl-row[hidden] *{text-wrap:nowrap!important}
 .fl-block[hidden]{-webkit-text-size-adjust:100%;text-size-adjust:100%}
-@supports (-moz-orient:inline){:where(.fl-block[hidden] li){display:block}:where(.fl-block[hidden] :is(ul,ol)){counter-reset:none}}
+@supports (-moz-orient:inline){@layer find-layer{:where(:root .fl-block[hidden] li:not([hidden])){display:block}:where(:root .fl-block[hidden] :is(ul,ol)){counter-reset:none}}}
 `
 
 function warnHeight(index: number, app: number, own: number) {
