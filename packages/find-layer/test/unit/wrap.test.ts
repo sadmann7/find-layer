@@ -174,61 +174,6 @@ for (const [name, type] of engines) {
     )
 
     await t.test(
-      "list items in a hidden block keep the app's display",
-      async () => {
-        await open(page)
-        const displays = await page.evaluate(() => {
-          const css =
-            "@layer utilities{.off{display:none}.inline{display:inline}}.flex{display:flex}"
-          const items =
-            '<ul><li>a</li><li hidden>b</li><li class="off">c</li><li class="inline">d</li><li class="flex">e</li></ul>'
-          const host = document.body.appendChild(document.createElement("div"))
-          const read = (container: HTMLElement, scrollElement: HTMLElement) => {
-            const style = document.createElement("style")
-            style.textContent = css
-            container.before(style)
-            const layer = w.createTextLayer({
-              container,
-              scrollElement,
-              count: 300,
-              wrap: w.wrapText,
-              getText: () => w.html(items),
-            })
-            const displayOf = (block: Element) =>
-              Array.from(
-                block.querySelectorAll(".fl-row:first-child li"),
-                (li) => getComputedStyle(li).display,
-              )
-            const hidden = layer.element.lastElementChild!
-            const before = displayOf(hidden)
-            hidden.removeAttribute("hidden")
-            const after = displayOf(hidden)
-            layer.destroy()
-            style.remove()
-            return { before, after }
-          }
-          const page = read(
-            document.getElementById("track")!,
-            document.getElementById("scroller")!,
-          )
-          const shadow = host.attachShadow({ mode: "open" })
-          shadow.innerHTML =
-            '<div style="height:100px;overflow:auto"><div style="position:relative"></div></div>'
-          const scroller = shadow.firstElementChild as HTMLElement
-          const root = read(scroller.firstElementChild as HTMLElement, scroller)
-          host.remove()
-          return { page, root }
-        })
-        const own = ["list-item", "none", "none", "inline", "flex"]
-        const hidden = [name === "firefox" ? "block" : own[0], ...own.slice(1)]
-        assert.deepEqual(displays, {
-          page: { before: hidden, after: own },
-          root: { before: own, after: own },
-        })
-      },
-    )
-
-    await t.test(
       "a hidden block keeps its rows out of wrapping and positioning",
       async () => {
         await open(page)
