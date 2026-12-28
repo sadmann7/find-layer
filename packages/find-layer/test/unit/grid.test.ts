@@ -456,20 +456,78 @@ for (const [name, type] of engines) {
             )
             layer.insert(250)
             await g.frame()
+            g.scroller.scrollTop = 40_000
+            await g.frame()
+            const isKept = old.every((el) => el.isConnected)
             const order = [249, 250, 251].map((row) =>
               layer.select(row, 1, 0, 99)!.toString(),
             )
             grids.push(mostGrids)
-            return { grids, reads, isSame, placed, order }
+            return { grids, reads, isSame, isKept, placed, order }
           }, cells)
           assert.equal(out.grids[0], 0)
           assert.ok(out.grids[1] > 1)
           for (const read of out.reads)
             assert.deepEqual(read, ["r500c1", "r3c2", 3])
           assert.ok(out.isSame.every(Boolean))
+          assert.ok(out.isKept)
           for (const placed of out.placed)
             assert.deepEqual(placed, [true, true, true])
           assert.deepEqual(out.order, ["r249c1.", "new", "r250c1."])
+        },
+      )
+
+    await context.test("rows added above others get grids too", async () => {
+      await open(page)
+      const grids = await page.evaluate(() => {
+        const layer = g.makeLong(20_000)
+        layer.insert(0, 20_000)
+        return g.grids(layer)
+      })
+      // The block in view is cut.
+      assert.equal(grids, 199)
+    })
+
+    await context.test("a long list gets grids once a row widens", async () => {
+      await open(page)
+      const grids = await page.evaluate(() =>
+        g.grids(
+          g.makeLong(60_000, {
+            getText: (i) => (i < 100 ? "loading" : g.rows[i % 1000]),
+          }),
+        ),
+      )
+      assert.equal(grids, 598)
+    })
+
+    for (const [kind, spacing, options] of [
+      ["one row per block", "", { groupSize: 1 }],
+      ["letter-spacing", "1px", {}],
+      ["letter-spacing and ariaHidden", "1px", { ariaHidden: true }],
+    ] as const)
+      await context.test(
+        `appends to a long list with ${kind} read no styles`,
+        async () => {
+          await open(page)
+          const reads = await page.evaluate(
+            ({ spacing, options }) => {
+              g.scroller.style.letterSpacing = spacing
+              const layer = g.makeLong(34_000, options)
+              layer.setCount(34_001)
+              const { getComputedStyle } = window
+              let reads = 0
+              window.getComputedStyle = (...args) => {
+                reads++
+                return getComputedStyle(...args)
+              }
+              for (let k = 2; k < 12; k++) layer.setCount(34_000 + k)
+              window.getComputedStyle = getComputedStyle
+              return reads
+            },
+            { spacing, options },
+          )
+          // Each append can sync once, which reads one style.
+          assert.ok(reads <= 10, `${reads} reads`)
         },
       )
 
