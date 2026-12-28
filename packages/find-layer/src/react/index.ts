@@ -118,9 +118,9 @@ function useLayer<T extends RowOptions>(
     return true
   }
   useIsomorphicLayoutEffect(() => {
-    if (attached.current || !canMissTextLink() || attach()) return
+    if (attached.current || !canMissTextLink()) return
     let isCurrent = true
-    // react-window's list gets its element in a second render of its own.
+    // Every layout effect runs first, since getText can read a ref one fills.
     queueMicrotask(() => {
       if (isCurrent && !attached.current) attach()
     })

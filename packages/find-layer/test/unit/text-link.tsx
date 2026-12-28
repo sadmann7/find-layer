@@ -10,7 +10,17 @@ const getText = (i: number) => (i === 137 ? "zebracrossing" : `ordinary ${i}`)
 function OwnList() {
   const scrollRef = useRef<HTMLDivElement>(null)
   const containerRef = useRef<HTMLDivElement>(null)
-  useTextLayer({ scrollRef, containerRef, count, rowHeight, getText })
+  const rowsRef = useRef<string[]>(null)
+  useTextLayer({
+    scrollRef,
+    containerRef,
+    count,
+    rowHeight,
+    getText: (i) => rowsRef.current![i],
+  })
+  useLayoutEffect(() => {
+    rowsRef.current = Array.from({ length: count }, (_, i) => getText(i))
+  }, [])
   return (
     <div ref={scrollRef} style={{ height: 300, overflow: "auto" }}>
       <div
