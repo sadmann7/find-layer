@@ -1871,6 +1871,46 @@ for (const [name, type] of engines) {
     )
 
     await t.test(
+      "messages keep the app's text size when an iPhone turns",
+      { skip: name !== "chromium" },
+      async () => {
+        for (const [screenWidth, app, expected] of [
+          [402, "auto", "100%"],
+          [402, "120%", "120%"],
+          [820, "auto", "auto"],
+        ] as const) {
+          await open(page, "?apple")
+          const sizes = await page.evaluate(
+            async ([screenWidth, app]) => {
+              for (const side of ["width", "height"])
+                Object.defineProperty(screen, side, { value: screenWidth })
+              const { style } = document.documentElement
+              style.webkitTextSizeAdjust = app
+              const rows = Array.from({ length: 300 }, (_, i) => `message ${i}`)
+              const { layer } = w.makeList(rows)
+              const sizeOf = (state: string) =>
+                getComputedStyle(
+                  layer.element.querySelector(`.fl-block${state} .fl-row`)!,
+                ).webkitTextSizeAdjust
+              await w.frame()
+              const sizes = [sizeOf(":not([hidden])"), sizeOf("[hidden]")]
+              style.webkitTextSizeAdjust = "130%"
+              layer.measure()
+              await w.frame()
+              return [...sizes, sizeOf(":not([hidden])")]
+            },
+            [screenWidth, app] as const,
+          )
+          assert.deepEqual(
+            sizes,
+            [expected, expected, "130%"],
+            `${app}, ${screenWidth}px`,
+          )
+        }
+      },
+    )
+
+    await t.test(
       "a chat created in a hidden tab waits to compare heights until it shows",
       async () => {
         await open(page)
