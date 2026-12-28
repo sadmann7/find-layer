@@ -93,6 +93,9 @@ for (const spec of cases) {
     rows: Number(rows),
     fl: Number(fl),
     cpu,
+    round: Number(process.env.ROUND ?? 0),
+    version2: true,
+    steps: [...steps].join(),
     load1: os.loadavg()[0],
   }
   const errors: string[] = []
@@ -101,7 +104,10 @@ for (const spec of cases) {
     if (message.type() === "error") errors.push(message.text().slice(0, 300))
   })
 
+  // The page before can still be torn down while the next one mounts.
   async function open() {
+    await page.goto("about:blank")
+    await sleep(400)
     await page.goto(url)
     await page.waitForSelector('html[data-ready="1"]', { timeout: 120000 })
     return page.evaluate(() => window.__bench.mounted)
