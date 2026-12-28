@@ -531,9 +531,19 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   const unprotect =
     options.injectStyles !== false ? protectHidden(layer) : undefined
 
-  const rowStart = (i: number) =>
-    fixed ? i * rowHeight : options.getRowStart!(i)
-  const rowSize = (i: number) => (fixed ? rowHeight : options.getRowSize!(i))
+  const rowSize = (i: number) =>
+    fixed ? rowHeight : (options.getRowSize!(i) ?? rowHeight)
+
+  // A list can add a row before it knows where the row starts.
+  function rowStart(i: number, from = 0, fromTop = 0) {
+    if (fixed) return i * rowHeight
+    let first = i
+    let top = options.getRowStart!(i)
+    while (first > from && !(top > 0)) top = options.getRowStart!(--first)
+    if (from ? !(top > 0) : !top) top = fromTop
+    while (first < i) top += rowSize(first++)
+    return top
+  }
   let height = 0
   let warned = false
   let warnHidden = reaches ? warnHiddenInDev : undefined
@@ -543,11 +553,19 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     return height
   }
 
-  function placeGroup(g: Group) {
-    const top = rowStart(g.first)
+  function placeGroup(g: Group, prevEnd?: number) {
+    const from = prevEnd === undefined ? 0 : g.first
+    const top = rowStart(g.first, from, prevEnd)
     const last = g.first + g.count - 1
+    const end = rowStart(last, g.first, top) + rowSize(last)
     if (!inFlow) g.el.style.top = top + "px"
-    g.el.style.height = rowStart(last) + rowSize(last) - top + "px"
+    g.el.style.height = end - top + "px"
+    return end
+  }
+
+  function placeGroups(list: Group[]) {
+    let end: number | undefined
+    for (const g of list) end = placeGroup(g, end)
   }
 
   function appendGroup(fragment: DocumentFragment, g: Group) {
@@ -755,7 +773,6 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       lastShown: 0,
       measured: true,
     }
-    if (!nestGroups) placeGroup(g)
     if (cutAll) cutWhole(g)
     return g
   }
@@ -800,6 +817,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       appendGroup(fragment, g)
       first += g.count
     }
+    if (!nestGroups) placeGroups(groups)
     layer.style.height = totalSize() + "px"
     const hadGrid = canUseGrid
     readColumns()
@@ -1806,7 +1824,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       inFlow = false
       layer.classList.remove("fl-flow")
       if (isRooted) styleRoots()
-      for (const g of groups) placeGroup(g)
+      placeGroups(groups)
     }
     if (!warned) {
       // Chromium can't scroll Find past 2 ** 24 device pixels, so zoom and
@@ -2287,6 +2305,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       if (inside) fragment.append(g.el)
       else appendGroup(fragment, g)
     }
+    if (!nestGroups) placeGroups(added)
     if (next) next.before(fragment)
     else (inside ?? layer).append(fragment)
     if (added.length === 1) {
@@ -2505,11 +2524,15 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     // A nested block is placed when it shows. In normal flow only the partial
     // blocks at the two edges can change height.
     if (nestGroups) return
-    for (const g of groups.slice(k, inFlow ? k + 2 : count)) placeGroup(g)
+    placeGroups(groups.slice(k, inFlow ? k + 2 : count))
   }
 
   function measureGroup(g: Group) {
     placeGroup(g)
+    sizeStruts(g)
+  }
+
+  function sizeStruts(g: Group) {
     if (!g.hasStruts) return
     let row = 0
     for (let node = g.el.firstChild; node; node = node.nextSibling) {
@@ -2521,7 +2544,11 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
 
   function measure() {
     alignColumns()
-    for (const g of nestGroups ? shown : groups) measureGroup(g)
+    if (nestGroups) for (const g of shown) measureGroup(g)
+    else {
+      placeGroups(groups)
+      for (const g of groups) sizeStruts(g)
+    }
     layer.style.height = totalSize() + "px"
     sync()
   }

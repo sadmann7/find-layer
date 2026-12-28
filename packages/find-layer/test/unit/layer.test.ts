@@ -876,6 +876,72 @@ for (const [name, type] of engines) {
       },
     )
 
+    for (const [start, size] of [
+      [0, 20],
+      [undefined, undefined],
+    ])
+      await context.test(
+        `rows show while new ones start at ${start} in the list`,
+        async () => {
+          await open(page)
+          const out = await page.evaluate(
+            async ([start, size]) => {
+              t.layer.destroy()
+              const track = t.options.container
+              track.style.height = "2060px"
+              const layer = window.lib.createTextLayer({
+                ...t.options,
+                count: 100,
+                rowHeight: 20,
+                getRowStart: (i) => (i < 100 ? i * 20 : start!),
+                getRowSize: (i) => (i < 100 ? 20 : size!),
+              })
+              t.layer = layer
+              layer.insert(100, 3)
+              const top = track.getBoundingClientRect().top
+              const tops: number[] = []
+              for (const row of [40, 102]) {
+                t.scroller.scrollTop = row * 20 - 40
+                await t.frame()
+                const box = layer.select(row, 0, 0, 2)!.getBoundingClientRect()
+                const moved = track.getBoundingClientRect().top - top
+                tops.push(Math.floor((box.top - top - moved) / 20))
+              }
+              return { height: layer.element.offsetHeight, tops }
+            },
+            [start, size],
+          )
+          assert.deepEqual(out, { height: 2060, tops: [40, 102] })
+        },
+      )
+
+    await context.test(
+      "a list whose rows all start at 0 reads each start a few times",
+      async () => {
+        await open(page)
+        const out = await page.evaluate(() => {
+          t.layer.destroy()
+          let reads = 0
+          t.layer = window.lib.createTextLayer({
+            ...t.options,
+            count: 2000,
+            groupSize: 1,
+            columns: [0, 100],
+            getText: (i) => [`row ${i}`, "b"],
+            getRowStart: () => (reads++, 0),
+            getRowSize: () => 20,
+          })
+          const built = reads
+          t.layer.measure()
+          return {
+            height: t.layer.element.offsetHeight,
+            isLinear: built < 2000 * 50 && reads < 2000 * 100,
+          }
+        })
+        assert.deepEqual(out, { height: 40000, isLinear: true })
+      },
+    )
+
     await context.test(
       "rows with struts and column spacers count once across edits",
       async () => {
