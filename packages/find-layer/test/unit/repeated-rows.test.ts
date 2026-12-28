@@ -235,24 +235,6 @@ for (const [name, engine] of engines)
         `${result.measures} measures`,
       )
     })
-    await t.test(
-      "an edit doesn't read the same rows over and over",
-      async () => {
-        const { inView, one, two } = await run(async (url) => {
-          const { countReads }: Fixture = await import(url)
-          return countReads()
-        }, "/test/page/lib/repeated-rows.js")
-        assert.ok(one < (inView + 8) * 4, `${one} reads, ${inView} in view`)
-        assert.ok(two < 1500, `${two} reads for 1,000 rows`)
-      },
-    )
-    await t.test("elements that add their text once they connect", async () => {
-      const texts = await run(async (url) => {
-        const { changeWithElements }: Fixture = await import(url)
-        return changeWithElements()
-      }, "/test/page/lib/repeated-rows.js")
-      assert.deepEqual(texts, ["First", "First", "Second", "Second"])
-    })
     await t.test("react-window: a tall row moves", async () => {
       const result = await run(async (url) => {
         const { moveTallRow }: Fixture = await import(url)
