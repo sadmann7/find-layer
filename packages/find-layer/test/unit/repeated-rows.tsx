@@ -21,6 +21,7 @@ import {
   useTanstackTextLayer,
   useTextLayer,
 } from "../../src/react/index.ts"
+import { createTextLayer } from "../../src/core/index.ts"
 import { followRows } from "../../src/adapters/edits.ts"
 import { wrapText } from "../../src/wrap/index.ts"
 
@@ -378,10 +379,10 @@ export async function changeOutOfView() {
   return { isBelowInView, isBelowCurrent, isCurrent }
 }
 
-export function addBeforeDropping() {
+export function addBeforeDropping(isWrapped: boolean) {
   const container = document.body.appendChild(document.createElement("div"))
   let rows = Array.from({ length: 260 }, (_, i) => ({ text: `Message ${i}` }))
-  const layer = wrapText({
+  const layer = (isWrapped ? wrapText : createTextLayer)({
     container,
     scrollElement: window,
     count: rows.length,

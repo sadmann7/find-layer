@@ -210,13 +210,18 @@ for (const [name, engine] of engines)
         isCurrent: true,
       })
     })
-    await t.test("many rows are added and others dropped", async () => {
-      const result = await run(async (url) => {
-        const { addBeforeDropping }: Fixture = await import(url)
-        return addBeforeDropping()
-      }, "/test/page/lib/repeated-rows.js")
-      assert.deepEqual(result, { count: 260, isCurrent: true })
-    })
+    for (const isWrapped of [false, true])
+      await t.test(
+        `many rows are added and others dropped (wrapText=${isWrapped})`,
+        async () => {
+          const result = await run(async (isWrapped) => {
+            const url = "/test/page/lib/repeated-rows.js"
+            const { addBeforeDropping }: Fixture = await import(url)
+            return addBeforeDropping(isWrapped)
+          }, isWrapped)
+          assert.deepEqual(result, { count: 260, isCurrent: true })
+        },
+      )
     await t.test("rows change while they are compared", async () => {
       const result = await run(async (url) => {
         const { changeWhileComparing }: Fixture = await import(url)
