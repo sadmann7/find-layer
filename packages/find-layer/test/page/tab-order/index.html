@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Tab order in a chat</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="../chat.css" />
+    <style>
+      body {
+        margin: 12px;
+        font: 15px/1.5 system-ui;
+      }
+      #scroller {
+        width: 620px;
+        height: 420px;
+        border: 1px solid #ddd;
+      }
+      .chat .message .tools {
+        position: absolute;
+        top: 4px;
+        left: 16px;
+        display: flex;
+        gap: 6px;
+      }
+      .chat .message.mine .tools {
+        left: auto;
+        right: 16px;
+      }
+      .chat .message .tools button {
+        position: static;
+        opacity: 1;
+      }
+      .chat a:focus-visible,
+      .chat button:focus-visible {
+        outline: 3px solid #d0006f;
+      }
+      .chat .row-link {
+        visibility: visible;
+      }
+      .chat .row-link > span {
+        visibility: hidden;
+      }
+      [data-variant="flow"] #scroller {
+        reading-flow: source-order;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="../lib/tab-order.js"></script>
+  </body>
+</html>
