@@ -453,7 +453,7 @@ if (LIST === "own" || LIST === "shadow") {
   const [framework, adapter] = LIST.split("-")
   const entries: Record<string, string> = {
     lit: "lit",
-    chat: adapter === "wrap" ? "chat-list-wrap" : "chat-list",
+    chat: "chat-list",
     vue: "vue",
     svelte: "svelte",
     solid: adapter === "virtua" ? "solid-virtua" : "solid-tanstack",

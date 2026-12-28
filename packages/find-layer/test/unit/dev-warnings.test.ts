@@ -11,13 +11,7 @@ before(async () => ({ server, base } = await serve(root)))
 after(() => server?.close())
 
 test("the warnings stay out of production bundles", async () => {
-  for (const entry of [
-    "index",
-    "wrap/index",
-    "wrap/react",
-    "adapters/react",
-    "vue/index",
-  ]) {
+  for (const entry of ["index", "wrap/index", "adapters/react", "vue/index"]) {
     for (const mode of ["development", "production"]) {
       const { outputFiles } = await build({
         entryPoints: [path.join(root, `dist/${entry}.js`)],
