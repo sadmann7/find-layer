@@ -492,6 +492,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   const keepsGrid = !!options.ariaHidden || placesAll
   let canUseGrid =
     completeShown &&
+    (fixed || !placesAll) &&
     !cutAll &&
     !!doc.fonts &&
     win.CSS.supports("column-wrap", "wrap")
