@@ -31,7 +31,6 @@ export function followRows(
   let held: string[] = []
   let latest: string[] = []
   let canCheck = true
-  let sampled = 0
 
   const isSame = (held: number, latest: number) =>
     rows.heldText(held) === rows.latestText(latest)
@@ -45,7 +44,6 @@ export function followRows(
     const spread = count === layer.count ? 8 : 32
     for (let k = 1; k <= spread; k++)
       picked.add(Math.ceil((kept * k) / spread) - 1)
-    sampled = picked.size
     return Array.from(picked).filter((i) => !isSame(i, i))
   }
 
@@ -78,8 +76,6 @@ export function followRows(
       if (!updateOne(next)) apply(next, false)
       return
     }
-    const changed = changedSamples(next).length
-    if (changed && changed === sampled) return reset(next)
     let end = 0
     while (end < kept - start && isSame(count - 1 - end, next - 1 - end)) end++
     const removed = count - start - end
