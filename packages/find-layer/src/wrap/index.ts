@@ -143,6 +143,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
   let warnHidden = reaches ? warnHiddenInDev : undefined
   let width = 0
   let observeFrame = 0
+  let warmTask = 0
   let isDestroyed = false
   let rowsInView = [0, -1]
   let hasNodes = false
@@ -971,14 +972,33 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     layer.style.webkitUserSelect = "text"
   }
 
+  // Chromium's first search styles and lays out every hidden block at once, and
+  // keeps the result, so blocks that are done early leave it less to do.
+  function warmUp(next = 0) {
+    win.cancelIdleCallback(warmTask)
+    warmTask = win.requestIdleCallback((deadline) => {
+      let longest = 0
+      while (next < blocks.length) {
+        const start = performance.now()
+        void (blocks[next++].el.firstElementChild as HTMLElement).offsetHeight
+        const end = performance.now()
+        longest = Math.max(longest, end - start)
+        if (deadline.timeRemaining() < longest) break
+      }
+      if (next < blocks.length) warmUp(next)
+    })
+  }
+
   // Chromium reveals nothing when the match is already visible.
   function onFindKey(event: KeyboardEvent) {
     const { key, ctrlKey, metaKey, altKey } = event
     if (
       key === "F3" ||
       ((ctrlKey || metaKey) && !altKey && /^[fg]$/i.test(key))
-    )
+    ) {
       for (const block of shown) held.add(block)
+      if (isBlink) warmUp()
+    }
   }
 
   // WebKit can select a match without revealing it when it found the match
@@ -1366,6 +1386,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     },
     destroy() {
       isDestroyed = true
+      if (isBlink) win.cancelIdleCallback(warmTask)
       stopWatching?.()
       clearTimeout(settleTimer)
       clearTimeout(landTimer)
