@@ -243,7 +243,6 @@ interface Group {
   body: HTMLElement
   isGrid: boolean
   gridStyle?: string[][]
-  gaps?: Map<number, HTMLElement>
   cells: number
   first: number
   count: number
@@ -293,7 +292,6 @@ const SELECTED = "fl-selected"
 const gridTab = (code: string) => "\x85" + code + "\x1f"
 const SPACER = "fl-sp"
 const STRUT = "fl-st"
-const GAP = "fl-gap"
 const BIDI = "fl-bidi"
 const RTL_TEXT =
   /[\u200f\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufeff\ud802\ud803\ud83a\ud83b]/
@@ -331,11 +329,10 @@ flgrid,flrows{display:contents}
 .fl-grid:not([hidden]) :is(flgrid,flrows){display:block;max-width:none}
 .fl-grid ::selection{color:currentcolor;background:none}
 .fl-grid ::highlight(fl-selected){color:var(--fl-selected-text,HighlightText);background:var(--fl-selected,Highlight)}
-.fl-grid[hidden]{font-family:fl-blank!important;line-height:var(--fl-line)}
-.fl-gap{all:initial;display:block;column-span:all}.fl-grid[hidden] .fl-gap{display:none}
+.fl-grid[hidden]{font-family:fl-blank!important}
 .fl-grid[data-read]::before{content:attr(data-read);position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:pre}
 .fl-grid:not([hidden])>flgrid{width:calc(var(--fl-n)*1px);columns:var(--fl-n);gap:0;column-fill:auto;column-height:var(--fl-row);column-wrap:wrap}
-.fl-grid:not([hidden]) flrows{width:calc(1.9*var(--fl-back));font-variation-settings:var(--fl-steps);margin-inline-start:calc(-1*var(--fl-back));text-indent:0;font-family:var(--fl-font)!important;line-height:var(--fl-row);text-align:start;white-space:pre-wrap;text-wrap-style:auto;line-break:auto;overflow-wrap:normal;word-break:normal;orphans:1;widows:1}
+.fl-grid:not([hidden]) flrows{width:calc(1.9*var(--fl-back));font-variation-settings:var(--fl-steps);margin-inline-start:calc(-1*var(--fl-back));text-indent:0;font-family:var(--fl-font)!important;text-align:start;white-space:pre-wrap;text-wrap-style:auto;line-break:auto;overflow-wrap:normal;word-break:normal;orphans:1;widows:1}
 flfont>flfont{white-space:pre;text-indent:0;font-family:fl-step}flfont>flfont::before{content:"\\1f"}
 `
 
@@ -410,24 +407,6 @@ function commonEnds(a: string, b: string): [number, number] {
   return [p, s]
 }
 
-// Chromium 160 starts each wrapped row of columns at a multiple of its height.
-function doGapsAddUp(parent: HTMLElement) {
-  const probe = parent.ownerDocument.createElement("div")
-  probe.style.cssText =
-    "position:absolute;width:1px;line-height:9px;font-size:8px;columns:1;gap:0;column-fill:auto;column-height:9px;column-wrap:wrap"
-  for (let k = 0; k < 2; k++) {
-    const gap = parent.ownerDocument.createElement("b")
-    gap.className = GAP
-    gap.style.height = "2px"
-    probe.append("x ", gap)
-  }
-  probe.append("x ")
-  parent.append(probe)
-  const { offsetHeight } = probe
-  probe.remove()
-  return offsetHeight > 29
-}
-
 export function createTextLayer(options: TextLayerOptions): TextLayer {
   warnRowSizeInDev?.(options)
   if (options.wrap) return options.wrap(options)
@@ -497,7 +476,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   const keepsGrid = !!options.ariaHidden || placesAll
   let canUseGrid =
     completeShown &&
-    (fixed || !placesAll) &&
+    fixed &&
     !cutAll &&
     !!doc.fonts &&
     win.CSS.supports("column-wrap", "wrap")
@@ -508,8 +487,6 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   let gridStyle: string[][] = []
   let appSteps: number[] = []
   let isRtl = false
-  let middle = 0
-  let gapsAddUp = true
   let textStyle = ""
   let rtlEdits = 0
   let destroyed = false
@@ -553,7 +530,6 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   const fontSample = doc.createElement("flfont")
   ruler.append(fontSample)
   const wideSample = doc.createElement("flfont")
-  const middleSample = makeStrut(0)
   layer.append(widthSample, ruler)
   container.append(layer)
   const unprotect =
@@ -702,10 +678,9 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       if (g.el.hasAttribute(hiddenAttribute))
         g.el.removeAttribute(hiddenAttribute)
     }
-    const isNew = !shown.has(g)
+    if (!shown.has(g)) readGrid(g)
     shown.add(g)
     styleGrid(g)
-    if (isNew) spaceRows(g)
   }
 
   // Firefox drops a match that starts where its row is cut from the one before,
@@ -820,7 +795,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     incomplete.clear()
     isGrid = canUseGrid && hasGridStyle(win.getComputedStyle(fontSample))
     countCells(1)
-    if (isGrid) fontSample.append(wideSample, middleSample)
+    if (isGrid) fontSample.append(wideSample)
     // Only Gecko has an empty vendor.
     isRooted =
       reaches &&
@@ -1095,21 +1070,6 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     if (placesAll)
       for (let c = widths.length; c < MAX_GRID_CELLS; c++)
         widths[c] = 2 ** (c - maxGridCells) / 2 + nudge
-    const box = fontSample.getBoundingClientRect()
-    const before = [middle, gapsAddUp].join()
-    middle =
-      (middleSample.getBoundingClientRect().top - (box.top + box.bottom) / 2) /
-      scaleOf(container)
-    if (!fixed) {
-      gapsAddUp = doGapsAddUp(layer)
-      if ([middle, gapsAddUp].join() !== before)
-        for (const g of shown) spaceRows(g)
-    }
-    const line = height / count || rowHeight
-    layer.style.setProperty(
-      "--fl-line",
-      Math.ceil(GRID_LINE_CELLS / cellCount) * line + "px",
-    )
     const own = style.fontVariationSettings
     const steps = stepsOf(widths.map((width) => width / size))
     const next = [
@@ -1152,7 +1112,6 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
 
   function leaveGrid(g: Group) {
     if (!g.isGrid) return
-    dropGaps(g)
     const breaks = gridBreaks(g)
     for (let k = breaks.length - 1; k >= 0; k--) {
       const { node, data, offset, isRow } = breaks[k]
@@ -1170,62 +1129,11 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     return true
   }
 
-  function dropGaps(g: Group) {
-    if (!g.gaps) return
-    for (const gap of g.gaps.values()) gap.remove()
-    g.gaps = undefined
-    splitTotal -= g.splitRows
-    g.splitRows = 0
-  }
-
   // Screen readers get the plain text of a block that Find keeps uncut.
   function readGrid(g: Group) {
     if (keepsGrid || !g.isGrid) return
     g.el.dataset.read = replaceSeparators(g.body.textContent!).slice(1)
     g.body.parentElement!.ariaHidden = "true"
-  }
-
-  // The rows share one line height, and gaps move them to their own places.
-  function spaceRows(g: Group) {
-    readGrid(g)
-    if (fixed || !g.isGrid) return
-    const top = rowStart(g.first)
-    const middles = Array.from(
-      { length: g.count },
-      (_, j) => rowStart(g.first + j) - top + rowSize(g.first + j) / 2,
-    )
-    // Chromium drops the fraction of a line height.
-    const line = Math.floor(
-      Math.min(
-        ...(g.count > 1
-          ? middles.slice(1).map((y, j) => y - middles[j])
-          : [middles[0] * 2]),
-      ),
-    )
-    if (line < 1) return leaveGrid(g)
-    g.el.style.setProperty("--fl-row", line + "px")
-    g.body.parentElement!.style.marginTop =
-      middles[0] - line / 2 - middle + "px"
-    const gaps = (g.gaps ??= new Map())
-    let end = line
-    for (let j = 1; j < g.count; j++) {
-      const start = middles[j] - middles[0]
-      const size =
-        start - (gapsAddUp ? end : Math.floor(end / line + 0.001) * line)
-      end = start + line
-      let gap = gaps.get(j)
-      if (!gap) {
-        const { node, offset } = rowSpan(g, j)!.start
-        if (node.data[offset] === "\n") node.replaceData(offset, 1, "\x85")
-        gap = doc.createElement("b")
-        gap.className = GAP
-        g.body.insertBefore(gap, offset ? node.splitText(offset) : node)
-        gaps.set(j, gap)
-        g.splitRows++
-        splitTotal++
-      }
-      gap.style.height = Math.max(0, size) + "px"
-    }
   }
 
   function addMissingCells(g: Group) {
@@ -1503,12 +1411,12 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
           splitTotal++
         }
       } else {
-        g.body.insertBefore(makeStrut(rowSize(g.first + cut.row - 1)), tail)
+        g.body.insertBefore(makeStrut(g.first + cut.row - 1), tail)
       }
     }
     if (wantStruts) {
-      if (!isElement(g.body.lastChild, STRUT))
-        g.body.append(makeStrut(rowSize(g.first + g.count - 1)))
+      if (!isElement(g.el.lastChild, STRUT))
+        g.el.append(makeStrut(g.first + g.count - 1))
       // Struts cut every row in the group, including rows with column spacers.
       splitTotal += g.count - g.splitRows
       g.splitRows = g.count
@@ -1531,10 +1439,10 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     }
   }
 
-  function makeStrut(size: number): HTMLElement {
+  function makeStrut(i: number): HTMLElement {
     const strut = doc.createElement("b")
     strut.className = STRUT
-    strut.style.height = size + "px"
+    strut.style.height = rowSize(i) + "px"
     return strut
   }
 
@@ -1654,7 +1562,6 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     g.splitRows = 0
     g.splitFrom = 0
     g.hasStruts = false
-    g.gaps = undefined
   }
 
   function needsSplit(g: Group): boolean {
@@ -2283,7 +2190,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     pinned = g
     leaveIfNeeded(g)
     const wasShown = shown.has(g)
-    if (!wasShown) spaceRows(g)
+    if (!wasShown) readGrid(g)
     shown.add(g)
     styleGrid(g)
     g.lastShown = lastRevealAt
@@ -2536,7 +2443,6 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
         oversized.add(g)
     }
     if (grown) {
-      dropGaps(g)
       g.count += grown
       if (g.hasStruts) dropStruts(g)
       g.splitFrom = 0
@@ -2552,7 +2458,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   function dropStruts(g: Group) {
     splitTotal -= g.splitRows
     g.splitRows = 0
-    for (const child of Array.from(g.body.children)) {
+    for (const child of Array.from(g.el.children)) {
       if (child.classList.contains(STRUT)) child.remove()
       else if ((child as Spacer)._cell === firstCell) g.splitRows++
     }
@@ -2577,7 +2483,6 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       const g = groups[k]
       const b = Math.min(g.count, a + left)
       const removed = b - a
-      dropGaps(g)
       splitTotal -= g.splitRows
       if (a === 0 && b === g.count) {
         const before = g.el.previousElementSibling
@@ -2664,10 +2569,10 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   }
 
   function sizeStruts(g: Group) {
-    if (shown.has(g)) spaceRows(g)
+    if (shown.has(g)) readGrid(g)
     if (!g.hasStruts) return
     let row = 0
-    for (let node = g.body.firstChild; node; node = node.nextSibling) {
+    for (let node = g.el.firstChild; node; node = node.nextSibling) {
       if (isElement(node, STRUT))
         node.style.height = rowSize(g.first + row) + "px"
       else if (node.nodeType === 3) row += breaksIn((node as Text).data)
