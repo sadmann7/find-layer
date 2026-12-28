@@ -285,6 +285,8 @@ const MAX_GRID_CELL_LENGTH = 1000
 // Chromium drops glyphs wider than this in device pixels.
 const MAX_GLYPH = 32000
 const GRID_CELLS = 300
+// Below this many cells, the grid's faster search doesn't make up for its build.
+const LONG_LIST_CELLS = 100_000
 const NOT_PLAIN =
   // oxlint-disable-next-line no-control-regex
   /[\t-\r\x1f\x80-\x9f\u202a-\u202e\u2066-\u2069]|^[\p{M}\p{Cf}\p{EMod}\u0eb3\uff9e\uff9f]/u
@@ -454,6 +456,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   let groupTemplate: HTMLElement
   let gridTemplate: HTMLElement
   let groupSize = 1
+  let plainSize = 1
   let cellCount = 1
   let allCells = 1
   let kept: number[] = []
@@ -484,6 +487,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     !!doc.fonts &&
     win.CSS.supports("column-wrap", "wrap")
   let isGrid = false
+  let hasTriedGrid = false
   let hasOddCell = false
   // Chromium lays out the page to answer this, so a sync asks once, up front.
   let hasNoSelection = false
@@ -720,7 +724,14 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   const missingCells = (from: number, to: number) =>
     gridTab(MISSING_CELL).repeat(Math.max(0, to - from))
 
-  function readRows(first: number, n: number, inGrid = isGrid): Rows {
+  const isLong = (rows: number) =>
+    keepsGrid || rows * cellCount >= LONG_LIST_CELLS
+
+  function readRows(
+    first: number,
+    n: number,
+    inGrid = isGrid && isLong(count),
+  ): Rows {
     hasOddCell = false
     let lines: string[] = []
     // A wider row can lower groupSize while its group fills.
@@ -737,10 +748,12 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       : { lines, inGrid, cells: cellCount }
   }
 
-  function readGroups(first: number, n: number): Rows[] {
+  function readGroups(first: number, n: number, total = count): Rows[] {
     const read: Rows[] = []
-    for (let k = 0; k < n; k += read.at(-1)!.lines.length)
-      read.push(readRows(first + k, n - k))
+    for (let k = 0; k < n; k += read.at(-1)!.lines.length) {
+      if (startGrid(total)) placeSteps(win.getComputedStyle(fontSample))
+      read.push(readRows(first + k, n - k, isGrid && isLong(total)))
+    }
     return read
   }
 
@@ -797,9 +810,9 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     endGlide()
     oversized.clear()
     incomplete.clear()
-    isGrid = canUseGrid && hasGridStyle(win.getComputedStyle(fontSample))
+    isGrid = hasTriedGrid = false
     countCells(1)
-    if (isGrid) fontSample.append(wideSample)
+    startGrid(count)
     // Only Gecko has an empty vendor.
     isRooted =
       reaches &&
@@ -822,6 +835,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
           !cutAll &&
           !placesAll &&
           reaches
+      startGrid(count)
       const g = makeGroup(first, rows, count)
       groups.push(g)
       appendGroup(fragment, g)
@@ -835,6 +849,15 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     layer.append(fragment)
   }
 
+  function startGrid(rows: number) {
+    if (hasTriedGrid || !canUseGrid || !isLong(rows)) return
+    hasTriedGrid = true
+    isGrid = hasGridStyle(win.getComputedStyle(fontSample))
+    countCells(allCells)
+    if (isGrid) fontSample.append(wideSample)
+    return isGrid
+  }
+
   function countCells(cells: number) {
     allCells = cells
     kept = Array.from({ length: cells }, (_, c) => c).filter(
@@ -842,15 +865,16 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     )
     cellCount = kept.length
     if (cellCount > maxGridCells) isGrid = false
-    const blockCells = isGrid ? GRID_CELLS : 2000
     // Showing a row lays out its whole block, so wide rows go in smaller blocks.
-    groupSize = Math.max(
-      1,
-      Math.floor(
-        options.groupSize ??
-          Math.max(10, Math.min(100, blockCells / cellCount)),
-      ) || 1,
-    )
+    const sizeFor = (cells: number) =>
+      Math.max(
+        1,
+        Math.floor(
+          options.groupSize ?? Math.max(10, Math.min(100, cells / cellCount)),
+        ) || 1,
+      )
+    groupSize = sizeFor(isGrid ? GRID_CELLS : 2000)
+    plainSize = keepsGrid ? groupSize : sizeFor(2000)
     if (groupSize < 2) isGrid = false
     // Text as tall as its row makes the line taller than its strut.
     if (!fixed && groupSize > 1) layer.style.lineHeight = "0"
@@ -1196,7 +1220,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       (isRead
         ? !areEditsSlow(100)
         : [g.el.previousSibling, g.el, g.el.nextSibling].some(isSelected) &&
-          !areEditsSlow())
+          !areEditsSlow(keepsGrid ? 20 : 100))
     )
       return leaveGrid(g)
   }
@@ -2452,16 +2476,17 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     const g = groups[k]
     const j = index - g.first
     const isEnd = index === count
+    const isTooBig = () => g.count + n > (g.isGrid ? groupSize : plainSize) * 2
     let grown = n
     if (isEnd) grown = Math.min(n, Math.max(0, groupSize - g.count))
-    else if (j === 0 && (nestGroups || g.count + n > groupSize * 2)) grown = 0
-    else if (g.count + n > groupSize * 2 && shown.has(g)) leaveGrid(g)
+    else if (j === 0 && (nestGroups || isTooBig())) grown = 0
+    else if (isTooBig() && shown.has(g)) leaveGrid(g)
     const texts = Array.from({ length: grown }, (_, i) =>
       [textOf(index + i)].flat().map(cleanCell),
     )
     if (!isEnd || canFitGrid(g, texts)) fitGrid(g, texts)
     else grown = 0
-    const rows = readGroups(index + grown, n - grown)
+    const rows = readGroups(index + grown, n - grown, count + n)
     const rowBreak = g.isGrid ? "" : "\n"
     const lines = texts.slice(0, grown).map((text) => lineOf(text, g))
     if (isEnd) {
@@ -2493,8 +2518,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
         )
       }
       shiftGroups(k + 1, n)
-      if (g.count + n > groupSize * 2 && hiddenAttribute === "hidden")
-        oversized.add(g)
+      if (isTooBig() && hiddenAttribute === "hidden") oversized.add(g)
     }
     if (grown) {
       g.count += grown
