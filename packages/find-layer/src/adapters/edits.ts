@@ -31,11 +31,16 @@ export function followRows(
   let held: string[] = []
   let latest: string[] = []
   let canCheck = true
+  let readTexts: string[] = []
+
+  const latestText = (index: number) =>
+    (readTexts[index] ??= rows.latestText(index))
 
   const isSame = (held: number, latest: number) =>
-    rows.heldText(held) === rows.latestText(latest)
+    rows.heldText(held) === latestText(latest)
 
   function changedSamples(count: number) {
+    readTexts = []
     const kept = Math.min(count, layer.count)
     const picked = new Set<number>()
     if (!kept || !isTextStable) return []
@@ -47,8 +52,7 @@ export function followRows(
     return Array.from(picked).filter((i) => !isSame(i, i))
   }
 
-  function updateOne(next: number) {
-    const changed = changedSamples(next)
+  function updateOne(next: number, changed = changedSamples(next)) {
     const last = Math.min(layer.count, next) - 1
     if (changed.length > 1) return false
     if (changed.length) {
@@ -113,7 +117,7 @@ export function followRows(
       rows.heldText(start + i),
     )
     const latest = Array.from({ length: added }, (_, i) =>
-      rows.latestText(start + i),
+      latestText(start + i),
     )
     const places = new Map<string, number>()
     held.forEach((text, i) => places.set(text, places.has(text) ? -1 : i))
@@ -142,7 +146,7 @@ export function followRows(
 
   function shiftRows(start: number, removed: number, added: number) {
     const held = rows.heldText(start)
-    const latest = rows.latestText(start)
+    const latest = latestText(start)
     const isAligned = (from: number, to: number, n: number) =>
       [1, n >> 1, (n >> 1) + 1].every((k) => k >= n || isSame(from + k, to + k))
     for (let n = 1; n <= MAX_SHIFT; n++) {
@@ -156,7 +160,7 @@ export function followRows(
       }
       if (
         n < added &&
-        rows.latestText(start + n) === held &&
+        latestText(start + n) === held &&
         isAligned(start, start + n, Math.min(removed, added - n))
       ) {
         insert(start, n)
@@ -249,6 +253,7 @@ export function followRows(
         return
       }
       const first = at - held.length
+      readTexts = []
       if (held.length && appCount() === layer.count) {
         // A virtualizer's count can be behind, so this throws before rows move.
         rows.latestText(layer.count - 1)
@@ -280,22 +285,26 @@ export function followRows(
 
   function follow(next = layer.count) {
     const isNewCount = next !== layer.count
-    let hasChanged: boolean
+    let changed: number[]
     try {
-      hasChanged = changedSamples(next).length > 0
+      changed = changedSamples(next)
     } catch {
       // Until a virtualizer has the new count, getText can fail for rows that are gone.
       if (isNewCount) setCount(next)
       return false
     }
+    const hasChanged = changed.length > 0
     if (!hasChanged) setCount(next)
     else {
-      if (!updateOne(next)) apply(next)
-      if (changedSamples(next).length) apply(next, false)
-      if (changedSamples(next).length) isTextStable = false
+      if (!updateOne(next, changed)) apply(next)
+      if (changedSamples(next).length) {
+        apply(next, false)
+        if (changedSamples(next).length) isTextStable = false
+      }
       layer.measure()
       if (changedSamples(next).length) apply(next, false)
     }
+    readTexts = []
     queueCheck()
     return isNewCount || hasChanged
   }
