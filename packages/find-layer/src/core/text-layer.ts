@@ -184,6 +184,8 @@ export interface LayerRows {
   inView(): number[]
   heldText(index: number): string
   latestText(index: number): string
+  reorder?(count: number): void
+  batch?(run: () => void): void
 }
 
 export interface TextLayerStats {

@@ -87,13 +87,17 @@ export function followRows(
           ? alignByText(start, removed, added)
           : editsByIndex(start, removed, added)
     const edits = gaps.reduce((sum, [, a, b]) => sum + Math.min(a, b), 0)
-    if (edits > MAX_EDITS) return reset(next)
-    for (const [at, removed, added] of gaps) {
-      const shared = Math.min(removed, added)
-      for (let i = 0; i < shared; i++) update(at + i)
-      remove(at + shared, removed - shared)
-      insert(at + shared, added - shared)
+    if (edits > MAX_EDITS) return (rows.reorder ?? reset)(next)
+    const edit = () => {
+      for (const [at, removed, added] of gaps) {
+        const shared = Math.min(removed, added)
+        for (let i = 0; i < shared; i++) update(at + i)
+        remove(at + shared, removed - shared)
+        insert(at + shared, added - shared)
+      }
     }
+    if (rows.batch) rows.batch(edit)
+    else edit()
   }
 
   function editsByIndex(start: number, removed: number, added: number) {

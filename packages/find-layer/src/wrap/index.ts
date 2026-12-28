@@ -44,6 +44,8 @@ interface Anchor {
 }
 
 const BLOCK_SIZE = 100
+const READ_SLICE_MS = 6
+const READ_WAIT_MS = 50
 const KEPT_SELECTION_ROWS = 500
 const SETTLE_MS = 500
 const LAND_MS = 150
@@ -148,6 +150,14 @@ export function wrapText(options: TextLayerOptions): TextLayer {
   let hasNodes = false
   // Custom elements can add text to the copy the layer makes.
   const templateTexts = new WeakMap<HTMLElement, string>()
+  // Rows out of view whose text is read once the page is idle.
+  const unread = new Set<HTMLElement>()
+  let readHandle: number | undefined
+  let readCursor = 0
+  // Rows a rebuild can move into their new place by id.
+  let kept: Map<string, HTMLElement> | undefined
+  let rowsById: Map<string, HTMLElement> | undefined
+  let isBatching = false
 
   if (options.injectStyles !== false) injectStyles(container, STYLE_ID, wrapCss)
 
@@ -209,6 +219,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
 
   function heldText(index: number) {
     const row = rowElement(index)
+    if (!comparesIdsOnly()) readRow(row, index)
     const text = comparesIdsOnly()
       ? ""
       : (templateTexts.get(row) ?? row.textContent)
@@ -259,9 +270,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     return content
   }
 
-  function makeRow(index: number) {
-    const row = rowTemplate.cloneNode(false) as HTMLElement
-    nameRow(row, index)
+  function writeRow(row: HTMLElement, index: number) {
     const content = readContent(row, index)
     // A node may be in use on the page, so the layer takes a copy.
     row.append(
@@ -269,23 +278,109 @@ export function wrapText(options: TextLayerOptions): TextLayer {
         ? content
         : doc.importNode(withLazyMedia(content), true),
     )
+  }
+
+  // A sort removes a row in one place and adds it in another, in either order.
+  function rowWithId(id: string) {
+    if (!rowsById) {
+      rowsById = new Map()
+      for (const block of blocks)
+        for (const row of block.el.children)
+          rowsById.set(row.id, row as HTMLElement)
+      queueMicrotask(() => (rowsById = undefined))
+    }
+    const row = rowsById.get(id)
+    if (!row?.isConnected || row.id !== id) return undefined
+    row.replaceWith(rowTemplate.cloneNode(false))
     return row
   }
 
-  function makeRows(from: number, to: number) {
+  function makeRow(index: number, canWait: boolean) {
+    const id = comparesIdsOnly() ? getRowId!(index) : undefined
+    const old =
+      id === undefined ? undefined : kept ? kept.get(id) : rowWithId(id)
+    if (old) {
+      kept?.delete(id!)
+      nameRow(old, index)
+      old.removeAttribute("hidden")
+      old.style.top = ""
+      return old
+    }
+    const row = rowTemplate.cloneNode(false) as HTMLElement
+    nameRow(row, index)
+    if (id !== undefined) rowsById?.set(id, row)
+    if (canWait) unread.add(row)
+    else writeRow(row, index)
+    return row
+  }
+
+  function makeRows(from: number, to: number, canWait = false) {
     const fragment = doc.createDocumentFragment()
-    for (let i = from; i < to; i++) fragment.append(makeRow(i))
+    for (let i = from; i < to; i++) fragment.append(makeRow(i, canWait))
     return fragment
   }
 
-  function addBlocks(from: number, to: number, at: number) {
+  function readRow(row: HTMLElement, index: number) {
+    if (unread.delete(row)) writeRow(row, index)
+  }
+
+  function readBlock(block: Block) {
+    if (!unread.size) return
+    let i = block.first
+    for (const row of block.el.children) readRow(row as HTMLElement, i++)
+  }
+
+  function readAll() {
+    for (const block of blocks) readBlock(block)
+    unread.clear()
+  }
+
+  // Find can open with no event the page sees, but only from another focus.
+  function canWaitToRead() {
+    return (
+      doc.hasFocus() &&
+      !doc.hidden &&
+      doc.activeElement?.localName !== "iframe" &&
+      doc.readyState === "complete"
+    )
+  }
+
+  function scheduleRead() {
+    if (readHandle !== undefined || !unread.size || isDestroyed) return
+    readHandle = win.requestIdleCallback
+      ? win.requestIdleCallback(readSlice, { timeout: READ_WAIT_MS })
+      : win.setTimeout(readSlice, 0)
+  }
+
+  function cancelRead() {
+    if (readHandle === undefined) return
+    if (win.cancelIdleCallback) win.cancelIdleCallback(readHandle)
+    else win.clearTimeout(readHandle)
+    readHandle = undefined
+  }
+
+  function readSlice() {
+    readHandle = undefined
+    if (isDestroyed) return
+    if (!canWaitToRead()) return readAll()
+    const end = performance.now() + READ_SLICE_MS
+    let left = blocks.length
+    while (unread.size && left-- && performance.now() < end) {
+      readCursor = (readCursor + 1) % blocks.length
+      readBlock(blocks[readCursor])
+    }
+    if (left < 0) unread.clear()
+    scheduleRead()
+  }
+
+  function addBlocks(from: number, to: number, at: number, canWait = false) {
     const before = blocks[at]?.el ?? null
     const fragment = doc.createDocumentFragment()
     const added: Block[] = []
     for (let first = from; first < to; first += BLOCK_SIZE) {
       const end = Math.min(to, first + BLOCK_SIZE)
       const el = blockTemplate.cloneNode(false) as HTMLElement
-      el.append(makeRows(first, end))
+      el.append(makeRows(first, end, canWait))
       const block = { el, first, count: end - first }
       blockOf.set(el, block)
       added.push(block)
@@ -296,7 +391,13 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     return added.length
   }
 
-  function build() {
+  function build(keepsRows = false) {
+    if (keepsRows && comparesIdsOnly()) {
+      kept = new Map()
+      for (const block of blocks)
+        for (const row of block.el.children)
+          kept.set(row.id, row as HTMLElement)
+    } else unread.clear()
     layer.replaceChildren()
     blocks = []
     blockOf = new WeakMap()
@@ -304,8 +405,12 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     shown.clear()
     oversized.clear()
     pinned = revealed = anchor = aimed = matchBlock = undefined
-    addBlocks(0, count, 0)
+    readCursor = 0
+    addBlocks(0, count, 0, canWaitToRead())
+    for (const row of kept?.values() ?? []) unread.delete(row)
+    kept = undefined
     resize()
+    scheduleRead()
   }
 
   function blockIndexAt(index: number) {
@@ -393,6 +498,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
   }
 
   function showBlock(block: Block) {
+    readBlock(block)
     if (!shown.has(block)) placeBlock(block)
     shown.add(block)
     setHidden(block.el, false)
@@ -893,6 +999,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
   function showForCopy(event: Event) {
     const selection = selectionIn(layer.getRootNode())
     if (event.defaultPrevented || !selection) return
+    readAll()
     // WebKit needs both ends visible when it selects the page.
     const all = event.type === "selectstart"
     if (all ? event.target !== doc.body : selection.isCollapsed) return
@@ -974,11 +1081,18 @@ export function wrapText(options: TextLayerOptions): TextLayer {
   // Chromium reveals nothing when the match is already visible.
   function onFindKey(event: KeyboardEvent) {
     const { key, ctrlKey, metaKey, altKey } = event
+    // Firefox also opens Find on a slash or an apostrophe.
+    if (key === "F3" || key === "/" || key === "'" || ctrlKey || metaKey)
+      readAll()
     if (
       key === "F3" ||
       ((ctrlKey || metaKey) && !altKey && /^[fg]$/i.test(key))
     )
       for (const block of shown) held.add(block)
+  }
+
+  function onFocusLoss() {
+    if (!canWaitToRead()) readAll()
   }
 
   // WebKit can select a match without revealing it when it found the match
@@ -1103,6 +1217,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     oversized.delete(block)
     const at = blocks.indexOf(block)
     if (at < 0) return
+    for (const row of block.el.children) unread.delete(row as HTMLElement)
     blocks.splice(at, 1)
     addBlocks(block.first, block.first + block.count, at)
     block.el.remove()
@@ -1141,7 +1256,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
       const added = addBlocks(index, index + n, k)
       shiftBlocks(k + added, n)
     }
-    measure()
+    if (!isBatching) measure()
   }
 
   function remove(index: number, n = 1) {
@@ -1160,6 +1275,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
         if (pinned === row) pinned = undefined
         if (revealed?.row === row) revealed = undefined
         if (anchor?.row === row) anchor = undefined
+        unread.delete(row)
         row.remove()
       }
       block.count -= size
@@ -1179,16 +1295,18 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     }
     shiftBlocks(k, -n)
     count -= n
-    measure()
+    if (!isBatching) measure()
   }
 
   function update(index: number) {
     if (index < 0 || index >= count) return
     const row = rowElement(index)
+    unread.delete(row)
     measured.delete(row)
     lastUpdateAt = performance.now()
     anchor?.loading.delete(row)
     nameRow(row, index)
+    rowsById?.set(row.id, row)
     const content = readContent(row, index)
     const isInUse = typeof content !== "string" && hasRendered(content)
     const node =
@@ -1232,6 +1350,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
         end += length + 1
       }
     const row = rowElement(index)
+    readRow(row, index)
     pinned = row
     revealed = undefined
     openRow(row)
@@ -1281,6 +1400,8 @@ export function wrapText(options: TextLayerOptions): TextLayer {
       scrollTarget[method](type, dropAnchor, { passive: true })
     win[method]("pointerdown", onPagePress, true)
     win[method]("resize", sync)
+    win[method]("blur", onFocusLoss)
+    doc[method]("visibilitychange", onFocusLoss)
     layer[method]("beforematch", onBeforeMatch)
     doc[method]("keydown", onFindKey as EventListener, true)
     if (isWebKit) {
@@ -1320,6 +1441,20 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     inView: () => rowsInView,
     heldText,
     latestText,
+    batch(run: () => void) {
+      isBatching = true
+      try {
+        run()
+      } finally {
+        isBatching = false
+        measure()
+      }
+    },
+    reorder(next: number) {
+      count = next
+      build(true)
+      sync()
+    },
   }
   const stopWatching = watchInDev?.(
     layer,
@@ -1366,6 +1501,8 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     },
     destroy() {
       isDestroyed = true
+      cancelRead()
+      unread.clear()
       stopWatching?.()
       clearTimeout(settleTimer)
       clearTimeout(landTimer)
