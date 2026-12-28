@@ -1733,15 +1733,15 @@ for (const [name, type] of engines) {
               const { style } = document.documentElement
               style.webkitTextSizeAdjust = app
               const rows = Array.from({ length: 300 }, (_, i) => `message ${i}`)
-              const { element } = w.makeList(rows).layer
+              const { layer } = w.makeList(rows)
               const sizeOf = (state: string) =>
                 getComputedStyle(
-                  element.querySelector(`.fl-block${state} .fl-row`)!,
+                  layer.element.querySelector(`.fl-block${state} .fl-row`)!,
                 ).webkitTextSizeAdjust
               await w.frame()
               const sizes = [sizeOf(":not([hidden])"), sizeOf("[hidden]")]
               style.webkitTextSizeAdjust = "130%"
-              w.scroller.style.width = "500px"
+              layer.measure()
               await w.frame()
               return [...sizes, sizeOf(":not([hidden])")]
             },

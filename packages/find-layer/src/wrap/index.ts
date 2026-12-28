@@ -167,12 +167,12 @@ export function wrapText(options: TextLayerOptions): TextLayer {
           if (layer.clientWidth !== width) {
             width = layer.clientWidth
             measured = new WeakSet()
-            // iPhones enlarge wide text in landscape, but not hidden text such
-            // as the app's own.
-            if (isPhone) {
-              const app = win.getComputedStyle(container).webkitTextSizeAdjust
-              layer.style.webkitTextSizeAdjust = app === "auto" ? "100%" : ""
-            }
+          }
+          // iPhones enlarge wide text in landscape, but not hidden text such as
+          // the app's own.
+          if (isPhone) {
+            const app = win.getComputedStyle(container).webkitTextSizeAdjust
+            layer.style.webkitTextSizeAdjust = app === "auto" ? "100%" : ""
           }
           sync()
         })
