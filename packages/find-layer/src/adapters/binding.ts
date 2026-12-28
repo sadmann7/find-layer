@@ -71,7 +71,12 @@ export function textSource(options: LayerOptions): Source {
       if (!container || !scrollElement) return
       const layer = createTextLayer({
         ...options,
-        ...boundRows(options.count, options.getRowStart, options.getRowSize),
+        ...boundRows(
+          options.count,
+          options.getRowStart,
+          options.getRowSize,
+          options.rowHeight,
+        ),
         container,
         scrollElement,
         count: options.count(),
