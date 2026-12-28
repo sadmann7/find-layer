@@ -78,7 +78,12 @@ function delayLateWork(ms: number) {
   })
 }
 
-async function openLink(browser: Browser, list: string, mode: string) {
+async function openLink(
+  browser: Browser,
+  list: string,
+  mode: string,
+  words = "zebracrossing",
+) {
   const search = `?list=${list}&mode=${mode}`
   const content = mode.startsWith("hydrate") ? render(search) : ""
   fs.writeFileSync(
@@ -97,7 +102,7 @@ async function openLink(browser: Browser, list: string, mode: string) {
     await new Promise((resolve) => setTimeout(resolve, LOAD_MS))
     await route.fulfill({ status: 404 })
   })
-  await page.goto(`${base}index.html${search}#:~:text=zebracrossing`)
+  await page.goto(`${base}index.html${search}#:~:text=${words}`)
   await page.waitForTimeout(LATE_MS + 300)
   const state = await page.evaluate(() => ({
     ...window.layerCounts,
@@ -105,11 +110,12 @@ async function openLink(browser: Browser, list: string, mode: string) {
     shown: document.querySelectorAll(".fl-layer").length,
     top: document.querySelector(".scroller")?.scrollTop,
   }))
+  const rowTop = state.shown ? await page.evaluate(() => window.rowTop(3)) : 0
   await page.close()
   assert.deepEqual([...errors, ...state.problems], [])
   assert.equal(state.staleReads, 0, "getText ran for a destroyed layer")
   assert.equal(state.created - state.destroyed, state.shown)
-  return state
+  return { ...state, rowTop }
 }
 
 // A file without tests never closes its server, so other browsers skip this one.
@@ -136,6 +142,11 @@ for (const [name, engine] of engines)
       await t.test("rows from a child's passive effect", async () => {
         const { created, shown } = await openLink(browser, "late-rows", "plain")
         assert.deepEqual({ created, shown }, { created: 1, shown: 1 })
+      })
+      await t.test("row positions from a child's passive effect", async () => {
+        const { rowTop } = await openLink(browser, "late-sizes", "plain", "-")
+        const isOnRow = rowTop! >= 3 * 40 && rowTop! < 4 * 40
+        assert.ok(isOnRow, `row 3's text is at ${rowTop}`)
       })
       await t.test("StrictMode repeats effects", async () => {
         const { created } = await openLink(browser, "own", "strict")

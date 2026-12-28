@@ -69,6 +69,7 @@ function useLayer<T extends RowOptions>(
     follower: RowFollower
     scrollElement: Element | Window
     isEdited: boolean
+    isEarly: boolean
   } | null>(null)
   const recheck = useRef<(() => void) | undefined>(undefined)
   // A layout effect, so the layer reads the new rows when a virtualizer's
@@ -112,6 +113,7 @@ function useLayer<T extends RowOptions>(
       ),
       scrollElement: next.scrollElement,
       isEdited: false,
+      isEarly: false,
     }
     attached.current = created
     setHandle(handle)
@@ -126,7 +128,7 @@ function useLayer<T extends RowOptions>(
       const container = target(rowsRef, countRef)?.container
       const last = container?.lastChild
       try {
-        attach()
+        if (attach()) attached.current!.isEarly = true
       } catch {
         // A passive effect can still fill the rows, and the hook's own then
         // tries again.
@@ -192,7 +194,10 @@ function useLayer<T extends RowOptions>(
   useEffect(() => {
     const current = attached.current
     if (!current) return
-    const { handle, follower, isEdited } = current
+    const { handle, follower, isEdited, isEarly } = current
+    // Passive effects can fill the row positions an early layer guessed.
+    if (isEarly && handle.layer.count === count) handle.layer.measure()
+    current.isEarly = false
     if (handle.layer.count === count && !follower.follow() && !isEdited)
       return handle.follow?.()
     current.isEdited = false

@@ -2,7 +2,7 @@ import { StrictMode, useEffect, useLayoutEffect, useRef } from "react"
 import { createRoot, hydrateRoot, type Root } from "react-dom/client"
 import { List, type RowComponentProps } from "react-window"
 import { Virtualizer } from "virtua"
-import type { TextLayerOptions } from "../../src/core/index.ts"
+import type { TextLayer, TextLayerOptions } from "../../src/core/index.ts"
 import { createTextLayer } from "../../src/core/index.ts"
 import {
   useReactWindowTextLayer,
@@ -14,6 +14,7 @@ declare global {
   interface Window {
     layerCounts: typeof layerCounts
     problems: string[]
+    rowTop: typeof rowTop
   }
 }
 
@@ -34,6 +35,7 @@ function countLayers(options: TextLayerOptions) {
     },
   })
   layerCounts.created++
+  lastLayer = layer
   const { destroy } = layer
   layer.destroy = () => {
     isDestroyed = true
@@ -43,11 +45,52 @@ function countLayers(options: TextLayerOptions) {
   return layer
 }
 
+let lastLayer: TextLayer
+
+function rowTop(index: number) {
+  const range = lastLayer.select(index, 0, 0, 1)
+  const { top } = lastLayer.element.getBoundingClientRect()
+  return range && Math.floor(range.getBoundingClientRect().top - top)
+}
+
 const allRows = Array.from({ length: count }, (_, i) => getText(i))
 
 function Rows({ onRows }: { onRows: (rows: string[]) => void }) {
   useEffect(() => onRows(allRows))
   return null
+}
+
+function LateSizesList() {
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const containerRef = useRef<HTMLDivElement>(null)
+  const sizeRef = useRef<number>(null)
+  const size = () => sizeRef.current ?? rowHeight
+  useTextLayer({
+    scrollRef,
+    containerRef,
+    count,
+    getText,
+    getRowStart: (i) => i * size(),
+    getRowSize: size,
+    wrap: countLayers,
+  })
+  return (
+    <div
+      ref={scrollRef}
+      className="scroller"
+      style={{ height: 300, overflow: "auto" }}
+    >
+      <div
+        ref={containerRef}
+        style={{ position: "relative", height: count * 40 }}
+      />
+      <Rows
+        onRows={() => {
+          sizeRef.current = 40
+        }}
+      />
+    </div>
+  )
 }
 
 function OwnList({ isLate = false }) {
@@ -144,6 +187,7 @@ function ReactWindowList() {
 const lists = {
   own: OwnList,
   "late-rows": () => <OwnList isLate />,
+  "late-sizes": LateSizesList,
   virtua: VirtuaList,
   "react-window": ReactWindowList,
 }
@@ -176,6 +220,7 @@ export function App({ search }: { search: string }) {
 if (typeof document !== "undefined") {
   window.layerCounts = layerCounts
   window.problems = []
+  window.rowTop = rowTop
   const container = document.getElementById("root")!
   const list = <App search={location.search} />
   // React only repeats effects on the first mount when StrictMode is the root.
