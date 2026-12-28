@@ -46,30 +46,34 @@ export function serve(root = fixtures) {
 }
 
 export function x(...actions: string[]) {
-  return execFileSync("python3", [
-    path.join(here, "xkeys.py"),
-    process.env.DISPLAY!,
-    ...actions,
-  ])
+  return execFileSync(
+    "python3",
+    [path.join(here, "xkeys.py"), process.env.DISPLAY!, ...actions],
+    { timeout: 20000 },
+  )
     .toString()
     .trim()
 }
 
 export function capture(file: string, { w = 1400, h = 1000 } = {}) {
-  execFileSync(process.env.FFMPEG || "ffmpeg", [
-    "-loglevel",
-    "error",
-    "-y",
-    "-f",
-    "x11grab",
-    "-video_size",
-    `${w}x${h}`,
-    "-i",
-    process.env.DISPLAY!,
-    "-frames:v",
-    "1",
-    file,
-  ])
+  execFileSync(
+    process.env.FFMPEG || "ffmpeg",
+    [
+      "-loglevel",
+      "error",
+      "-y",
+      "-f",
+      "x11grab",
+      "-video_size",
+      `${w}x${h}`,
+      "-i",
+      process.env.DISPLAY!,
+      "-frames:v",
+      "1",
+      file,
+    ],
+    { timeout: 20000 },
+  )
   return file
 }
 

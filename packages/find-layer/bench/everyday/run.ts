@@ -20,6 +20,15 @@ const steps = new Set(
 const WORD = "mango" + "trio"
 const round = (value: number) => Math.round(value * 100) / 100
 
+// A page that stops drawing never answers, so every wait on it has an end.
+function within<T>(work: Promise<T>, ms: number, name: string) {
+  let timer: ReturnType<typeof setTimeout>
+  const late = new Promise<never>((_, fail) => {
+    timer = setTimeout(() => fail(new Error(`${name} took over ${ms} ms`)), ms)
+  })
+  return Promise.race([work, late]).finally(() => clearTimeout(timer))
+}
+
 function treeRoot(dir: string) {
   for (const pid of fs.readdirSync("/proc").filter((d) => /^\d+$/.test(d))) {
     try {
@@ -110,7 +119,7 @@ for (const spec of cases) {
     await page.goto("about:blank")
     await sleep(400)
     await page.goto(url)
-    await page.waitForSelector('html[data-ready="1"]', { timeout: 120000 })
+    await page.waitForSelector('html[data-ready="1"]', { timeout: 60000 })
     return page.evaluate(() => window.__bench.mounted)
   }
 
@@ -217,7 +226,10 @@ for (const spec of cases) {
         const result = await page.evaluate(async (op) => {
           const start = performance.now()
           const timing = await window.__bench.ops[op]()
-          while (document.querySelector(".fl-layer .fl-row:empty"))
+          while (
+            document.querySelector(".fl-layer .fl-row:empty") &&
+            performance.now() - start < 30000
+          )
             await new Promise((done) => requestAnimationFrame(done))
           return { ...timing, read: performance.now() - start }
         }, op)
@@ -225,7 +237,7 @@ for (const spec of cases) {
         ;(bulk[name] ??= []).push(result)
       }
       for (const op of ["sort", "replace"] as const)
-        for (let k = 0; k < 4; k++) {
+        for (let k = 0; k < Number(process.env.BULK_RUNS ?? 4); k++) {
           await run(op, op)
           await run(`${op}-back`, "restore")
         }
@@ -238,61 +250,106 @@ for (const spec of cases) {
       fs.mkdirSync(shots, { recursive: true })
       for (const delay of [0, 200, 1000])
         for (let k = 0; k < Number(process.env.EARLY_RUNS ?? 3); k++) {
-          await page.goto("about:blank")
-          await sleep(400)
-          x("move:300,420")
-          await page.goto(url, { waitUntil: "commit" })
-          await page.waitForSelector("html[data-mounted]", { timeout: 120000 })
-          await sleep(delay)
-          const state = await page.evaluate(() => ({
-            mountedAt: Number(document.documentElement.dataset.mounted),
-            now: performance.timeOrigin + performance.now(),
-            unread: document.querySelectorAll(".fl-layer .fl-row:empty").length,
-            match: window.__bench.matches[0],
-            matches: window.__bench.matches.length,
-            hasFocus: document.hasFocus(),
-          }))
-          const first = page.evaluate(
-            (row) => window.__bench.waitRow(row, 20000),
-            state.match,
-          )
-          const typedAt =
-            Number(
-              x(
-                "key:ctrl+f",
-                "sleep:150",
-                "type:" + WORD.slice(0, -1),
-                "stamp",
-                "type:" + WORD.slice(-1),
+          const note = (text: string) =>
+            console.error(`${spec} early ${delay}/${k}: ${text}`)
+          try {
+            await page.goto("about:blank", { timeout: 10000 })
+            await sleep(400)
+            x("move:300,420")
+            await page.goto(url, { waitUntil: "commit", timeout: 20000 })
+            note("opened")
+            try {
+              await page.waitForSelector("html[data-mounted]", {
+                timeout: 15000 * cpu,
+              })
+            } catch {
+              note("never mounted")
+              early.push({ delay, failed: "mount" })
+              continue
+            }
+            note("mounted")
+            await sleep(delay)
+            const state = await within(
+              page.evaluate(() => ({
+                mountedAt: Number(document.documentElement.dataset.mounted),
+                now: performance.timeOrigin + performance.now(),
+                unread: document.querySelectorAll(".fl-layer .fl-row:empty")
+                  .length,
+                blurs:
+                  (window.addEventListener("blur", () => {
+                    const html = document.documentElement
+                    html.dataset.blurs = `${html.dataset.blurs ?? ""} ${document.querySelectorAll(".fl-layer .fl-row:empty").length}`
+                  }),
+                  0),
+                match: window.__bench.matches[0],
+                matches: window.__bench.matches.length,
+                hasFocus: document.hasFocus(),
+              })),
+              10000,
+              "state",
+            )
+            const first = within(
+              page.evaluate(
+                (row) => window.__bench.waitRow(row, 8000),
+                state.match,
               ),
-            ) + 20
-          const firstAt = await first
-          await wait(1500)
-          const shot = capture(
-            path.join(
-              shots,
-              `${spec.replaceAll(":", "-")}-${delay}-${k}.png`,
-            ),
-          )
-          const after = await page.evaluate(() => ({
-            unread: document.querySelectorAll(".fl-layer .fl-row:empty").length,
-            held: Array.from(
-              document.querySelectorAll(".fl-layer .fl-row"),
-            ).filter((row) => row.textContent!.includes("mango" + "trio"))
-              .length,
-          }))
-          early.push({
-            delay,
-            startedAfter: round(state.now - state.mountedAt),
-            unreadBefore: state.unread,
-            hasFocus: state.hasFocus,
-            first: firstAt && round(firstAt - typedAt),
-            matches: state.matches,
-            held: after.held,
-            unreadAfter: after.unread,
-            shot: path.basename(shot),
-          })
-          x("key:Escape", "sleep:300")
+              12000,
+              "first match",
+            ).catch(() => null)
+            // A click in the address bar takes focus, so the page sees no key.
+            if (process.env.EARLY_VIA === "bar") x("click:500,62", "sleep:60")
+            const typedAt =
+              Number(
+                x(
+                  ...(process.env.EARLY_KEYS?.split("|") ?? [
+                    "key:ctrl+f",
+                    "sleep:150",
+                  ]),
+                  "type:" + WORD.slice(0, -1),
+                  "stamp",
+                  "type:" + WORD.slice(-1),
+                ),
+              ) + 20
+            const firstAt = await first
+            note(`first match ${firstAt ? "shown" : "not shown"}`)
+            await wait(1500)
+            const shot = capture(
+              path.join(
+                shots,
+                `${spec.replaceAll(":", "-")}-${delay}-${k}.png`,
+              ),
+            )
+            const after = await within(
+              page.evaluate(() => ({
+                unread: document.querySelectorAll(".fl-layer .fl-row:empty")
+                  .length,
+                blurs: document.documentElement.dataset.blurs,
+                held: Array.from(
+                  document.querySelectorAll(".fl-layer .fl-row"),
+                ).filter((row) => row.textContent!.includes("mango" + "trio"))
+                  .length,
+              })),
+              10000,
+              "after",
+            )
+            early.push({
+              delay,
+              via: process.env.EARLY_KEYS ?? process.env.EARLY_VIA ?? "key",
+              startedAfter: round(state.now - state.mountedAt),
+              unreadBefore: state.unread,
+              hasFocus: state.hasFocus,
+              first: firstAt && round(firstAt - typedAt),
+              matches: state.matches,
+              held: after.held,
+              unreadAfter: after.unread,
+              unreadAtBlur: after.blurs,
+              shot: path.basename(shot),
+            })
+            x("key:Escape", "sleep:300")
+          } catch (error) {
+            note(String(error).slice(0, 200))
+            early.push({ delay, failed: String(error).slice(0, 200) })
+          }
         }
       entry.early = early
     }

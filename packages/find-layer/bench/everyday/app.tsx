@@ -563,6 +563,37 @@ if (params.get("late") === "1") {
   await frameWork()
   await frameWork()
 }
+// Without automation attached, the window title is the only way to read the page.
+if (params.get("probe") === "1") {
+  const seen = { blur: 0, key: 0, focusAtMount: document.hasFocus() }
+  const unread = () =>
+    document.querySelectorAll(".fl-layer .fl-row:empty").length
+  let atBlur = -1
+  let atKey = -1
+  // Capture on window runs before the layer's own listeners read the rest.
+  addEventListener(
+    "blur",
+    () => {
+      seen.blur++
+      if (atBlur < 0) atBlur = unread()
+    },
+    true,
+  )
+  addEventListener(
+    "keydown",
+    () => {
+      seen.key++
+      if (atKey < 0) atKey = unread()
+    },
+    true,
+  )
+  setInterval(() => {
+    const held = Array.from(
+      document.querySelectorAll(".fl-layer .fl-row"),
+    ).filter((row) => row.textContent!.includes(WORD)).length
+    document.title = `probe focus=${seen.focusAtMount} now=${document.hasFocus()} blur=${seen.blur}@${atBlur} key=${seen.key}@${atKey} unread=${unread()} held=${held}`
+  }, 250)
+}
 const mountFrame = frameStart()
 const t0 = now()
 flushSync(() => root.render(<Shell />))
@@ -580,11 +611,11 @@ const mounted = (async () => {
   )
   let last = now()
   let maxGap = 0
-  while (
+  const isUnread = () =>
     hasLayer &&
     document.querySelector(".fl-layer .fl-row:empty") &&
     now() - t0 < 60000
-  ) {
+  while (isUnread()) {
     await frameStart()
     maxGap = Math.max(maxGap, now() - last)
     last = now()
