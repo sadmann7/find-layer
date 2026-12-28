@@ -17,6 +17,10 @@ interface Grid {
   scroller: HTMLElement
   track: HTMLElement
   make(options?: Partial<TextLayerOptions>): TextLayer
+  /** Reads the sizes again on each call, like an app that measures rows. */
+  uneven(sizes: number[]): Partial<TextLayerOptions>
+  /** How far the text of these rows is from the middle of its row. */
+  drift(layer: TextLayer, sizes: number[], rows: number[]): number
   frame(): Promise<number>
   place(layer: TextLayer, row: number): number[]
   grids(layer: TextLayer): number
@@ -38,6 +42,13 @@ async function open(page: Page) {
       `name ${i}`,
       `note ${i}`,
     ])
+    const startOf = (sizes: number[], i: number) => {
+      const sum = (part: number[]) => part.reduce((a, b) => a + b, 0)
+      const rest = i % sizes.length
+      return (
+        ((i - rest) / sizes.length) * sum(sizes) + sum(sizes.slice(0, rest))
+      )
+    }
     const track = document.getElementById("track")!
     const scroller = document.getElementById("scroller")!
     track.style.height = "20000px"
@@ -56,6 +67,19 @@ async function open(page: Page) {
           ariaHidden: true,
           ...options,
         }),
+      uneven: (sizes) => ({
+        getRowStart: (i) => startOf(sizes, i),
+        getRowSize: (i) => sizes[i % sizes.length],
+      }),
+      drift(layer, sizes, indexes) {
+        const { top } = track.getBoundingClientRect()
+        const off = indexes.map((i) => {
+          const box = g.match(layer, i, 1, 0, 1).getBoundingClientRect()
+          const middle = startOf(sizes, i) + sizes[i % sizes.length] / 2
+          return Math.abs((box.top + box.bottom) / 2 - top - middle)
+        })
+        return Math.max(...off)
+      },
       frame: () =>
         new Promise((r) =>
           requestAnimationFrame(() => requestAnimationFrame(r)),
@@ -1395,6 +1419,111 @@ for (const [name, type] of engines) {
         }, css)
         assert.deepEqual(out, { grids: 10, moved: [0, 0, 0] })
       })
+
+    await context.test("measuring drawn rows cuts no text", async () => {
+      await open(page)
+      const out = await page.evaluate(async () => {
+        const sizes = [24, 24]
+        const layer = g.make(g.uneven(sizes))
+        await g.frame()
+        const [block] = blocksOf(layer.element)
+        const before = textNodesOf(block)
+        sizes.splice(0, 2, 37, 31)
+        layer.measure()
+        await g.frame()
+        const after = textNodesOf(block)
+        return {
+          isSame:
+            before.length === after.length &&
+            before.every((node, k) => node === after[k]),
+          grids: g.grids(layer),
+          drift: g.drift(layer, sizes, [1, 5, 12]),
+        }
+      })
+      assert.deepEqual([out.isSame, out.grids], [true, 10])
+      assert.ok(out.drift < 3, `${out.drift} px`)
+    })
+
+    await context.test(
+      "rows of a list that starts hidden line up",
+      async () => {
+        await open(page)
+        const drift = await page.evaluate(async () => {
+          g.scroller.style.display = "none"
+          const layer = g.make(g.uneven([20, 26, 31]))
+          await g.frame()
+          g.scroller.style.display = ""
+          await new Promise((r) => setTimeout(r, 300))
+          const range = document.createRange()
+          range.selectNodeContents(blocksOf(layer.element)[0])
+          const end = 33 * 77 + 20
+          const { top } = g.track.getBoundingClientRect()
+          return Math.abs(range.getBoundingClientRect().bottom - top - end)
+        })
+        assert.ok(drift < 10, `${drift} px`)
+      },
+    )
+
+    await context.test("rows without a height move no others", async () => {
+      await open(page)
+      const drift = await page.evaluate(async () => {
+        const sizes = [20, 0, 0, 30]
+        const layer = g.make(g.uneven(sizes))
+        await g.frame()
+        return g.drift(layer, sizes, [0, 3, 4, 7, 8])
+      })
+      assert.ok(drift < 3, `${drift} px`)
+    })
+
+    await context.test("blocks of uneven rows merge again", async () => {
+      await open(page)
+      const out = await page.evaluate(async () => {
+        const layer = g.make({ ...g.uneven([20, 26]), merge: "eager" })
+        await g.frame()
+        const [block] = blocksOf(layer.element)
+        const drawn = textNodesOf(block).length
+        g.scroller.scrollTop = 12000
+        await g.frame()
+        await g.frame()
+        return {
+          isCut: drawn >= 100,
+          hidden: textNodesOf(block).length,
+          gaps: block.querySelectorAll(".fl-gap").length,
+        }
+      })
+      assert.deepEqual(out, { isCut: true, hidden: 1, gaps: 0 })
+    })
+
+    await context.test("uneven rows work under a strict policy", async () => {
+      await open(page)
+      const out = await page.evaluate(async () => {
+        const sheet = new CSSStyleSheet()
+        sheet.replaceSync(window.lib.textLayerCss)
+        document.adoptedStyleSheets.push(sheet)
+        const blocked: string[] = []
+        document.addEventListener("securitypolicyviolation", (e) =>
+          blocked.push(e.violatedDirective),
+        )
+        const policy = document.createElement("meta")
+        policy.httpEquiv = "Content-Security-Policy"
+        policy.content = "style-src 'self'; require-trusted-types-for 'script'"
+        document.head.append(policy)
+        const layer = g.make({ ...g.uneven([20, 26]), injectStyles: false })
+        await g.frame()
+        return { grids: g.grids(layer), blocked }
+      })
+      assert.deepEqual(out, { grids: 10, blocked: [] })
+    })
+
+    await context.test("the page's own data-read gets no text", async () => {
+      await open(page)
+      const content = await page.evaluate(() => {
+        g.make()
+        document.body.dataset.read = "true"
+        return getComputedStyle(document.body, "::before").content
+      })
+      assert.equal(content, "none")
+    })
 
     await context.test("a page that blocks fonts still works", async () => {
       await open(page)

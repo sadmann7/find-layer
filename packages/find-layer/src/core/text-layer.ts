@@ -332,8 +332,8 @@ flgrid,flrows{display:contents}
 .fl-grid ::selection{color:currentcolor;background:none}
 .fl-grid ::highlight(fl-selected){color:var(--fl-selected-text,HighlightText);background:var(--fl-selected,Highlight)}
 .fl-grid[hidden]{font-family:fl-blank!important;line-height:var(--fl-line)}
-.fl-gap{display:block;column-span:all}.fl-grid[hidden] .fl-gap{display:none}
-[data-read]::before{content:attr(data-read);position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:pre}
+.fl-gap{all:initial;display:block;column-span:all}.fl-grid[hidden] .fl-gap{display:none}
+.fl-grid[data-read]::before{content:attr(data-read);position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:pre}
 .fl-grid:not([hidden])>flgrid{width:calc(var(--fl-n)*1px);columns:var(--fl-n);gap:0;column-fill:auto;column-height:var(--fl-row);column-wrap:wrap}
 .fl-grid:not([hidden]) flrows{width:calc(1.9*var(--fl-back));font-variation-settings:var(--fl-steps);margin-inline-start:calc(-1*var(--fl-back));text-indent:0;font-family:var(--fl-font)!important;line-height:var(--fl-row);text-align:start;white-space:pre-wrap;text-wrap-style:auto;line-break:auto;overflow-wrap:normal;word-break:normal;orphans:1;widows:1}
 flfont>flfont{white-space:pre;text-indent:0;font-family:fl-step}flfont>flfont::before{content:"\\1f"}
@@ -415,8 +415,13 @@ function doGapsAddUp(parent: HTMLElement) {
   const probe = parent.ownerDocument.createElement("div")
   probe.style.cssText =
     "position:absolute;width:1px;line-height:9px;font-size:8px;columns:1;gap:0;column-fill:auto;column-height:9px;column-wrap:wrap"
-  const gap = `<b class="${GAP}" style="height:2px"></b>`
-  probe.innerHTML = `x ${gap}x ${gap}x `
+  for (let k = 0; k < 2; k++) {
+    const gap = parent.ownerDocument.createElement("b")
+    gap.className = GAP
+    gap.style.height = "2px"
+    probe.append("x ", gap)
+  }
+  probe.append("x ")
   parent.append(probe)
   const { offsetHeight } = probe
   probe.remove()
@@ -1091,10 +1096,15 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       for (let c = widths.length; c < MAX_GRID_CELLS; c++)
         widths[c] = 2 ** (c - maxGridCells) / 2 + nudge
     const box = fontSample.getBoundingClientRect()
+    const before = [middle, gapsAddUp].join()
     middle =
       (middleSample.getBoundingClientRect().top - (box.top + box.bottom) / 2) /
       scaleOf(container)
-    if (!fixed) gapsAddUp = doGapsAddUp(layer)
+    if (!fixed) {
+      gapsAddUp = doGapsAddUp(layer)
+      if ([middle, gapsAddUp].join() !== before)
+        for (const g of shown) spaceRows(g)
+    }
     const line = height / count || rowHeight
     layer.style.setProperty(
       "--fl-line",
@@ -1161,8 +1171,11 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   }
 
   function dropGaps(g: Group) {
-    for (const gap of g.gaps?.values() ?? []) gap.remove()
+    if (!g.gaps) return
+    for (const gap of g.gaps.values()) gap.remove()
     g.gaps = undefined
+    splitTotal -= g.splitRows
+    g.splitRows = 0
   }
 
   // Screen readers get the plain text of a block that Find keeps uncut.
@@ -1189,6 +1202,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
           : [middles[0] * 2]),
       ),
     )
+    if (line < 1) return leaveGrid(g)
     g.el.style.setProperty("--fl-row", line + "px")
     g.body.parentElement!.style.marginTop =
       middles[0] - line / 2 - middle + "px"
@@ -1201,15 +1215,16 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       end = start + line
       let gap = gaps.get(j)
       if (!gap) {
-        if (size < 0.01) continue
         const { node, offset } = rowSpan(g, j)!.start
         if (node.data[offset] === "\n") node.replaceData(offset, 1, "\x85")
         gap = doc.createElement("b")
         gap.className = GAP
         g.body.insertBefore(gap, offset ? node.splitText(offset) : node)
         gaps.set(j, gap)
+        g.splitRows++
+        splitTotal++
       }
-      gap.style.height = size + "px"
+      gap.style.height = Math.max(0, size) + "px"
     }
   }
 
@@ -1637,6 +1652,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     g.splitRows = 0
     g.splitFrom = 0
     g.hasStruts = false
+    g.gaps = undefined
   }
 
   function needsSplit(g: Group): boolean {
@@ -2555,8 +2571,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       const g = groups[k]
       const b = Math.min(g.count, a + left)
       const removed = b - a
-      splitTotal -= g.splitRows
       dropGaps(g)
+      splitTotal -= g.splitRows
       if (a === 0 && b === g.count) {
         const before = g.el.previousElementSibling
         if (before?.localName === BREAK) before.remove()
