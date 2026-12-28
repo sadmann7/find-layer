@@ -2134,7 +2134,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   function onSelectionChange() {
     if (!isWebKit) {
       if (nestGroups) clearGhostSelection(doc)
-      const row = completeShown ? undefined : rowOfSelection()
+      const row = win.navigator.vendor ? undefined : rowOfSelection()
       // Firefox scrolls to a match right after this, so it has to be in its column.
       if (row !== undefined && shown.has(groups[groupIndexOfRow(row)]))
         cutRow(row)
