@@ -1,11 +1,14 @@
 // A link to text in a React list that mounts while the page loads. The page's
 // load event waits for an image, and React's passive effects and the page's
-// timers run after it.
+// timers run after it. React's development build repeats effects in StrictMode
+// and reports hydration mismatches.
 import { after, before, test } from "node:test"
 import assert from "node:assert/strict"
 import fs from "node:fs"
 import path from "node:path"
-import { build } from "esbuild"
+import { pathToFileURL } from "node:url"
+import { build, type BuildOptions } from "esbuild"
+import type { Browser } from "playwright"
 import { serve } from "../../bench/lib.ts"
 import { engines } from "./engines.ts"
 
@@ -15,21 +18,39 @@ const LOAD_MS = 300
 const LATE_MS = 800
 
 let server: import("node:http").Server, base: string
+let render: (search: string) => string
 before(async () => {
   fs.mkdirSync(out, { recursive: true })
-  fs.writeFileSync(
-    path.join(out, "index.html"),
-    '<!doctype html><meta charset="utf-8"><div id="root"></div><img src="slow.png" alt=""><script type="module" src="app.js"></script>',
-  )
-  await build({
+  const options: BuildOptions = {
     absWorkingDir: root,
+    bundle: true,
+    jsx: "automatic",
+    define: { "process.env.NODE_ENV": '"development"' },
+  }
+  await build({
+    ...options,
     entryPoints: ["test/unit/text-link.tsx"],
     outfile: path.join(out, "app.js"),
-    bundle: true,
     format: "esm",
-    jsx: "automatic",
-    define: { "process.env.NODE_ENV": '"production"' },
   })
+  const serverFile = path.join(out, "server.cjs")
+  await build({
+    ...options,
+    stdin: {
+      resolveDir: path.join(root, "test/unit"),
+      loader: "tsx",
+      contents: `
+        import { renderToString } from "react-dom/server"
+        import { App } from "./text-link.tsx"
+        export const render = (search) => renderToString(<App search={search} />)
+      `,
+    },
+    outfile: serverFile,
+    platform: "node",
+    format: "cjs",
+  })
+  const { default: bundle } = await import(pathToFileURL(serverFile).href)
+  render = bundle.render
   ;({ server, base } = await serve(out))
 })
 after(() => server?.close())
@@ -57,6 +78,40 @@ function delayLateWork(ms: number) {
   })
 }
 
+async function openLink(browser: Browser, list: string, mode: string) {
+  const search = `?list=${list}&mode=${mode}`
+  const content = mode.startsWith("hydrate") ? render(search) : ""
+  fs.writeFileSync(
+    path.join(out, "index.html"),
+    `<!doctype html><meta charset="utf-8"><div id="root">${content}</div><img src="slow.png" alt=""><script type="module" src="app.js"></script>`,
+  )
+  const page = await browser.newPage()
+  const errors: string[] = []
+  page.on("pageerror", (error) => errors.push(error.message))
+  page.on("console", (message) => {
+    const isImage = message.location().url.endsWith("slow.png")
+    if (message.type() === "error" && !isImage) errors.push(message.text())
+  })
+  await page.addInitScript(delayLateWork, LATE_MS)
+  await page.route("**/slow.png", async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, LOAD_MS))
+    await route.fulfill({ status: 404 })
+  })
+  await page.goto(`${base}index.html${search}#:~:text=zebracrossing`)
+  await page.waitForTimeout(LATE_MS + 300)
+  const state = await page.evaluate(() => ({
+    ...window.layerCounts,
+    problems: window.problems,
+    shown: document.querySelectorAll(".fl-layer").length,
+    top: document.querySelector(".scroller")?.scrollTop,
+  }))
+  await page.close()
+  assert.deepEqual([...errors, ...state.problems], [])
+  assert.equal(state.staleReads, 0, "getText ran for a destroyed layer")
+  assert.equal(state.created - state.destroyed, state.shown)
+  return state
+}
+
 // A file without tests never closes its server, so other browsers skip this one.
 for (const [name, engine] of engines)
   test(
@@ -65,26 +120,22 @@ for (const [name, engine] of engines)
     async (t) => {
       const browser = await engine.launch()
       t.after(() => browser.close())
-      for (const list of ["own", "react-window"])
-        await t.test(list, async () => {
-          const page = await browser.newPage()
-          await page.addInitScript(delayLateWork, LATE_MS)
-          await page.route("**/slow.png", async (route) => {
-            await new Promise((resolve) => setTimeout(resolve, LOAD_MS))
-            await route.fulfill({ status: 404 })
+      for (const list of ["own", "virtua", "react-window"]) {
+        for (const mode of ["plain", "strict", "hydrate", "hydrate-strict"])
+          await t.test(`${list}, ${mode}`, async () => {
+            const { shown, top = 0 } = await openLink(browser, list, mode)
+            assert.equal(shown, 1)
+            const isInView = top <= 137 * 20 && top >= 138 * 20 - 300
+            assert.ok(isInView, `row 137 is out of view at ${top}`)
           })
-          await page.goto(`${base}index.html?${list}#:~:text=zebracrossing`)
-          await page.waitForSelector(".fl-layer", { state: "attached" })
-          await new Promise((resolve) => setTimeout(resolve, 200))
-          const top = await page.evaluate(
-            () =>
-              document
-                .querySelector(".fl-layer")!
-                .closest('[style*="height: 300px"]')!.scrollTop,
-          )
-          const isInView = top <= 137 * 20 && top >= 138 * 20 - 300
-          assert.ok(isInView, `row 137 is out of view at ${top}`)
-          await page.close()
+        await t.test(`${list}, unmounted at once`, async () => {
+          const { shown } = await openLink(browser, list, "unmount-strict")
+          assert.equal(shown, 0)
         })
+      }
+      await t.test("StrictMode repeats effects", async () => {
+        const { created } = await openLink(browser, "own", "strict")
+        assert.equal(created, 2)
+      })
     },
   )
