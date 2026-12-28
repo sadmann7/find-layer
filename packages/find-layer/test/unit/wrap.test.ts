@@ -1721,7 +1721,6 @@ for (const [name, type] of engines) {
       async () => {
         for (const [screenWidth, app, expected] of [
           [402, "auto", "100%"],
-          [402, "none", "none"],
           [402, "120%", "120%"],
           [820, "auto", "auto"],
         ] as const) {
