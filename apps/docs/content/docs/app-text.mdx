@@ -64,8 +64,8 @@ const headerHeight = 35
 
 export function Orders({ rows }: { rows: Order[] }) {
   const gridRef = useRef<DataGridHandle>(null)
-  const scrollRef = useRef<HTMLElement>(null)
-  const containerRef = useRef<HTMLElement>(null)
+  const scrollRef = useRef<HTMLElement | null>(null)
+  const containerRef = useRef<HTMLElement | null>(null)
   const [, setIsReady] = useState(false)
 
   useEffect(() => {
@@ -156,8 +156,8 @@ const rowHeight = 42
 
 export function Orders({ rows }: { rows: Order[] }) {
   const gridRef = useRef<HTMLDivElement>(null)
-  const scrollRef = useRef<HTMLElement>(null)
-  const containerRef = useRef<HTMLElement>(null)
+  const scrollRef = useRef<HTMLElement | null>(null)
+  const containerRef = useRef<HTMLElement | null>(null)
   const [api, setApi] = useState<GridApi<Order>>()
   const [, setVersion] = useState(0)
   const refresh = () => setVersion((version) => version + 1)
@@ -272,8 +272,8 @@ const headerHeight = 56
 
 export function Orders({ rows }: { rows: Order[] }) {
   const apiRef = useGridApiRef()
-  const scrollRef = useRef<HTMLElement>(null)
-  const containerRef = useRef<HTMLElement>(null)
+  const scrollRef = useRef<HTMLElement | null>(null)
+  const containerRef = useRef<HTMLElement | null>(null)
   const [ids, setIds] = useState<GridRowId[]>([])
   const [shown, setShown] = useState<
     ReturnType<typeof gridVisibleColumnDefinitionsSelector>
@@ -381,8 +381,8 @@ const rowHeight = 55
 
 export function Orders({ rows }: { rows: Order[] }) {
   const tableRef = useRef<TableRef>(null)
-  const scrollRef = useRef<HTMLElement>(null)
-  const containerRef = useRef<HTMLElement>(null)
+  const scrollRef = useRef<HTMLElement | null>(null)
+  const containerRef = useRef<HTMLElement | null>(null)
   const [, setIsReady] = useState(false)
   const hasRows = rows.length > 0
 
@@ -536,8 +536,8 @@ const cellsOf = (row: Order) => [row.id, row.customer, row.note]
 
 export function Orders({ rows }: { rows: Order[] }) {
   const hostRef = useRef<HTMLDivElement>(null)
-  const scrollRef = useRef<HTMLElement>(null)
-  const containerRef = useRef<HTMLElement>(null)
+  const scrollRef = useRef<HTMLElement | null>(null)
+  const containerRef = useRef<HTMLElement | null>(null)
 
   function addTrack() {
     const inner =
