@@ -309,12 +309,13 @@ for (const [name, type] of engines) {
       },
     )
 
-    // WebKit walks these runs for every group it detaches, and most frameworks
-    // remove the list before they destroy the layer.
+    // WebKit walks these runs for every group it detaches, and Chromium for every
+    // group it moves. Most frameworks remove the list before they destroy the
+    // layer.
     for (const kind of ["varying", "fractional", "zoomed", "zoomed back"])
       await context.test(
-        `WebKit keeps runs of absolute groups short (${kind})`,
-        { skip: name !== "webkit" },
+        `runs of absolute groups stay short (${kind})`,
+        { skip: name === "firefox" },
         async () => {
           await open(page)
           const result = await page.evaluate(async (kind) => {
@@ -373,7 +374,7 @@ for (const [name, type] of engines) {
                   drift,
                   Math.abs(box.top - top - starts[row] * zoom),
                 )
-                row += el.textContent.split("\n").length
+                row += textOf(el).split("\n").length
               }
               return { row, drift, longest, breaks }
             }
