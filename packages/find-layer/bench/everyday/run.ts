@@ -9,7 +9,7 @@ import crypto from "node:crypto"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
-import { rssOfTree, serve, sleep, x } from "../lib.ts"
+import { capture, rssOfTree, serve, sleep, x } from "../lib.ts"
 
 const [outFile, ...cases] = process.argv.slice(2)
 const root = path.join(import.meta.dirname, "../tmp/everyday")
@@ -79,7 +79,7 @@ for (const spec of cases) {
   if (cdp && cpu > 1)
     await cdp.send("Emulation.setCPUThrottlingRate", { rate: cpu })
   const [bundle, groupSize] = build.split("@")
-  const url = `${base}${bundle}/index.html?app=${app}&n=${rows}&fl=${fl}&gs=${groupSize ?? ""}`
+  const url = `${base}${bundle}/index.html?app=${app}&n=${rows}&fl=${fl}&gs=${groupSize ?? ""}&late=${process.env.LATE ?? ""}`
   const entry: Record<string, unknown> = {
     spec,
     browser: browserName,
@@ -209,6 +209,92 @@ for (const spec of cases) {
           await run(`${op}-back`, "restore")
         }
       entry.edits = edits
+    }
+
+    if (steps.has("bulk")) {
+      const bulk: Record<string, unknown[]> = {}
+      const run = async (name: string, op: "sort" | "replace" | "restore") => {
+        const result = await page.evaluate(async (op) => {
+          const start = performance.now()
+          const timing = await window.__bench.ops[op]()
+          while (document.querySelector(".fl-layer .fl-row:empty"))
+            await new Promise((done) => requestAnimationFrame(done))
+          return { ...timing, read: performance.now() - start }
+        }, op)
+        await wait(350)
+        ;(bulk[name] ??= []).push(result)
+      }
+      for (const op of ["sort", "replace"] as const)
+        for (let k = 0; k < 4; k++) {
+          await run(op, op)
+          await run(`${op}-back`, "restore")
+        }
+      entry.bulk = bulk
+    }
+
+    if (steps.has("early")) {
+      const early: Record<string, unknown>[] = []
+      const shots = path.join(path.dirname(outFile), "shots")
+      fs.mkdirSync(shots, { recursive: true })
+      for (const delay of [0, 200, 1000])
+        for (let k = 0; k < Number(process.env.EARLY_RUNS ?? 3); k++) {
+          await page.goto("about:blank")
+          await sleep(400)
+          x("move:300,420")
+          await page.goto(url, { waitUntil: "commit" })
+          await page.waitForSelector("html[data-mounted]", { timeout: 120000 })
+          await sleep(delay)
+          const state = await page.evaluate(() => ({
+            mountedAt: Number(document.documentElement.dataset.mounted),
+            now: performance.timeOrigin + performance.now(),
+            unread: document.querySelectorAll(".fl-layer .fl-row:empty").length,
+            match: window.__bench.matches[0],
+            matches: window.__bench.matches.length,
+            hasFocus: document.hasFocus(),
+          }))
+          const first = page.evaluate(
+            (row) => window.__bench.waitRow(row, 20000),
+            state.match,
+          )
+          const typedAt =
+            Number(
+              x(
+                "key:ctrl+f",
+                "sleep:150",
+                "type:" + WORD.slice(0, -1),
+                "stamp",
+                "type:" + WORD.slice(-1),
+              ),
+            ) + 20
+          const firstAt = await first
+          await wait(1500)
+          const shot = capture(
+            path.join(
+              shots,
+              `${spec.replaceAll(":", "-")}-${delay}-${k}.png`,
+            ),
+          )
+          const after = await page.evaluate(() => ({
+            unread: document.querySelectorAll(".fl-layer .fl-row:empty").length,
+            held: Array.from(
+              document.querySelectorAll(".fl-layer .fl-row"),
+            ).filter((row) => row.textContent!.includes("mango" + "trio"))
+              .length,
+          }))
+          early.push({
+            delay,
+            startedAfter: round(state.now - state.mountedAt),
+            unreadBefore: state.unread,
+            hasFocus: state.hasFocus,
+            first: firstAt && round(firstAt - typedAt),
+            matches: state.matches,
+            held: after.held,
+            unreadAfter: after.unread,
+            shot: path.basename(shot),
+          })
+          x("key:Escape", "sleep:300")
+        }
+      entry.early = early
     }
 
     if (steps.has("find")) {

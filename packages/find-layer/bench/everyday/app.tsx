@@ -548,6 +548,21 @@ const ready = new Promise<void>((done) => {
   onReady = done
   if (!hasLayer) done()
 })
+const longTasks: number[][] = []
+try {
+  new PerformanceObserver((list) => {
+    for (const entry of list.getEntries())
+      longTasks.push([entry.startTime, entry.duration])
+  }).observe({ type: "longtask" })
+} catch {
+  // Only Chromium reports long tasks.
+}
+if (params.get("late") === "1") {
+  if (document.readyState !== "complete")
+    await new Promise((done) => addEventListener("load", done, { once: true }))
+  await frameWork()
+  await frameWork()
+}
 const mountFrame = frameStart()
 const t0 = now()
 flushSync(() => root.render(<Shell />))
@@ -560,10 +575,41 @@ const mounted = (async () => {
   // The layer is created in an effect, which can land after the first frame.
   const late = now() > start + frame + 1 ? await frameWork() : 0
   const wall = now() - t0
+  document.documentElement.dataset.mounted = String(
+    performance.timeOrigin + now(),
+  )
+  let last = now()
+  let maxGap = 0
+  while (
+    hasLayer &&
+    document.querySelector(".fl-layer .fl-row:empty") &&
+    now() - t0 < 60000
+  ) {
+    await frameStart()
+    maxGap = Math.max(maxGap, now() - last)
+    last = now()
+  }
+  const searchable = now() - t0
   let after = 0
   for (let k = 0; k < 20; k++) after += await frameWork()
   document.documentElement.dataset.ready = "1"
-  return { sync, frame, late, wall, after }
+  await frameWork()
+  const tasks = longTasks.filter(([start]) => start >= t0 - 1)
+  return {
+    sync,
+    frame,
+    late,
+    wall,
+    after,
+    searchable,
+    maxGap,
+    longest: Math.max(0, ...tasks.map(([, duration]) => duration)),
+    longestLater: Math.max(
+      0,
+      ...tasks.filter(([start]) => start > t0 + wall).map(([, d]) => d),
+    ),
+    longTasks: tasks.length,
+  }
 })()
 
 const bench = {
