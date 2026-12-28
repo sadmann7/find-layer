@@ -488,6 +488,19 @@ for (const [name, type] of engines) {
       assert.equal(grids, 199)
     })
 
+    await context.test("rows after a loading row get grids", async () => {
+      await open(page)
+      const out = await page.evaluate(() => {
+        const layer = g.makeLong(1, {
+          getText: (i) => (i ? g.rows[i % 1000] : "loading"),
+        })
+        g.track.style.height = 60_000 * 20 + "px"
+        layer.setCount(60_000)
+        return [g.grids(layer), g.place(layer, 950)]
+      })
+      assert.deepEqual(out, [599, [0, 120, 240]])
+    })
+
     await context.test("a long list gets grids once a row widens", async () => {
       await open(page)
       const grids = await page.evaluate(() =>
@@ -526,8 +539,7 @@ for (const [name, type] of engines) {
             },
             { spacing, options },
           )
-          // Each append can sync once, which reads one style.
-          assert.ok(reads <= 10, `${reads} reads`)
+          assert.equal(reads, 0)
         },
       )
 

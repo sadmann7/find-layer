@@ -747,8 +747,10 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
 
   function readGroups(first: number, n: number, total = count): Rows[] {
     const read: Rows[] = []
-    for (let k = 0; k < n; k += read.at(-1)!.lines.length)
+    for (let k = 0; k < n; k += read.at(-1)!.lines.length) {
+      if (startGrid(total)) placeSteps(win.getComputedStyle(fontSample))
       read.push(readRows(first + k, n - k, isGrid && isLong(total)))
+    }
     return read
   }
 
@@ -2422,7 +2424,6 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       sync()
       return
     }
-    if (startGrid(count + n)) placeSteps(win.getComputedStyle(fontSample))
     // Blocks stay at groupSize: appended rows fill the last block, then get
     // blocks of their own, and only small inserts go inside a block.
     const k = index === count ? groups.length - 1 : groupIndexOfRow(index)
