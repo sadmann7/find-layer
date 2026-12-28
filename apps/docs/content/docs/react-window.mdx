@@ -54,8 +54,21 @@ The rows carry the names as labels for screen readers, so
 ## Use variable heights
 
 Pass a function: `rowHeight: (i) => heights[i]`. The hook reads it again when the count
-changes. If heights change while the count stays the same, use the adapter below and call
-`adapter.refresh()`.
+changes. If heights change while the count stays the same, call `measure()` on the layer
+the hook returns.
+
+For rows that react-window measures, give `List` and the hook the same value from
+`useDynamicRowHeight`:
+
+```tsx
+const rowHeight = useDynamicRowHeight({ defaultRowHeight: 80 })
+useReactWindowTextLayer({
+  listRef,
+  count: rows.length,
+  rowHeight,
+  getText: (i) => rows[i],
+})
+```
 
 ## Use the adapter
 
