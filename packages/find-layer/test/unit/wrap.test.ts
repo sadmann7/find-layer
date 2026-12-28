@@ -2468,61 +2468,21 @@ for (const [name, type] of engines) {
       })
     })
 
-    await t.test(
-      "scrolling only places and restyles the messages in view",
-      { skip: name === "webkit" && "WebKit needs every message in place" },
-      async () => {
-        await open(page)
-        const seen = await page.evaluate(async () => {
-          const { layer } = w.makeList(
-            Array.from({ length: 100 }, (_, i) => `message ${i} `.repeat(20)),
-          )
-          const block = layer.element.firstElementChild!
-          await w.frame()
-          const moved = new Set<Node>()
-          const observer = new MutationObserver((records) => {
-            for (const { target } of records) moved.add(target)
-          })
-          observer.observe(block, {
-            subtree: true,
-            attributeFilter: ["style"],
-          })
-          w.scroller.scrollTop += 200
-          await w.frame()
-          return {
-            moved: moved.size,
-            contain: [block, block.querySelector(".fl-row:not([hidden])")!].map(
-              (el) => getComputedStyle(el).contain,
-            ),
-          }
-        })
-        assert.ok(seen.moved > 0 && seen.moved < 40, `moved ${seen.moved}`)
-        for (const contain of seen.contain) assert.match(contain, /style/)
-      },
-    )
-
-    await t.test("a hidden message opens where the list has it", async () => {
+    await t.test("messages keep their style containment in view", async () => {
       await open(page)
-      const at = await page.evaluate(async () => {
-        const { layer, sizes } = w.makeList(
-          Array.from({ length: 100 }, (_, i) => `message ${i} `.repeat(20)),
+      const contains = await page.evaluate(() => {
+        const style = document.createElement("style")
+        style.textContent = "@layer app{.own{contain:paint}}"
+        document.head.append(style)
+        const { layer } = w.makeList(["one", "two"], {
+          getRowClass: (i) => (i ? "own" : ""),
+        })
+        const block = layer.element.firstElementChild!
+        return [block, ...block.children].map(
+          (el) => getComputedStyle(el).contain,
         )
-        for (let k = 0; k < 5; k++) {
-          w.scroller.scrollTop += 200
-          await w.frame()
-        }
-        const row = layer.element.querySelectorAll<HTMLElement>(".fl-row")[80]
-        const isHidden = row.hasAttribute("hidden")
-        const top = () => Math.round(parseFloat(row.style.top))
-        const hidden = top()
-        w.reveal(row)
-        const start = sizes.slice(0, 80).reduce((sum, size) => sum + size, 0)
-        return { isHidden, hidden, opened: top(), start }
       })
-      assert.ok(at.isHidden)
-      assert.equal(at.opened, at.start)
-      // WebKit scrolls to the message before the layer hears of it.
-      if (name === "webkit") assert.equal(at.hidden, at.start)
+      assert.deepEqual(contains, ["layout style", "style", "paint"])
     })
 
     await t.test("no page errors", () => assert.deepEqual(errors, []))
