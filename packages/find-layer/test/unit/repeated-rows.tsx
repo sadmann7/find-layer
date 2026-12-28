@@ -1,4 +1,12 @@
-import { startTransition, use, useRef, useState } from "react"
+import {
+  memo,
+  startTransition,
+  use,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type RefObject,
+} from "react"
 import { flushSync } from "react-dom"
 import { createRoot } from "react-dom/client"
 import { useVirtualizer } from "@tanstack/react-virtual"
@@ -64,7 +72,7 @@ function List({ initial, kind, pending, onRender }: ListProps) {
         ref={containerRef}
         style={{ position: "relative", height: rows.length * ROW }}
       />
-      {pending && rows.length > initial.length && <Pending until={pending} />}
+      {pending && rows.length !== initial.length && <Pending until={pending} />}
     </div>
   )
 }
@@ -195,6 +203,93 @@ export async function correctBeforeCommit() {
   ]
   list.destroy()
   return { isAhead, isCorrected, count, wrongRows }
+}
+
+export async function resizeBeforeCommit(
+  kind: string,
+  framesBefore: number,
+  change: "add" | "drop",
+) {
+  const errors: string[] = []
+  const onError = (event: ErrorEvent) => void errors.push(event.message)
+  addEventListener("error", onError)
+  let finish = () => {}
+  const pending = new Promise<void>((resolve) => (finish = resolve))
+  const rows = Array.from({ length: 1000 }, (_, i) => `Message ${i}`)
+  const next = change === "add" ? ["Top", ...rows] : rows.slice(1)
+  const list = await mountRows(kind, rows, pending)
+  for (let i = 0; i < framesBefore; i++) await frame()
+  list.startRows(next)
+  const end = performance.now() + 3000
+  while (list.renderedCount() === rows.length && performance.now() < end)
+    await new Promise((resolve) => setTimeout(resolve))
+  const isAhead = list.renderedCount() === next.length
+  list.layer.element.parentElement!.style.width = "200px"
+  for (let i = 0; i < 3; i++) await frame()
+  const { count } = list.layer
+  finish()
+  const wrongRow = await list.change(next)
+  list.destroy()
+  removeEventListener("error", onError)
+  return { isAhead, count, wrongRow, errors }
+}
+
+const shared: { rows: string[]; layer: TextLayer | null } = {
+  rows: [],
+  layer: null,
+}
+const getSharedText = (i: number) => shared.rows[i] ?? ""
+
+const LayerOnly = memo(function LayerOnly({
+  virtualizer,
+  containerRef,
+}: {
+  virtualizer: Parameters<typeof useTanstackTextLayer>[0]
+  containerRef: RefObject<HTMLDivElement | null>
+}) {
+  const layer = useTanstackTextLayer(virtualizer, {
+    containerRef,
+    rowHeight: ROW,
+    getText: getSharedText,
+  })
+  useLayoutEffect(() => {
+    shared.layer = layer
+  })
+  return null
+})
+
+function SplitList({ count }: { count: number }) {
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const containerRef = useRef<HTMLDivElement>(null)
+  const virtualizer = useVirtualizer({
+    count,
+    getScrollElement: () => scrollRef.current,
+    estimateSize: () => ROW,
+  })
+  return (
+    <div ref={scrollRef} style={{ height: 100, overflow: "auto" }}>
+      <div
+        ref={containerRef}
+        style={{ position: "relative", height: count * ROW }}
+      />
+      <LayerOnly virtualizer={virtualizer} containerRef={containerRef} />
+    </div>
+  )
+}
+
+export async function changeAroundMemo() {
+  const host = document.body.appendChild(document.createElement("div"))
+  const root = createRoot(host)
+  const counts = []
+  for (const count of [1000, 1001, 900, 0, 50]) {
+    shared.rows = Array.from({ length: count }, (_, i) => `Message ${i}`)
+    flushSync(() => root.render(<SplitList count={count} />))
+    for (let i = 0; i < 60 && shared.layer?.count !== count; i++) await frame()
+    counts.push(shared.layer?.count)
+  }
+  root.unmount()
+  host.remove()
+  return counts
 }
 
 function seededRandom(seed: number) {
