@@ -318,10 +318,22 @@ export function boundRows(
   count: () => number,
   getRowStart: RowGetter | undefined,
   getRowSize: RowGetter | undefined,
+  rowHeight = 24,
 ) {
   return {
     getRowStart:
-      getRowStart && ((i: number) => (i < count() ? getRowStart(i) : 0)),
+      getRowStart &&
+      ((i: number) => {
+        let row = count()
+        if (i < row) return getRowStart(i)
+        let size = 0
+        while (row--) {
+          size += getRowSize?.(row) ?? rowHeight
+          const start = getRowStart(row)
+          if (start > 0 || !row) return (start || 0) + size
+        }
+        return 0
+      }),
     getRowSize:
       getRowSize && ((i: number) => (i < count() ? getRowSize(i) : 0)),
   }

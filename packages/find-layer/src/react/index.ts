@@ -203,6 +203,7 @@ export function useTextLayer(options: UseTextLayerOptions): TextLayer | null {
             rowCount,
             getRowStart && ((i) => (sizes(i).getRowStart ?? getRowStart)(i)),
             getRowSize && ((i) => (sizes(i).getRowSize ?? getRowSize)(i)),
+            options.rowHeight,
           ),
           container,
           scrollElement,
