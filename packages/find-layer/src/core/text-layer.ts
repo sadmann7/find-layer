@@ -285,6 +285,8 @@ const MAX_GRID_CELL_LENGTH = 1000
 // Chromium drops glyphs wider than this in device pixels.
 const MAX_GLYPH = 32000
 const GRID_CELLS = 300
+// Below this many cells, the grid's faster search doesn't make up for its build.
+const LONG_LIST_CELLS = 100_000
 const NOT_PLAIN =
   // oxlint-disable-next-line no-control-regex
   /[\t-\r\x1f\x80-\x9f\u202a-\u202e\u2066-\u2069]|^[\p{M}\p{Cf}\p{EMod}\u0eb3\uff9e\uff9f]/u
@@ -717,7 +719,14 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   const missingCells = (from: number, to: number) =>
     gridTab(MISSING_CELL).repeat(Math.max(0, to - from))
 
-  function readRows(first: number, n: number, inGrid = isGrid): Rows {
+  const isLong = (rows: number) =>
+    keepsGrid || rows * cellCount >= LONG_LIST_CELLS
+
+  function readRows(
+    first: number,
+    n: number,
+    inGrid = isGrid && isLong(Math.max(count, first + n)),
+  ): Rows {
     hasOddCell = false
     let lines: string[] = []
     // A wider row can lower groupSize while its group fills.
@@ -793,9 +802,9 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     pendingMatch = undefined
     oversized.clear()
     incomplete.clear()
-    isGrid = canUseGrid && hasGridStyle(win.getComputedStyle(fontSample))
+    isGrid = false
     countCells(1)
-    if (isGrid) fontSample.append(wideSample)
+    startGrid(count)
     // Only Gecko has an empty vendor.
     isRooted =
       reaches &&
@@ -810,7 +819,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       const rows = readRows(first, count - first)
       // Wrapping rows need separate boxes. A hidden parent lets the browser skip
       // their layout together.
-      if (!first)
+      if (!first) {
         nestGroups =
           groupSize === 1 &&
           allCells === 1 &&
@@ -818,6 +827,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
           !cutAll &&
           !placesAll &&
           reaches
+        startGrid(count)
+      }
       const g = makeGroup(first, rows, count)
       groups.push(g)
       appendGroup(fragment, g)
@@ -829,6 +840,14 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     readColumns()
     if (hadGrid && !canUseGrid) return build()
     layer.append(fragment)
+  }
+
+  function startGrid(rows: number) {
+    if (isGrid || !canUseGrid || !isLong(rows)) return
+    isGrid = hasGridStyle(win.getComputedStyle(fontSample))
+    countCells(allCells)
+    if (isGrid) fontSample.append(wideSample)
+    return isGrid
   }
 
   function countCells(cells: number) {
@@ -1192,7 +1211,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       (isRead
         ? !areEditsSlow(100)
         : [g.el.previousSibling, g.el, g.el.nextSibling].some(isSelected) &&
-          !areEditsSlow())
+          !areEditsSlow(keepsGrid ? 20 : 100))
     )
       return leaveGrid(g)
   }
@@ -2400,6 +2419,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       sync()
       return
     }
+    if (startGrid(count + n)) placeSteps(win.getComputedStyle(fontSample))
     // Blocks stay at groupSize: appended rows fill the last block, then get
     // blocks of their own, and only small inserts go inside a block.
     const k = index === count ? groups.length - 1 : groupIndexOfRow(index)

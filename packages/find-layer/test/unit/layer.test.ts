@@ -51,7 +51,7 @@ async function open(
           : { rowHeight: 20 }),
         columns: [0, 120, 240],
         groupSize: 50,
-        // Chromium only leaves drawn rows uncut in a layer hidden from screen readers.
+        // Chromium only leaves rows uncut in a layer hidden from screen readers.
         ariaHidden: !isCut,
         ...extra,
       }
@@ -3075,7 +3075,7 @@ for (const [name, type] of engines) {
           const { layer, rows } = t
           const match = t.rangeOn("ID-1800")
           const node = match.startContainer
-          const group = node.parentElement!.closest(".fl-group")!
+          const group = node.parentElement!
           const styles = new MutationObserver(() => {})
           styles.observe(group, {
             attributes: true,
@@ -3578,8 +3578,7 @@ for (const [name, type] of engines) {
           })
           t.layer = layer
           const range = t.rangeOn("word10")
-          const selectedGroup =
-            range.startContainer.parentElement!.closest(".fl-group")!
+          const selectedGroup = range.startContainer.parentElement!
           t.scroller.scrollTop = 200 * 20
           layer.sync()
           const middleGroup = blocksOf(layer.element)[4]

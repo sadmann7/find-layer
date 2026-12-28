@@ -17,8 +17,14 @@ interface Grid {
   scroller: HTMLElement
   track: HTMLElement
   make(options?: Partial<TextLayerOptions>): TextLayer
+  /** A list screen readers can read. From 100,000 cells, Chromium gets grids. */
+  makeLong(count: number, options?: Partial<TextLayerOptions>): TextLayer
+  /** Makes each empty edit take this long, as many open matches do. */
+  slowEdits(ms: number): () => void
   frame(): Promise<number>
   place(layer: TextLayer, row: number): number[]
+  /** Whether a row's cells start at their columns, 70 px apart. */
+  placeCells(layer: TextLayer, row: number, cells: number): boolean
   grids(layer: TextLayer): number
   /** A range like Find's match, which selects nothing. */
   match(layer: TextLayer, ...at: Parameters<TextLayer["select"]>): Range
@@ -56,6 +62,24 @@ async function open(page: Page) {
           ariaHidden: true,
           ...options,
         }),
+      makeLong(count, options) {
+        track.style.height = count * 20 + "px"
+        return window.g.make({
+          ariaHidden: false,
+          count,
+          getText: (i) => rows[i % rows.length],
+          ...options,
+        })
+      },
+      slowEdits(ms) {
+        const { deleteData } = CharacterData.prototype
+        CharacterData.prototype.deleteData = function (offset, count) {
+          const end = performance.now() + (count ? 0 : ms)
+          while (performance.now() < end);
+          deleteData.call(this, offset, count)
+        }
+        return () => (CharacterData.prototype.deleteData = deleteData)
+      },
       frame: () =>
         new Promise((r) =>
           requestAnimationFrame(() => requestAnimationFrame(r)),
@@ -68,6 +92,16 @@ async function open(page: Page) {
         const lefts = boxes.map((box) => Math.round(box.left - from.left))
         const tops = boxes.map((box) => Math.floor((box.top - from.top) / 20))
         return tops.every((top) => top === row) ? lefts : [NaN, ...tops]
+      },
+      placeCells(layer, row, cells) {
+        const from = track.getBoundingClientRect()
+        return Array.from({ length: cells }, (_, c) => c).every((c) => {
+          const box = layer.select(row, c, 0, 1)!.getBoundingClientRect()
+          return (
+            Math.abs(box.left - from.left - c * 70) < 1 &&
+            Math.floor((box.top - from.top) / 20) === row
+          )
+        })
       },
       grids: (layer) => layer.element.querySelectorAll(".fl-grid").length,
       match(layer, ...at) {
@@ -201,9 +235,9 @@ for (const [name, type] of engines) {
     await context.test("screen readers get cut rows", async () => {
       await open(page)
       const out = await page.evaluate(async () => {
-        const layer = g.make({ ariaHidden: false })
+        const layer = g.makeLong(100_000)
         await g.frame()
-        const blocks = Array.from(blocksOf(layer.element))
+        const blocks = Array.from(blocksOf(layer.element)).slice(0, 10)
         return blocks.map((el) => [
           el.classList.contains("fl-grid"),
           el.querySelectorAll(".fl-sp").length > 0,
@@ -219,13 +253,8 @@ for (const [name, type] of engines) {
       async () => {
         await open(page)
         const out = await page.evaluate(async () => {
-          const { deleteData } = CharacterData.prototype
-          CharacterData.prototype.deleteData = function (offset, count) {
-            const end = performance.now() + (count ? 0 : 0.7)
-            while (performance.now() < end);
-            deleteData.call(this, offset, count)
-          }
-          const layer = g.make({ ariaHidden: false })
+          const restore = g.slowEdits(0.7)
+          const layer = g.makeLong(100_000)
           await g.frame()
           const [block] = blocksOf(layer.element)
           const read = () => [
@@ -239,7 +268,7 @@ for (const [name, type] of engines) {
           g.rows.splice(0, 1)
           layer.remove(0)
           const removed = read()
-          CharacterData.prototype.deleteData = deleteData
+          restore()
           await new Promise((r) => setTimeout(r, 600))
           getSelection()!.collapse(document.body, 0)
           await g.frame()
@@ -265,13 +294,8 @@ for (const [name, type] of engines) {
     await context.test("a focused block keeps its focus when cut", async () => {
       await open(page)
       const out = await page.evaluate(async () => {
-        const { deleteData } = CharacterData.prototype
-        CharacterData.prototype.deleteData = function (offset, count) {
-          const end = performance.now() + (count ? 0 : 0.7)
-          while (performance.now() < end);
-          deleteData.call(this, offset, count)
-        }
-        const layer = g.make({ ariaHidden: false })
+        const restore = g.slowEdits(0.7)
+        const layer = g.makeLong(100_000)
         await g.frame()
         const [block] = blocksOf(layer.element)
         const isUncut = () => block.classList.contains("fl-grid")
@@ -281,7 +305,7 @@ for (const [name, type] of engines) {
         const states = [isUncut()]
         let blurs = 0
         block.addEventListener("focusout", () => blurs++)
-        CharacterData.prototype.deleteData = deleteData
+        restore()
         await new Promise((r) => setTimeout(r, 600))
         g.scroller.scrollTop = 40
         await g.frame()
@@ -290,6 +314,177 @@ for (const [name, type] of engines) {
       })
       assert.deepEqual(out, { states: [true, false, true], blurs: 0 })
     })
+
+    await context.test("only lists of 100,000 cells get grids", async () => {
+      await open(page)
+      const out = await page.evaluate(async () => {
+        const counts = (count: number, options?: Partial<TextLayerOptions>) => {
+          const layer = g.makeLong(count, options)
+          const grids = g.grids(layer)
+          layer.destroy()
+          return [grids, document.fonts.size]
+        }
+        const oneCell = { getText: (i: number) => `row ${i}` }
+        return [
+          counts(1000),
+          counts(33_333),
+          counts(99_999, oneCell),
+          counts(33_400),
+          counts(100_000, oneCell),
+        ]
+      })
+      assert.deepEqual(out, [
+        [0, 0],
+        [0, 0],
+        [0, 0],
+        [333, 2],
+        [999, 2],
+      ])
+    })
+
+    await context.test(
+      "a query with a tab matches two cells of a hidden row in shorter lists",
+      async () => {
+        await open(page)
+        const found = await page.evaluate(() => {
+          g.makeLong(1000)
+          // @ts-expect-error -- window.find() isn't in lib.dom.
+          return window.find("ID-700\tname 700") as boolean
+        })
+        assert.ok(found)
+      },
+    )
+
+    await context.test(
+      "selected text keeps its block uncut while matches slow edits down",
+      async () => {
+        await open(page)
+        const out = await page.evaluate(async () => {
+          const restore = g.slowEdits(0.012)
+          const layer = g.makeLong(100_000)
+          await g.frame()
+          const [block] = blocksOf(layer.element)
+          const isUncut = () => block.classList.contains("fl-grid")
+          const states = [isUncut()]
+          await new Promise((r) => setTimeout(r, 600))
+          const text = layer.select(3, 1, 0, 4)!.toString()
+          await g.frame()
+          states.push(isUncut())
+          restore()
+          return { states, text }
+        })
+        assert.deepEqual(out, { states: [true, true], text: "name" })
+      },
+    )
+
+    for (const cells of [3, 10])
+      await context.test(
+        `a list of ${cells} columns crosses 100,000 cells and back`,
+        async () => {
+          await open(page)
+          const out = await page.evaluate(async (cells) => {
+            const texts: string[][] = []
+            let made = 0
+            const add = (n: number) => {
+              for (let k = 0; k < n; k++) {
+                const id = made++
+                texts.push(
+                  Array.from({ length: cells }, (_, c) => `r${id}c${c}.`),
+                )
+              }
+            }
+            const limit = Math.ceil(100_000 / cells)
+            add(limit - 200)
+            const layer = g.makeLong(texts.length, {
+              getText: (i) => texts[i],
+              columns: Array.from({ length: cells }, (_, c) => c * 70),
+            })
+            const resize = (count: number) => {
+              if (count > texts.length) add(count - texts.length)
+              else texts.length = count
+              g.track.style.height = count * 20 + "px"
+              layer.setCount(count)
+            }
+            await g.frame()
+            await new Promise((r) => setTimeout(r, 200))
+            const match = g.match(layer, 500, 1, 0, 6)
+            g.scroller.scrollTop = 0
+            await g.frame()
+            layer.select(3, 2, 0, 4)
+            await g.frame()
+            const old = Array.from(blocksOf(layer.element)).slice(0, -1)
+            const html = () => old.map((el) => el.outerHTML).join("")
+            const read = () => [
+              match.toString(),
+              getSelection()!.toString(),
+              layer.rowOfSelection(),
+            ]
+            const before = html()
+            const grids = [g.grids(layer)]
+            const reads = [read()]
+            const isSame: boolean[] = []
+            let mostGrids = 0
+            for (let k = 0; k < 5; k++) {
+              resize(limit + 300)
+              await g.frame()
+              mostGrids = Math.max(mostGrids, g.grids(layer))
+              reads.push(read())
+              isSame.push(html() === before)
+              resize(limit - 100)
+              await g.frame()
+              reads.push(read())
+              isSame.push(html() === before)
+            }
+            resize(limit + 300)
+            await g.frame()
+            getSelection()!.removeAllRanges()
+            const placed = [2, limit - 150, limit + 50, limit + 299].map(
+              (row) => [
+                layer.rowOf(layer.select(row, 1, 0, 1)!.startContainer) !==
+                  undefined,
+                g.placeCells(layer, row, cells),
+                layer.select(row, 1, 0, 99)!.toString() === texts[row][1],
+              ],
+            )
+            // Rows go into a block from before the list was long.
+            texts.splice(
+              250,
+              0,
+              Array.from({ length: cells }, () => "new"),
+            )
+            layer.insert(250)
+            await g.frame()
+            const order = [249, 250, 251].map((row) =>
+              layer.select(row, 1, 0, 99)!.toString(),
+            )
+            grids.push(mostGrids)
+            return { grids, reads, isSame, placed, order }
+          }, cells)
+          assert.equal(out.grids[0], 0)
+          assert.ok(out.grids[1] > 1)
+          for (const read of out.reads)
+            assert.deepEqual(read, ["r500c1", "r3c2", 3])
+          assert.ok(out.isSame.every(Boolean))
+          for (const placed of out.placed)
+            assert.deepEqual(placed, [true, true, true])
+          assert.deepEqual(out.order, ["r249c1.", "new", "r250c1."])
+        },
+      )
+
+    await context.test(
+      "a long list with letter-spacing stays cut as it grows",
+      async () => {
+        await open(page)
+        const grids = await page.evaluate(async () => {
+          g.scroller.style.letterSpacing = "1px"
+          const layer = g.makeLong(33_000)
+          layer.setCount(35_000)
+          await g.frame()
+          return g.grids(layer)
+        })
+        assert.equal(grids, 0)
+      },
+    )
 
     await context.test("a mouse drag cuts only its blocks", async () => {
       assert.equal(await openSelectable(), 10)
