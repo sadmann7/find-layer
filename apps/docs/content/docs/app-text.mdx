@@ -403,6 +403,7 @@ export function Orders({ rows }: { rows: Order[] }) {
     holder.style.overflowY = "auto"
     holder.style.scrollbarWidth = "none"
     holder.tabIndex = -1
+    holder.style.outline = "none"
 
     const side = document.createElement("div")
     side.tabIndex = -1
@@ -464,7 +465,7 @@ export function Orders({ rows }: { rows: Order[] }) {
 - **Sideways:** the track sits in a box that scrolls sideways. The box and the table
   follow each other, also from right to left.
 - **Tab key:** browsers let people tab to a box that scrolls. `tabIndex = -1` skips both boxes,
-  as in Ant Design’s own table.
+  as in Ant Design’s own table, and `outline` hides the ring a click would draw.
 - **Sizes:** `width` is the table’s `scroll.x`, and `rowHeight` is the height of its rows.
 - **Types:** the table’s `scrollTo` accepts `left`, but its types don’t list it yet.
 
