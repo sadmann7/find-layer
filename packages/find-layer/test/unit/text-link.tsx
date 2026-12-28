@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef } from "react"
 import { createRoot } from "react-dom/client"
-import { List } from "react-window"
+import { List, type RowComponentProps } from "react-window"
 import { useReactWindowTextLayer, useTextLayer } from "../../src/react/index.ts"
 
 const count = 300
@@ -21,13 +21,17 @@ function OwnList() {
   )
 }
 
+function Row({ style }: RowComponentProps) {
+  return <div style={style} />
+}
+
 function ReactWindowList() {
   const listRef = useRef(null)
   useReactWindowTextLayer({ listRef, count, rowHeight, getText })
   return (
     <List
       listRef={listRef}
-      rowComponent={({ style }) => <div style={style} />}
+      rowComponent={Row}
       rowCount={count}
       rowHeight={rowHeight}
       rowProps={{}}
