@@ -199,6 +199,20 @@ for (const [name, engine] of engines)
         { isCurrent: true, count: 999, place: 989 },
       ])
     })
+    await t.test("an edited row comes into view with the update", async () => {
+      const result = await run(async (url) => {
+        const { changeOutOfView }: Fixture = await import(url)
+        return changeOutOfView()
+      }, "/test/page/lib/repeated-rows.js")
+      assert.deepEqual(result, { isBelowInView: true, isCurrent: true })
+    })
+    await t.test("many rows are added and others dropped", async () => {
+      const result = await run(async (url) => {
+        const { addBeforeDropping }: Fixture = await import(url)
+        return addBeforeDropping()
+      }, "/test/page/lib/repeated-rows.js")
+      assert.deepEqual(result, { count: 260, isCurrent: true })
+    })
     await t.test("rows change while they are compared", async () => {
       const result = await run(async (url) => {
         const { changeWhileComparing }: Fixture = await import(url)

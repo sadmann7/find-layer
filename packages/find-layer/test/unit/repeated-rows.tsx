@@ -346,6 +346,60 @@ export async function changeBeforeCount(change: "add" | "drop") {
   return { isCurrent, count: layer.count, place }
 }
 
+export async function changeOutOfView() {
+  const scroller = document.body.appendChild(document.createElement("div"))
+  scroller.style.cssText = "position: relative; height: 200px; overflow: auto"
+  let rows = Array.from({ length: 100 }, (_, i) => `Message ${i}`)
+  rows[0] = "Tall message"
+  const sizeOf = (i: number) => (rows[i] === "Tall message" ? 100 : ROW)
+  const layer = wrapText({
+    container: scroller,
+    scrollElement: scroller,
+    count: rows.length,
+    getText: (i) => rows[i],
+    getRowStart: (i) => rows.slice(0, i).reduce((y, _, j) => y + sizeOf(j), 0),
+    getRowSize: sizeOf,
+  })
+  const follower = followRows(
+    layer,
+    () => {},
+    () => rows.length,
+  )
+  const below = layer.rows.inView()[1] + 1
+  rows = rows.with(0, "Short").with(below, "Edited")
+  follower.follow()
+  const isBelowInView = layer.rows.inView()[1] >= below
+  rows = rows.toReversed()
+  follower.follow()
+  const isCurrent = rows.every((text, i) => layer.rows.heldText(i) === text)
+  layer.destroy()
+  scroller.remove()
+  return { isBelowInView, isCurrent }
+}
+
+export function addBeforeDropping() {
+  const container = document.body.appendChild(document.createElement("div"))
+  let rows = Array.from({ length: 260 }, (_, i) => ({ text: `Message ${i}` }))
+  const layer = wrapText({
+    container,
+    scrollElement: window,
+    count: rows.length,
+    getText: (i) => rows[i].text,
+  })
+  const follower = followRows(
+    layer,
+    () => {},
+    () => rows.length,
+  )
+  const added = Array.from({ length: 110 }, (_, i) => ({ text: `New ${i}` }))
+  rows = [...rows.slice(0, 110), ...added, ...rows.slice(110, 150)]
+  follower.follow(rows.length)
+  const isCurrent = rows.every(({ text }, i) => layer.rows.heldText(i) === text)
+  const { count } = layer
+  layer.destroy()
+  return { count, isCurrent }
+}
+
 export async function changeWhileComparing() {
   const container = document.body.appendChild(document.createElement("div"))
   let rows = Array.from({ length: 12_000 }, (_, i) => `Message ${i}`)
