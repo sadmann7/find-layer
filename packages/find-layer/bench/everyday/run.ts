@@ -243,7 +243,11 @@ for (const spec of cases) {
       }
       openBar()
       void page.evaluate(() => void window.__bench.record())
-      const letters = []
+      const letters: {
+        letter: string
+        at: number
+        spent: ReturnType<typeof spent>
+      }[] = []
       for (const letter of WORD) {
         const before = await counters(cdp)
         const at = Number(x("stamp", "type:" + letter)) + 20
