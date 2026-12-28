@@ -84,6 +84,7 @@ track as wide as all the columns.
   [Keep your cells’ text](/docs/app-text#pin-columns) instead.
 - **A canvas:** put the track over it. Set `pointer-events: none` on the track so clicks
   reach the canvas, and `pointer-events: auto` on any editors inside it.
+  [Glide Data Grid](/docs/app-text#add-it-to-glide-data-grid) has a full example.
 - **A cell editor:** open it above the layer. Return an empty string for that cell while
   it’s open, and call `layer.update(i)` when it opens and when it closes, also on
   cancel. If a double-click opens the editor, pass `selectable: false` and keep the
@@ -181,6 +182,8 @@ is missing.
 - If people drag rows to reorder them, call `preventDefault()` on `mousedown`.
 - In a list with `user-select: none`, the mouse selects nothing, and only Safari includes
   the rows in **Cmd+A**.
+- In Safari, **Cmd+A** copies only the rows near the view if a text field comes before
+  any text or button on the page.
 - To turn selection off, pass `selectable: false`. This also hides the console warning you
   get in development when a drag selects no text.
 - To turn selection off on `.fl-layer` itself in Safari, use
@@ -260,9 +263,22 @@ characters](/docs/performance#what-works-differently-in-chromium). Copied text d
 Outside a shadow root, the layer adds its styles to the page’s `<head>`. It also puts
 `<style id="find-layer-order">` first there, so Find reaches hidden rows even if your CSS
 sets `[hidden] { display: none }`. If your Content Security Policy blocks inline styles,
-the browser logs an error for each. Pass `injectStyles: false`, put
-[the layer’s CSS](#tune-the-layer) in your own stylesheet, and declare its cascade layer
-at the top of your first stylesheet, before any `@import`:
+the browser logs an error for each. Pass `injectStyles: false`, and add
+[the layer’s CSS](#tune-the-layer) once in the browser, as a stylesheet the policy allows
+without a nonce:
+
+```ts
+import { textLayerCss } from "find-layer"
+import { appTextCss } from "find-layer/app-text"
+
+const sheet = new CSSStyleSheet()
+// Leave out appTextCss if you don’t use appText().
+sheet.replaceSync(textLayerCss + appTextCss)
+document.adoptedStyleSheets.push(sheet)
+```
+
+If your CSS hides `[hidden]` elements, also declare the layer’s cascade layer at the top of
+your first stylesheet, before any `@import`:
 
 ```css
 @layer find-layer;

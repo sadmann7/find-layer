@@ -1,14 +1,15 @@
 import { after, before, test } from "node:test"
 import assert from "node:assert/strict"
 import path from "node:path"
-import { build } from "esbuild"
+import { build, type BuildOptions } from "esbuild"
+import { wrapPaths } from "../../scripts/lists.ts"
 import { serve } from "../../bench/lib.ts"
 import { engines } from "./engines.ts"
 
 let server: import("node:http").Server, base: string
+const root = path.resolve(import.meta.dirname, "../..")
 before(async () => {
-  const root = path.resolve(import.meta.dirname, "../..")
-  await build({
+  const options: BuildOptions = {
     absWorkingDir: root,
     entryPoints: ["test/find/measured-rows.tsx"],
     outfile: "test/page/lib/measured-rows.js",
@@ -16,6 +17,12 @@ before(async () => {
     format: "esm",
     jsx: "automatic",
     define: { "process.env.NODE_ENV": '"production"' },
+  }
+  await build(options)
+  await build({
+    ...options,
+    outfile: "test/page/lib/measured-rows-wrap.js",
+    plugins: [wrapPaths],
   })
   ;({ server, base } = await serve(root))
 })
@@ -77,9 +84,18 @@ for (const [name, engine] of engines)
   test(`${name} keeps text on rows that react-window measures`, async (t) => {
     const browser = await engine.launch()
     t.after(() => browser.close())
-    for (const query of ["", "?wrap"])
-      await t.test(query ? "wrapped" : "cells", async () => {
+    for (const [name, query, bundle] of [
+      ["cells", "", "measured-rows"],
+      ["wrapped", "?wrap", "measured-rows"],
+      ["wrapped without the core", "?wrap", "measured-rows-wrap"],
+    ])
+      await t.test(name, async () => {
         const page = await browser.newPage()
+        await page.route("**/lib/measured-rows.js", (route) =>
+          route.fulfill({
+            path: path.join(root, `test/page/lib/${bundle}.js`),
+          }),
+        )
         await page.goto(`${base}test/find/measured-rows.html${query}`)
         await page.waitForFunction(() => window.measured?.layer)
         const offsets = await page.evaluate(readOffsets, query !== "")
