@@ -315,10 +315,7 @@ for (const [name, type] of engines) {
     for (const kind of ["varying", "fractional", "zoomed", "zoomed back"])
       await context.test(
         `runs of absolute groups stay short (${kind})`,
-        {
-          skip:
-            name === "firefox" || (name === "chromium" && kind !== "varying"),
-        },
+        { skip: name === "firefox" },
         async () => {
           await open(page)
           const result = await page.evaluate(async (kind) => {
@@ -336,7 +333,10 @@ for (const [name, type] of engines) {
             const layer = window.lib.createTextLayer({
               ...t.options,
               count: sizes.length,
-              groupSize: kind === "varying" ? 1 : 2,
+              groupSize:
+                kind === "varying" || navigator.vendor === "Google Inc."
+                  ? 1
+                  : 2,
               getText: (i) => [`row ${i}`, "note"],
               ...(kind === "varying"
                 ? {

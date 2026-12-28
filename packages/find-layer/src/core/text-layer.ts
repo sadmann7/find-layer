@@ -573,8 +573,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       // Moving or detaching an absolutely positioned element in WebKit and
       // Chromium walks its siblings up to one in normal flow, so a long list
       // needs a few of those.
-      const needsBreaks =
-        isWebKit || (completeShown && !fixed && groupSize === 1)
+      const needsBreaks = isWebKit || (completeShown && groupSize === 1)
       if (needsBreaks && ++madeGroups % GROUPS_PER_BREAK === 0)
         fragment.append(doc.createElement(BREAK))
       return fragment.append(g.el)
