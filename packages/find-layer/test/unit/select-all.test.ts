@@ -544,6 +544,44 @@ test("a new row leaves the other rows' styles alone", async (t) => {
   }
 })
 
+test("breaks between rows add nothing to selected text", async (t) => {
+  for (const [name, engine] of engines) {
+    if (name !== "chromium") continue
+    const browser = await engine.launch()
+    t.after(() => browser.close())
+    const page = await browser.newPage()
+    await page.goto(`${base}test/unit/fixture.html`)
+    await page.waitForFunction(() => window.ready)
+    const result = await page.evaluate(async () => {
+      const scroller = document.getElementById("scroller")!
+      const track = document.getElementById("track")!
+      track.style.height = "20000px"
+      const { element } = window.lib.createTextLayer({
+        container: track,
+        scrollElement: scroller,
+        count: 1000,
+        columns: [0, 100],
+        getText: (i) => [`${i}`, "b"],
+        getRowStart: (i) => i * 20,
+        getRowSize: () => 20,
+        groupSize: 1,
+      })
+      scroller.scrollTop = 96 * 20
+      await new Promise((resolve) => setTimeout(resolve, 300))
+      const rows = element.querySelectorAll(".fl-group:not(.fl-ruler)")
+      getSelection()!.setBaseAndExtent(rows[98], 0, rows[101], 0)
+      const between = document.createRange()
+      between.setStartBefore(rows[98])
+      between.setEndBefore(rows[101])
+      return {
+        text: getSelection()!.toString(),
+        hasBreak: !!between.cloneContents().querySelector("flbreak"),
+      }
+    })
+    assert.deepEqual(result, { text: "98\tb99\tb100\tb", hasBreak: true })
+  }
+})
+
 test("Find reaches rows in a hidden parent", async (t) => {
   fixture = "fixture.html"
   for (const [name, engine] of engines) {
