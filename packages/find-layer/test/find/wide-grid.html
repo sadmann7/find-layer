@@ -43,6 +43,7 @@
   const isPinned = params.has("pinned")
   const count = Number(params.get("rows") ?? 10000)
   const height = 32
+  const wordRow = Number(params.get("at") ?? 300)
   const scroller = document.getElementById("scroller")
   const track = document.getElementById("track")
   const isRtl = params.get("dir") === "rtl"
@@ -62,7 +63,7 @@
   ]
   const isLog = params.has("log")
   if (isLog) columns = [{ id: "line" }]
-  const found = (i, word) => (i % 1000 === 300 ? ` ${word}` : "")
+  const found = (i, word) => (i % 1000 === wordRow ? ` ${word}` : "")
   const cell = (i, id) =>
     ({
       line: `Line ${i}${found(i, `${"long ".repeat(400)}quince`)}`,

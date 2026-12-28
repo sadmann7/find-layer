@@ -123,10 +123,16 @@ function VariableLists() {
     getRowStart: (i) => rows[i].start,
     getRowSize: rowHeight,
   })
-  useReactWindowTextLayer({ listRef, count, getText, rowHeight })
+  const windowLayer = useReactWindowTextLayer({
+    listRef,
+    count,
+    getText,
+    rowHeight,
+  })
   React.useLayoutEffect(() => {
+    windowLayer?.measure()
     if (count === 3) window.dispatchEvent(new Event("resize"))
-  }, [count])
+  }, [windowLayer, count])
 
   return (
     <>

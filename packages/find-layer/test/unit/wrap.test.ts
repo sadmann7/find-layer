@@ -134,6 +134,161 @@ for (const [name, type] of engines) {
     })
 
     await t.test(
+      "a longer chat doesn't slow down a growing reply",
+      { skip: name === "webkit" },
+      async () => {
+        const time = async (count: number, isList: boolean) => {
+          await open(page)
+          return page.evaluate(
+            async ([count, isList]) => {
+              const { layer } = w.makeList(
+                Array.from({ length: count }, (_, i) =>
+                  w.html(`<ul><li>message ${i}</li></ul>`),
+                ),
+              )
+              await w.frame()
+              const reply = layer.element.querySelector(".fl-row")!
+              const { style } = layer.element
+              const height = parseFloat(style.height)
+              const times = Array.from({ length: 5 }, () => {
+                const start = performance.now()
+                for (let i = 0; i < 50; i++) {
+                  if (!isList) style.height = `${height + (i % 2)}px`
+                  else if (i % 2) reply.lastChild!.remove()
+                  else reply.append(w.html("<ul><li>more</li></ul>"))
+                  void layer.element.offsetHeight
+                }
+                return performance.now() - start
+              })
+              return Math.min(...times)
+            },
+            [count, isList] as const,
+          )
+        }
+        for (const isList of [false, true]) {
+          const short = await time(1000, isList)
+          const long = await time(10_000, isList)
+          assert.ok(long < short * 4 + 10, `${long} ms, not ${short} ms`)
+        }
+      },
+    )
+
+    await t.test("lays out hidden blocks once find opens", async () => {
+      await open(page)
+      const result = await page.evaluate(() => {
+        let now = 0
+        let cost = 0
+        let id = 0
+        let tasks = new Map<number, IdleRequestCallback>()
+        let read: Element[] = []
+        performance.now = () => now
+        window.requestIdleCallback = (task) => {
+          tasks.set(++id, task)
+          return id
+        }
+        window.cancelIdleCallback = (id) => void tasks.delete(id)
+        const { get } = Object.getOwnPropertyDescriptor(
+          HTMLElement.prototype,
+          "offsetHeight",
+        )!
+        Object.defineProperty(HTMLElement.prototype, "offsetHeight", {
+          get() {
+            if (this.matches(".fl-block[hidden]>.fl-row")) {
+              read.push(this.parentElement)
+              now += cost
+            }
+            return get!.call(this)
+          },
+        })
+        const idle = (left: number) => {
+          const ready = tasks
+          tasks = new Map()
+          for (const task of ready.values())
+            task({ didTimeout: false, timeRemaining: () => left })
+        }
+        const drain = () => {
+          for (let i = 0; tasks.size && i < 1000; i++) idle(50)
+          return tasks.size
+        }
+        const press = (key: string, ctrlKey = false) => {
+          read = []
+          document.dispatchEvent(new KeyboardEvent("keydown", { key, ctrlKey }))
+          return tasks.size
+        }
+        const { layer } = w.makeList(
+          Array.from({ length: 1000 }, (_, i) => `message ${i}`),
+        )
+        const missed = () =>
+          Array.from(
+            layer.element.querySelectorAll(".fl-block[hidden]"),
+          ).filter((block) => block.firstChild && !read.includes(block)).length
+
+        const early = [tasks.size, press("f"), press("c", true)]
+        const pressed = [press("F3"), press("g", true), press("f", true)]
+        const waiting = missed()
+        const left = [drain(), missed()]
+
+        cost = 5
+        press("f", true)
+        idle(50)
+        const step = read.length
+        layer.remove(500, 300)
+        layer.insert(400, 1)
+        layer.insert(701, 299)
+        const edited = [drain(), missed()]
+
+        press("f", true)
+        idle(50)
+        layer.reset(900)
+        const reset = [drain(), missed()]
+
+        press("f", true)
+        layer.element.querySelector(".fl-block[hidden]")!.replaceChildren()
+        const empty = [drain(), missed()]
+
+        cost = 20
+        press("f", true)
+        for (let i = 0; i < 100; i++) idle(12)
+        const busy = [read.length, tasks.size]
+        now += 5000
+        idle(12)
+        const ended = [read.length, tasks.size]
+
+        press("f", true)
+        layer.destroy()
+        const destroyed = [tasks.size, press("f", true)]
+        return {
+          early,
+          pressed,
+          waiting,
+          left,
+          step,
+          edited,
+          reset,
+          empty,
+          busy,
+          ended,
+          destroyed,
+        }
+      })
+      assert.deepEqual(result.early, [0, 0, 0])
+      assert.deepEqual(result.destroyed, [0, 0])
+      if (name !== "chromium") {
+        assert.deepEqual(result.pressed, [0, 0, 0])
+        return
+      }
+      assert.deepEqual(result.pressed, [1, 1, 1])
+      assert.ok(result.waiting > 5, `${result.waiting} blocks`)
+      assert.deepEqual(result.left, [0, 0])
+      assert.equal(result.step, 2)
+      assert.deepEqual(result.edited, [0, 0])
+      assert.deepEqual(result.reset, [0, 0])
+      assert.deepEqual(result.empty, [0, 0])
+      assert.deepEqual(result.busy, [1, 1])
+      assert.deepEqual(result.ended, [1, 0])
+    })
+
+    await t.test(
       "a hidden block keeps its rows out of wrapping and positioning",
       async () => {
         await open(page)
@@ -572,7 +727,9 @@ for (const [name, type] of engines) {
     const landOnMatch = (index: number) =>
       page.evaluateHandle(async (index) => {
         const rows = Array.from({ length: 400 }, (_, i) => `message ${i}.`)
-        const list = w.makeList(rows)
+        // Rows at their real height, so the hold corrects nothing yet. A scroll
+        // as long as its last correction looks like the list's own.
+        const list = w.makeList(rows, { guess: 46 })
         const range = w.rangeOn(list.layer.element, `message ${index}.`)
         w.select(range)
         w.reveal(range.startContainer.parentElement!.parentElement!)
@@ -595,23 +752,247 @@ for (const [name, type] of engines) {
           const list = await landOnMatch(250)
           const left = await list.evaluate(async ({ grow }, behavior) => {
             const { scroller } = w
+            const start = scroller.scrollTop
             const target = scroller.scrollHeight - scroller.clientHeight
             let isScrolling = false
+            let hasLoaded = false
             scroller.addEventListener("scroll", () => (isScrolling = true))
             scroller.addEventListener("scrollend", () => (isScrolling = false))
             scroller.scrollTo({ top: target, behavior })
             for (let i = 0; i < 600; i++) {
               if (i >= 80 && !isScrolling) break
               grow(399, 2)
-              // A picture loads above the match.
-              if (i === 3) grow(100, 30)
+              // A picture loads above the match. Before a smooth scroll's first
+              // step, the correction for it would cancel the scroll.
+              if (!hasLoaded && Math.abs(scroller.scrollTop - start) > 1) {
+                grow(100, 30)
+                hasLoaded = true
+              }
               await new Promise(requestAnimationFrame)
             }
             return target - scroller.scrollTop
           }, behavior)
-          assert.ok(left <= 1, `${left}px short`)
+          assert.ok(Math.abs(left) <= 1, `${left}px short`)
         },
       )
+
+    // Lands on row 45 while the images around it load, and gives each row its
+    // new height as its image does.
+    async function landNearImages(
+      images: number[],
+      {
+        isClocked = false,
+        isStuck = false,
+        isLeaving = false,
+        style = "",
+        suffix = "",
+      } = {},
+    ) {
+      const page = await browser.newPage()
+      if (isClocked) await page.clock.install()
+      await page.route("**/late/*", async (route) => {
+        if (isStuck) return
+        const row = Number(route.request().url().split("/late/")[1])
+        await new Promise((done) => setTimeout(done, 1500 + (row % 3) * 700))
+        if (row === 41) return route.abort()
+        return route.fulfill({
+          contentType: "image/svg+xml",
+          body: '<svg xmlns="http://www.w3.org/2000/svg" width="90" height="60"/>',
+        })
+      })
+      await open(page, suffix)
+      const list = await page.evaluateHandle(
+        async ({ images, isPrivate, isApple, isLeaving, style }) => {
+          const list = w.makeList(
+            Array.from({ length: 80 }, (_, i) =>
+              w.html(
+                `<p>row ${i}</p>${images.includes(i) ? `<img src="/late/${i}" style="${style}">` : ""}<p>message ${i}.</p>`,
+              ),
+            ),
+          )
+          const { element } = list.layer
+          const resize = (i: number, by = 0) => {
+            const row = w.rangeOn(element, `message ${i}.`).startContainer
+              .parentElement!.parentElement!
+            list.sizes[i] = row.offsetHeight + 14 + by
+            list.place()
+            list.layer.measure()
+          }
+          for (const type of ["load", "error"])
+            element.addEventListener(
+              type,
+              ({ target }) => resize(list.layer.rowOf(target as Node)!),
+              true,
+            )
+          const range = w.rangeOn(element, "message 45.")
+          if (!isPrivate) w.select(range)
+          w.reveal(element.querySelector(".fl-block")!)
+          w.scroller.scrollTop += range.getBoundingClientRect().top - 140
+          // WebKit can select the match before it reports the scroll.
+          if (isApple) document.dispatchEvent(new Event("selectionchange"))
+          if (isLeaving) {
+            list.draw()
+            w.scroller.dispatchEvent(new Event("wheel"))
+          }
+          await w.frame()
+          const top = () => Math.round(range.getBoundingClientRect().top)
+          return { list, range, resize, top }
+        },
+        {
+          images,
+          isPrivate: name === "chromium" && !suffix,
+          isApple: !!suffix,
+          isLeaving,
+          style,
+        },
+      )
+      // The list draws its rows again when the landing's scroll event arrives.
+      await page.waitForTimeout(100)
+      await list.evaluate(({ list }) => list.draw())
+      const top = () => list.evaluate(({ top }) => top())
+      return { page, list, top }
+    }
+
+    await t.test("a match stays put while slow images load", async () => {
+      await Promise.all(
+        [
+          { images: [41, 42, 43, 44] },
+          { images: [44, 45] },
+          { images: [45, 46] },
+          { images: [45], style: "float: left" },
+          { images: [44, 45], suffix: "?apple" },
+        ].map(async ({ images, ...options }) => {
+          const { page, list, top } = await landNearImages(images, options)
+          const before = await top()
+          const tops: number[] = []
+          for (let i = 0; i < 16; i++) {
+            await page.waitForTimeout(200)
+            // Reads the place the frame paints, after the layer's own observer.
+            tops.push(
+              await list.evaluate(
+                ({ top }) =>
+                  new Promise<number>((done) => {
+                    const observer = new ResizeObserver(() => {
+                      observer.disconnect()
+                      done(top())
+                    })
+                    observer.observe(document.body)
+                  }),
+              ),
+            )
+          }
+          const loaded = await list.evaluate(
+            ({ list }) =>
+              Array.from(list.layer.element.querySelectorAll("img")).filter(
+                (image) => image.height === 60,
+              ).length,
+          )
+          assert.equal(loaded, images.filter((i) => i !== 41).length)
+          assert.deepEqual(
+            tops,
+            Array(16).fill(before),
+            JSON.stringify({ images, ...options }),
+          )
+          await page.close()
+        }),
+      )
+    })
+
+    await t.test("a match is let go while an image loads", async () => {
+      const { page, list, top } = await landNearImages([43, 44], {
+        isClocked: true,
+        isStuck: true,
+      })
+      const grow = (by: number, row = 44) =>
+        list.evaluate(
+          ({ resize, top }, [row, by]) => (resize(row, by), top()),
+          [row, by],
+        )
+      const before = await top()
+      await page.clock.runFor(20_000)
+      assert.equal(await grow(50), before, "still loading")
+      assert.equal(await grow(30, 42), before + 30, "a row without an image")
+      assert.equal(
+        await grow(70),
+        before + 30,
+        "loading after another row grew",
+      )
+      const follows = await list.evaluate(({ list }) => {
+        const { scroller } = w
+        scroller.scrollTop = 1e6
+        list.layer.measure()
+        const at = scroller.scrollTop
+        return { at, end: scroller.scrollHeight - scroller.clientHeight }
+      })
+      assert.ok(Math.abs(follows.at - follows.end) <= 1, "the app scrolls")
+      await page.close()
+
+      const late = await landNearImages([44], {
+        isClocked: true,
+        isStuck: true,
+      })
+      const held = await late.top()
+      await late.page.clock.runFor(5000)
+      const kept = await late.list.evaluate(({ list, resize, top }) => {
+        resize(44, 50)
+        w.scroller.scrollTop += 50
+        list.layer.measure()
+        return top()
+      })
+      assert.equal(kept, held, "the list makes up for it too")
+      await late.page.close()
+
+      for (const [release, target] of [
+        ["wheel", "#scroller"],
+        ["keydown", "#scroller"],
+        ["touchstart", "#scroller"],
+        ["pointerdown", "#scroller"],
+        ["pointerdown", "body"],
+      ]) {
+        const { page, list, top } = await landNearImages([44], {
+          isClocked: true,
+          isStuck: true,
+        })
+        const before = await top()
+        await page.clock.runFor(5000)
+        await page.evaluate(
+          ([type, target]) =>
+            document.querySelector(target)!.dispatchEvent(new Event(type)),
+          [release, target],
+        )
+        const after = await list.evaluate(
+          ({ resize, top }) => (resize(44, 50), top()),
+        )
+        assert.equal(after, before + 50, `${release} on ${target}`)
+        await page.close()
+      }
+
+      const left = await landNearImages([44], {
+        isClocked: true,
+        isStuck: true,
+        isLeaving: true,
+        suffix: "?apple",
+      })
+      const from = await left.top()
+      await left.page.clock.runFor(5000)
+      const to = await left.list.evaluate(
+        ({ resize, top }) => (resize(44, 50), top()),
+      )
+      assert.equal(to, from + 50, "a scroll right after the jump")
+      await left.page.close()
+
+      const stuck = await landNearImages([44], {
+        isClocked: true,
+        isStuck: true,
+      })
+      const start = await stuck.top()
+      await stuck.page.clock.runFor(31_000)
+      const end = await stuck.list.evaluate(
+        ({ resize, top }) => (resize(44, 50), top()),
+      )
+      assert.equal(end, start + 50, "an image that never loads")
+      await stuck.page.close()
+    })
 
     await t.test("an app follows a reply next to a match", async () => {
       for (const index of [394, 398]) {
@@ -631,6 +1012,33 @@ for (const [name, type] of engines) {
         if (index === 398) gaps.shift()
         assert.deepEqual(gaps, Array(gaps.length).fill(0), `row ${index}`)
       }
+    })
+
+    await t.test("an app follows a reply after app search", async () => {
+      await open(page)
+      const gaps = await page.evaluate(async () => {
+        const rows = Array.from({ length: 80 }, (_, i) => `message ${i}.`)
+        const list = w.makeList(rows)
+        const { scroller } = w
+        scroller.scrollTop = 1e6
+        await w.frame()
+        scroller.scrollTop = 1e6
+        await w.frame()
+        list.layer.select(78, 0, 0, 7)
+        const gap = () =>
+          Math.round(
+            scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight,
+          )
+        return Array.from({ length: 6 }, () => {
+          const isAtEnd = gap() <= 1
+          list.sizes[79] += 20
+          list.place()
+          if (isAtEnd) scroller.scrollTop = 1e6
+          list.layer.measure()
+          return gap()
+        })
+      })
+      assert.deepEqual(gaps, Array(6).fill(0))
     })
 
     await t.test(
@@ -1366,6 +1774,142 @@ for (const [name, type] of engines) {
       },
     )
 
+    for (const [start, size] of [
+      [0, 46],
+      [undefined, undefined],
+    ])
+      await t.test(
+        `messages show while new ones start at ${start} in the list`,
+        async () => {
+          await open(page)
+          warnings.length = 0
+          const seen = await page.evaluate(
+            async ([start, size]) => {
+              w.track.style.height = `${103 * 46}px`
+              const layer = w.createTextLayer({
+                container: w.track,
+                scrollElement: w.scroller,
+                count: 100,
+                rowHeight: 46,
+                wrap: w.wrapText,
+                getText: (i) => (i < 100 ? `message ${i}` : "two\nlines"),
+                getRowClass: () => "text pre",
+                getRowStart: (i) => (i < 100 ? i * 46 : start!),
+                getRowSize: (i) => (i < 100 ? 46 : size!),
+              })
+              layer.setCount(103)
+              const seenAt = async (top: number, rows: number[]) => {
+                w.scroller.scrollTop = top
+                await w.frame()
+                return rows.map((i) => {
+                  const y = i * 46 + 20 - w.scroller.scrollTop
+                  return layer.rowOf(document.elementFromPoint(20, y)!)
+                })
+              }
+              return [
+                await seenAt(46 * 40, [40, 43, 46]),
+                await seenAt(46 * 103, [97, 100, 102]),
+              ]
+            },
+            [start, size],
+          )
+          assert.deepEqual(seen, [
+            [40, 43, 46],
+            [97, 100, 102],
+          ])
+          await page.waitForTimeout(800)
+          assert.deepEqual(
+            warnings.filter((text) => text.includes("px tall")),
+            [],
+          )
+        },
+      )
+
+    await t.test(
+      "a growing message warns only if the list keeps its old height",
+      async () => {
+        await open(page)
+        warnings.length = 0
+        await page.evaluate(async () => {
+          const texts = ["fine", "one line"]
+          const sizes = [46, 46]
+          const layer = w.createTextLayer({
+            container: w.track,
+            scrollElement: w.scroller,
+            count: 2,
+            wrap: w.wrapText,
+            getText: (i) => texts[i],
+            getRowClass: () => "text pre",
+            getRowStart: (i) => i * 46,
+            getRowSize: (i) => sizes[i],
+          })
+          const wait = (ms: number) =>
+            new Promise((done) => setTimeout(done, ms))
+          const grow = () => {
+            texts[1] += "\nand another"
+            layer.update(1)
+          }
+          await w.frame()
+          layer.sync()
+          await wait(400)
+          grow()
+          await wait(200)
+          sizes[1] = 66
+          layer.measure()
+          await wait(700)
+          w.show = () => {
+            layer.sync()
+            setTimeout(grow, 300)
+          }
+        })
+        assert.deepEqual(warnings, [])
+        await page.evaluate(() => w.show!())
+        await page.waitForTimeout(1300)
+        assert.equal(warnings.length, 1, warnings.join("\n"))
+        assert.match(warnings[0], /row 1 is 66px tall in the list but 86px/)
+      },
+    )
+
+    await t.test(
+      "messages keep the app's text size when an iPhone turns",
+      { skip: name !== "chromium" },
+      async () => {
+        for (const [screenWidth, app, expected] of [
+          [402, "auto", "100%"],
+          [402, "120%", "120%"],
+          [820, "auto", "auto"],
+        ] as const) {
+          await open(page, "?apple")
+          const sizes = await page.evaluate(
+            async ([screenWidth, app]) => {
+              for (const side of ["width", "height"])
+                Object.defineProperty(screen, side, { value: screenWidth })
+              const { style } = document.documentElement
+              style.webkitTextSizeAdjust = app
+              const rows = Array.from({ length: 300 }, (_, i) => `message ${i}`)
+              const { layer } = w.makeList(rows)
+              const sizeOf = (state: string) =>
+                getComputedStyle(
+                  layer.element.querySelector(`.fl-block${state} .fl-row`)!,
+                ).webkitTextSizeAdjust
+              await w.frame()
+              const sizes = [sizeOf(":not([hidden])"), sizeOf("[hidden]")]
+              style.webkitTextSizeAdjust = "130%"
+              layer.measure()
+              await w.frame()
+              return [...sizes, sizeOf(":not([hidden])")]
+            },
+            [screenWidth, app] as const,
+          )
+          assert.deepEqual(
+            sizes,
+            [expected, expected, "130%"],
+            `${app}, ${screenWidth}px`,
+          )
+        }
+      },
+    )
+
     await t.test(
       "a chat created in a hidden tab waits to compare heights until it shows",
       async () => {
@@ -1668,11 +2212,15 @@ for (const [name, type] of engines) {
         })
 
     if (name === "chromium")
-      for (const kind of ["a reply streams in", "older messages load"])
+      for (const kind of [
+        "a reply streams in",
+        "older messages load",
+        "someone presses beside the chat",
+      ])
         await t.test(`a glide lands while ${kind}`, async () => {
           await open(page, "?android")
           const out = await page.evaluate(async (kind) => {
-            const isReply = kind === "a reply streams in"
+            const isReply = kind !== "older messages load"
             const rows = Array.from({ length: isReply ? 1550 : 900 }, (_, i) =>
               i === 1540 ? "the mango word" : "some words ".repeat(9 + (i % 9)),
             )
@@ -1707,6 +2255,8 @@ for (const [name, type] of engines) {
               behavior: "smooth",
             })
             await new Promise((done) => setTimeout(done, 150))
+            if (kind === "someone presses beside the chat")
+              document.body.dispatchEvent(new Event("pointerdown"))
             if (isReply) add(1550, ["a reply"])
             else add(0, Array<string>(30).fill("even older words"))
             const last = rows.length - 1
