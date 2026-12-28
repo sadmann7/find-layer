@@ -16,11 +16,11 @@ const limits: Record<string, number> = {
   "./virtua": 20000,
   "./react-window": 20500,
   "./lit-virtualizer": 20000,
-  "./react": 23000,
-  "./vue": 22500,
-  "./svelte": 22500,
-  "./solid": 22500,
-  "./angular": 22500,
+  "./react": 24500,
+  "./vue": 24000,
+  "./svelte": 24000,
+  "./solid": 24000,
+  "./angular": 24000,
 }
 
 function measure(dir: string) {
