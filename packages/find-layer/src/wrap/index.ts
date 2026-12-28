@@ -64,7 +64,6 @@ export const wrapCss = `${hiddenCss}
 .fl-block>.fl-row{position:absolute;left:0;right:0}
 .fl-block[hidden]>.fl-row,.fl-copy>.fl-block,.fl-copy>.fl-block>.fl-row{position:static}
 .fl-block[hidden] *,.fl-row[hidden],.fl-row[hidden] *{text-wrap:nowrap!important}
-.fl-block[hidden]{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 @supports (-moz-orient:inline){:where(.fl-block[hidden] :is(ul,ol)){counter-reset:none}:where(.fl-block[hidden] li){counter-increment:list-item 0}}
 `
 
@@ -112,7 +111,9 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     isWindow ? doc.scrollingElement : scrollElement
   ) as HTMLElement
   const reaches = supportsUntilFound()
-  const isWebKit = reaches && win.navigator.vendor === "Apple Computer, Inc."
+  const isApple = win.navigator.vendor === "Apple Computer, Inc."
+  const isWebKit = reaches && isApple
+  const isPhone = isApple && Math.min(win.screen.width, win.screen.height) < 600
   // Only Firefox leaves the vendor empty. It selects the match and jumps there.
   const isAndroid =
     win.navigator.vendor && /Android/.test(win.navigator.userAgent)
@@ -171,6 +172,12 @@ export function wrapText(options: TextLayerOptions): TextLayer {
           if (layer.clientWidth !== width) {
             width = layer.clientWidth
             measured = new WeakSet()
+          }
+          // iPhones enlarge wide text in landscape, but not hidden text such as
+          // the app's own.
+          if (isPhone) {
+            const app = win.getComputedStyle(container).webkitTextSizeAdjust
+            layer.style.webkitTextSizeAdjust = app === "auto" ? "100%" : ""
           }
           sync()
         })
