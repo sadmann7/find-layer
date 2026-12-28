@@ -393,7 +393,7 @@ export function addBeforeDropping() {
   )
   const added = Array.from({ length: 110 }, (_, i) => ({ text: `New ${i}` }))
   rows = [...rows.slice(0, 110), ...added, ...rows.slice(110, 150)]
-  follower.follow(rows.length)
+  follower.follow()
   const isCurrent = rows.every(({ text }, i) => layer.rows.heldText(i) === text)
   const { count } = layer
   layer.destroy()
