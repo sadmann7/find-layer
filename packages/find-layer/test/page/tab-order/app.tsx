@@ -1,5 +1,6 @@
 // One chat in each way to put the links in a message's text in order.
-// ?v=bare|owns|manage|flow|rowlinks|rowlinks-owned &n= &trap=1 &overscan=
+// ?v=bare|owns|manage|flow|rowlinks|rowlinks-owned|rowlinks-live &n= &trap=1 &overscan=
+// &rect=1 draws rows in the first render, so they come before the layer.
 import { useVirtualizer } from "@tanstack/react-virtual"
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { createRoot } from "react-dom/client"
@@ -39,11 +40,20 @@ function toNode({ id, html }: Message) {
     if (variant === "flow") a.tabIndex = id * 3 + 2
     if (!isRowLinks) return
     a.tabIndex = -1
-    if (variant !== "rowlinks-owned") return
-    a.setAttribute("aria-hidden", "true")
+    if (variant === "rowlinks") return
     const owner = document.createElement("span")
     owner.setAttribute("aria-owns", `row-link-${id}-${k}`)
-    a.before(owner)
+    if (variant === "rowlinks-owned") {
+      a.setAttribute("aria-hidden", "true")
+      a.before(owner)
+      return
+    }
+    // Meant to let clicks through to the app's link, but the layer's row gets them.
+    const text = document.createElement("span")
+    text.className = "layer-link"
+    text.setAttribute("aria-hidden", "true")
+    text.append(...a.childNodes)
+    a.replaceWith(owner, text)
   })
   return template.content
 }
@@ -58,16 +68,24 @@ function toRowHtml({ id, html }: Message) {
   )
 }
 
+function tabIndexAt(id: number, k: number) {
+  return variant === "flow" ? id * 3 + k : undefined
+}
+
 function Chat({ scrollElement }: { scrollElement: HTMLElement }) {
   const containerRef = useRef<HTMLDivElement>(null)
   const [messages, setMessages] = useState(() =>
-    Array.from({ length: count }, (_, id): Message => ({ id, html: bodyOf(id) })),
+    Array.from({ length: count }, (_, id): Message => ({
+      id,
+      html: bodyOf(id),
+    })),
   )
   const virtualizer = useVirtualizer({
     count: messages.length,
     getScrollElement: () => scrollElement,
     estimateSize: () => 100,
     overscan: 2,
+    initialRect: params.has("rect") ? { width: 600, height: 420 } : undefined,
   })
   const layer = useTanstackTextLayer(virtualizer, {
     containerRef,
@@ -99,8 +117,6 @@ function Chat({ scrollElement }: { scrollElement: HTMLElement }) {
     document.documentElement.dataset.ready = ""
     return stop
   }, [layer, virtualizer])
-  const at = (id: number, k: number) =>
-    variant === "flow" ? id * 3 + k : undefined
 
   return (
     <div
@@ -124,13 +140,20 @@ function Chat({ scrollElement }: { scrollElement: HTMLElement }) {
             />
           </div>
           <div className="tools">
-            <button tabIndex={at(i, 3)}>Copy {i}</button>
-            <button tabIndex={at(i, 3)}>Reply {i}</button>
+            <button tabIndex={tabIndexAt(i, 3)}>Copy {i}</button>
+            <button tabIndex={tabIndexAt(i, 3)}>Reply {i}</button>
           </div>
         </article>
       ))}
     </div>
   )
+}
+
+// A click focuses the layer's copy of a link, which is hidden from screen readers.
+function onLinkFocus({ target }: React.FocusEvent) {
+  if (variant !== "rowlinks-owned" || !target.matches(".fl-layer a")) return
+  const id = target.previousElementSibling?.getAttribute("aria-owns")
+  if (id) document.getElementById(id)?.focus({ preventScroll: true })
 }
 
 // Wraps at the first and last stop in DOM order, as dialog libraries do.
@@ -160,7 +183,12 @@ function App() {
         onKeyDown={isTrap ? onTrapKeyDown : undefined}
       >
         <button>Before</button>
-        <div id="scroller" className="chat" ref={setScroller}>
+        <div
+          id="scroller"
+          className="chat"
+          onFocus={onLinkFocus}
+          ref={setScroller}
+        >
           {scroller && <Chat scrollElement={scroller} />}
         </div>
       </div>

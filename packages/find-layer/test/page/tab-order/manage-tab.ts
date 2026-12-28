@@ -11,13 +11,14 @@ function tabbable(el: HTMLElement) {
   )
 }
 
+function within(root: ParentNode, selector: string) {
+  return Array.from(root.querySelectorAll<HTMLElement>(selector))
+}
+
 export function manageTab(container: HTMLElement, layer: HTMLElement) {
   const doc = container.ownerDocument
   const win = doc.defaultView!
   let entering = 0
-
-  const within = (root: ParentNode, selector: string) =>
-    Array.from(root.querySelectorAll<HTMLElement>(selector))
 
   function readOrder() {
     return within(container, `${TABBABLE},[aria-owns]`).flatMap((el) => {
@@ -62,7 +63,10 @@ export function manageTab(container: HTMLElement, layer: HTMLElement) {
   function onFocusIn() {
     const step = entering
     entering = 0
-    if (step) readOrder().at(step > 0 ? 0 : -1)?.focus()
+    if (step)
+      readOrder()
+        .at(step > 0 ? 0 : -1)
+        ?.focus()
   }
 
   win.addEventListener("keydown", onKeyDown)

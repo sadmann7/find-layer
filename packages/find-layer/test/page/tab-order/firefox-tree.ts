@@ -43,8 +43,18 @@ export async function openFirefoxTree() {
   )
   const child = spawn(
     firefox.executablePath(),
-    ["-headless", "-no-remote", "-profile", profile, "-marionette", "-remote-allow-system-access"],
-    { stdio: "ignore" },
+    [
+      "-headless",
+      "-no-remote",
+      "-profile",
+      profile,
+      "-marionette",
+      "-remote-allow-system-access",
+    ],
+    {
+      stdio: "ignore",
+      env: { ...process.env, MOZ_REMOTE_ALLOW_SYSTEM_ACCESS: "1" },
+    },
   )
   let socket: net.Socket | undefined
   for (let k = 0; k < 100 && !socket; k++) {
@@ -92,7 +102,10 @@ export async function openFirefoxTree() {
       ).value,
     async tree(): Promise<Tree> {
       await send("Marionette:SetContext", { value: "chrome" })
-      const { value } = await send("WebDriver:ExecuteAsyncScript", { script: walk, args: [] })
+      const { value } = await send("WebDriver:ExecuteAsyncScript", {
+        script: walk,
+        args: [],
+      })
       await send("Marionette:SetContext", { value: "content" })
       return value
     },
