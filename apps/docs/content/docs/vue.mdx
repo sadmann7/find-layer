@@ -162,15 +162,15 @@ their width, as here, so Find reaches the columns off to the side.
 
 ### Connect a chat
 
-Add [`wrapText`](/docs/chat), and read each message’s place and height from the list.
+Import from [`find-layer/wrap/vue`](/docs/chat#download-less), and read each
+message’s place and height from the list.
 
 ```vue
 <script setup lang="ts">
 import { onMounted, ref, shallowRef } from "vue"
 import { DynamicScroller, DynamicScrollerItem } from "vue-virtual-scroller"
 import "vue-virtual-scroller/dist/vue-virtual-scroller.css"
-import { useTextLayer } from "find-layer/vue"
-import { wrapText } from "find-layer/wrap"
+import { useTextLayer } from "find-layer/wrap/vue"
 
 interface Message {
   id: string
@@ -194,7 +194,6 @@ const layer = useTextLayer({
   container: track,
   scrollElement: viewport,
   count: () => props.messages.length,
-  wrap: wrapText,
   getText: (i) => props.messages[i].text,
   getRowClass: () => "bubble message-text",
   getRowStart: (i) => list.value?.getItemOffset(i) ?? 0,

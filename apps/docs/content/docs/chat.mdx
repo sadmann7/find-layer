@@ -28,6 +28,27 @@ The layer draws a copy of each message on top of yours, and Find highlights the
 copy. Both need the same markup, font and width so their lines break in the same
 places.
 
+### Download less
+
+If every list on the page wraps, put `wrap/` in the import path and leave out `wrap`:
+
+```tsx
+import { useTanstackTextLayer } from "find-layer/wrap/react"
+
+const layer = useTanstackTextLayer(virtualizer, {
+  containerRef,
+  getText: (i) => messages[i].text,
+})
+```
+
+A React chat then adds about 12 kB instead of 28 kB. The names and options stay the same.
+Every framework and adapter has such a path, such as `find-layer/wrap/vue` and
+`find-layer/wrap/virtua`. Without either, call `wrapText(options)` from `find-layer/wrap`
+in place of `createTextLayer`.
+
+If the page also has a list that doesn’t wrap, keep `wrap: wrapText`, since the two then
+share more code.
+
 ## Match the app’s text
 
 Keep your own text in the row so the row keeps its height, but hide it with
