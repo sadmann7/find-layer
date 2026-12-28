@@ -225,6 +225,35 @@ for (const [name, engine] of engines)
         wrongRows: [-1, -1],
       })
     })
+    for (const kind of ["tanstack", "tanstack-wrap"])
+      for (const frames of [0, 3])
+        for (const change of ["add", "drop"] as const)
+          await t.test(
+            `${kind}: a resize ${frames} frames after mount, before React commits (${change})`,
+            async () => {
+              const result = await run(
+                async ({ kind, frames, change }) => {
+                  const url = "/test/page/lib/repeated-rows.js"
+                  const { resizeBeforeCommit }: Fixture = await import(url)
+                  return resizeBeforeCommit(kind, frames, change)
+                },
+                { kind, frames, change },
+              )
+              assert.deepEqual(result, {
+                isAhead: true,
+                count: 1000,
+                wrongRow: -1,
+                errors: [],
+              })
+            },
+          )
+    await t.test("a memoized component misses the new count", async () => {
+      const counts = await run(async (url) => {
+        const { changeAroundMemo }: Fixture = await import(url)
+        return changeAroundMemo()
+      }, "/test/page/lib/repeated-rows.js")
+      assert.deepEqual(counts, [1000, 1001, 900, 0, 50])
+    })
     for (const bundle of ["vue", "svelte", "solid-tanstack", "angular"])
       await t.test(`${bundle}: a row added at the start`, async () => {
         assert.deepEqual(await run(changeBinding, bundle), [511])

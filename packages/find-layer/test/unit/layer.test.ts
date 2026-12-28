@@ -51,7 +51,7 @@ async function open(
           : { rowHeight: 20 }),
         columns: [0, 120, 240],
         groupSize: 50,
-        // Chromium only leaves rows uncut in a layer hidden from screen readers.
+        // Chromium only leaves drawn rows uncut in a layer hidden from screen readers.
         ariaHidden: !isCut,
         ...extra,
       }
@@ -309,12 +309,13 @@ for (const [name, type] of engines) {
       },
     )
 
-    // WebKit walks these runs for every group it detaches, and most frameworks
-    // remove the list before they destroy the layer.
+    // WebKit walks these runs for every group it detaches, and Chromium for every
+    // group it moves. Most frameworks remove the list before they destroy the
+    // layer.
     for (const kind of ["varying", "fractional", "zoomed", "zoomed back"])
       await context.test(
-        `WebKit keeps runs of absolute groups short (${kind})`,
-        { skip: name !== "webkit" },
+        `runs of absolute groups stay short (${kind})`,
+        { skip: name === "firefox" },
         async () => {
           await open(page)
           const result = await page.evaluate(async (kind) => {
@@ -329,10 +330,12 @@ for (const [name, type] of engines) {
               starts = sizes.map((size) => (start += size) - size)
             }
             measure()
+            const groupSize =
+              kind === "varying" || navigator.vendor === "Google Inc." ? 1 : 2
             const layer = window.lib.createTextLayer({
               ...t.options,
               count: sizes.length,
-              groupSize: 2,
+              groupSize,
               getText: (i) => [`row ${i}`, "note"],
               ...(kind === "varying"
                 ? {
@@ -373,7 +376,7 @@ for (const [name, type] of engines) {
                   drift,
                   Math.abs(box.top - top - starts[row] * zoom),
                 )
-                row += el.textContent.split("\n").length
+                row += textOf(el).split("\n").length
               }
               return { row, drift, longest, breaks }
             }
@@ -396,7 +399,7 @@ for (const [name, type] of engines) {
             root.style.zoom = ""
             t.scroller.remove()
             layer.destroy()
-            return { mounted, scrolled, removed, text }
+            return { mounted, scrolled, removed, text, groupSize }
           }, kind)
           for (const [state, rows] of [
             [result.mounted, 6000],
@@ -406,7 +409,10 @@ for (const [name, type] of engines) {
             assert.equal(state.row, rows)
             assert.ok(state.drift < 0.1, `${state.drift}px off`)
             assert.ok(state.longest <= 100, `${state.longest} in a row`)
-            assert.ok(state.breaks <= rows / 200 + 1, `${state.breaks} breaks`)
+            assert.ok(
+              state.breaks <= rows / result.groupSize / 100 + 1,
+              `${state.breaks} breaks`,
+            )
           }
           assert.equal(result.text, "row 5999")
         },
@@ -876,6 +882,72 @@ for (const [name, type] of engines) {
       },
     )
 
+    for (const [start, size] of [
+      [0, 20],
+      [undefined, undefined],
+    ])
+      await context.test(
+        `rows show while new ones start at ${start} in the list`,
+        async () => {
+          await open(page)
+          const out = await page.evaluate(
+            async ([start, size]) => {
+              t.layer.destroy()
+              const track = t.options.container
+              track.style.height = "2060px"
+              const layer = window.lib.createTextLayer({
+                ...t.options,
+                count: 100,
+                rowHeight: 20,
+                getRowStart: (i) => (i < 100 ? i * 20 : start!),
+                getRowSize: (i) => (i < 100 ? 20 : size!),
+              })
+              t.layer = layer
+              layer.insert(100, 3)
+              const top = track.getBoundingClientRect().top
+              const tops: number[] = []
+              for (const row of [40, 102]) {
+                t.scroller.scrollTop = row * 20 - 40
+                await t.frame()
+                const box = layer.select(row, 0, 0, 2)!.getBoundingClientRect()
+                const moved = track.getBoundingClientRect().top - top
+                tops.push(Math.floor((box.top - top - moved) / 20))
+              }
+              return { height: layer.element.offsetHeight, tops }
+            },
+            [start, size],
+          )
+          assert.deepEqual(out, { height: 2060, tops: [40, 102] })
+        },
+      )
+
+    await context.test(
+      "a list whose rows all start at 0 reads each start a few times",
+      async () => {
+        await open(page)
+        const out = await page.evaluate(() => {
+          t.layer.destroy()
+          let reads = 0
+          t.layer = window.lib.createTextLayer({
+            ...t.options,
+            count: 2000,
+            groupSize: 1,
+            columns: [0, 100],
+            getText: (i) => [`row ${i}`, "b"],
+            getRowStart: () => (reads++, 0),
+            getRowSize: () => 20,
+          })
+          const built = reads
+          t.layer.measure()
+          return {
+            height: t.layer.element.offsetHeight,
+            isLinear: built < 2000 * 50 && reads < 2000 * 100,
+          }
+        })
+        assert.deepEqual(out, { height: 40000, isLinear: true })
+      },
+    )
+
     await context.test(
       "rows with struts and column spacers count once across edits",
       async () => {
@@ -1230,6 +1302,33 @@ for (const [name, type] of engines) {
           )
         })
         assert.equal(left, 120)
+      },
+    )
+
+    await context.test(
+      "an edit doesn't read its block's text once per row above it",
+      { skip: name === "webkit" && "WebKit keeps a text node for each row" },
+      async () => {
+        await open(page)
+        const reads = await page.evaluate(() => {
+          const data = Object.getOwnPropertyDescriptor(
+            CharacterData.prototype,
+            "data",
+          )!
+          let reads = 0
+          Object.defineProperty(CharacterData.prototype, "data", {
+            ...data,
+            get() {
+              reads++
+              return data.get!.call(this)
+            },
+          })
+          t.rows[1949][1] = "edited"
+          t.layer.update(1949)
+          Object.defineProperty(CharacterData.prototype, "data", data)
+          return reads
+        })
+        assert.ok(reads < 20, `${reads} reads`)
       },
     )
 
@@ -2976,7 +3075,7 @@ for (const [name, type] of engines) {
           const { layer, rows } = t
           const match = t.rangeOn("ID-1800")
           const node = match.startContainer
-          const group = node.parentElement!
+          const group = node.parentElement!.closest(".fl-group")!
           const styles = new MutationObserver(() => {})
           styles.observe(group, {
             attributes: true,
@@ -3479,7 +3578,8 @@ for (const [name, type] of engines) {
           })
           t.layer = layer
           const range = t.rangeOn("word10")
-          const selectedGroup = range.startContainer.parentElement!
+          const selectedGroup =
+            range.startContainer.parentElement!.closest(".fl-group")!
           t.scroller.scrollTop = 200 * 20
           layer.sync()
           const middleGroup = blocksOf(layer.element)[4]

@@ -116,6 +116,35 @@ for (const [name, type] of engines) {
           },
         )
 
+    if (name === "firefox")
+      for (const extra of [{}, { variable: true }])
+        await context.test(
+          `a match below the view moves to its column (${JSON.stringify(extra)})`,
+          async () => {
+            await open(page)
+            const left = await page.evaluate(
+              async ({ rows, extra }) => {
+                const layer = mountRows(rows, extra)
+                const node = textNodesOf(layer.element).find((n) =>
+                  n.data.includes("state30"),
+                )!
+                const at = node.data.indexOf("state30")
+                const selected = new Promise((resolve) =>
+                  document.addEventListener("selectionchange", resolve, {
+                    once: true,
+                  }),
+                )
+                getSelection()!.setBaseAndExtent(node, at, node, at + 7)
+                await selected
+                return getSelection()!.getRangeAt(0).getBoundingClientRect()
+                  .left
+              },
+              { rows: list(cells(0)), extra },
+            )
+            assert.equal(Math.round(left), 300)
+          },
+        )
+
     await context.test("a short row in the middle keeps its text", async () => {
       await open(page)
       const rows = list(cells(0))
@@ -496,7 +525,8 @@ for (const [name, type] of engines) {
           })
           return [reads, layer.stats().groups]
         })
-        assert.deepEqual(out, [1000, 100])
+        // Chromium reads the first rows again when they turn out too wide for a grid.
+        assert.deepEqual(out, [name === "chromium" ? 1002 : 1000, 100])
       },
     )
 

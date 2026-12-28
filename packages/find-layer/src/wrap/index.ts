@@ -53,15 +53,16 @@ const STYLE_ID = "find-layer-wrap-styles"
 
 // Rows inherit pointer-events from the block, so a class in any cascade layer
 // can turn them off. Chromium's first search wraps hidden bubbles at every
-// letter unless they stay on one line, and Firefox lays out positioned rows
-// again even in a hidden block.
+// letter unless they stay on one line. Firefox keeps laying out hidden blocks
+// without a top and the positioned rows in them, and renumbering their lists.
 export const wrapCss = `${hiddenCss}
 .fl-layer{position:absolute;top:0;left:0;right:0;z-index:1;contain:strict;pointer-events:none}
-.fl-block{position:absolute;left:0;right:0;contain:layout;pointer-events:auto}
+.fl-block{position:absolute;top:0;left:0;right:0;contain:layout;pointer-events:auto}
 .fl-block:focus{outline:none}
 .fl-block>.fl-row{position:absolute;left:0;right:0}
 .fl-block[hidden]>.fl-row,.fl-copy>.fl-block,.fl-copy>.fl-block>.fl-row{position:static}
 .fl-block[hidden] *,.fl-row[hidden],.fl-row[hidden] *{text-wrap:nowrap!important}
+@supports (-moz-orient:inline){:where(.fl-block[hidden] :is(ul,ol)){counter-reset:none}:where(.fl-block[hidden] li){counter-increment:list-item 0}}
 `
 
 function warnHeight(index: number, app: number, own: number) {
