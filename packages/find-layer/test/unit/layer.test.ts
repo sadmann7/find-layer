@@ -51,7 +51,7 @@ async function open(
           : { rowHeight: 20 }),
         columns: [0, 120, 240],
         groupSize: 50,
-        // Chromium only leaves rows uncut in a layer hidden from screen readers.
+        // Chromium only leaves drawn rows uncut in a layer hidden from screen readers.
         ariaHidden: !isCut,
         ...extra,
       }
@@ -1302,6 +1302,33 @@ for (const [name, type] of engines) {
           )
         })
         assert.equal(left, 120)
+      },
+    )
+
+    await context.test(
+      "an edit doesn't read its block's text once per row above it",
+      { skip: name === "webkit" && "WebKit keeps a text node for each row" },
+      async () => {
+        await open(page)
+        const reads = await page.evaluate(() => {
+          const data = Object.getOwnPropertyDescriptor(
+            CharacterData.prototype,
+            "data",
+          )!
+          let reads = 0
+          Object.defineProperty(CharacterData.prototype, "data", {
+            ...data,
+            get() {
+              reads++
+              return data.get!.call(this)
+            },
+          })
+          t.rows[1949][1] = "edited"
+          t.layer.update(1949)
+          Object.defineProperty(CharacterData.prototype, "data", data)
+          return reads
+        })
+        assert.ok(reads < 20, `${reads} reads`)
       },
     )
 
@@ -3048,7 +3075,7 @@ for (const [name, type] of engines) {
           const { layer, rows } = t
           const match = t.rangeOn("ID-1800")
           const node = match.startContainer
-          const group = node.parentElement!
+          const group = node.parentElement!.closest(".fl-group")!
           const styles = new MutationObserver(() => {})
           styles.observe(group, {
             attributes: true,
@@ -3551,7 +3578,8 @@ for (const [name, type] of engines) {
           })
           t.layer = layer
           const range = t.rangeOn("word10")
-          const selectedGroup = range.startContainer.parentElement!
+          const selectedGroup =
+            range.startContainer.parentElement!.closest(".fl-group")!
           t.scroller.scrollTop = 200 * 20
           layer.sync()
           const middleGroup = blocksOf(layer.element)[4]

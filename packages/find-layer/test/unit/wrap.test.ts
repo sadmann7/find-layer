@@ -134,6 +134,46 @@ for (const [name, type] of engines) {
     })
 
     await t.test(
+      "a longer chat doesn't slow down a growing reply",
+      { skip: name === "webkit" },
+      async () => {
+        const time = async (count: number, isList: boolean) => {
+          await open(page)
+          return page.evaluate(
+            async ([count, isList]) => {
+              const { layer } = w.makeList(
+                Array.from({ length: count }, (_, i) =>
+                  w.html(`<ul><li>message ${i}</li></ul>`),
+                ),
+              )
+              await w.frame()
+              const reply = layer.element.querySelector(".fl-row")!
+              const { style } = layer.element
+              const height = parseFloat(style.height)
+              const times = Array.from({ length: 5 }, () => {
+                const start = performance.now()
+                for (let i = 0; i < 50; i++) {
+                  if (!isList) style.height = `${height + (i % 2)}px`
+                  else if (i % 2) reply.lastChild!.remove()
+                  else reply.append(w.html("<ul><li>more</li></ul>"))
+                  void layer.element.offsetHeight
+                }
+                return performance.now() - start
+              })
+              return Math.min(...times)
+            },
+            [count, isList] as const,
+          )
+        }
+        for (const isList of [false, true]) {
+          const short = await time(1000, isList)
+          const long = await time(10_000, isList)
+          assert.ok(long < short * 4 + 10, `${long} ms, not ${short} ms`)
+        }
+      },
+    )
+
+    await t.test(
       "a hidden block keeps its rows out of wrapping and positioning",
       async () => {
         await open(page)
