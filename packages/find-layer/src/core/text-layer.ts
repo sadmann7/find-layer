@@ -17,6 +17,7 @@ import { codeAt, extendSelection, type TextPoint } from "./extend-selection"
 import { checkText, cleanCell, warnRowSizeInDev } from "./row-options"
 import { partOf, replaceSeparators, textIn } from "./selected-text"
 import { isBlinkFind, supportsUntilFound } from "./support"
+import { touchSelection } from "./touch-selection"
 import { FIELDS } from "./user-select"
 import {
   MISSING_CELL,
@@ -2846,6 +2847,10 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   doc.fonts?.addEventListener?.("loadingdone", onFonts)
   const addSelection = selectable ?? warnOnDragInDev
   const removeSelection = addSelection ? addSelection(host) : undefined
+  const removeTouch =
+    options.selectable !== false && win.navigator.vendor === "Google Inc."
+      ? touchSelection(host)
+      : undefined
   sync()
   const rows = {
     inView: () => rowsInView,
@@ -2897,6 +2902,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       for (const range of painted)
         win.CSS.highlights.get(SELECTED)?.delete(range)
       removeSelection?.()
+      removeTouch?.()
       visibleText?.destroy()
       scrollTarget.removeEventListener("scroll", onScroll)
       scrollTarget.removeEventListener("scrollend", landGlide)

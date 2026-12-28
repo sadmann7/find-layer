@@ -423,7 +423,7 @@ export function mouseSelection(host: SelectionHost): () => void {
 
   // The menu only offers Copy when the selected text is under its point.
   function onContextMenu(event: MouseEvent) {
-    if (event.defaultPrevented) return
+    if (event.defaultPrevented || layer.style.pointerEvents) return
     const { clientX, clientY, button, pointerType } = event as PointerEvent
     const target = event.composedPath()[0] as Element
     const isMenuKey =
