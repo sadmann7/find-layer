@@ -2554,7 +2554,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
         while (waiting.length && deadline.timeRemaining() > 3) {
           const g = waiting.pop()!
           if (canRebuild(g)) rebuildGroup(g)
-          else outdated.add(g)
+          else if (keepsGrid) outdated.add(g)
         }
         if (waiting.length) rebuildWhenIdle(waiting)
       },

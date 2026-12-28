@@ -33,21 +33,34 @@
             lib.createTextLayer({ ariaHidden: true, ...options }),
         }
       : lib
-  window.mouseSelection = (
-    await import("/test/page/lib/find-layer-mouse-selection.js")
-  ).mouseSelection
-  window.appText = (
-    await import("/test/page/lib/find-layer-app-text.js")
-  ).appText
-  if (location.search === "?apptext")
-    window.lib = {
-      ...lib,
-      createTextLayer: ({ selectable, ...options }) =>
-        lib.createTextLayer({
-          ...options,
-          visibleText: window.appText(),
-          ...(!selectable && { selectable: false }),
-        }),
-    }
+  if (location.search !== "?cold") {
+    window.mouseSelection = (
+      await import("/test/page/lib/find-layer-mouse-selection.js")
+    ).mouseSelection
+    window.appText = (
+      await import("/test/page/lib/find-layer-app-text.js")
+    ).appText
+    if (location.search === "?apptext")
+      window.lib = {
+        ...lib,
+        createTextLayer: ({ selectable, ...options }) =>
+          lib.createTextLayer({
+            ...options,
+            visibleText: window.appText(),
+            ...(!selectable && { selectable: false }),
+          }),
+      }
+    // Chromium's faster format loads on demand. One layer loads it here, so the
+    // tests' own layers start in it. A cold page leaves that to its test.
+    const warmUp = lib.createTextLayer({
+      container: document.getElementById("track"),
+      scrollElement: document.getElementById("scroller"),
+      count: 1,
+      rowHeight: 20,
+      getText: () => "",
+    })
+    await new Promise((resolve) => setTimeout(resolve, 30))
+    warmUp.destroy()
+  }
   window.ready = true
 </script>
