@@ -1184,8 +1184,9 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   }
 
   // In a selected grid block, Shift with an arrow key would move by cell.
-  function leaveIfNeeded(g: Group, isRead = !keepsGrid && !shown.has(g)) {
+  function leaveIfNeeded(g: Group) {
     if (!g.isGrid) return
+    const isRead = !keepsGrid && !shown.has(g)
     if (
       !isGrid ||
       (isRead
@@ -1197,8 +1198,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   }
 
   function onSelect() {
-    if ([...shown].filter((g) => leaveIfNeeded(g, !keepsGrid)).length)
-      syncSelected()
+    if ([...shown].filter(leaveIfNeeded).length) syncSelected()
     else paintSelectionInView()
   }
 
@@ -1888,7 +1888,11 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     // Setting the attribute on a focused block would blur it.
     const focused = (layer.getRootNode() as Document | ShadowRoot).activeElement
     if (completeShown)
-      for (const g of shown) if (g.el === focused) splitAll(g, spacers)
+      for (const g of shown)
+        if (g.el === focused) {
+          leaveIfNeeded(g)
+          splitAll(g, spacers)
+        }
     if (isGrid && visibleText) {
       for (const g of inWindow) {
         shown.add(g)
@@ -2539,7 +2543,11 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   function afterResize(from: number) {
     staleFrom = Math.min(staleFrom, from)
     if (inFlow) placeFrom(from)
-    for (const g of shown) if (g.first >= groups[from]?.first) measureGroup(g)
+    for (const g of shown)
+      if (g.first >= groups[from]?.first) {
+        measureGroup(g)
+        readGrid(g)
+      }
     layer.style.height = totalSize() + "px"
     if (isBatching) return
     isBatching = true
@@ -2569,7 +2577,6 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   }
 
   function sizeStruts(g: Group) {
-    if (shown.has(g)) readGrid(g)
     if (!g.hasStruts) return
     let row = 0
     for (let node = g.el.firstChild; node; node = node.nextSibling) {

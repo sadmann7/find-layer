@@ -43,8 +43,7 @@ To check before you create a layer, call `supportsUntilFound()` from `find-layer
 ### Chrome and Edge [#chromium-and-edge]
 
 - In a long list, the first search is slow, and a search with many matches can slow
-  scrolling, even after Find closes. It’s worst in
-  [the lists that stay slow](/docs/performance#lists-that-stay-slow). You can
+  scrolling, even after Find closes. It’s [faster](/docs/performance#lists-with-one-row-height) if you pass one `rowHeight`. You can also
   [leave out columns](/docs/core#choose-searchable-columns) people don’t search.
 - After an edit, Find can show the old count. For an exact count, use app search.
 - **Ctrl+A** can freeze a long list with `groupSize: 1`. Keep the default `groupSize`.

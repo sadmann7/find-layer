@@ -243,7 +243,12 @@ for (const [name, type] of engines) {
           await new Promise((r) => setTimeout(r, 600))
           getSelection()!.collapse(document.body, 0)
           await g.frame()
-          return { uncut, updated, removed, cut: read() }
+          const pressed = read()
+          g.scroller.scrollTop = 5000
+          await g.frame()
+          g.scroller.scrollTop = 0
+          await g.frame()
+          return { uncut, updated, removed, pressed, cut: read() }
         })
         const row = (i: number) => `ID-${i}\tname ${i}\tnote ${i}`
         const changed = "ID-1\tchanged"
@@ -251,10 +256,40 @@ for (const [name, type] of engines) {
           uncut: [[row(0), row(1), row(2)], "true"],
           updated: [[row(0), changed, row(2)], "true"],
           removed: [[changed, row(2), row(3)], "true"],
+          pressed: [[changed, row(2), row(3)], "true"],
           cut: [undefined, null],
         })
       },
     )
+
+    await context.test("a focused block keeps its focus when cut", async () => {
+      await open(page)
+      const out = await page.evaluate(async () => {
+        const { deleteData } = CharacterData.prototype
+        CharacterData.prototype.deleteData = function (offset, count) {
+          const end = performance.now() + (count ? 0 : 0.7)
+          while (performance.now() < end);
+          deleteData.call(this, offset, count)
+        }
+        const layer = g.make({ ariaHidden: false })
+        await g.frame()
+        const [block] = blocksOf(layer.element)
+        const isUncut = () => block.classList.contains("fl-grid")
+        layer.select(3, 1, 0, 1)
+        layer.focusRow(3)
+        await g.frame()
+        const states = [isUncut()]
+        let blurs = 0
+        block.addEventListener("focusout", () => blurs++)
+        CharacterData.prototype.deleteData = deleteData
+        await new Promise((r) => setTimeout(r, 600))
+        g.scroller.scrollTop = 40
+        await g.frame()
+        states.push(isUncut(), document.activeElement === block)
+        return { states, blurs }
+      })
+      assert.deepEqual(out, { states: [true, false, true], blurs: 0 })
+    })
 
     await context.test("a mouse drag cuts only its blocks", async () => {
       assert.equal(await openSelectable(), 10)

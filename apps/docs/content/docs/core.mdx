@@ -255,8 +255,9 @@ In Firefox, rows sit in small shadow roots so that Find stays fast. There:
 This doesn’t apply to `groupSize: 1`, wrapped text, or `mouseSelection` without
 `appText()`.
 
-In Chrome, `textContent` can include [the layer’s own control
-characters](/docs/performance#what-works-differently-in-chromium). Copied text doesn’t.
+In Chrome, `textContent` can include control characters in
+[lists with one `rowHeight`](/docs/performance#lists-with-one-row-height).
+Copied text doesn’t.
 
 ### Use a strict security policy
 
