@@ -57,29 +57,34 @@ function delayLateWork(ms: number) {
   })
 }
 
-for (const [name, engine] of engines.filter(([name]) => name === "firefox"))
-  test(`${name} follows a link to text in a React list`, async (t) => {
-    const browser = await engine.launch()
-    t.after(() => browser.close())
-    for (const list of ["own", "react-window"])
-      await t.test(list, async () => {
-        const page = await browser.newPage()
-        await page.addInitScript(delayLateWork, LATE_MS)
-        await page.route("**/slow.png", async (route) => {
-          await new Promise((resolve) => setTimeout(resolve, LOAD_MS))
-          await route.fulfill({ status: 404 })
+// A file without tests never closes its server, so other browsers skip this one.
+for (const [name, engine] of engines)
+  test(
+    `${name} follows a link to text in a React list`,
+    { skip: name !== "firefox" },
+    async (t) => {
+      const browser = await engine.launch()
+      t.after(() => browser.close())
+      for (const list of ["own", "react-window"])
+        await t.test(list, async () => {
+          const page = await browser.newPage()
+          await page.addInitScript(delayLateWork, LATE_MS)
+          await page.route("**/slow.png", async (route) => {
+            await new Promise((resolve) => setTimeout(resolve, LOAD_MS))
+            await route.fulfill({ status: 404 })
+          })
+          await page.goto(`${base}index.html?${list}#:~:text=zebracrossing`)
+          await page.waitForSelector(".fl-layer", { state: "attached" })
+          await new Promise((resolve) => setTimeout(resolve, 200))
+          const top = await page.evaluate(
+            () =>
+              document
+                .querySelector(".fl-layer")!
+                .closest('[style*="height: 300px"]')!.scrollTop,
+          )
+          const isInView = top <= 137 * 20 && top >= 138 * 20 - 300
+          assert.ok(isInView, `row 137 is out of view at ${top}`)
+          await page.close()
         })
-        await page.goto(`${base}index.html?${list}#:~:text=zebracrossing`)
-        await page.waitForSelector(".fl-layer", { state: "attached" })
-        await new Promise((resolve) => setTimeout(resolve, 200))
-        const top = await page.evaluate(
-          () =>
-            document
-              .querySelector(".fl-layer")!
-              .closest('[style*="height: 300px"]')!.scrollTop,
-        )
-        const isInView = top <= 137 * 20 && top >= 138 * 20 - 300
-        assert.ok(isInView, `row 137 is out of view at ${top}`)
-        await page.close()
-      })
-  })
+    },
+  )
