@@ -1306,7 +1306,7 @@ for (const [name, type] of engines) {
     )
 
     await context.test(
-      "an edit reads its block's text once, however far down the row is",
+      "an edit doesn't read its block's text once per row above it",
       { skip: name === "webkit" && "WebKit keeps a text node for each row" },
       async () => {
         await open(page)
