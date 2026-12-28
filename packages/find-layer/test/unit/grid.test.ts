@@ -1423,12 +1423,12 @@ for (const [name, type] of engines) {
     await context.test("measuring drawn rows cuts no text", async () => {
       await open(page)
       const out = await page.evaluate(async () => {
-        const sizes = [24, 24]
+        const sizes = [24, 24, 24]
         const layer = g.make(g.uneven(sizes))
         await g.frame()
         const [block] = blocksOf(layer.element)
         const before = textNodesOf(block)
-        sizes.splice(0, 2, 37, 31)
+        sizes.splice(0, 3, 37, 24, 24)
         layer.measure()
         await g.frame()
         const after = textNodesOf(block)
