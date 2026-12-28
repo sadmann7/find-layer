@@ -27,6 +27,7 @@ const params = new URLSearchParams(location.search)
 const app = params.get("app") ?? "list"
 const n = Number(params.get("n") ?? 2000)
 const hasLayer = params.get("fl") !== "0"
+const groupSize = Number(params.get("gs")) || undefined
 const WORD = "mango" + "trio"
 const ROW = app === "table" ? 36 : 32
 const GRID_COLUMNS = "90px 180px 1fr 110px 90px 110px"
@@ -165,6 +166,7 @@ function GridApp({ rows, onLayer }: AppProps) {
     containerRef,
     getText: (i) => rows[i].cells,
     rowHeight: ROW,
+    groupSize,
     columns: GRID_COLUMNS,
     cellPadding: 8,
     selectable: mouseSelection,
@@ -234,6 +236,7 @@ function TableApp({ rows, onLayer }: AppProps) {
     containerRef,
     getText: (i) => tableCells.map((c) => rows[i].cells[c]),
     rowHeight: ROW,
+    groupSize,
     visibleText: appText(),
   })
   useEffect(() => onLayer(layer), [layer, onLayer])

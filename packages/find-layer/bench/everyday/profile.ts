@@ -2,7 +2,7 @@
 // and per JavaScript function on the page's main thread.
 //
 // Usage: DISPLAY=:93 node bench/everyday/profile.ts <build:app:rows:fl:cpu> <step> [out.json]
-// Steps: load, scroll, scroll-open, rerender, letters, first, or an edit such as sort.
+// Steps: load, scroll, scroll-open, remount, rerender, letters, first, or an edit such as sort.
 // A11Y=1 turns on the accessibility tree, as a screen reader would.
 import { chromium } from "playwright"
 import fs from "node:fs"
@@ -85,6 +85,8 @@ async function run() {
         60,
       )
     })
+  } else if (step === "remount") {
+    await page.evaluate(() => window.__bench.remount(5))
   } else if (step === "rerender") {
     await page.evaluate(() => window.__bench.rerender(100))
     await sleep(600)

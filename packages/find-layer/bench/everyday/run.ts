@@ -78,7 +78,8 @@ for (const spec of cases) {
   await cdp?.send("Performance.enable")
   if (cdp && cpu > 1)
     await cdp.send("Emulation.setCPUThrottlingRate", { rate: cpu })
-  const url = `${base}${build}/index.html?app=${app}&n=${rows}&fl=${fl}`
+  const [bundle, groupSize] = build.split("@")
+  const url = `${base}${bundle}/index.html?app=${app}&n=${rows}&fl=${fl}&gs=${groupSize ?? ""}`
   const entry: Record<string, unknown> = {
     spec,
     browser: browserName,
@@ -86,7 +87,7 @@ for (const spec of cases) {
     build,
     hash: crypto
       .createHash("sha256")
-      .update(fs.readFileSync(path.join(root, build, "app.js")))
+      .update(fs.readFileSync(path.join(root, bundle, "app.js")))
       .digest("hex")
       .slice(0, 12),
     app,
@@ -284,7 +285,10 @@ for (const spec of cases) {
       const before = await memory()
       await page.evaluate(() => window.__bench.remount(50))
       await wait(500)
-      entry.memoryRemount = [before, await memory()]
+      const after = await memory()
+      await page.evaluate(() => window.__bench.remount(50))
+      await wait(500)
+      entry.memoryRemount = [before, after, await memory()]
     }
   } catch (error) {
     errors.push(String(error).slice(0, 400))
