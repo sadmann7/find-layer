@@ -5,8 +5,11 @@ import {
   useState,
   type RefObject,
 } from "react"
-import type { TextLayer, TextLayerOptions } from "../core/text-layer"
-import { createTextLayer } from "../adapters/layer"
+import {
+  createTextLayer,
+  type TextLayer,
+  type TextLayerOptions,
+} from "../core/text-layer"
 import {
   createTanstackTextLayer,
   type TanstackTextLayerOptions,

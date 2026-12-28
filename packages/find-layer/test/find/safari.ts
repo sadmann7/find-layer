@@ -651,7 +651,7 @@ for (const id of names) {
     const final = await evaluate<PageState>("window.__test.state()")
     entry.verdict = final.verdict ?? "error"
     // Safari's count sometimes runs one match behind in a chat, so it's only reported there.
-    if (!list.startsWith("chat") && hasWrongCount(entry)) entry.verdict = "fail"
+    if (list !== "chat" && hasWrongCount(entry)) entry.verdict = "fail"
     // The second read gives a late match time to land, which must not pass the scenario.
     if (entry.steps.some((st) => st.missed)) entry.verdict = "fail"
     entry.obs = final.obs

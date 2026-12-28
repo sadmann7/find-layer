@@ -4,7 +4,6 @@ import { useVirtualizer, useWindowVirtualizer } from "@tanstack/react-virtual"
 import { useTanstackTextLayer } from "find-layer/react"
 import { createTanstackTextLayer } from "find-layer/tanstack-virtual"
 import { wrapText } from "find-layer/wrap"
-import { useTanstackTextLayer as useTanstackWrapLayer } from "find-layer/wrap/react"
 
 const items = [{ id: "a", text: "alpha" }]
 
@@ -57,21 +56,6 @@ export function Chat() {
   useTanstackTextLayer(virtualizer, {
     containerRef,
     wrap: wrapText,
-    getText: () => document.createElement("p"),
-    getRowClass: (i) => `message ${items[i].id}`,
-    getRowId: (i) => `text-${items[i].id}`,
-  })
-  return <div ref={containerRef} />
-}
-
-export function ChatWithoutCore() {
-  const containerRef = useRef<HTMLDivElement>(null)
-  const virtualizer = useWindowVirtualizer({
-    count: items.length,
-    estimateSize: () => 90,
-  })
-  useTanstackWrapLayer(virtualizer, {
-    containerRef,
     getText: () => document.createElement("p"),
     getRowClass: (i) => `message ${items[i].id}`,
     getRowId: (i) => `text-${items[i].id}`,

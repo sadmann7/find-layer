@@ -21,15 +21,6 @@ const limits: Record<string, number> = {
   "./svelte": 22500,
   "./solid": 22500,
   "./angular": 22500,
-  "./wrap/tanstack-virtual": 13500,
-  "./wrap/virtua": 13500,
-  "./wrap/react-window": 13500,
-  "./wrap/lit-virtualizer": 13500,
-  "./wrap/react": 17000,
-  "./wrap/vue": 17000,
-  "./wrap/svelte": 17000,
-  "./wrap/solid": 17000,
-  "./wrap/angular": 17000,
 }
 
 function measure(dir: string) {
