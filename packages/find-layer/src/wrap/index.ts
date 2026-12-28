@@ -57,9 +57,12 @@ const STYLE_ID = "find-layer-wrap-styles"
 // can turn them off. Chromium's first search wraps hidden bubbles at every
 // letter unless they stay on one line. Firefox keeps laying out hidden blocks
 // without a top and the positioned rows in them, and renumbering their lists.
+// Chromium renumbers the whole page when an element gains or loses contain:style,
+// which hidden rows have, so shown ones keep it.
 export const wrapCss = `${hiddenCss}
 .fl-layer{position:absolute;top:0;left:0;right:0;z-index:1;contain:strict;pointer-events:none}
-.fl-block{position:absolute;top:0;left:0;right:0;contain:layout;pointer-events:auto}
+.fl-block{position:absolute;top:0;left:0;right:0;contain:layout style;pointer-events:auto}
+:where(.fl-row){contain:style}
 .fl-block:focus{outline:none}
 .fl-block>.fl-row{position:absolute;left:0;right:0}
 .fl-block[hidden]>.fl-row,.fl-copy>.fl-block,.fl-copy>.fl-block>.fl-row{position:static}
@@ -396,12 +399,25 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     })
   }
 
+  function placeRow(row: HTMLElement, index: number, base: number) {
+    row.style.top = `${rowStart(index) - base}px`
+  }
+
+  // WebKit scrolls to a match before it reveals the row, so only there do
+  // hidden rows have to follow the list.
   function placeBlock({ el, first }: Block) {
     const base = rowStart(first)
     el.style.top = `${base}px`
     let i = first
-    for (const row of el.children)
-      (row as HTMLElement).style.top = `${rowStart(i++) - base}px`
+    for (const row of el.children as Iterable<HTMLElement>) {
+      if (isWebKit || !row.hasAttribute("hidden")) placeRow(row, i, base)
+      i++
+    }
+  }
+
+  function showRow(row: HTMLElement, index: number, { first }: Block) {
+    if (row.hasAttribute("hidden")) placeRow(row, index, rowStart(first))
+    setHidden(row, false)
   }
 
   function showBlock(block: Block) {
@@ -535,7 +551,8 @@ export function wrapText(options: TextLayerOptions): TextLayer {
           isInView ||
           i === pin ||
           (isSelected(i) && !row.hasAttribute("hidden"))
-        setHidden(row, !isKept)
+        if (isKept) showRow(row, i, block)
+        else setHidden(row, true)
         i++
       }
     }
@@ -575,6 +592,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     showBlock(block)
     const rows = placedRows(block)
     for (const row of rows) setHidden(row, false)
+    placeBlock(block)
     const sizes = reportSizes(block.first, rows)
     let bottom = -Infinity
     rows.forEach((row, j) => {
@@ -586,9 +604,10 @@ export function wrapText(options: TextLayerOptions): TextLayer {
 
   function openRow(row: HTMLElement) {
     const block = blockOf.get(row.parentElement!)!
+    const index = indexOf(row)
     showBlock(block)
-    setHidden(row, false)
-    reportSizes(indexOf(row), [row])
+    showRow(row, index, block)
+    reportSizes(index, [row])
   }
 
   // Find on iOS never says which row it found. It glides to where the match is
