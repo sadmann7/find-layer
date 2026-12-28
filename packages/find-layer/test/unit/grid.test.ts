@@ -118,7 +118,6 @@ for (const [name, type] of engines) {
       string,
       { css?: string; options?: Partial<TextLayerOptions>; wide?: boolean }
     > = {
-      "read by screen readers": { options: { ariaHidden: false } },
       "cut whole": { options: { split: "all" } },
       "of varying heights": {
         options: { getRowStart: (i) => i * 20, getRowSize: () => 20 },
@@ -198,6 +197,99 @@ for (const [name, type] of engines) {
       Array.from({ length: to - from + 1 }, (_, i) => from + i)
         .map((i) => `ID-${i}\tname ${i}\tnote ${i}`)
         .join("\n")
+
+    await context.test("screen readers get cut rows", async () => {
+      await open(page)
+      const out = await page.evaluate(async () => {
+        const layer = g.make({ ariaHidden: false })
+        await g.frame()
+        const blocks = Array.from(blocksOf(layer.element))
+        return blocks.map((el) => [
+          el.classList.contains("fl-grid"),
+          el.querySelectorAll(".fl-sp").length > 0,
+          el.textContent!.includes("\x85"),
+        ])
+      })
+      const hidden = Array.from({ length: 9 }, () => [true, false, true])
+      assert.deepEqual(out, [[false, true, false], ...hidden])
+    })
+
+    await context.test(
+      "screen readers get the text of rows that edits are too slow to cut",
+      async () => {
+        await open(page)
+        const out = await page.evaluate(async () => {
+          const { deleteData } = CharacterData.prototype
+          CharacterData.prototype.deleteData = function (offset, count) {
+            const end = performance.now() + (count ? 0 : 0.7)
+            while (performance.now() < end);
+            deleteData.call(this, offset, count)
+          }
+          const layer = g.make({ ariaHidden: false })
+          await g.frame()
+          const [block] = blocksOf(layer.element)
+          const read = () => [
+            block.dataset.read?.split("\n").slice(0, 3),
+            block.firstElementChild!.ariaHidden,
+          ]
+          const uncut = read()
+          g.rows[1] = ["ID-1", "changed"]
+          layer.update(1)
+          const updated = read()
+          g.rows.splice(0, 1)
+          layer.remove(0)
+          const removed = read()
+          CharacterData.prototype.deleteData = deleteData
+          await new Promise((r) => setTimeout(r, 600))
+          getSelection()!.collapse(document.body, 0)
+          await g.frame()
+          const pressed = read()
+          g.scroller.scrollTop = 5000
+          await g.frame()
+          g.scroller.scrollTop = 0
+          await g.frame()
+          return { uncut, updated, removed, pressed, cut: read() }
+        })
+        const row = (i: number) => `ID-${i}\tname ${i}\tnote ${i}`
+        const changed = "ID-1\tchanged"
+        assert.deepEqual(out, {
+          uncut: [[row(0), row(1), row(2)], "true"],
+          updated: [[row(0), changed, row(2)], "true"],
+          removed: [[changed, row(2), row(3)], "true"],
+          pressed: [[changed, row(2), row(3)], "true"],
+          cut: [undefined, null],
+        })
+      },
+    )
+
+    await context.test("a focused block keeps its focus when cut", async () => {
+      await open(page)
+      const out = await page.evaluate(async () => {
+        const { deleteData } = CharacterData.prototype
+        CharacterData.prototype.deleteData = function (offset, count) {
+          const end = performance.now() + (count ? 0 : 0.7)
+          while (performance.now() < end);
+          deleteData.call(this, offset, count)
+        }
+        const layer = g.make({ ariaHidden: false })
+        await g.frame()
+        const [block] = blocksOf(layer.element)
+        const isUncut = () => block.classList.contains("fl-grid")
+        layer.select(3, 1, 0, 1)
+        layer.focusRow(3)
+        await g.frame()
+        const states = [isUncut()]
+        let blurs = 0
+        block.addEventListener("focusout", () => blurs++)
+        CharacterData.prototype.deleteData = deleteData
+        await new Promise((r) => setTimeout(r, 600))
+        g.scroller.scrollTop = 40
+        await g.frame()
+        states.push(isUncut(), document.activeElement === block)
+        return { states, blurs }
+      })
+      assert.deepEqual(out, { states: [true, false, true], blurs: 0 })
+    })
 
     await context.test("a mouse drag cuts only its blocks", async () => {
       assert.equal(await openSelectable(), 10)
@@ -1304,6 +1396,16 @@ for (const [name, type] of engines) {
         }, css)
         assert.deepEqual(out, { grids: 10, moved: [0, 0, 0] })
       })
+
+    await context.test("the page's own data-read gets no text", async () => {
+      await open(page)
+      const content = await page.evaluate(() => {
+        g.make()
+        document.body.dataset.read = "true"
+        return getComputedStyle(document.body, "::before").content
+      })
+      assert.equal(content, "none")
+    })
 
     await context.test("a page that blocks fonts still works", async () => {
       await open(page)

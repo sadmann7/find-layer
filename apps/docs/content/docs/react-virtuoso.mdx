@@ -9,7 +9,7 @@ There is no adapter for react-virtuoso. Connect it with `useTextLayer` and
 ## Connect a chat
 
 ```tsx
-import { useRef, useState } from "react"
+import { useLayoutEffect, useRef, useState } from "react"
 import { Virtuoso, type VirtuosoHandle } from "react-virtuoso"
 import { useTextLayer } from "find-layer/react"
 import { wrapText } from "find-layer/wrap"
@@ -35,6 +35,8 @@ export function Chat({ messages }: { messages: string[] }) {
       }
     })
   }
+
+  useLayoutEffect(readSizes, [messages.length])
 
   function rowAt(offset: number) {
     let low = 0
@@ -111,7 +113,9 @@ export function Chat({ messages }: { messages: string[] }) {
 ```
 
 - **Heights:** `getState` returns the heights Virtuoso has measured. Read them each
-  time the list’s height changes, then call `layer.measure()`.
+  time the list’s height changes, then call `layer.measure()`. Also read them in a layout
+  effect above `useTextLayer` when a message arrives, or the layer has no place for it and
+  can hide the text of the whole chat.
 - **Container:** the item list only exists once Virtuoso has drawn its first rows, so
   the layer is created after the first height change.
 - **`onReveal`:** after Find scrolls to a match, Virtuoso measures the rows above, which
@@ -122,7 +126,7 @@ Hide your own text and style the copy as in [Chats and logs](/docs/chat).
 
 ## Know the limits
 
-- `readSizes` walks every message on each height change.
+- `readSizes` walks every message on each height change and each new message.
 - With `GroupedVirtuoso`, `ranges` counts the group headers too. Skip them when you
   fill `starts` and `sizes`.
 - Virtuoso centers the message, not the word. A match deep in a message taller than the

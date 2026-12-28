@@ -320,18 +320,21 @@ export const textLayerCss = `${hiddenCss}
 .fl-flow>.fl-group:not(.fl-ruler){position:relative;box-sizing:border-box}
 .fl-group[aria-hidden=true]:not(.fl-ruler){color:transparent;content-visibility:auto}
 .fl-layer [hidden]>.fl-group{position:static;text-wrap:nowrap}
+@supports selector(::search-text){.fl-layer [hidden]:not(.fl-drawn)>.fl-group{content-visibility:visible}}
 .fl-group[hidden]{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 .fl-sp{display:inline}
 .fl-bidi::before{content:var(--fl-mark,"\\200e")}.fl-rtl{--fl-mark:"\\200f"}
 .fl-st{display:inline-block;width:0;vertical-align:middle}
 .fl-ruler{display:grid!important;visibility:hidden;height:0;top:0;left:0;right:0}
 flfont{position:absolute!important;max-width:none}flfont::before{content:"Aimw 01"}
-flbreak{display:block}
+@layer find-layer{flbreak{all:initial!important;display:block!important;pointer-events:none!important;-webkit-user-select:inherit!important;user-select:none!important}.fl-flow>flbreak{display:none!important}}
 .fl-group:focus{outline:none}
-flgrid,flrows{display:block;max-width:none}
+flgrid,flrows{display:contents}
+.fl-grid:not([hidden]) :is(flgrid,flrows){display:block;max-width:none}
 .fl-grid ::selection{color:currentcolor;background:none}
 .fl-grid ::highlight(fl-selected){color:var(--fl-selected-text,HighlightText);background:var(--fl-selected,Highlight)}
 .fl-grid[hidden]{font-family:fl-blank!important}
+.fl-grid[data-read]::before{content:attr(data-read);position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:pre}
 .fl-grid:not([hidden])>flgrid{width:calc(var(--fl-n)*1px);columns:var(--fl-n);gap:0;column-fill:auto;column-height:var(--fl-row);column-wrap:wrap}
 .fl-grid:not([hidden]) flrows{width:calc(1.9*var(--fl-back));font-variation-settings:var(--fl-steps);margin-inline-start:calc(-1*var(--fl-back));text-indent:0;font-family:var(--fl-font)!important;text-align:start;white-space:pre-wrap;text-wrap-style:auto;line-break:auto;overflow-wrap:normal;word-break:normal;orphans:1;widows:1}
 flfont>flfont{white-space:pre;text-indent:0;font-family:fl-step}flfont>flfont::before{content:"\\1f"}
@@ -453,6 +456,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   let hiddenAttribute = "hidden"
   let hiddenValue = reaches ? "until-found" : ""
   let groupTemplate: HTMLElement
+  let gridTemplate: HTMLElement
   let groupSize = 1
   let cellCount = 1
   let allCells = 1
@@ -479,8 +483,9 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   const oversized = new Set<Group>()
   // Only Blink needs idle completion to keep its find highlights.
   const completeShown = isBlinkFind(win)
+  // Screen readers read the drawn blocks of the other lists.
+  const keepsGrid = !!options.ariaHidden || placesAll
   let canUseGrid =
-    (!!options.ariaHidden || placesAll) &&
     completeShown &&
     fixed &&
     !cutAll &&
@@ -541,9 +546,19 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   const unprotect =
     options.injectStyles !== false ? protectHidden(layer) : undefined
 
-  const rowStart = (i: number) =>
-    fixed ? i * rowHeight : options.getRowStart!(i)
-  const rowSize = (i: number) => (fixed ? rowHeight : options.getRowSize!(i))
+  const rowSize = (i: number) =>
+    fixed ? rowHeight : (options.getRowSize!(i) ?? rowHeight)
+
+  // A list can add a row before it knows where the row starts.
+  function rowStart(i: number, from = 0, fromTop = 0) {
+    if (fixed) return i * rowHeight
+    let first = i
+    let top = options.getRowStart!(i)
+    while (first > from && !(top > 0)) top = options.getRowStart!(--first)
+    if (from ? !(top > 0) : !top) top = fromTop
+    while (first < i) top += rowSize(first++)
+    return top
+  }
   let height = 0
   let warned = false
   let warnHidden = reaches ? warnHiddenInDev : undefined
@@ -559,19 +574,29 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     layer.style.height = Math.max(totalSize(), aimedEnd) + "px"
   }
 
-  function placeGroup(g: Group) {
+  function placeGroup(g: Group, prevEnd?: number) {
     if (g === aimed) return
-    const top = rowStart(g.first)
+    const from = prevEnd === undefined ? 0 : g.first
+    const top = rowStart(g.first, from, prevEnd)
     const last = g.first + g.count - 1
+    const end = rowStart(last, g.first, top) + rowSize(last)
     if (!inFlow) g.el.style.top = top + "px"
-    g.el.style.height = rowStart(last) + rowSize(last) - top + "px"
+    g.el.style.height = end - top + "px"
+    return end
+  }
+
+  function placeGroups(list: Group[]) {
+    let end: number | undefined
+    for (const g of list) end = placeGroup(g, end)
   }
 
   function appendGroup(fragment: DocumentFragment, g: Group) {
     if (!nestGroups && !isRooted) {
-      // Detaching an absolutely positioned element in WebKit walks its siblings
-      // up to one in normal flow, so a long list needs a few of those.
-      if (isWebKit && ++madeGroups % GROUPS_PER_BREAK === 0)
+      // Moving or detaching an absolutely positioned element in WebKit and
+      // Chromium walks its siblings up to one in normal flow, so a long list
+      // needs a few of those.
+      const needsBreaks = isWebKit || (completeShown && groupSize === 1)
+      if (needsBreaks && ++madeGroups % GROUPS_PER_BREAK === 0)
         fragment.append(doc.createElement(BREAK))
       return fragment.append(g.el)
     }
@@ -651,7 +676,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   // row after find lands in it drops the highlight. A block that still has
   // uncut rows is drawn with the attribute on, so find reveals it first.
   function showGroup(g: Group) {
-    leaveIfSelected(g)
+    leaveIfNeeded(g)
     if (nestGroups && !shown.has(g)) {
       measureGroup(g)
       for (
@@ -671,6 +696,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       if (g.el.hasAttribute(hiddenAttribute))
         g.el.removeAttribute(hiddenAttribute)
     }
+    if (!shown.has(g)) readGrid(g)
     shown.add(g)
     styleGrid(g)
   }
@@ -741,13 +767,12 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     const hasCellNodes = isWebKit
       ? total * cellCount <= WEBKIT_CELL_NODES
       : placesAll && !completeShown
-    const el = groupTemplate.cloneNode() as HTMLElement
+    const el = (inGrid ? gridTemplate : groupTemplate).cloneNode(
+      true,
+    ) as HTMLElement
     let body = el
     if (inGrid) {
-      el.classList.add("fl-grid")
-      body = el
-        .appendChild(doc.createElement("flgrid"))
-        .appendChild(doc.createElement("flrows"))
+      body = el.firstChild!.firstChild as HTMLElement
       const n = Math.ceil(GRID_CELLS / cells)
       breakLines(lines, 0, cells)
       for (let k = 0; k < lines.length; k += n)
@@ -772,7 +797,6 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       lastShown: 0,
       measured: true,
     }
-    if (!nestGroups) placeGroup(g)
     if (cutAll) cutWhole(g)
     return g
   }
@@ -818,6 +842,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       appendGroup(fragment, g)
       first += g.count
     }
+    if (!nestGroups) placeGroups(groups)
     layer.style.height = totalSize() + "px"
     const hadGrid = canUseGrid
     readColumns()
@@ -859,6 +884,11 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     groupTemplate = doc.createElement("div")
     groupTemplate.className = "fl-group"
     groupTemplate.setAttribute(hiddenAttribute, hiddenValue)
+    gridTemplate = groupTemplate.cloneNode() as HTMLElement
+    gridTemplate.className += " fl-grid"
+    gridTemplate
+      .appendChild(doc.createElement("flgrid"))
+      .append(doc.createElement("flrows"))
     if (before !== hiddenAttribute)
       for (const { el } of groups)
         if (el.hasAttribute(before)) {
@@ -1083,12 +1113,17 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   }
 
   function gridBreaks(g: Group) {
-    const breaks: { node: Text; offset: number; isRow: boolean }[] = []
+    const breaks: {
+      node: Text
+      data: string
+      offset: number
+      isRow: boolean
+    }[] = []
     for (const node of textNodes(g.body)) {
       const { data } = node
       for (let k = 0; k < data.length; k++) {
         const c = breakAt(g, data, k)
-        if (c) breaks.push({ node, offset: k, isRow: c === NEWLINE })
+        if (c) breaks.push({ node, data, offset: k, isRow: c === NEWLINE })
       }
     }
     return breaks
@@ -1098,17 +1133,26 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     if (!g.isGrid) return
     const breaks = gridBreaks(g)
     for (let k = breaks.length - 1; k >= 0; k--) {
-      const { node, offset, isRow } = breaks[k]
-      const isGone = !k || node.data[offset + 1] === MISSING_CELL
+      const { node, data, offset, isRow } = breaks[k]
+      const isGone = !k || data[offset + 1] === MISSING_CELL
       const text = isGone ? "" : isRow ? "\n" : "\t"
-      const length = node.data.indexOf(GRID_TEXT, offset) + 1 - offset
+      const length = data.indexOf(GRID_TEXT, offset) + 1 - offset
       // Inserting first keeps a range that starts after the separator in place.
       node.insertData(offset, text)
       node.deleteData(offset + text.length, length)
     }
     g.isGrid = false
     g.el.classList.remove("fl-grid")
+    delete g.el.dataset.read
+    g.body.parentElement!.ariaHidden = null
     return true
+  }
+
+  // Screen readers get the plain text of a block that Find keeps uncut.
+  function readGrid(g: Group) {
+    if (keepsGrid || !g.isGrid) return
+    g.el.dataset.read = replaceSeparators(g.body.textContent!).slice(1)
+    g.body.parentElement!.ariaHidden = "true"
   }
 
   function addMissingCells(g: Group) {
@@ -1146,12 +1190,12 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   }
 
   // Chromium checks every open Find match on each text edit, even off the page.
-  function areEditsSlow() {
+  function areEditsSlow(edits = 20) {
     if (now() - slowEditAt < 500) return true
     const text = doc.createTextNode("")
     for (let tries = 0; tries < 3; tries++) {
       const t = now()
-      for (let i = 0; i < 20 && now() - t <= 0.5; i++) text.deleteData(0, 0)
+      for (let i = 0; i < edits && now() - t <= 0.5; i++) text.deleteData(0, 0)
       if (now() - t <= 0.5) return false
     }
     slowEditAt = now()
@@ -1159,29 +1203,34 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   }
 
   // In a selected grid block, Shift with an arrow key would move by cell.
-  function leaveIfSelected(g: Group) {
+  function leaveIfNeeded(g: Group) {
     if (!g.isGrid) return
+    const isRead = !keepsGrid && !shown.has(g)
     if (
       !isGrid ||
-      ([g.el.previousSibling, g.el, g.el.nextSibling].some(isSelected) &&
-        !areEditsSlow())
+      (isRead
+        ? !areEditsSlow(100)
+        : [g.el.previousSibling, g.el, g.el.nextSibling].some(isSelected) &&
+          !areEditsSlow())
     )
       return leaveGrid(g)
   }
 
   function onSelect() {
-    if ([...shown].filter(leaveIfSelected).length) syncSelected()
+    if ([...shown].filter(leaveIfNeeded).length) syncSelected()
     else paintSelectionInView()
+  }
+
+  function cutRow(row: number) {
+    const g = groups[groupIndexOfRow(row)]
+    const spacers: Spacer[] = []
+    layoutRows(g, row - g.first, row - g.first, spacers)
+    measureSpacers(spacers)
   }
 
   function syncSelected() {
     const row = rowOfSelection()
-    if (row !== undefined) {
-      const g = groups[groupIndexOfRow(row)]
-      const spacers: Spacer[] = []
-      layoutRows(g, row - g.first, row - g.first, spacers)
-      measureSpacers(spacers)
-    }
+    if (row !== undefined) cutRow(row)
     sync()
   }
 
@@ -1259,29 +1308,33 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       g.isGrid ? data.indexOf(GRID_TEXT, at) + 1 : at + 1
     let ti = 0
     let k = -1
+    // Firefox copies the text on every read of a node's data.
+    let read = texts[0].data
     for (let left = g.isGrid ? j + 1 : j; left > 0;) {
-      k = texts[ti].data.indexOf(rowBreak, k + 1)
+      k = read.indexOf(rowBreak, k + 1)
       if (k >= 0) left--
       else if (!texts[++ti]) return undefined
+      else read = texts[ti].data
     }
     let node = texts[ti]
-    let cellStart = k < 0 ? 0 : textAt(node.data, k)
+    let cellStart = k < 0 ? 0 : textAt(read, k)
     const start: Pos = { node, offset: Math.max(0, k - lead) }
     const cells: CellSpan[] = []
     for (;;) {
-      const { data } = node
+      const data = read
       let p = cellStart
       while (p < data.length && !breakAt(g, data, p)) p++
       const next = p === data.length ? texts[++ti] : undefined
       const end: Pos = next ? { node: next, offset: 0 } : { node, offset: p }
-      const c = breakAt(g, end.node.data, end.offset)
+      if (next) read = next.data
+      const c = breakAt(g, read, end.offset)
       // An empty start of a cell at the end of a node belongs to the next node.
       if (!next || p > cellStart || c)
         cells.push({ node, start: cellStart, end: p })
       if (c === NEWLINE || (!next && p === data.length))
         return { start, end, cells }
       node = end.node
-      cellStart = c === TAB ? textAt(node.data, end.offset) : end.offset
+      cellStart = c === TAB ? textAt(read, end.offset) : end.offset
     }
   }
 
@@ -1824,7 +1877,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       inFlow = false
       layer.classList.remove("fl-flow")
       if (isRooted) styleRoots()
-      for (const g of groups) placeGroup(g)
+      placeGroups(groups)
     }
     if (!warned) {
       // Chromium can't scroll Find past 2 ** 24 device pixels, so zoom and
@@ -1858,7 +1911,11 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     // Setting the attribute on a focused block would blur it.
     const focused = (layer.getRootNode() as Document | ShadowRoot).activeElement
     if (completeShown)
-      for (const g of shown) if (g.el === focused) splitAll(g, spacers)
+      for (const g of shown)
+        if (g.el === focused) {
+          leaveIfNeeded(g)
+          splitAll(g, spacers)
+        }
     if (isGrid && visibleText) {
       for (const g of inWindow) {
         shown.add(g)
@@ -2222,6 +2279,10 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   function onSelectionChange() {
     if (!isWebKit) {
       if (nestGroups) clearGhostSelection(doc)
+      const row = win.navigator.vendor ? undefined : rowOfSelection()
+      // Firefox scrolls to a match right after this, so it has to be in its column.
+      if (row !== undefined && shown.has(groups[groupIndexOfRow(row)]))
+        cutRow(row)
       onSelect()
       return
     }
@@ -2250,8 +2311,9 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       revealed = g
     }
     pinned = g
-    leaveIfSelected(g)
+    leaveIfNeeded(g)
     const wasShown = shown.has(g)
+    if (!wasShown) readGrid(g)
     shown.add(g)
     styleGrid(g)
     g.lastShown = lastRevealAt
@@ -2325,7 +2387,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       const code = c < text.length ? codeOf(c) : MISSING_CELL
       if (g.isGrid && c && cell.node.data[codeAt(cell)] !== code)
         cell.node.replaceData(codeAt(cell), 1, code)
-      const old = cell.node.data.slice(cell.start, cell.end)
+      const old = cell.node.substringData(cell.start, cell.end - cell.start)
       const value =
         c === span.cells.length - 1 ? next.slice(c).join("\t") : (next[c] ?? "")
       if (old === value) continue
@@ -2339,7 +2401,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       )
       const after = cell.node.nextSibling
       if (
-        cell.start + value.length === cell.node.data.length &&
+        cell.start + value.length === cell.node.length &&
         isElement(after, SPACER)
       )
         remeasure.push(after as Spacer)
@@ -2349,6 +2411,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       if (cell.start === (c && 1) && isElement(before, SPACER))
         remeasure.push(before as Spacer)
     }
+    if (shown.has(g)) readGrid(g)
     // Firefox draws right-to-left text backwards when it's edited into a line
     // of a contained block. A style that differs from the last one reorders it.
     if (hasRtl && !isWebKit) g.el.style.tabSize = `${++rtlEdits * 1e-9}px`
@@ -2401,6 +2464,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       if (inside) fragment.append(g.el)
       else appendGroup(fragment, g)
     }
+    if (!nestGroups) placeGroups(added)
     if (next) next.before(fragment)
     else (inside ?? layer).append(fragment)
     if (added.length === 1) {
@@ -2600,7 +2664,11 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   function afterResize(from: number) {
     staleFrom = Math.min(staleFrom, from)
     if (inFlow) placeFrom(from)
-    for (const g of shown) if (g.first >= groups[from]?.first) measureGroup(g)
+    for (const g of shown)
+      if (g.first >= groups[from]?.first) {
+        measureGroup(g)
+        readGrid(g)
+      }
     sizeLayer()
     if (isBatching) return
     isBatching = true
@@ -2621,12 +2689,16 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     // A nested block is placed when it shows. In normal flow only the partial
     // blocks at the two edges can change height.
     if (nestGroups) return
-    for (const g of groups.slice(k, inFlow ? k + 2 : count)) placeGroup(g)
+    placeGroups(groups.slice(k, inFlow ? k + 2 : count))
   }
 
   function measureGroup(g: Group) {
     if (g === aimed) return
     placeGroup(g)
+    sizeStruts(g)
+  }
+
+  function sizeStruts(g: Group) {
     if (!g.hasStruts) return
     let row = 0
     for (let node = g.el.firstChild; node; node = node.nextSibling) {
@@ -2638,7 +2710,11 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
 
   function measure() {
     alignColumns()
-    for (const g of nestGroups ? shown : groups) measureGroup(g)
+    if (nestGroups) for (const g of shown) measureGroup(g)
+    else {
+      placeGroups(groups)
+      for (const g of groups) sizeStruts(g)
+    }
     sizeLayer()
     holdLanded()
     sync()
