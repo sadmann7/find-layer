@@ -2145,7 +2145,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     // Find centers the match, unless the list starts or ends first.
     const isAtEnd = view.top + view.height >= total - 1
     const y = view.top <= 0 ? 0 : isAtEnd ? total : view.top + view.height / 2
-    const at = starts.findLastIndex((start) => start <= y)
+    const at = starts.filter((start) => start <= y).length - 1
     endGlide()
     landOn(first + Math.max(0, at), LAND_FRAMES)
   }
