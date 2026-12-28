@@ -206,6 +206,14 @@ for (const [name, engine] of engines)
       }, "/test/page/lib/repeated-rows.js")
       assert.deepEqual(result, { isCurrent: true, place: 8998 })
     })
+    await t.test("a sort measures the layer once, not per move", async () => {
+      const result = await run(async (url) => {
+        const { sortRows }: Fixture = await import(url)
+        return sortRows()
+      }, "/test/page/lib/repeated-rows.js")
+      assert.ok(result.isCurrent)
+      assert.ok(result.measures < 10, `${result.measures} measures`)
+    })
     await t.test("react-window: a tall row moves", async () => {
       const result = await run(async (url) => {
         const { moveTallRow }: Fixture = await import(url)
