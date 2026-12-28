@@ -466,6 +466,7 @@ A column with its own `sorter` or `onFilter` function changes the rows inside th
 where the layer can’t see them. Sort and filter them yourself, and use the result everywhere:
 
 ```tsx
+import { useMemo, useState } from "react"
 import type { FilterValue, SorterResult } from "antd/es/table/interface"
 
 const columns: TableColumnsType<Order> = [
@@ -478,7 +479,7 @@ const columns: TableColumnsType<Order> = [
   },
 ]
 
-// In Orders, use `shown` in place of `rows` below this, also for `hasRows`.
+// Add this to Orders, then use `shown` in place of `rows` everywhere else, also for `hasRows`.
 const [filters, setFilters] = useState<Record<string, FilterValue | null>>({})
 const [sorter, setSorter] = useState<SorterResult<Order>>({})
 const shown = useMemo(() => {
