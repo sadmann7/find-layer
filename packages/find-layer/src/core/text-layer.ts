@@ -1289,29 +1289,33 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       g.isGrid ? data.indexOf(GRID_TEXT, at) + 1 : at + 1
     let ti = 0
     let k = -1
+    // Firefox copies the text on every read of a node's data.
+    let read = texts[0].data
     for (let left = g.isGrid ? j + 1 : j; left > 0;) {
-      k = texts[ti].data.indexOf(rowBreak, k + 1)
+      k = read.indexOf(rowBreak, k + 1)
       if (k >= 0) left--
       else if (!texts[++ti]) return undefined
+      else read = texts[ti].data
     }
     let node = texts[ti]
-    let cellStart = k < 0 ? 0 : textAt(node.data, k)
+    let cellStart = k < 0 ? 0 : textAt(read, k)
     const start: Pos = { node, offset: Math.max(0, k - lead) }
     const cells: CellSpan[] = []
     for (;;) {
-      const { data } = node
+      const data = read
       let p = cellStart
       while (p < data.length && !breakAt(g, data, p)) p++
       const next = p === data.length ? texts[++ti] : undefined
       const end: Pos = next ? { node: next, offset: 0 } : { node, offset: p }
-      const c = breakAt(g, end.node.data, end.offset)
+      if (next) read = next.data
+      const c = breakAt(g, read, end.offset)
       // An empty start of a cell at the end of a node belongs to the next node.
       if (!next || p > cellStart || c)
         cells.push({ node, start: cellStart, end: p })
       if (c === NEWLINE || (!next && p === data.length))
         return { start, end, cells }
       node = end.node
-      cellStart = c === TAB ? textAt(node.data, end.offset) : end.offset
+      cellStart = c === TAB ? textAt(read, end.offset) : end.offset
     }
   }
 
@@ -2268,7 +2272,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       const code = c < text.length ? codeOf(c) : MISSING_CELL
       if (g.isGrid && c && cell.node.data[codeAt(cell)] !== code)
         cell.node.replaceData(codeAt(cell), 1, code)
-      const old = cell.node.data.slice(cell.start, cell.end)
+      const old = cell.node.substringData(cell.start, cell.end - cell.start)
       const value =
         c === span.cells.length - 1 ? next.slice(c).join("\t") : (next[c] ?? "")
       if (old === value) continue
@@ -2282,7 +2286,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       )
       const after = cell.node.nextSibling
       if (
-        cell.start + value.length === cell.node.data.length &&
+        cell.start + value.length === cell.node.length &&
         isElement(after, SPACER)
       )
         remeasure.push(after as Spacer)
