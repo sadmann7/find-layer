@@ -19,7 +19,12 @@ export async function addLayerReaders(page: Page) {
           : textNodesOf((node as Element).shadowRoot ?? (node as Element)),
       )
     // Chromium's grid blocks have separators of their own.
-    window.textOf = (root) =>
+    window.textOf = (root) => {
+      const rows = root.querySelectorAll("flrow")
+      if (!rows.length) return plainTextOf(root)
+      return Array.from(rows, (row) => row.textContent).join("\n")
+    }
+    const plainTextOf = (root: ParentNode & Node) =>
       textNodesOf(root)
         .map((node) => {
           const text = node.data

@@ -1,9 +1,4 @@
-import {
-  hiddenCss,
-  injectStyles,
-  protectHidden,
-  warnHiddenInDev,
-} from "./styles"
+import { hiddenCss, injectStyles, protectHidden } from "./styles"
 import { warnOnDragInDev, watchInDev } from "./dev-warnings"
 import { checkText, cleanCell, warnRowSizeInDev } from "./row-options"
 import { cellsIn, textIn, textOf } from "./selected-text"
@@ -352,6 +347,10 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     if (typeof text === "string")
       return [searchable?.[0] === false ? "" : cleanCell(text)]
     checkText(text, i)
+    if ("nodeType" in text)
+      throw new Error(
+        "find-layer: getText can only return a node with the wrap option",
+      )
     return text
       .filter((_, c) => searchable?.[c] !== false)
       .map((cell) => cleanCell(cell ?? ""))
@@ -520,6 +519,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   function changed(from: number) {
     layer.style.height =
       (count ? rowStart(count - 1) + rowSize(count - 1) : 0) + "px"
+    // Drawn rows move right away, and the other blocks wait for a microtask.
+    for (const g of shown) place(g)
     if (staleFrom === Infinity) queueMicrotask(sync)
     staleFrom = Math.min(staleFrom, from)
   }
@@ -681,6 +682,19 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     event.preventDefault()
   }
 
+  // Keys can arrive faster than the scroll events that draw the next rows.
+  function onKeyDown({ shiftKey, key }: KeyboardEvent) {
+    if (!shiftKey || !/^Arrow/.test(key)) return
+    const { focusNode, focusOffset } =
+      (layer.getRootNode() as Document).getSelection?.() ?? doc.getSelection()!
+    const row = focusNode && rowOf(focusNode, focusOffset)
+    if (row == null) return
+    for (const i of [row - 1, row + 1]) {
+      const near = rowElement(Math.max(0, Math.min(count - 1, i)))
+      if (near) show(groupOf(near)!)
+    }
+  }
+
   function select(index: number, c: number, start: number, end: number) {
     const row = rowElement(index)
     const cell =
@@ -728,6 +742,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   layer.addEventListener("beforematch", onBeforeMatch)
   doc.addEventListener("selectionchange", onSelectionChange)
   win.addEventListener("copy", onCopy)
+  doc.addEventListener("keydown", onKeyDown)
   const host = {
     container,
     scrollElement,
@@ -818,6 +833,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       target.removeEventListener("scroll", sync)
       doc.removeEventListener("selectionchange", onSelectionChange)
       win.removeEventListener("copy", onCopy)
+      doc.removeEventListener("keydown", onKeyDown)
       layer.remove()
       unprotect?.()
     },
