@@ -1,0 +1,34 @@
+<!doctype html>
+<meta charset="utf-8" />
+<style>
+  body {
+    margin: 0;
+    font: 16px/1 sans-serif;
+  }
+  #scroller {
+    position: relative;
+    height: 560px;
+    width: 640px;
+    overflow: auto;
+  }
+  .row {
+    position: absolute;
+    left: 0;
+    right: 0;
+    height: 28px;
+    box-sizing: border-box;
+    border-bottom: 1px solid #ddd;
+  }
+  table {
+    width: 100%;
+    border-spacing: 0;
+  }
+  td {
+    height: 28px;
+    padding: 0;
+    box-sizing: border-box;
+    border-bottom: 1px solid #ddd;
+  }
+</style>
+<div id="scroller"></div>
+<script type="module" src="app.js"></script>

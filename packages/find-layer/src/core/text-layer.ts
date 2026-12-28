@@ -193,6 +193,13 @@ export interface TextLayerStats {
   nodes: number
 }
 
+export interface KeepRows {
+  /** "small" keeps the rows in view without `keys` or matching up columns. */
+  rows: "small" | "view" | "all"
+  /** The keys of the rows the layer holds, then those of the new rows. */
+  keys?: [ArrayLike<unknown>, ArrayLike<unknown>]
+}
+
 export interface TextLayer {
   /** The layer element, for styling. */
   readonly element: HTMLElement
@@ -213,7 +220,7 @@ export interface TextLayer {
   /** Rows were appended or dropped at the end, as in a growing log. */
   setCount(count: number): void
   /** Rebuilds every row, after a sort or a large filter. Find loses its match. */
-  reset(count?: number): void
+  reset(count?: number, keep?: KeepRows): void
   /** The row a node inside the layer belongs to. */
   rowOf(node: Node, offset?: number): number | undefined
   /** The row the selection starts in, if it's inside the layer. */
@@ -285,6 +292,7 @@ const MAX_GRID_CELL_LENGTH = 1000
 // Chromium drops glyphs wider than this in device pixels.
 const MAX_GLYPH = 32000
 const GRID_CELLS = 300
+const MAX_ALIGNED = 10_000
 // Below this many cells, the grid's faster search doesn't make up for its build.
 const LONG_LIST_CELLS = 100_000
 const NOT_PLAIN =
@@ -409,6 +417,44 @@ function commonEnds(a: string, b: string): [number, number] {
   return [p, s]
 }
 
+// The heaviest set of equal cells that is in order in both rows.
+function commonCells(a: string[], b: string[], weights: number[]) {
+  const best = Array.from({ length: a.length + 1 }, () =>
+    Array.from<number>({ length: b.length + 1 }).fill(0),
+  )
+  const takes = (i: number, j: number) =>
+    a[i] === b[j] ? best[i + 1][j + 1] + 1000 + weights[i] : -1
+  for (let i = a.length - 1; i >= 0; i--)
+    for (let j = b.length - 1; j >= 0; j--)
+      best[i][j] = Math.max(best[i + 1][j], best[i][j + 1], takes(i, j))
+  const pairs: number[][] = []
+  for (let i = 0, j = 0; i < a.length && j < b.length;) {
+    if (best[i][j] === takes(i, j)) pairs.push([i++, j++])
+    else if (best[i][j] === best[i + 1][j]) i++
+    else j++
+  }
+  return pairs
+}
+
+function longestRun(pairs: number[][]) {
+  const tails: number[] = []
+  const before: number[] = []
+  pairs.forEach(([, j], k) => {
+    let lo = 0
+    let hi = tails.length
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1
+      if (pairs[tails[mid]][1] < j) lo = mid + 1
+      else hi = mid
+    }
+    before[k] = tails[lo - 1] ?? -1
+    tails[lo] = k
+  })
+  const run: number[][] = []
+  for (let k = tails.at(-1) ?? -1; k >= 0; k = before[k]) run.push(pairs[k])
+  return run.reverse()
+}
+
 export function createTextLayer(options: TextLayerOptions): TextLayer {
   warnRowSizeInDev?.(options)
   if (options.wrap) return options.wrap(options)
@@ -498,6 +544,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   let staleFrom = Infinity
   let isBatching = false
   let slowEditAt = -Infinity
+  let isKeeping = false
+  let alignsCells = false
   let painted: StaticRange[] = []
   let rowsInView = [0, -1]
   const readTexts = new Map<Group, string[]>()
@@ -2273,9 +2321,10 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     const next = text.map(cleanCell)
     fitGrid(g, [next])
     while (g.isGrid && next.length < g.cells) next.push("")
+    const moved = alignsCells && !placesAll && alignCells(g, index, next)
     const span = rowSpan(g, index - g.first)
     if (!span) return
-    const remeasure: Spacer[] = []
+    const remeasure: Spacer[] = moved || []
     let hasRtl = false
     for (let c = span.cells.length - 1; c >= 0; c--) {
       const cell = span.cells[c]
@@ -2324,7 +2373,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     // Firefox draws right-to-left text backwards when it's edited into a line
     // of a contained block. A style that differs from the last one reorders it.
     if (hasRtl && !isWebKit) g.el.style.tabSize = `${++rtlEdits * 1e-9}px`
-    if (next.length > span.cells.length) {
+    if (next.length > span.cells.length || moved) {
       const row = index - g.first
       g.splitFrom = Math.min(g.splitFrom, row)
       // Laying out a drawn block makes the same cuts and keeps the selection.
@@ -2343,6 +2392,237 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     if (wasGrid[0] !== isGrid || wasGrid[1] !== g.isGrid) sync()
     else if (painted.length) paintSelectionInView()
     queueFit()
+  }
+
+  // Adds and removes whole cells so the ones that stay keep their text nodes.
+  function alignCells(g: Group, index: number, next: string[]) {
+    const row = index - g.first
+    const read = () => rowSpan(g, row)!.cells
+    const old = read()
+    if (old.length * next.length > MAX_ALIGNED) return
+    const values = old.map(({ node, start, end }) =>
+      node.substringData(start, end - start),
+    )
+    const sel = doc.getSelection()
+    const range = sel?.rangeCount ? selectedRange(sel) : undefined
+    const isHeld = ({ node, start, end }: CellSpan) =>
+      node === range?.startContainer &&
+      start <= range.startOffset &&
+      range.startOffset <= end
+    const pairs = commonCells(
+      values,
+      next,
+      old.map((cell, c) => values[c].length + (isHeld(cell) ? 1e6 : 0)),
+    )
+    if (pairs.every(([i, j]) => i === j)) return
+    const lead = g.isGrid ? GRID_ROW.length : 1
+    const tab = (c: number) => (g.isGrid ? gridTab(codeOf(c)) : "\t")
+    pairs.push([old.length, next.length])
+    for (let k = pairs.length - 1; k >= 0; k--) {
+      const [i, j] = pairs[k]
+      const [i0, j0] = pairs[k - 1] ?? [-1, -1]
+      const extra = i - i0 - (j - j0)
+      for (let c = i - 1; c >= i - extra; c--) removeCell(read(), c, lead)
+      for (let n = 0; n < -extra; n++)
+        addCell(read(), i + n, next[j + extra + n], lead, tab(i + n || 1))
+    }
+    const spacers: Spacer[] = []
+    read().forEach(({ node, start }, c) => {
+      const before = node.previousSibling
+      if (!c || start !== 1 || !isElement(before, SPACER)) return
+      ;(before as Spacer)._cell = c
+      spacers.push(before as Spacer)
+    })
+    splitTotal -= g.splitRows
+    g.splitRows = spacersIn(g.el).filter((s) => s._cell === firstCell).length
+    splitTotal += g.splitRows
+    return spacers
+  }
+
+  function dropSpacer(before: Node | null) {
+    if (isElement(before, SPACER)) before.remove()
+  }
+
+  function removeCell(cells: CellSpan[], c: number, lead: number) {
+    const { node, start, end } = cells[c]
+    if (c) {
+      if (start === lead) dropSpacer(node.previousSibling)
+      node.deleteData(start - lead, end - start + lead)
+      if (!node.length && node !== cells[c - 1].node) node.remove()
+      return
+    }
+    const next = cells[1]
+    if (next.node === node) node.deleteData(start, next.start - start)
+    else {
+      node.deleteData(start, end - start)
+      dropSpacer(next.node.previousSibling)
+      next.node.deleteData(0, next.start)
+    }
+  }
+
+  function addCell(
+    cells: CellSpan[],
+    c: number,
+    text: string,
+    lead: number,
+    tab: string,
+  ) {
+    if (c) {
+      const { node, end } = cells[c - 1]
+      node.insertData(end, tab + text)
+      return
+    }
+    const { node, start } = cells[0]
+    if (start < lead) node.before(text + tab)
+    else {
+      // Inserting before the row break keeps a range that starts after it.
+      const rowBreak = node.substringData(start - lead, lead)
+      node.insertData(start - lead, rowBreak + text + tab)
+      node.deleteData(start + text.length + tab.length, lead)
+    }
+  }
+
+  function rowsToKeep({ rows, keys }: KeepRows, next: number) {
+    const [a, b] = rowsInView
+    let olds: number[] = []
+    let middle = (a + b) >> 1
+    if (rows === "all") olds = Array.from({ length: count }, (_, i) => i)
+    else {
+      const sel = doc.getSelection()
+      const range = sel?.rangeCount ? selectedRange(sel) : undefined
+      const start = range && rowOf(range.startContainer, range.startOffset)
+      const end = range && rowOf(range.endContainer, range.endOffset)
+      const picked = new Set<number>()
+      for (let i = a; i <= Math.min(b, count - 1); i++) picked.add(i)
+      if (start !== undefined) picked.add((middle = start))
+      if (end !== undefined) picked.add(end)
+      olds = [...picked].sort((x, y) => x - y)
+    }
+    let pairs: number[][]
+    if (!keys && next === count) pairs = olds.map((i) => [i, i])
+    else {
+      const places = new Map<unknown, number>()
+      for (const i of olds) places.set(keys ? keys[0][i] : heldText(i), -1)
+      for (let i = 0; i < next; i++) {
+        const key = keys ? keys[1][i] : latestText(i)
+        const place = places.get(key)
+        // Repeated text doesn't say which row is which.
+        if (place !== undefined) places.set(key, place === -1 ? i : -2)
+      }
+      pairs = olds
+        .map((i) => [i, places.get(keys ? keys[0][i] : heldText(i))!])
+        .filter(([, j]) => j >= 0)
+    }
+    pairs = longestRun(pairs)
+    if (rows === "all") return pairs
+    // Many new rows between two kept ones would all land in one block.
+    const blocks = new Map<number, number[][]>()
+    for (const pair of pairs) {
+      const k = groupIndexOfRow(pair[0])
+      if (!blocks.has(k)) blocks.set(k, [])
+      blocks.get(k)!.push(pair)
+    }
+    return [...blocks.values()].flatMap((some) => {
+      let lo = 0
+      for (let k = 1; k < some.length; k++)
+        if (Math.abs(some[k][0] - middle) < Math.abs(some[lo][0] - middle))
+          lo = k
+      let hi = lo
+      const fits = (x: number, y: number) =>
+        some[x] && some[y] && some[y][1] - some[x][1] < 2 * plainSize
+      for (;;) {
+        if (fits(lo - 1, hi)) lo--
+        else if (fits(lo, hi + 1)) hi++
+        else return some.slice(lo, hi + 1)
+      }
+    })
+  }
+
+  function restartCells(row: number, next: number) {
+    isGrid = hasTriedGrid = false
+    countCells(1)
+    textOf(row)
+    if (startGrid(next)) placeSteps(win.getComputedStyle(fontSample))
+  }
+
+  // Chromium doesn't say which row its match is in, so every row in view stays.
+  // Firefox selects its match.
+  function resetAroundView(next: number) {
+    if (!groups.length || !next || nestGroups) return false
+    settle()
+    const sel = doc.getSelection()
+    const range = sel?.rangeCount ? selectedRange(sel) : undefined
+    const start = range && rowOf(range.startContainer, range.startOffset)
+    const end = range && rowOf(range.endContainer, range.endOffset)
+    let [from, to] = rowsInView
+    if (start !== undefined) from = to = start
+    const texts = new Map<string, number>()
+    for (let i = from; i <= to; i++) texts.set(heldText(i), i)
+    if (end !== undefined && end > to) texts.set(heldText(end), end)
+    let kept: number[][] = []
+    if (next === count) kept = [...texts.values()].map((i) => [i, i])
+    else
+      for (let j = 0; j < next; j++) {
+        const i = texts.get(latestText(j))
+        if (i !== undefined && i > (kept.at(-1)?.[0] ?? -1)) kept.push([i, j])
+      }
+    // Rows added between two kept rows land in one block.
+    const middle = kept[kept.length >> 1]?.[1]
+    kept = kept.filter(
+      ([i, j]) => i === start || i === end || Math.abs(j - middle) < plainSize,
+    )
+    if (!kept.length) return false
+    isBatching = isKeeping = true
+    for (let k = kept.length; k >= 0; k--) {
+      const from = k ? kept[k - 1][0] + 1 : 0
+      remove(from, (kept[k]?.[0] ?? count) - from)
+    }
+    restartCells(kept[0][1], next)
+    let at = 0
+    for (const [, j] of kept) {
+      insert(at, j - at)
+      at = j + 1
+    }
+    insert(at, next - at)
+    for (const [, j] of kept) update(j)
+    isBatching = isKeeping = false
+    staleFrom = 0
+    alignColumns()
+    layer.style.height = totalSize() + "px"
+    sync()
+    return true
+  }
+
+  function resetKeeping(next: number, keep: KeepRows) {
+    if (!groups.length || !next) return false
+    settle()
+    const cells = [getText(0)].flat().length
+    const pairs = rowsToKeep(keep, next)
+    if (!pairs.length || (nestGroups && cells > 1)) return false
+    const changed = new Set<number>()
+    for (const [i, j] of pairs)
+      if (heldText(i) !== latestText(j)) changed.add(j)
+    isBatching = isKeeping = alignsCells = true
+    for (let k = pairs.length; k >= 0; k--) {
+      const from = k ? pairs[k - 1][0] + 1 : 0
+      remove(from, (pairs[k]?.[0] ?? count) - from)
+    }
+    restartCells(pairs[0][1], next)
+    let at = 0
+    for (const [, j] of pairs) {
+      insert(at, j - at)
+      at = j + 1
+    }
+    insert(at, next - at)
+    for (const [, j] of pairs)
+      if (changed.has(j)) update(j)
+      else textOf(j)
+    isBatching = isKeeping = alignsCells = false
+    staleFrom = 0
+    alignColumns()
+    layer.style.height = totalSize() + "px"
+    sync()
+    return true
   }
 
   function addGroups(first: number, rows: Rows[], at: number, total: number) {
@@ -2483,6 +2763,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     }
     count += n
     afterResize(k)
+    if (isKeeping) return
     // Later rows added here would grow the block until it's rebuilt.
     for (const g of oversized) if (canRebuild(g)) rebuildGroup(g)
   }
@@ -2830,7 +3111,9 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       if (next > count) insert(count, next - count)
       else if (next < count) remove(next, count - next)
     },
-    reset(next = count) {
+    reset(next = count, keep) {
+      if (keep?.rows === "small" && resetAroundView(next)) return
+      if (keep && resetKeeping(next, keep)) return
       count = next
       build()
       sync()
