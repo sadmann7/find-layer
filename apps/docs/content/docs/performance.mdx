@@ -83,6 +83,11 @@ about twice as long to show the first match, and use more memory:
 - A column that starts more than 500 times the font size from the first one
 - Blocks of rows with a cell longer than 1,000 characters
 
+Blocks that have been in view also leave the faster format, so the text you scroll
+through takes longer to search again. Pass [`ariaHidden: true`](/docs/core#tune-the-layer)
+and [label your rows](/docs/screen-readers#label-rows-and-cells), or pass
+[`appText()`](/docs/app-text), to keep it.
+
 #### What works differently in Chromium
 
 Lists in the faster format differ from the others:
