@@ -316,7 +316,7 @@ export const textLayerCss = `${hiddenCss}
 .fl-flow>.fl-group:not(.fl-ruler){position:relative;box-sizing:border-box}
 .fl-group[aria-hidden=true]:not(.fl-ruler){color:transparent;content-visibility:auto}
 .fl-layer [hidden]>.fl-group{position:static;text-wrap:nowrap}
-@supports selector(::search-text){.fl-layer [hidden]:not([style*=visible])>.fl-group{content-visibility:visible}}
+@supports selector(::search-text){.fl-layer [hidden]:not(.fl-drawn)>.fl-group{content-visibility:visible}}
 .fl-group[hidden]{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 .fl-sp{display:inline}
 .fl-bidi::before{content:var(--fl-mark,"\\200e")}.fl-rtl{--fl-mark:"\\200f"}

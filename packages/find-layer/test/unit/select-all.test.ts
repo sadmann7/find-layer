@@ -505,6 +505,45 @@ test("Ctrl+A is as fast in Chromium with one row a block", async (t) => {
   }
 })
 
+test("a new row leaves the other rows' styles alone", async (t) => {
+  for (const [name, engine] of engines) {
+    if (name !== "chromium") continue
+    const browser = await engine.launch()
+    t.after(() => browser.close())
+    const page = await browser.newPage()
+    await page.goto(`${base}test/unit/fixture.html`)
+    await page.waitForFunction(() => window.ready)
+    await page.evaluate(() => {
+      const layer = window.lib.createTextLayer({
+        container: document.getElementById("track")!,
+        scrollElement: document.getElementById("scroller")!,
+        count: 1000,
+        columns: [0, 100],
+        getText: (i) => [`Row ${i}`, "b"],
+        getRowStart: (i) => i * 20,
+        getRowSize: () => 20,
+        groupSize: 1,
+      })
+      Object.assign(window, { layer })
+    })
+    await page.waitForTimeout(500)
+    await browser.startTracing(page, { categories: ["devtools.timeline"] })
+    await page.evaluate(() => {
+      const { layer } = window as unknown as { layer: TextLayer }
+      layer.insert(1000)
+      layer.sync()
+    })
+    const { traceEvents } = JSON.parse(String(await browser.stopTracing()))
+    const restyled = (
+      traceEvents as { name: string; args: { elementCount?: number } }[]
+    )
+      .filter((event) => event.name === "UpdateLayoutTree")
+      .map((event) => event.args.elementCount ?? 0)
+    assert.ok(restyled.length)
+    assert.ok(Math.max(...restyled) < 100, `${restyled} elements`)
+  }
+})
+
 test("Find reaches rows in a hidden parent", async (t) => {
   fixture = "fixture.html"
   for (const [name, engine] of engines) {
