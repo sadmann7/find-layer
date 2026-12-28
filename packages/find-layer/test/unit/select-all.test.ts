@@ -544,7 +544,7 @@ test("a new row leaves the other rows' styles alone", async (t) => {
   }
 })
 
-test("breaks between rows add nothing to selected text", async (t) => {
+test("breaks between rows change no text or positions", async (t) => {
   for (const [name, engine] of engines) {
     if (name !== "chromium") continue
     const browser = await engine.launch()
@@ -552,33 +552,49 @@ test("breaks between rows add nothing to selected text", async (t) => {
     const page = await browser.newPage()
     await page.goto(`${base}test/unit/fixture.html`)
     await page.waitForFunction(() => window.ready)
+    await page.addStyleTag({
+      content: "#track *{user-select:text;padding:4px}",
+    })
     const result = await page.evaluate(async () => {
       const scroller = document.getElementById("scroller")!
       const track = document.getElementById("track")!
       track.style.height = "20000px"
-      const { element } = window.lib.createTextLayer({
+      const options = {
         container: track,
         scrollElement: scroller,
         count: 1000,
         columns: [0, 100],
-        getText: (i) => [`${i}`, "b"],
+        getText: (i: number) => [`${i}`, "b"],
+        groupSize: 1,
+      }
+      const blocksOf = (layer: TextLayer) =>
+        layer.element.querySelectorAll<HTMLElement>(".fl-group:not(.fl-ruler)")
+      const inFlow = window.lib.createTextLayer({ ...options, rowHeight: 20 })
+      const top = blocksOf(inFlow)[900].offsetTop
+      inFlow.destroy()
+      const layer = window.lib.createTextLayer({
+        ...options,
         getRowStart: (i) => i * 20,
         getRowSize: () => 20,
-        groupSize: 1,
       })
       scroller.scrollTop = 96 * 20
       await new Promise((resolve) => setTimeout(resolve, 300))
-      const rows = element.querySelectorAll(".fl-group:not(.fl-ruler)")
+      const rows = blocksOf(layer)
       getSelection()!.setBaseAndExtent(rows[98], 0, rows[101], 0)
       const between = document.createRange()
       between.setStartBefore(rows[98])
       between.setEndBefore(rows[101])
       return {
+        top,
         text: getSelection()!.toString(),
         hasBreak: !!between.cloneContents().querySelector("flbreak"),
       }
     })
-    assert.deepEqual(result, { text: "98\tb99\tb100\tb", hasBreak: true })
+    assert.deepEqual(result, {
+      top: 18000,
+      text: "98\tb99\tb100\tb",
+      hasBreak: true,
+    })
   }
 })
 

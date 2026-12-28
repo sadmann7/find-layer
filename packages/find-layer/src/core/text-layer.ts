@@ -323,7 +323,8 @@ export const textLayerCss = `${hiddenCss}
 .fl-st{display:inline-block;width:0;vertical-align:middle}
 .fl-ruler{display:grid!important;visibility:hidden;height:0;top:0;left:0;right:0}
 flfont{position:absolute!important;max-width:none}flfont::before{content:"Aimw 01"}
-flbreak{display:block;user-select:none}
+flbreak{display:block;user-select:none!important}
+.fl-flow>flbreak{display:none!important}
 .fl-group:focus{outline:none}
 flgrid,flrows{display:block;max-width:none}
 .fl-grid ::selection{color:currentcolor;background:none}

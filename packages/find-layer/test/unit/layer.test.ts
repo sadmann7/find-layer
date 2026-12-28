@@ -330,13 +330,12 @@ for (const [name, type] of engines) {
               starts = sizes.map((size) => (start += size) - size)
             }
             measure()
+            const groupSize =
+              kind === "varying" || navigator.vendor === "Google Inc." ? 1 : 2
             const layer = window.lib.createTextLayer({
               ...t.options,
               count: sizes.length,
-              groupSize:
-                kind === "varying" || navigator.vendor === "Google Inc."
-                  ? 1
-                  : 2,
+              groupSize,
               getText: (i) => [`row ${i}`, "note"],
               ...(kind === "varying"
                 ? {
@@ -400,7 +399,7 @@ for (const [name, type] of engines) {
             root.style.zoom = ""
             t.scroller.remove()
             layer.destroy()
-            return { mounted, scrolled, removed, text }
+            return { mounted, scrolled, removed, text, groupSize }
           }, kind)
           for (const [state, rows] of [
             [result.mounted, 6000],
@@ -410,7 +409,10 @@ for (const [name, type] of engines) {
             assert.equal(state.row, rows)
             assert.ok(state.drift < 0.1, `${state.drift}px off`)
             assert.ok(state.longest <= 100, `${state.longest} in a row`)
-            assert.ok(state.breaks <= rows / 100 + 1, `${state.breaks} breaks`)
+            assert.ok(
+              state.breaks <= rows / result.groupSize / 100 + 1,
+              `${state.breaks} breaks`,
+            )
           }
           assert.equal(result.text, "row 5999")
         },
