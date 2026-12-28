@@ -1,5 +1,5 @@
 import { scaleOf, viewEdgesOf } from "../core/scale"
-import type { TextPoint } from "../core/extend-selection"
+import { nearestIn, type TextPoint } from "../core/nearest-point"
 import { partOf, textIn } from "../core/selected-text"
 import { allowsSelection, FIELDS, INTERACTIVE } from "../core/user-select"
 import type { CellSpan, SelectionHost } from "../core/text-layer"
@@ -28,7 +28,6 @@ export function mouseSelection(host: SelectionHost): () => void {
     shadowRoots,
     composedRange,
     isBlank,
-    nearestIn,
   } = host
   const doc = container.ownerDocument
   const win = doc.defaultView!
