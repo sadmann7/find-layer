@@ -553,7 +553,7 @@ test("breaks between rows change no text or positions", async (t) => {
     await page.goto(`${base}test/unit/fixture.html`)
     await page.waitForFunction(() => window.ready)
     await page.addStyleTag({
-      content: "#track *{user-select:text;padding:4px;border:1px solid}",
+      content: "#track *{user-select:text!important;padding:4px!important}",
     })
     const result = await page.evaluate(async () => {
       const scroller = document.getElementById("scroller")!
