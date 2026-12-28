@@ -133,6 +133,10 @@ for (const [name, engine] of engines)
           assert.equal(shown, 0)
         })
       }
+      await t.test("rows from a child's passive effect", async () => {
+        const { created, shown } = await openLink(browser, "late-rows", "plain")
+        assert.deepEqual({ created, shown }, { created: 1, shown: 1 })
+      })
       await t.test("StrictMode repeats effects", async () => {
         const { created } = await openLink(browser, "own", "strict")
         assert.equal(created, 2)

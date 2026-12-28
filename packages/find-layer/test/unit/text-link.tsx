@@ -1,4 +1,4 @@
-import { StrictMode, useLayoutEffect, useRef } from "react"
+import { StrictMode, useEffect, useLayoutEffect, useRef } from "react"
 import { createRoot, hydrateRoot, type Root } from "react-dom/client"
 import { List, type RowComponentProps } from "react-window"
 import { Virtualizer } from "virtua"
@@ -25,7 +25,6 @@ const layerCounts = { created: 0, destroyed: 0, staleReads: 0 }
 
 function countLayers(options: TextLayerOptions) {
   let isDestroyed = false
-  layerCounts.created++
   const layer = createTextLayer({
     ...options,
     wrap: undefined,
@@ -34,6 +33,7 @@ function countLayers(options: TextLayerOptions) {
       return options.getText(i)
     },
   })
+  layerCounts.created++
   const { destroy } = layer
   layer.destroy = () => {
     isDestroyed = true
@@ -43,7 +43,14 @@ function countLayers(options: TextLayerOptions) {
   return layer
 }
 
-function OwnList() {
+const allRows = Array.from({ length: count }, (_, i) => getText(i))
+
+function Rows({ onRows }: { onRows: (rows: string[]) => void }) {
+  useEffect(() => onRows(allRows))
+  return null
+}
+
+function OwnList({ isLate = false }) {
   const scrollRef = useRef<HTMLDivElement>(null)
   const containerRef = useRef<HTMLDivElement>(null)
   const rowsRef = useRef<string[]>(null)
@@ -56,8 +63,8 @@ function OwnList() {
     wrap: countLayers,
   })
   useLayoutEffect(() => {
-    rowsRef.current = Array.from({ length: count }, (_, i) => getText(i))
-  }, [])
+    if (!isLate) rowsRef.current = allRows
+  }, [isLate])
   return (
     <div
       ref={scrollRef}
@@ -68,6 +75,13 @@ function OwnList() {
         ref={containerRef}
         style={{ position: "relative", height: count * rowHeight }}
       />
+      {isLate && (
+        <Rows
+          onRows={(rows) => {
+            rowsRef.current = rows
+          }}
+        />
+      )}
     </div>
   )
 }
@@ -129,6 +143,7 @@ function ReactWindowList() {
 
 const lists = {
   own: OwnList,
+  "late-rows": () => <OwnList isLate />,
   virtua: VirtuaList,
   "react-window": ReactWindowList,
 }
