@@ -150,6 +150,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
   let isDestroyed = false
   let rowsInView = [0, -1]
   let hasNodes = false
+  let isBatching = false
   // Custom elements can add text to the copy the layer makes.
   const templateTexts = new WeakMap<HTMLElement, string>()
 
@@ -1183,7 +1184,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
       const added = addBlocks(index, index + n, k)
       shiftBlocks(k + added, n)
     }
-    measure()
+    if (!isBatching) measure()
   }
 
   function remove(index: number, n = 1) {
@@ -1221,7 +1222,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     }
     shiftBlocks(k, -n)
     count -= n
-    measure()
+    if (!isBatching) measure()
   }
 
   function update(index: number) {
@@ -1362,6 +1363,15 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     inView: () => rowsInView,
     heldText,
     latestText,
+    batch(edit: () => void) {
+      isBatching = true
+      try {
+        edit()
+      } finally {
+        isBatching = false
+        measure()
+      }
+    },
   }
   const stopWatching = watchInDev?.(
     layer,
