@@ -289,15 +289,27 @@ export function useVirtuaTextLayer(
   })
 }
 
-export interface UseReactWindowTextLayerOptions extends ReactWindowTextLayerOptions {
+export interface UseReactWindowTextLayerOptions extends Omit<
+  ReactWindowTextLayerOptions,
+  "rowHeight"
+> {
   listRef: RefObject<ReactWindowListApi | null>
+  /** The `rowHeight` given to `List`: a number, a function of the index, or the value from `useDynamicRowHeight`. */
+  rowHeight:
+    | ReactWindowTextLayerOptions["rowHeight"]
+    | {
+        getRowHeight(index: number): number | undefined
+        getAverageRowHeight(): number
+        setRowHeight(index: number, size: number): void
+      }
 }
 
 /** A text layer fed by react-window 2's `List`. */
 export function useReactWindowTextLayer(
   options: UseReactWindowTextLayerOptions,
 ): TextLayer | null {
-  return useLayer(options.count, options, (latest) => {
+  const { rowHeight } = options
+  const layer = useLayer(options.count, options, (latest) => {
     const list = options.listRef.current
     if (!list?.element) return undefined
     return {
@@ -307,14 +319,26 @@ export function useReactWindowTextLayer(
         createReactWindowTextLayer(list, {
           ...options,
           ...rows,
+          setRowSize:
+            options.setRowSize ??
+            (typeof rowHeight === "object"
+              ? rowHeight.setRowHeight
+              : undefined),
           rowHeight:
-            typeof options.rowHeight === "number"
-              ? options.rowHeight
+            typeof rowHeight === "number"
+              ? rowHeight
               : (i) => {
-                  const height = latest.current.rowHeight
-                  return typeof height === "number" ? height : height(i)
+                  const { count, rowHeight: height } = latest.current
+                  if (i >= count) return 0
+                  if (typeof height === "number") return height
+                  if (typeof height === "function") return height(i)
+                  return height.getRowHeight(i) ?? height.getAverageRowHeight()
                 },
         }),
     }
   })
+  useIsomorphicLayoutEffect(() => {
+    if (typeof rowHeight === "object") layer?.measure()
+  }, [layer, rowHeight])
+  return layer
 }
