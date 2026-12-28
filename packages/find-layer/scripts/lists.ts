@@ -1,6 +1,7 @@
 import { build, type BuildOptions, type Plugin } from "esbuild"
 import { compile } from "svelte/compiler"
 import fs from "node:fs/promises"
+import path from "node:path"
 import { packageDir } from "./package.ts"
 
 export const svelte: Plugin = {
@@ -10,6 +11,29 @@ export const svelte: Plugin = {
       const source = await fs.readFile(filename, "utf8")
       return { contents: compile(source, { filename }).js.code }
     })
+  },
+}
+
+// Moves a page written for the `wrap` option to `find-layer/wrap/react` and its siblings.
+export const wrapPaths: Plugin = {
+  name: "wrap-paths",
+  setup(builder) {
+    builder.onResolve(
+      { filter: /\/src\/(react|vue|svelte|solid|angular)\/index\.ts$/ },
+      ({ path: file }) => ({
+        path: path.join(
+          packageDir,
+          `dist/wrap/${path.basename(path.dirname(file))}.js`,
+        ),
+      }),
+    )
+    builder.onResolve({ filter: /\/src\/wrap\/index\.ts$/ }, () => ({
+      path: "wrap",
+      namespace: "wrap-paths",
+    }))
+    builder.onLoad({ filter: /.*/, namespace: "wrap-paths" }, () => ({
+      contents: "export const wrapText = undefined",
+    }))
   },
 }
 
@@ -39,6 +63,16 @@ export async function buildLists() {
     },
     jsx: "automatic",
     plugins: [svelte],
+  })
+
+  await build({
+    ...options,
+    entryPoints: {
+      "chat-list-wrap": "test/page/src/chat-list.tsx",
+      "chat-page-wrap": "test/page/src/chat-page.tsx",
+    },
+    jsx: "automatic",
+    plugins: [wrapPaths],
   })
 
   // TanStack Virtual needs Solid 1, while virtua uses Solid 2.

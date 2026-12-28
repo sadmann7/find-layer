@@ -1,8 +1,5 @@
-import {
-  createTextLayer,
-  type TextLayer,
-  type TextLayerOptions,
-} from "../core/text-layer"
+import type { TextLayer, TextLayerOptions } from "../core/text-layer"
+import { createTextLayer } from "./layer"
 
 /** The parts of virtua's `VirtualizerHandle` or `VListHandle` the layer reads. */
 export interface VirtuaHandle {

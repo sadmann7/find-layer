@@ -1176,14 +1176,16 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     else paintSelectionInView()
   }
 
+  function cutRow(row: number) {
+    const g = groups[groupIndexOfRow(row)]
+    const spacers: Spacer[] = []
+    layoutRows(g, row - g.first, row - g.first, spacers)
+    measureSpacers(spacers)
+  }
+
   function syncSelected() {
     const row = rowOfSelection()
-    if (row !== undefined) {
-      const g = groups[groupIndexOfRow(row)]
-      const spacers: Spacer[] = []
-      layoutRows(g, row - g.first, row - g.first, spacers)
-      measureSpacers(spacers)
-    }
+    if (row !== undefined) cutRow(row)
     sync()
   }
 
@@ -2132,6 +2134,10 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   function onSelectionChange() {
     if (!isWebKit) {
       if (nestGroups) clearGhostSelection(doc)
+      const row = win.navigator.vendor ? undefined : rowOfSelection()
+      // Firefox scrolls to a match right after this, so it has to be in its column.
+      if (row !== undefined && shown.has(groups[groupIndexOfRow(row)]))
+        cutRow(row)
       onSelect()
       return
     }
