@@ -377,3 +377,35 @@ export async function changeWhileComparing() {
   layer.destroy()
   return { isCurrent, place }
 }
+
+export function sortRows() {
+  const container = document.body.appendChild(document.createElement("div"))
+  let rows = Array.from({ length: 600 }, (_, i) => `Message ${i}`)
+  const layer = wrapText({
+    container,
+    scrollElement: window,
+    count: rows.length,
+    getText: (i) => rows[i],
+  })
+  const follower = followRows(
+    layer,
+    () => {},
+    () => rows.length,
+  )
+  follower.follow()
+  rows = [
+    ...rows.filter((_, i) => i % 3),
+    ...rows.filter((_, i) => i % 3 === 0),
+  ]
+  const request = window.requestAnimationFrame
+  let measures = 0
+  window.requestAnimationFrame = (run) => {
+    measures++
+    return request(run)
+  }
+  follower.follow()
+  window.requestAnimationFrame = request
+  const isCurrent = rows.every((text, i) => layer.rows.heldText(i) === text)
+  layer.destroy()
+  return { isCurrent, measures }
+}
