@@ -50,17 +50,19 @@
             ...(!selectable && { selectable: false }),
           }),
       }
-    // Chromium's faster format loads on demand. One layer loads it here, so the
-    // tests' own layers start in it. A cold page leaves that to its test.
-    const warmUp = lib.createTextLayer({
-      container: document.getElementById("track"),
-      scrollElement: document.getElementById("scroller"),
-      count: 1,
-      rowHeight: 20,
-      getText: () => "",
-    })
+    // Chromium's faster format loads on demand. One layer asks for it here, so
+    // the tests' own layers start in it. A cold page leaves that to its test.
+    lib
+      .createTextLayer({
+        container: document.getElementById("track"),
+        scrollElement: document.getElementById("scroller"),
+        count: 0,
+        rowHeight: 20,
+        getText: () => "",
+        injectStyles: false,
+      })
+      .destroy()
     await new Promise((resolve) => setTimeout(resolve, 30))
-    warmUp.destroy()
   }
   window.ready = true
 </script>

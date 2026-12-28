@@ -2514,6 +2514,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   // The layer's own height can change while other sizes are being reported.
   resizeObserver?.observe(widthSample)
   resizeObserver?.observe(fontSample)
+  grid?.listen()
   if (!isWindow && resizeObserver) {
     // Virtua can mount the layer while WebKit is delivering this scroller's resize.
     const observe = () => {
@@ -2531,12 +2532,16 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     heldText,
     latestText,
   }
+  const isSearched = () => hasFindKey || lastRevealAt > -Infinity
+
   // Rebuilding a block drops the matches Find holds in it, so a list someone
   // is already searching keeps its blocks, and the blocks in view wait to hide.
   function adoptGrid(make: (host: GridHost) => Grid) {
     loadedGrid = make
     if (destroyed) return
     grid = make(gridHost)
+    grid.listen()
+    if (isSearched()) return
     isGrid = grid.canStyle(win.getComputedStyle(fontSample))
     if (isGrid) readColumns()
     countCells(allCells)
@@ -2546,8 +2551,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   function rebuildWhenIdle(waiting: Group[]) {
     win.requestIdleCallback(
       (deadline) => {
-        const isSearched = hasFindKey || lastRevealAt > -Infinity
-        if (destroyed || !isGrid || isSearched || isRemovalSlow(ruler)) return
+        if (destroyed || !isGrid || isSearched() || isRemovalSlow(ruler)) return
         // The find bar has the focus while someone types in it.
         if (!doc.hasFocus())
           return void setTimeout(() => rebuildWhenIdle(waiting), 1000)

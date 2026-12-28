@@ -304,11 +304,12 @@ export function gridFormat(host: GridHost) {
       leaveAll(selected)
   }
 
-  doc.addEventListener("copy", leaveBlocksBrowserCopies, true)
-  doc.addEventListener("dragstart", onDragStart, true)
-  host.resizeObserver?.observe(wideSample)
-
   return {
+    listen() {
+      doc.addEventListener("copy", leaveBlocksBrowserCopies, true)
+      doc.addEventListener("dragstart", onDragStart, true)
+      host.resizeObserver?.observe(wideSample)
+    },
     canStyle,
     placeSteps,
     styleBlock,

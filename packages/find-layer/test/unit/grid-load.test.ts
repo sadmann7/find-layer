@@ -23,13 +23,18 @@ declare global {
   }
 }
 
-async function open(browser: Browser) {
+async function open(browser: Browser, isAsked = true) {
   const page = await browser.newPage()
   await addLayerReaders(page)
   const held: Route[] = []
   const errors: string[] = []
   page.on("pageerror", (error) => errors.push(error.message))
-  await page.route("**/lib/grid-*.js", (route) => void held.push(route))
+  let ask!: () => void
+  const asked = new Promise<void>((resolve) => (ask = resolve))
+  await page.route("**/lib/grid-*.js", (route) => {
+    held.push(route)
+    ask()
+  })
   await page.goto(`${base}test/unit/fixture.html?cold`)
   await page.waitForFunction(() => window.ready)
   await page.evaluate(() => {
@@ -53,10 +58,11 @@ async function open(browser: Browser) {
     window.cold = {
       layer,
       make,
-      grids: () => layer.element.querySelectorAll(".fl-grid").length,
+      grids: () => cold.layer.element.querySelectorAll(".fl-grid").length,
       text: textOf(layer.element),
     }
   })
+  if (isAsked) await asked
   return { page, held, errors }
 }
 
@@ -70,7 +76,7 @@ for (const [name, type] of engines) {
 
     if (name !== "chromium") {
       await context.test("the format is never asked for", async () => {
-        const { page, held } = await open(browser)
+        const { page, held } = await open(browser, false)
         await settle(page)
         assert.equal(held.length, 0)
         await page.close()
