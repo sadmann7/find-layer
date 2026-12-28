@@ -412,6 +412,7 @@ for (const [name, type] of engines) {
             await g.frame()
             layer.select(3, 2, 0, 4)
             await g.frame()
+            layer.sync()
             const old = Array.from(blocksOf(layer.element)).slice(0, -1)
             const html = () => old.map((el) => el.outerHTML).join("")
             const read = () => [
