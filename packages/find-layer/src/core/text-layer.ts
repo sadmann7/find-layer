@@ -1894,11 +1894,11 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       }
     }
     measureSpacers(spacers)
-    hasNoSelection = false
     for (const g of oversized) if (canRebuild(g)) rebuildGroup(g)
     scheduleComplete()
     scheduleMerge()
     paintSelectionInView()
+    hasNoSelection = false
     const hidden = warnHidden && groups.find((g) => !shown.has(g))
     if (hidden) {
       warnHidden!(hidden.el)
