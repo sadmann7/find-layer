@@ -6,6 +6,7 @@ import {
   type RefObject,
 } from "react"
 import type { TextLayer, TextLayerOptions } from "../core/text-layer"
+import { supportsUntilFound } from "../core/support"
 import { createTextLayer } from "../adapters/layer"
 import {
   createTanstackTextLayer,
@@ -26,6 +27,16 @@ import { boundRows, followRows, type RowFollower } from "../adapters/edits"
 
 const useIsomorphicLayoutEffect =
   typeof document === "undefined" ? useEffect : useLayoutEffect
+
+// Firefox last looks for a text link's words right after the page's load event,
+// and passive effects often run later than that.
+function canMissTextLink() {
+  return (
+    supportsUntilFound() &&
+    !navigator.vendor &&
+    document.readyState !== "complete"
+  )
+}
 
 interface Handle {
   layer: TextLayer
@@ -66,56 +77,69 @@ function useLayer<T extends RowOptions>(
     rowsRef.current = rows
     countRef.current = count
   })
+  function attach() {
+    const next = target(rowsRef, countRef)
+    const current = attached.current
+    if (current) {
+      if (
+        next &&
+        current.handle.layer.element.parentNode === next.container &&
+        current.scrollElement === next.scrollElement
+      )
+        return true
+      current.handle.destroy()
+      attached.current = null
+      setHandle(null)
+    }
+    if (!next) return false
+    const { getRowClass, getRowId } = rowsRef.current
+    const handle = next.create({
+      getText: (i) => rowsRef.current.getText(i),
+      getRowClass:
+        getRowClass && ((i) => rowsRef.current.getRowClass?.(i) ?? ""),
+      getRowId: getRowId && ((i) => rowsRef.current.getRowId?.(i) ?? ""),
+    })
+    const created = {
+      handle,
+      follower: followRows(
+        handle.layer,
+        () => (created.isEdited = true),
+        () => countRef.current,
+        () => {
+          // TanStack's refresh can apply a count React hasn't committed.
+          if (!handle.follow) handle.refresh?.()
+        },
+      ),
+      scrollElement: next.scrollElement,
+      isEdited: false,
+    }
+    attached.current = created
+    setHandle(handle)
+    return true
+  }
+  useIsomorphicLayoutEffect(() => {
+    if (attached.current || !canMissTextLink() || attach()) return
+    let isCurrent = true
+    // react-window's list gets its element in a second render of its own.
+    queueMicrotask(() => {
+      if (isCurrent && !attached.current) attach()
+    })
+    return () => {
+      isCurrent = false
+    }
+  })
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined
     let delay = 32
-    function attach() {
+    function retry() {
       clearTimeout(timer)
-      const next = target(rowsRef, countRef)
-      const current = attached.current
-      if (current) {
-        if (
-          next &&
-          current.handle.layer.element.parentNode === next.container &&
-          current.scrollElement === next.scrollElement
-        )
-          return
-        current.handle.destroy()
-        attached.current = null
-        setHandle(null)
-      }
-      if (!next) {
-        // A child can fill an object ref without rendering its owner or changing the DOM.
-        timer = setTimeout(attach, delay)
-        delay = Math.min(1000, delay * 2)
-        return
-      }
-      const { getRowClass, getRowId } = rowsRef.current
-      const handle = next.create({
-        getText: (i) => rowsRef.current.getText(i),
-        getRowClass:
-          getRowClass && ((i) => rowsRef.current.getRowClass?.(i) ?? ""),
-        getRowId: getRowId && ((i) => rowsRef.current.getRowId?.(i) ?? ""),
-      })
-      const created = {
-        handle,
-        follower: followRows(
-          handle.layer,
-          () => (created.isEdited = true),
-          () => countRef.current,
-          () => {
-            // TanStack's refresh can apply a count React hasn't committed.
-            if (!handle.follow) handle.refresh?.()
-          },
-        ),
-        scrollElement: next.scrollElement,
-        isEdited: false,
-      }
-      attached.current = created
-      setHandle(handle)
+      if (attach()) return
+      // A child can fill an object ref without rendering its owner or changing the DOM.
+      timer = setTimeout(retry, delay)
+      delay = Math.min(1000, delay * 2)
     }
-    recheck.current = attach
-    attach()
+    recheck.current = retry
+    retry()
     return () => {
       clearTimeout(timer)
       recheck.current = undefined

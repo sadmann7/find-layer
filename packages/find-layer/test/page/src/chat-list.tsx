@@ -120,6 +120,8 @@ export function mountList(
         },
       })
     }
-    createRoot(host).render(<ChatList onReady={onReady} />)
+    // Firefox stops looking for a text link's words once the page has loaded,
+    // and this bundle arrives just before that.
+    flushSync(() => createRoot(host).render(<ChatList onReady={onReady} />))
   })
 }

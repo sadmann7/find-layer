@@ -238,16 +238,20 @@ function mountReact(kind: string, host: HTMLElement, o: ListOptions) {
       })
     }
     if (kind === "react-window") host.classList.add("rw")
-    root.render(
-      kind === "virtua" ? (
-        <VirtuaList
-          o={o}
-          scrollRef={scrollRef}
-          onReady={onReady}
-          countRef={countRef}
-        />
-      ) : (
-        <ReactWindowList o={o} onReady={onReady} countRef={countRef} />
+    // Firefox stops looking for a text link's words once the page has loaded,
+    // and this bundle arrives just before that.
+    flushSync(() =>
+      root.render(
+        kind === "virtua" ? (
+          <VirtuaList
+            o={o}
+            scrollRef={scrollRef}
+            onReady={onReady}
+            countRef={countRef}
+          />
+        ) : (
+          <ReactWindowList o={o} onReady={onReady} countRef={countRef} />
+        ),
       ),
     )
   })

@@ -1,0 +1,50 @@
+import { useLayoutEffect, useRef } from "react"
+import { createRoot } from "react-dom/client"
+import { List } from "react-window"
+import { useReactWindowTextLayer, useTextLayer } from "../../src/react/index.ts"
+
+const count = 300
+const rowHeight = 20
+const getText = (i: number) => (i === 137 ? "zebracrossing" : `ordinary ${i}`)
+
+function OwnList() {
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const containerRef = useRef<HTMLDivElement>(null)
+  useTextLayer({ scrollRef, containerRef, count, rowHeight, getText })
+  return (
+    <div ref={scrollRef} style={{ height: 300, overflow: "auto" }}>
+      <div
+        ref={containerRef}
+        style={{ position: "relative", height: count * rowHeight }}
+      />
+    </div>
+  )
+}
+
+function ReactWindowList() {
+  const listRef = useRef(null)
+  useReactWindowTextLayer({ listRef, count, rowHeight, getText })
+  return (
+    <List
+      listRef={listRef}
+      rowComponent={({ style }) => <div style={style} />}
+      rowCount={count}
+      rowHeight={rowHeight}
+      rowProps={{}}
+      style={{ height: 300 }}
+    />
+  )
+}
+
+function App() {
+  useLayoutEffect(() => {
+    document.documentElement.dataset.committed = "1"
+  }, [])
+  return location.search === "?react-window" ? (
+    <ReactWindowList />
+  ) : (
+    <OwnList />
+  )
+}
+
+createRoot(document.getElementById("root")!).render(<App />)
