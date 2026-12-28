@@ -282,12 +282,13 @@ for (const spec of cases) {
     }
 
     if (steps.has("remount")) {
+      const settleMs = Number(process.env.REMOUNT_SETTLE_MS ?? 500)
       const before = await memory()
       await page.evaluate(() => window.__bench.remount(50))
-      await wait(500)
+      await wait(settleMs)
       const after = await memory()
       await page.evaluate(() => window.__bench.remount(50))
-      await wait(500)
+      await wait(settleMs)
       entry.memoryRemount = [before, after, await memory()]
     }
   } catch (error) {
