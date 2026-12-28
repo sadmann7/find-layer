@@ -1,6 +1,6 @@
 // Whether Find keeps its place when columns or a filter change under it.
 //
-// Usage: xvfb-run -a -s "-screen 0 1400x1000x24" node test/find/keep-place.ts <chromium|firefox> <place|select|verify|time> [n] [kind:mode,...] [op:column,...] [extra=params].
+// Usage: xvfb-run -a -s "-screen 0 1400x1000x24" node test/find/keep-place.ts <chromium|firefox> <place|select|verify|time|memory> [n] [kind:mode,...] [op:column,...] [extra=params].
 import { mkdirSync, readFileSync, copyFileSync, appendFileSync } from "node:fs"
 import { join, resolve } from "node:path"
 import { build } from "esbuild"
@@ -235,11 +235,12 @@ for (const opAndColumn of ops.split(","))
         )
         if (isFindOpen) x("key:Escape")
       }
-      const median = (key: "js" | "freeze") =>
-        +samples
+      const median = (key: "js" | "freeze") => {
+        const sorted = samples
           .map((sample) => sample[key])
-          .sort((a, b) => a - b)
-          [reps >> 1].toFixed(1)
+          .toSorted((a, b) => a - b)
+        return Number(sorted[reps >> 1].toFixed(1))
+      }
       record({
         ...info,
         find: isFindOpen,

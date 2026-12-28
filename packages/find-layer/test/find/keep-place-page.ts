@@ -4,7 +4,10 @@ import {
   type TextLayerOptions,
 } from "../../src/core/index.ts"
 
-type Row = { id: number; cells: string[] }
+interface Row {
+  id: number
+  cells: string[]
+}
 export type Mode =
   | "reset"
   | "small"
