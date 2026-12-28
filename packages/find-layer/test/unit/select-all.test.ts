@@ -553,7 +553,7 @@ test("breaks between rows change no text or positions", async (t) => {
     await page.goto(`${base}test/unit/fixture.html`)
     await page.waitForFunction(() => window.ready)
     await page.addStyleTag({
-      content: "#track *{user-select:text;padding:4px}",
+      content: "#track *{user-select:text;padding:4px;border:1px solid}",
     })
     const result = await page.evaluate(async () => {
       const scroller = document.getElementById("scroller")!
@@ -570,7 +570,8 @@ test("breaks between rows change no text or positions", async (t) => {
       const blocksOf = (layer: TextLayer) =>
         layer.element.querySelectorAll<HTMLElement>(".fl-group:not(.fl-ruler)")
       const inFlow = window.lib.createTextLayer({ ...options, rowHeight: 20 })
-      const top = blocksOf(inFlow)[900].offsetTop
+      const inFlowRows = blocksOf(inFlow)
+      const distance = inFlowRows[900].offsetTop - inFlowRows[0].offsetTop
       inFlow.destroy()
       const layer = window.lib.createTextLayer({
         ...options,
@@ -585,15 +586,19 @@ test("breaks between rows change no text or positions", async (t) => {
       between.setStartBefore(rows[98])
       between.setEndBefore(rows[101])
       return {
-        top,
+        distance,
         text: getSelection()!.toString(),
         hasBreak: !!between.cloneContents().querySelector("flbreak"),
+        breakHeight: layer.element
+          .querySelector("flbreak")!
+          .getBoundingClientRect().height,
       }
     })
     assert.deepEqual(result, {
-      top: 18000,
+      distance: 18000,
       text: "98\tb99\tb100\tb",
       hasBreak: true,
+      breakHeight: 0,
     })
   }
 })
