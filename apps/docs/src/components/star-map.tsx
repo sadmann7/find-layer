@@ -8,6 +8,7 @@ import {
   TermButton,
   TouchMenus,
 } from "@/components/find-steps"
+import { LayerSwitch } from "@/components/layer-switch"
 import { focusRing } from "@/lib/focus-ring"
 import { loadSky } from "@/lib/sky"
 import { createStarMap } from "@/lib/star-map"
@@ -15,16 +16,26 @@ import { cn } from "@/lib/utils"
 
 const keySize = "px-2 align-[0.1em] text-base sm:text-lg"
 
-type Hint = "search" | "next" | "failed" | "no-webgl" | null
+type Hint = "search" | "next" | "off" | "back" | "failed" | "no-webgl" | null
 
-export function StarMap({ children }: { children: React.ReactNode }) {
+interface StarMapProps {
+  nav: React.ReactNode
+  children: React.ReactNode
+}
+
+export function StarMap({ nav, children }: StarMapProps) {
   const canvas = React.useRef<HTMLCanvasElement>(null)
   const points = React.useRef<HTMLCanvasElement>(null)
   const frame = React.useRef<HTMLDivElement>(null)
   const finder = React.useRef<HTMLDivElement>(null)
   const track = React.useRef<HTMLDivElement>(null)
-  const [isReady, setIsReady] = React.useState(false)
+  const [map, setMap] = React.useState<ReturnType<typeof createStarMap>>(null)
+  const [isOn, setIsOn] = React.useState(true)
   const [hint, setHint] = React.useState<Hint>("search")
+
+  React.useEffect(() => {
+    if (isOn) return map?.addLayer()
+  }, [map, isOn])
 
   React.useEffect(() => {
     const controller = new AbortController()
@@ -33,7 +44,7 @@ export function StarMap({ children }: { children: React.ReactNode }) {
       const sky = await loadSky(signal).catch(() => null)
       if (signal.aborted) return
       if (!sky) return setHint("failed")
-      const canDraw = createStarMap({
+      const created = createStarMap({
         canvas: canvas.current!,
         points: points.current!,
         frame: frame.current!,
@@ -43,8 +54,8 @@ export function StarMap({ children }: { children: React.ReactNode }) {
         signal,
         onFind: (isFirstInFigure) => setHint(isFirstInFigure ? "next" : null),
       })
-      if (canDraw) setIsReady(true)
-      else setHint("no-webgl")
+      setMap(created)
+      if (!created) setHint("no-webgl")
     }
     void start()
     return () => controller.abort()
@@ -72,7 +83,7 @@ export function StarMap({ children }: { children: React.ReactNode }) {
       <div
         className={cn(
           "absolute inset-0 opacity-0 transition-opacity duration-700",
-          isReady && "opacity-100",
+          map && "opacity-100",
         )}
       >
         <canvas
@@ -92,15 +103,54 @@ export function StarMap({ children }: { children: React.ReactNode }) {
         <Hints hint={hint} />
         {children}
       </div>
+      <div className="pointer-events-none absolute inset-x-0 top-0 flex h-14 items-center px-5 *:pointer-events-auto max-[345px]:px-3 sm:px-7">
+        {nav}
+        {hint !== "failed" && hint !== "no-webgl" && (
+          // Chromium's find bar covers the top right corner of the page.
+          <div className="ms-4 max-[345px]:ms-2 pointer-coarse:ms-auto">
+            <LayerSwitch
+              isOn={isOn}
+              onSwitch={(next) => {
+                setIsOn(next)
+                setHint(next ? "back" : "off")
+              }}
+            />
+          </div>
+        )}
+      </div>
     </>
   )
 }
 
+const layers = "grid items-end *:col-start-1 *:row-start-1"
+
 function Hints({ hint }: { hint: Hint }) {
   return (
-    <div className="grid items-end text-xl leading-relaxed font-semibold tracking-tight pointer-coarse:font-medium *:col-start-1 *:row-start-1 sm:text-[28px]">
-      <HintLine isShown={hint === "search"}>
-        <span className="in-data-[until-found=false]:hidden">
+    <div
+      className={cn(
+        layers,
+        "text-xl leading-relaxed font-semibold tracking-tight pointer-coarse:font-medium sm:text-[28px]",
+      )}
+    >
+      <div className="hidden in-data-[until-found=false]:block">
+        <HintLine
+          isShown={hint === "search" || hint === "off" || hint === "back"}
+        >
+          This browser’s Find can’t reach the stars. See{" "}
+          <Link
+            href="/docs/browser-support"
+            className={cn(
+              "pointer-events-auto rounded-sm underline underline-offset-4",
+              focusRing,
+            )}
+          >
+            browser support
+          </Link>
+          .
+        </HintLine>
+      </div>
+      <div className="in-data-[until-found=false]:hidden">
+        <HintLine isShown={hint === "search"}>
           <span className="pointer-coarse:hidden">
             Press{" "}
             <Key className={keySize}>
@@ -115,21 +165,28 @@ function Hints({ hint }: { hint: Hint }) {
             term="Big Dipper"
             className="pointer-events-auto me-2 align-middle"
           />
-        </span>
-        <span className="hidden in-data-[until-found=false]:inline">
-          This browser’s Find can’t reach the stars. See{" "}
-          <Link
-            href="/docs/browser-support"
-            className={cn(
-              "pointer-events-auto rounded-sm underline underline-offset-4",
-              focusRing,
-            )}
-          >
-            browser support
-          </Link>
-          .
-        </span>
-      </HintLine>
+        </HintLine>
+      </div>
+      <div
+        role="status"
+        aria-atomic={false}
+        className={cn(layers, "in-data-[until-found=false]:hidden")}
+      >
+        <HintLine isShown={hint === "off"}>
+          <span className="whitespace-nowrap" translate="no">
+            find-layer
+          </span>{" "}
+          is off, so Find can’t see the stars. Turn it back on, then retype the
+          last letter.
+        </HintLine>
+        <HintLine isShown={hint === "back"}>
+          Find can see the stars again. Retype the last letter, or search for{" "}
+          <TermButton
+            term="Big Dipper"
+            className="pointer-events-auto me-2 align-middle"
+          />
+        </HintLine>
+      </div>
       <HintLine isShown={hint === "next"}>
         <span className="pointer-coarse:hidden">
           Press <Key className={keySize}>Enter</Key> for the next star

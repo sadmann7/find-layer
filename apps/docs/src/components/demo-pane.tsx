@@ -1,11 +1,9 @@
 import * as React from "react"
 import type { ListView } from "@/components/comparison-list"
 import { useReachesHiddenRows } from "@/components/find-steps"
+import { LayerSwitch } from "@/components/layer-switch"
 import { ReachStrip } from "@/components/reach-strip"
-import { Switch } from "@/components/ui/switch"
-import { focusRing } from "@/lib/focus-ring"
 import { formatNumber as format } from "@/lib/format-number"
-import { cn } from "@/lib/utils"
 
 interface DemoPaneProps {
   title: string
@@ -67,17 +65,7 @@ export function DemoPane({
             <span role="status">{result}</span>
           </p>
         </div>
-        <label className="flex h-9 shrink-0 cursor-pointer items-center gap-2.5 text-sm font-medium pointer-coarse:h-11">
-          <span translate="no">find-layer</span>
-          <Switch
-            className={cn(
-              focusRing,
-              "focus-visible:ring-offset-2 focus-visible:ring-offset-background",
-            )}
-            checked={isOn}
-            onCheckedChange={onSwitch}
-          />
-        </label>
+        <LayerSwitch isOn={isOn} onSwitch={onSwitch} />
       </div>
       <div className="flex min-h-0 flex-1">
         <div className="flex w-7 shrink-0 border-e p-1.5 sm:w-9 sm:p-2">

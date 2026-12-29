@@ -38,7 +38,33 @@ export default function SkyPage() {
         "dark fixed inset-0 overflow-clip bg-[#05070d] text-foreground scheme-dark",
       )}
     >
-      <StarMap>
+      <StarMap
+        nav={
+          <nav aria-label="Main" className="flex items-center">
+            <Link
+              href="/"
+              className={cn(
+                "-ms-1.5 flex items-center rounded-md px-1.5 py-0.5 pointer-coarse:min-h-11",
+                focusRing,
+              )}
+            >
+              <Brand />
+            </Link>
+            <Button
+              variant="ghost"
+              className={cn(
+                "ms-2 px-2 max-[345px]:ms-0 pointer-coarse:h-11 pointer-coarse:px-3.5",
+                focusRing,
+              )}
+              nativeButton={false}
+              role="link"
+              render={<Link href="/docs" />}
+            >
+              Docs
+            </Button>
+          </nav>
+        }
+      >
         <h1 className="sr-only">{title}</h1>
         <p className="text-[13px] leading-normal text-pretty text-[#aab3c8]">
           <strong className="font-semibold text-foreground">5,044 stars</strong>{" "}
@@ -56,32 +82,6 @@ export default function SkyPage() {
           ). The Milky Way’s dots are random points inside it.
         </p>
       </StarMap>
-      <nav
-        aria-label="Main"
-        className="pointer-events-none absolute inset-x-0 top-0 flex h-14 items-center px-5 *:pointer-events-auto sm:px-7"
-      >
-        <Link
-          href="/"
-          className={cn(
-            "-ms-1.5 flex items-center rounded-md px-1.5 py-0.5 pointer-coarse:min-h-11",
-            focusRing,
-          )}
-        >
-          <Brand />
-        </Link>
-        <Button
-          variant="ghost"
-          className={cn(
-            "ms-2 px-2 pointer-coarse:h-11 pointer-coarse:px-3.5",
-            focusRing,
-          )}
-          nativeButton={false}
-          role="link"
-          render={<Link href="/docs" />}
-        >
-          Docs
-        </Button>
-      </nav>
     </main>
   )
 }
