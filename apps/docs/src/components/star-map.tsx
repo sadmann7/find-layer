@@ -20,6 +20,7 @@ type Hint = "search" | "next" | "failed" | "no-webgl" | null
 export function StarMap({ children }: { children: React.ReactNode }) {
   const canvas = React.useRef<HTMLCanvasElement>(null)
   const points = React.useRef<HTMLCanvasElement>(null)
+  const frame = React.useRef<HTMLDivElement>(null)
   const finder = React.useRef<HTMLDivElement>(null)
   const track = React.useRef<HTMLDivElement>(null)
   const [isReady, setIsReady] = React.useState(false)
@@ -35,6 +36,7 @@ export function StarMap({ children }: { children: React.ReactNode }) {
       const canDraw = createStarMap({
         canvas: canvas.current!,
         points: points.current!,
+        frame: frame.current!,
         finder: finder.current!,
         track: track.current!,
         sky,
@@ -52,15 +54,20 @@ export function StarMap({ children }: { children: React.ReactNode }) {
     <>
       {/* Find starts at the top of the page, so the stars come before the page's own text. */}
       <div
-        ref={finder}
-        tabIndex={-1}
-        data-finder
-        className="pointer-events-none absolute top-0 left-0 z-10 h-8 w-[520px] [scrollbar-width:none] overflow-x-hidden overflow-y-scroll outline-none [&::-webkit-scrollbar]:hidden"
+        ref={frame}
+        className="pointer-events-none absolute top-0 left-0 z-10 h-8 w-[520px] overflow-clip"
       >
         <div
-          ref={track}
-          className="relative text-[17px] leading-8 font-semibold tracking-[-0.01em] text-white sm:text-[23px]"
-        />
+          ref={finder}
+          tabIndex={-1}
+          data-finder
+          className="size-full [scrollbar-width:none] overflow-x-hidden overflow-y-scroll outline-none [&::-webkit-scrollbar]:hidden"
+        >
+          <div
+            ref={track}
+            className="relative text-[17px] leading-8 font-semibold tracking-[-0.01em] text-white sm:text-[23px]"
+          />
+        </div>
       </div>
       <div
         className={cn(

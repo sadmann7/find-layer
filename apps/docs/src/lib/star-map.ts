@@ -17,6 +17,7 @@ import { createStarPoints, type View } from "@/lib/star-points"
 interface StarMapOptions {
   canvas: HTMLCanvasElement
   points: HTMLCanvasElement
+  frame: HTMLElement
   finder: HTMLElement
   track: HTMLElement
   sky: Sky
@@ -77,6 +78,7 @@ const labelOffsets: Record<string, [x: number, y: number]> = {
 export function createStarMap({
   canvas,
   points,
+  frame,
   finder,
   track,
   sky,
@@ -443,7 +445,7 @@ export function createStarMap({
     const isInFront = project(stars[star].position)
     // Find doesn't scroll to a match it's already on, so a blank row makes it come back here.
     if (flight?.isManual && !(isInFront && isOnScreen())) finder.scrollTop = 0
-    finder.style.opacity = isInFront ? "1" : "0"
+    frame.style.opacity = isInFront ? "1" : "0"
     if (!isInFront) return
     const { x, y } = point
     const settled = Math.exp((foundAt - now) / PULSE_SETTLE)
@@ -459,7 +461,7 @@ export function createStarMap({
     label.left = x + LABEL_GAP - past
     const shift = Math.min(34, past)
     label.top = y - ROW / 2 + (y < height / 2 ? -shift : shift)
-    finder.style.transform = `translate(${label.left}px, ${label.top}px)`
+    frame.style.transform = `translate(${label.left}px, ${label.top}px)`
   }
 }
 
