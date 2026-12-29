@@ -85,6 +85,7 @@ track as wide as all the columns.
 - **A canvas:** put the track over it. Set `pointer-events: none` on the track so clicks
   reach the canvas, and `pointer-events: auto` on any editors inside it.
   [Glide Data Grid](/docs/app-text#add-it-to-glide-data-grid) has a full example.
+  The [star map](https://find-layer.vercel.app/sky) is a canvas you can try: Find moves the view to each star.
 - **A cell editor:** open it above the layer. Return an empty string for that cell while
   it’s open, and call `layer.update(i)` when it opens and when it closes, also on
   cancel. If a double-click opens the editor, pass `selectable: false` and keep the
