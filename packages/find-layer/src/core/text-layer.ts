@@ -735,13 +735,16 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     if (!range) return
     let { startContainer: node, startOffset: at } = range
     let { endContainer: end, endOffset: to } = range
-    // Safari skips a match equal to the selection, so it starts from the character before.
+    // Safari skips a match equal to the selection, and only counts right from the tab before it.
     if (isWebKit) {
       const texts = doc.createTreeWalker(pinned.el, 4)
       texts.currentNode = node
-      if (!at) {
-        node = texts.previousNode() ?? node
-        at = node === range.startContainer ? 0 : (node as Text).length
+      let tab = texts.previousNode() as Text | null
+      while (tab && !tab.data.endsWith("\t"))
+        tab = texts.previousNode() as Text | null
+      if (tab) {
+        node = tab
+        at = tab.length
       }
       end = node
       to = at
