@@ -106,7 +106,7 @@ function Hints({ hint }: { hint: Hint }) {
           </span>{" "}
           <TermButton
             term="Big Dipper"
-            className="pointer-events-auto align-middle"
+            className="pointer-events-auto me-2 align-middle"
           />
         </span>
         <span className="hidden in-data-[until-found=false]:inline">

@@ -267,7 +267,7 @@ export function createStarMap({
   }
 
   function onPointerDown(event: PointerEvent) {
-    if (event.button) return
+    if (event.button || event.ctrlKey) return
     canvas.setPointerCapture(event.pointerId)
     pointers.set(event.pointerId, event)
   }
