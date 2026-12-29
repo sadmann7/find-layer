@@ -125,7 +125,7 @@ Change your rows and the track’s height, then call the method that matches the
 | `insert(i, n)`        | You added `n` rows before row `i`.                                                   |
 | `remove(i, n)`        | You removed `n` rows, starting at row `i`.                                           |
 | `setCount(n)`         | You added or dropped rows at the end.                                                |
-| `reset(n?)`           | You sorted, or filtered many rows. Pass the new count. Find loses its match.         |
+| `reset(n?)`           | You sorted, or filtered many rows. Pass the new count.                               |
 | `measure()`           | Row heights changed. With [`appText()`](/docs/app-text), also after a column resize. |
 | `setColumns(columns)` | Column widths changed, and you pass `columns`.                                       |
 | `sync()`              | You need the rows in view laid out now. Scrolling does this for you.                 |
@@ -134,8 +134,13 @@ Change your rows and the track’s height, then call the method that matches the
 For several edits, change the rows and call the method for one edit before the next.
 Edits made together share one layout update, so this stays fast.
 
-Every method but `reset` keeps Find’s match if its row stays. So if a log drops its
-oldest rows as new ones arrive, call `remove(0, dropped)`, then `setCount`.
+Every method keeps Find’s match if its row stays. So if a log drops its oldest rows as new
+ones arrive, call `remove(0, dropped)`, then `setCount`.
+
+`reset` keeps the rows in view and makes the others again. After a filter, Find keeps a match
+in one of those rows. After a sort, or if the match’s row is gone, the next step goes on from
+the rows in view. In Chrome, Find starts over if you scrolled away from the match first, or
+if none of the rows in view are left.
 
 The [React](/docs/react#update-rows), Vue, Svelte, Solid and Angular bindings follow most
 changes to your rows and call these for you.
