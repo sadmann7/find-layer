@@ -1,4 +1,4 @@
-import type { LayerRows, SelectionHost } from "./text-layer"
+import type { LayerRows, TextLayerOptions } from "./text-layer"
 import { allowsSelection, INTERACTIVE } from "./user-select"
 
 declare const process: { env: { NODE_ENV?: string } }
@@ -10,15 +10,26 @@ const strip = (text: string) => text.replace(/\s+/g, "")
 const quote = (text: string) =>
   JSON.stringify(text.length > 60 ? text.slice(0, 60) + "…" : text)
 
+function warnRowSize({ getRowSize, getRowStart }: TextLayerOptions) {
+  if (getRowSize && !getRowStart)
+    console.warn(
+      "find-layer: getRowSize needs getRowStart too. Without it, every row starts at a multiple of rowHeight.",
+    )
+}
+
 function watchLayer(
   layer: HTMLElement,
-  root: HTMLElement,
+  options: TextLayerOptions,
   rows: LayerRows,
-  isAppText: boolean,
 ) {
+  const { container, scrollElement, selectable, visibleText, wrap } = options
   const doc = layer.ownerDocument
+  const isPage =
+    scrollElement === doc.defaultView || scrollElement === doc.scrollingElement
+  const root = isPage ? container : (scrollElement as HTMLElement)
+  let hasCheckedHidden = false
   let hasWarnedStale = false
-  let hasWarnedTwice = isAppText
+  let hasWarnedTwice = !!visibleText
   let timer: ReturnType<typeof setTimeout> | undefined
   let frame = 0
 
@@ -28,6 +39,7 @@ function watchLayer(
     // Background tabs run timers but no frames, so bindings can't update the layer.
     timer = setTimeout(() => {
       frame = requestAnimationFrame(() => {
+        checkHidden()
         try {
           check()
         } catch {
@@ -35,6 +47,16 @@ function watchLayer(
         }
       })
     }, SETTLE_MS)
+  }
+
+  function checkHidden() {
+    const hidden = layer.querySelector("[hidden=until-found]")
+    if (!hidden || hasCheckedHidden) return
+    hasCheckedHidden = true
+    if (getComputedStyle(hidden).display === "none")
+      console.warn(
+        'find-layer: a style gives hidden rows display: none, so Find can only reach the rows in view. Leave them out of it with [hidden]:not([hidden="until-found"]).',
+      )
   }
 
   function check() {
@@ -110,8 +132,14 @@ function watchLayer(
     subtree: true,
   })
   doc.addEventListener("scroll", checkOnceStill, true)
+  warnRowSize(options)
   checkOnceStill()
+  const stopWarning =
+    wrap || visibleText || selectable !== undefined
+      ? undefined
+      : warnOnDrag(container)
   return () => {
+    stopWarning?.()
     clearTimeout(timer)
     cancelAnimationFrame(frame)
     observer.disconnect()
@@ -119,7 +147,9 @@ function watchLayer(
   }
 }
 
-function warnOnDrag({ container }: SelectionHost) {
+let hasWarnedDrag = false
+
+function warnOnDrag(container: HTMLElement) {
   const doc = container.ownerDocument
   let start: MouseEvent | undefined
   const onMouseDown = (event: MouseEvent) => {
@@ -127,11 +157,11 @@ function warnOnDrag({ container }: SelectionHost) {
     start = isText && !event.button ? event : undefined
   }
   const onMouseUp = ({ clientX, clientY }: MouseEvent) => {
-    if (!warnOnDragInDev || !start || start.defaultPrevented) return
+    if (hasWarnedDrag || !start || start.defaultPrevented) return
     if (Math.hypot(clientX - start.clientX, clientY - start.clientY) < 20)
       return
     if (String(doc.getSelection()).trim() || !allowsSelection(container)) return
-    warnOnDragInDev = undefined
+    hasWarnedDrag = true
     console.warn(
       "find-layer: a drag over this list selected no text. Pass `selectable: mouseSelection` from find-layer/mouse-selection so people can select and copy it, or `selectable: false` to hide this warning.",
     )
@@ -144,15 +174,9 @@ function warnOnDrag({ container }: SelectionHost) {
   }
 }
 
-let watchInDev: typeof watchLayer | undefined
-let warnOnDragInDev: typeof warnOnDrag | undefined
+export let watchInDev: typeof watchLayer | undefined
 try {
-  if (process.env.NODE_ENV !== "production") {
-    watchInDev = watchLayer
-    warnOnDragInDev = warnOnDrag
-  }
+  if (process.env.NODE_ENV !== "production") watchInDev = watchLayer
 } catch {
   // Bundlers replace the expression. Without one, process doesn't exist.
 }
-
-export { warnOnDragInDev, watchInDev }

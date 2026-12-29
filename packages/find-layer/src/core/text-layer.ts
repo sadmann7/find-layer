@@ -1,20 +1,16 @@
 import {
+  copyRange,
   scaleOf,
   scrollAround,
   scrollerScale,
   viewEdgesOf,
   viewportOf,
 } from "./scale"
-import {
-  hiddenCss,
-  injectStyles,
-  protectHidden,
-  warnHiddenInDev,
-} from "./styles"
-import { warnOnDragInDev, watchInDev } from "./dev-warnings"
+import { hiddenCss, injectStyles, protectHidden } from "./styles"
+import { watchInDev } from "./dev-warnings"
 import { clearGhostSelection } from "./ghost-selection"
 import { codeAt, extendSelection, type TextPoint } from "./extend-selection"
-import { checkText, cleanCell, warnRowSizeInDev } from "./row-options"
+import { checkText, cleanCell } from "./row-options"
 import { partOf, replaceSeparators, textIn } from "./selected-text"
 import { isBlinkFind, supportsUntilFound } from "./support"
 import { touchSelection } from "./touch-selection"
@@ -372,12 +368,10 @@ function breakAt(g: Group, text: string, at: number) {
 
 const CONTENT = `${FIELDS},select,img,video,audio,iframe,object,embed`
 
-const now = () => performance.now()
+const edgeAt = (edges: number[], cell: number) =>
+  edges[Math.min(cell, edges.length - 1)] ?? 0
 
-const isSame = (a: StaticRangeInit, b: StaticRangeInit) =>
-  a.startContainer === b.startContainer &&
-  a.startOffset === b.startOffset &&
-  a.endOffset === b.endOffset
+const now = () => performance.now()
 
 function textNodes(el: HTMLElement): Text[] {
   const out: Text[] = []
@@ -391,15 +385,12 @@ function selectBreakBefore(el: HTMLElement, range: Range) {
   let ti = texts.indexOf(range.startContainer as Text)
   let offset = range.startOffset
   for (; ti >= 0; ti--, offset = Infinity) {
-    const data = texts[ti].data
-    for (let i = Math.min(offset, data.length) - 1; i >= 0; i--) {
-      const c = data.charCodeAt(i)
-      if (c === TAB || c === NEWLINE) {
-        range.setStart(texts[ti], i)
-        range.setEnd(texts[ti], i + 1)
-        return
-      }
-    }
+    const data = texts[ti].data.slice(0, offset)
+    const at = Math.max(data.lastIndexOf("\t"), data.lastIndexOf("\n"))
+    if (at < 0) continue
+    range.setStart(texts[ti], at)
+    range.setEnd(texts[ti], at + 1)
+    return
   }
   range.collapse(true)
 }
@@ -414,7 +405,6 @@ function commonEnds(a: string, b: string): [number, number] {
 }
 
 export function createTextLayer(options: TextLayerOptions): TextLayer {
-  warnRowSizeInDev?.(options)
   if (options.wrap) return options.wrap(options)
   const {
     container,
@@ -465,6 +455,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   let kept: number[] = []
   let columnEdges: number[] = []
   let groups: Group[] = []
+  let groupOf = new WeakMap<Element, Group>()
   const shown = new Set<Group>()
   let splitTotal = 0
   let pinned: Group | undefined
@@ -560,7 +551,6 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   }
   let height = 0
   let warned = false
-  let warnHidden = reaches ? warnHiddenInDev : undefined
 
   function totalSize() {
     height = count ? rowStart(count - 1) + rowSize(count - 1) : 0
@@ -657,11 +647,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   // CSS resets often give every [hidden] element display: none.
   function drawHidden(g: Group, isDrawn: boolean) {
     g.el.style.contentVisibility = isDrawn ? "visible" : ""
-    g.el.style.setProperty(
-      "display",
-      isDrawn ? "block" : "",
-      isDrawn ? "important" : "",
-    )
+    g.el.style.setProperty("display", isDrawn ? "block" : "", "important")
   }
 
   // Blink skips beforematch in a block without the attribute, and cutting a
@@ -811,6 +797,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       lastShown: 0,
       measured: true,
     }
+    groupOf.set(el, g)
     if (cutAll) cutWhole(g)
     return g
   }
@@ -818,6 +805,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   function build() {
     while (ruler.nextSibling) ruler.nextSibling.remove()
     groups = []
+    groupOf = new WeakMap()
     readTexts.clear()
     shown.clear()
     splitTotal = 0
@@ -935,10 +923,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
 
   function groupOfElement(el: Element | null): Group | undefined {
     const groupEl = el?.closest(".fl-group")
-    if (!groupEl) return undefined
-    for (const g of shown) if (g.el === groupEl) return g
-    for (const g of groups) if (g.el === groupEl) return g
-    return undefined
+    return groupEl ? groupOf.get(groupEl) : undefined
   }
 
   function textOf(i: number): RowText {
@@ -962,9 +947,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     const g = groups[groupIndexOfRow(i)]
     let texts = readTexts.get(g)
     if (!texts) {
-      const text = textNodes(g.body)
-        .map((node) => node.data)
-        .join("")
+      const text = g.body.textContent!
       texts = (g.isGrid ? replaceSeparators(text).slice(1) : text).split("\n")
       if (readTexts.size >= MAX_READ_GROUPS) readTexts.clear()
       readTexts.set(g, texts)
@@ -1018,9 +1001,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     }
     // The groups start at the first kept cell's text. The layer and the ruler
     // keep the list's width, so a resize never resizes them again from here.
-    const starts = kept.map(
-      (c) => (edges[Math.min(c, edges.length - 1)] ?? 0) + paddingOf(c),
-    )
+    const starts = kept.map((c) => edgeAt(edges, c) + paddingOf(c))
     const offset = placesAll ? 0 : (starts[0] ?? 0)
     layer.style.setProperty(
       "--fl-left",
@@ -1275,7 +1256,12 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     const cells = selected.flatMap(selectedCells)
     if (
       cells.length === painted.length &&
-      cells.every((cell, k) => isSame(cell, painted[k]))
+      cells.every(
+        ({ startContainer, startOffset, endOffset }, k) =>
+          startContainer === painted[k].startContainer &&
+          startOffset === painted[k].startOffset &&
+          endOffset === painted[k].endOffset,
+      )
     )
       return
     for (const range of painted) highlight.delete(range)
@@ -1326,7 +1312,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   function rowSpan(
     g: Group,
     j: number,
-  ): { start: Pos; end: Pos; cells: CellSpan[] } | undefined {
+  ): { start: Pos; cells: CellSpan[] } | undefined {
     const texts = textNodes(g.body)
     if (!texts.length) return undefined
     const rowBreak = rowBreakOf(g)
@@ -1358,8 +1344,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       // An empty start of a cell at the end of a node belongs to the next node.
       if (!next || p > cellStart || c)
         cells.push({ node, start: cellStart, end: p })
-      if (c === NEWLINE || (!next && p === data.length))
-        return { start, end, cells }
+      if (c === NEWLINE || (!next && p === data.length)) return { start, cells }
       node = end.node
       cellStart = c === TAB ? textAt(read, end.offset) : end.offset
     }
@@ -1415,27 +1400,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
         }
       }
     }
-    const sel = isWebKit && cuts.length ? doc.getSelection() : null
-    let range: Range | undefined
-    let backwards = false
-    if (sel?.rangeCount) {
-      const composed = shadowSelection(sel)
-      range = composed ? doc.createRange() : sel.getRangeAt(0)
-      if (composed) {
-        range.setStart(composed.startContainer, composed.startOffset)
-        range.setEnd(composed.endContainer, composed.endOffset)
-      }
-      backwards = composed
-        ? sel.direction === "backward"
-        : sel.anchorNode === range.endContainer &&
-          sel.anchorOffset === range.endOffset
-      if (
-        range.collapsed ||
-        !g.el.contains(range.startContainer) ||
-        !g.el.contains(range.endContainer)
-      )
-        range = undefined
-    }
+    const match = isWebKit && cuts.length ? matchIn(g) : undefined
+    const range = match && copyRange(match)
     for (let i = cuts.length - 1; i >= 0; i--) {
       const cut = cuts[i]
       const tail = cut.offset > 0 ? cut.node.splitText(cut.offset) : cut.node
@@ -1461,38 +1427,38 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
           splitTotal++
         }
       } else {
-        g.body.insertBefore(makeStrut(g.first + cut.row - 1), tail)
+        g.body.insertBefore(makeStrut(), tail)
       }
     }
     if (wantStruts) {
-      if (!isElement(g.el.lastChild, STRUT))
-        g.el.append(makeStrut(g.first + g.count - 1))
+      if (!isElement(g.el.lastChild, STRUT)) g.el.append(makeStrut())
       // Struts cut every row in the group, including rows with column spacers.
       splitTotal += g.count - g.splitRows
       g.splitRows = g.count
       g.hasStruts = true
+      sizeStruts(g)
     }
     // WebKit updates the DOM Range on splitText but can leave the visible
     // selection in the shortened node. Keep the user's selection direction.
-    if (range && sel && !range.collapsed) {
+    if (range && !range.collapsed) {
+      const sel = doc.getSelection()!
       const { startContainer, startOffset, endContainer, endOffset } = range
-      const anchor = backwards ? endContainer : startContainer
-      const focus = backwards ? startContainer : endContainer
-      if (sel.anchorNode !== anchor || sel.focusNode !== focus) {
+      const isBackward = sel.direction === "backward"
+      const anchor = isBackward ? endContainer : startContainer
+      const focus = isBackward ? startContainer : endContainer
+      if (sel.anchorNode !== anchor || sel.focusNode !== focus)
         sel.setBaseAndExtent(
           anchor,
-          backwards ? endOffset : startOffset,
+          isBackward ? endOffset : startOffset,
           focus,
-          backwards ? startOffset : endOffset,
+          isBackward ? startOffset : endOffset,
         )
-      }
     }
   }
 
-  function makeStrut(i: number): HTMLElement {
+  function makeStrut() {
     const strut = doc.createElement("b")
     strut.className = STRUT
-    strut.style.height = rowSize(i) + "px"
     return strut
   }
 
@@ -1504,9 +1470,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     const after = (spacer.nextSibling as Text | null)?.data ?? ""
     const next = after.split("\n", 1)[0]
     const hasMark =
-      isRtl ||
-      RTL_TEXT.test(next) ||
-      RTL_TEXT.test(before.slice(before.lastIndexOf("\n") + 1))
+      isRtl || RTL_TEXT.test(before.slice(before.lastIndexOf("\n") + 1) + next)
     spacer._drawsTab =
       hasMark && spacer._cell > 0 && (isRtl || RTL_TEXT.test(next.charAt(1)))
     if (spacer.classList.contains(BIDI) === hasMark) return
@@ -1578,9 +1542,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
 
   function placeSpacer(spacer: Spacer) {
     const c = spacer._cell
-    const left = columnEdges[Math.min(c, columnEdges.length - 1)] ?? 0
-    const prevLeft = columnEdges[Math.min(c - 1, columnEdges.length - 1)] ?? 0
-    spacer.style.marginInlineStart = left - prevLeft - spacer._width + "px"
+    const width = edgeAt(columnEdges, c) - edgeAt(columnEdges, c - 1)
+    spacer.style.marginInlineStart = width - spacer._width + "px"
   }
 
   function spacersIn(root: ParentNode): Spacer[] {
@@ -1588,6 +1551,9 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       root.querySelectorAll("." + SPACER),
     ) as unknown as Spacer[]
   }
+
+  const firstSpacersIn = (g: Group) =>
+    spacersIn(g.el).filter((spacer) => spacer._cell === firstCell).length
 
   function shownSpacers(): Spacer[] {
     return groups.flatMap((g) => {
@@ -1600,11 +1566,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   function mergeGroup(g: Group) {
     if (!g.splitRows && !g.hasStruts) return
     if (isWebKit && g.el.matches(":target")) return
-    for (let node = g.body.firstChild; node;) {
-      const next = node.nextSibling
-      if (node.nodeType === 1) node.remove()
-      node = next
-    }
+    for (const el of Array.from(g.body.children)) el.remove()
     // Normalizing and then cutting again drops Blink's current highlight.
     if (!g.hasCellNodes && (!oversized.has(g) || !findGroups.has(g)))
       g.body.normalize()
@@ -1624,17 +1586,14 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
 
   function cutTextNodes(g: Group) {
     if (!g.hasCellNodes) return
-    for (const node of textNodes(g.el)) {
-      let rest = node
+    for (let node of textNodes(g.el))
       for (const text of cellTexts(node.data).slice(0, -1))
-        rest = rest.splitText(text.length)
-    }
+        node = node.splitText(text.length)
   }
 
   // In "all" mode a group is cut while it's detached or before find holds
   // ranges in it; its spacers are measured when it first shows.
   function cutWhole(g: Group) {
-    g.splitFrom = 0
     splitAll(g, [])
     g.measured = false
   }
@@ -1741,13 +1700,10 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     else setTimeout(run, 50)
   }
 
-  function selectionGroupEl(): Element | null {
-    if (hasNoSelection) return null
-    const sel = doc.getSelection()
-    if (!sel || !sel.rangeCount || !sel.anchorNode) return null
-    const node = shadowSelection(sel)?.startContainer ?? sel.anchorNode
-    const el = node.nodeType === 1 ? (node as Element) : node.parentElement
-    return el?.closest(".fl-group") ?? null
+  function selectedGroup() {
+    const sel = hasNoSelection ? undefined : doc.getSelection()
+    if (!sel?.rangeCount) return
+    return groupOfNode(shadowSelection(sel)?.startContainer ?? sel.anchorNode!)
   }
 
   // Timed in the same tree: Firefox only visits the ranges there. A root holds
@@ -1838,7 +1794,6 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     )
 
   function rowAt(y: number): number {
-    if (fixed) return Math.min(count - 1, Math.floor(y / rowHeight))
     let lo = 0
     let hi = count - 1
     while (lo < hi) {
@@ -1863,8 +1818,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
 
   // Keys can arrive faster than the scroll events that draw the next rows.
   function drawNear(row: number) {
-    const from = groupIndexOfRow(Math.max(0, row - 1))
-    const to = groupIndexOfRow(Math.min(count - 1, row + 1))
+    const from = groupIndexOfRow(row - 1)
+    const to = groupIndexOfRow(row + 1)
     const spacers: Spacer[] = []
     for (const g of groups.slice(from, to + 1)) {
       showGroup(g)
@@ -1921,11 +1876,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
         )
       }
     }
-    const a = Math.max(0, rowAt(Math.max(0, view.top)) - overscan)
-    const b = Math.min(
-      count - 1,
-      rowAt(Math.max(0, view.top + view.height)) + overscan,
-    )
+    const a = Math.max(0, rowAt(view.top) - overscan)
+    const b = Math.min(count - 1, rowAt(view.top + view.height) + overscan)
     rowsInView = [a, b]
     if (
       !glide &&
@@ -1974,10 +1926,10 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       )
         splitRows(g, a - g.first - ahead, b - g.first + ahead, spacers)
     }
-    const selected = selectionGroupEl()
+    const selected = selectedGroup()
     // oxlint-disable-next-line unicorn/no-useless-spread -- hideGroup() removes the group.
     for (const g of [...shown]) {
-      if (inWindow.has(g) || g === pinned || g.el === selected) continue
+      if (inWindow.has(g) || g === pinned || g === selected) continue
       hideGroup(g)
       if (merge === "eager" && !holdsSelection(g)) mergeGroup(g)
     }
@@ -1993,11 +1945,6 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     scheduleComplete()
     scheduleMerge()
     paintSelectionInView()
-    const hidden = warnHidden && groups.find((g) => !shown.has(g))
-    if (hidden) {
-      warnHidden!(hidden.el)
-      warnHidden = undefined
-    }
   }
 
   function onScroll() {
@@ -2194,12 +2141,6 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       landing = win.requestAnimationFrame(() => landOn(row, frames - 1))
   }
 
-  function rowInView(i: number): boolean {
-    const view = viewport()
-    const top = rowStart(i)
-    return top >= view.top && top + rowSize(i) <= view.top + view.height
-  }
-
   function scrollBy(top: number, behavior?: ScrollBehavior) {
     scrollElement.scrollBy({ top, behavior })
   }
@@ -2254,14 +2195,20 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     if (row === undefined) return
     pendingMatch = undefined
     // WebKit can get here before its rows are cut, so the word's place isn't final.
-    if (!isWebKit && rowSize(row) > viewport().height) showMatchInTallRow()
-    else if (!rowInView(row)) scrollToRow(row)
+    const { top, height } = viewport()
+    const above = rowStart(row) - top
+    if (!isWebKit && rowSize(row) > height) showMatchInTallRow()
+    else if (above < 0 || above + rowSize(row) > height) scrollToRow(row)
     if (!isWebKit || isWindow) return
     // Virtua and Lit scroll the list a moment later.
     win.requestAnimationFrame(() => {
       const match = matchIn(g)
       if (match) scrollAround(scrollElement as HTMLElement, match, win)
     })
+  }
+
+  function reveal({ first, count }: Group, row: number | undefined) {
+    onReveal?.({ row, groupStart: first, groupCount: count })
   }
 
   function onSelectionChange() {
@@ -2274,7 +2221,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       onSelect()
       return
     }
-    const g = groupOfElement(selectionGroupEl())
+    const g = selectedGroup()
     if (!g || (g !== pendingMatch && shown.has(g))) return
     const row = selectedMatch(g)
     if (row === undefined) return
@@ -2282,7 +2229,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       showGroup(g)
       pendingMatch = pinned = g
       g.lastShown = lastRevealAt = now()
-      onReveal?.({ row, groupStart: g.first, groupCount: g.count })
+      reveal(g, row)
     }
     scrollToMatch(g)
   }
@@ -2313,7 +2260,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
         splitAll(g, spacers)
         measureSpacers(spacers)
       } else layoutUncutGroup(g)
-      onReveal?.({ row, groupStart: g.first, groupCount: g.count })
+      reveal(g, row)
       win.requestAnimationFrame(() => scrollToMatch(g))
       return
     }
@@ -2330,7 +2277,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     }
     measureSpacers(spacers)
     placeGrid(g)
-    if (!wasShown) onReveal?.({ row, groupStart: g.first, groupCount: g.count })
+    if (!wasShown) reveal(g, row)
     win.requestAnimationFrame(() => scrollToMatch(g))
   }
 
@@ -2411,9 +2358,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       else g.measured = false
     }
     if (g.isGrid) {
-      if (shown.has(g)) {
-        visibleText?.placeRows(index, index, true)
-      } else g.measured = false
+      if (shown.has(g)) visibleText?.placeRows(index, index, true)
+      else g.measured = false
     }
     if (wasGrid[0] !== isGrid || wasGrid[1] !== g.isGrid) sync()
     else if (painted.length) paintSelectionInView()
@@ -2487,6 +2433,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
 
   function removeGroup(g: Group) {
     const parent = g.el.parentNode!
+    groupOf.delete(g.el)
     g.el.remove()
     hideParent(parent)
   }
@@ -2566,11 +2513,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
 
   function dropStruts(g: Group) {
     splitTotal -= g.splitRows
-    g.splitRows = 0
-    for (const child of Array.from(g.el.children)) {
-      if (child.classList.contains(STRUT)) child.remove()
-      else if ((child as Spacer)._cell === firstCell) g.splitRows++
-    }
+    for (const strut of g.el.querySelectorAll("." + STRUT)) strut.remove()
+    g.splitRows = firstSpacersIn(g)
     splitTotal += g.splitRows
     g.hasStruts = false
     // Hidden fragments need struts to stay eligible for lazy merging.
@@ -2627,11 +2571,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
         if (g.splitFrom > a) g.splitFrom = Math.max(a, g.splitFrom - removed)
         if (g.hasStruts) {
           g.splitRows = g.count
-        } else if (g.splitRows) {
-          g.splitRows = 0
-          for (const spacer of spacersIn(g.el))
-            if (spacer._cell === firstCell) g.splitRows++
-        }
+        } else if (g.splitRows) g.splitRows = firstSpacersIn(g)
         splitTotal += g.splitRows
         k++
       }
@@ -2833,7 +2773,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       sync()
     },
     gridFont: () => (isGrid ? gridStyle[1]?.[1] : undefined),
-    rowAt: (y) => (count ? rowAt(Math.max(0, y)) : 0),
+    rowAt,
     cellsOf,
     shadowRoots,
     composedRange,
@@ -2848,20 +2788,23 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   build()
   const visibleText = options.visibleText?.(host)
   const scrollTarget: EventTarget = isWindow ? win : scrollElement
-  scrollTarget.addEventListener("scroll", onScroll, { passive: true })
-  scrollTarget.addEventListener("scrollend", landGlide)
-  scrollTarget.addEventListener("pointerdown", endGlide)
-  win.addEventListener("resize", sync)
-  layer.addEventListener("beforematch", onBeforeMatch)
-  if (completeShown) doc.addEventListener("keydown", onKeyDown, true)
+  const listeners = new AbortController()
+  const { signal } = listeners
+  const capture = { capture: true, signal }
+  scrollTarget.addEventListener("scroll", onScroll, { passive: true, signal })
+  scrollTarget.addEventListener("scrollend", landGlide, { signal })
+  scrollTarget.addEventListener("pointerdown", endGlide, { signal })
+  win.addEventListener("resize", sync, { signal })
+  layer.addEventListener("beforematch", onBeforeMatch, { signal })
+  if (completeShown) doc.addEventListener("keydown", onKeyDown, capture)
   if (canUseGrid) {
-    doc.addEventListener("copy", leaveGridsBrowserCopies, true)
-    doc.addEventListener("dragstart", onDragStart, true)
+    doc.addEventListener("copy", leaveGridsBrowserCopies, capture)
+    doc.addEventListener("dragstart", onDragStart, capture)
     resizeObserver?.observe(wideSample)
   }
-  doc.addEventListener("keydown", onSelectKey)
-  doc.addEventListener("selectionchange", onSelectionChange)
-  if (!selectable) win.addEventListener("copy", queueCopy, true)
+  doc.addEventListener("keydown", onSelectKey, { signal })
+  doc.addEventListener("selectionchange", onSelectionChange, { signal })
+  if (!selectable) win.addEventListener("copy", queueCopy, capture)
   // The layer's own height can change while other sizes are being reported.
   resizeObserver?.observe(widthSample)
   resizeObserver?.observe(fontSample)
@@ -2873,9 +2816,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     if (isWebKit) win.requestAnimationFrame(observe)
     else observe()
   }
-  doc.fonts?.addEventListener?.("loadingdone", onFonts)
-  const addSelection = selectable ?? warnOnDragInDev
-  const removeSelection = addSelection ? addSelection(host) : undefined
+  doc.fonts?.addEventListener?.("loadingdone", onFonts, { signal })
+  const removeSelection = selectable ? selectable(host) : undefined
   const removeTouch =
     options.selectable !== false && win.navigator.vendor === "Google Inc."
       ? touchSelection(host)
@@ -2886,12 +2828,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     heldText,
     latestText,
   }
-  const stopWatching = watchInDev?.(
-    layer,
-    isWindow ? container : (scrollElement as HTMLElement),
-    rows,
-    placesAll,
-  )
+  const stopWatching = watchInDev?.(layer, options, rows)
 
   return {
     get element() {
@@ -2910,8 +2847,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     insert,
     remove,
     setCount(next) {
-      if (next > count) insert(count, next - count)
-      else if (next < count) remove(next, count - next)
+      insert(count, next - count)
+      remove(next, count - next)
     },
     reset(next = count) {
       count = next
@@ -2933,21 +2870,10 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       removeSelection?.()
       removeTouch?.()
       visibleText?.destroy()
-      scrollTarget.removeEventListener("scroll", onScroll)
-      scrollTarget.removeEventListener("scrollend", landGlide)
-      scrollTarget.removeEventListener("pointerdown", endGlide)
+      listeners.abort()
       endGlide()
-      win.removeEventListener("resize", sync)
-      layer.removeEventListener("beforematch", onBeforeMatch)
-      if (completeShown) doc.removeEventListener("keydown", onKeyDown, true)
-      doc.removeEventListener("copy", leaveGridsBrowserCopies, true)
-      doc.removeEventListener("dragstart", onDragStart, true)
-      doc.removeEventListener("keydown", onSelectKey)
-      doc.removeEventListener("selectionchange", onSelectionChange)
-      win.removeEventListener("copy", queueCopy, true)
       win.removeEventListener("copy", onCopy)
       resizeObserver?.disconnect()
-      doc.fonts?.removeEventListener?.("loadingdone", onFonts)
       layer.remove()
       unprotect?.()
     },

@@ -36,12 +36,14 @@ const deltas = (by: number) => [0, 0x80, 0x40, ...u16(by), 0x81, 0x83, 0]
 const axes = [...Array(STEPS).keys()]
 const axis = [...tag("fl00"), ...u32(-1000 << 16, 0, 1000 << 16), 0, 0, 1, 0]
 const peak = [...u16(8, 0xa000), ...fill(STEPS * 2)]
+// The padding makes each step a multiple of 3 bytes, so its base64 repeats.
 const step = [
   ...u16(2, 4 + peak.length * 2),
   ...peak,
   ...peak,
   ...deltas(-HALF_STEP),
   ...deltas(HALF_STEP),
+  ...fill(2),
 ]
 const stepsAt = 20 + (glyphs + 1) * 2
 
