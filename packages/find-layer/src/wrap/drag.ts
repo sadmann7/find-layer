@@ -188,8 +188,8 @@ export function followDrag(host: DragHost): () => void {
         : [focusNode!, focusOffset]
     // Firefox reports an end outside the shadow root that holds the chat.
     if (focus?.[0].getRootNode() !== root) return
-    // A reset removes the text the drag started in.
-    if (text?.startContainer === layer) return
+    // An edit can remove the text the drag started in.
+    if (text && !rowElementOf(text.startContainer)) return
     if (!text) {
       if (press.isInApp) return
       if (focus[0] !== focusNode || focus[1] !== focusOffset)

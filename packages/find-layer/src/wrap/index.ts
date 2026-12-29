@@ -1,6 +1,7 @@
 // A text layer for rows whose text wraps, such as chat messages. Each row is a
 // box with the app's own class, so the browser breaks its lines as it does in
 // the app. Rows sit in hidden blocks, and text nodes are never cut or joined.
+import type { editsAroundMatch } from "../core/kept-rows"
 import { watchInDev } from "../core/dev-warnings"
 import { clearGhostSelection } from "../core/ghost-selection"
 import {
@@ -86,7 +87,10 @@ function isLoading(row: Element) {
 }
 
 /** Lays out wrapped rows. Pass it as the `wrap` option of any layer, adapter or hook. */
-export function wrapText(options: TextLayerOptions): TextLayer {
+export function wrapText(
+  options: TextLayerOptions,
+  findEdits?: typeof editsAroundMatch,
+): TextLayer {
   const {
     container,
     scrollElement,
@@ -1342,6 +1346,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     else observe()
   }
   sync()
+  const rowOfSelection = () => rowOf(selectedRange()?.startContainer ?? doc)
   const rows = {
     inView: () => rowsInView,
     heldText,
@@ -1374,14 +1379,21 @@ export function wrapText(options: TextLayerOptions): TextLayer {
       remove(next, count - next)
     },
     reset(next = count) {
+      const edits = findEdits?.(rows, count, next, rowOfSelection())
+      if (edits)
+        return rows.batch(() => {
+          for (const [at, removed, added] of edits) {
+            remove(at, removed)
+            insert(at, added)
+            update(at + added)
+          }
+        })
       count = next
       build()
       sync()
     },
     rowOf,
-    rowOfSelection() {
-      return rowOf(selectedRange()?.startContainer ?? doc)
-    },
+    rowOfSelection,
     select,
     focusRow,
     setColumns() {},

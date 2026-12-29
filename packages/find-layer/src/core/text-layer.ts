@@ -9,6 +9,7 @@ import {
 import { hiddenCss, injectStyles, protectHidden } from "./styles"
 import { watchInDev } from "./dev-warnings"
 import { clearGhostSelection } from "./ghost-selection"
+import { editsAroundMatch } from "./kept-rows"
 import { codeAt, extendSelection, type TextPoint } from "./extend-selection"
 import { checkText, cleanCell } from "./row-options"
 import { partOf, replaceSeparators, textIn } from "./selected-text"
@@ -47,7 +48,10 @@ export interface TextLayerOptions {
    * Pass `wrapText` from `find-layer/wrap` for rows whose text wraps, such as
    * chat messages. The options for cells and groups don't apply then.
    */
-  wrap?: (options: TextLayerOptions) => TextLayer
+  wrap?: (
+    options: TextLayerOptions,
+    findEdits?: typeof editsAroundMatch,
+  ) => TextLayer
   /** With `wrap`, derive the class for font, padding and width from the item, independent of its position. */
   getRowClass?: (index: number) => string
   /** With `wrap`, return a stable `id` based on the item for the app's `aria-owns` reference. */
@@ -135,6 +139,7 @@ export interface SelectionHost {
   sync(): void
   onStart(): void
   onSelect(): void
+  onReset?(): void
   leaveGrid(group: Element): void
   appCells?: string
   shadowRoots(): ShadowRoot[]
@@ -210,7 +215,7 @@ export interface TextLayer {
   remove(index: number, count?: number): void
   /** Rows were appended or dropped at the end, as in a growing log. */
   setCount(count: number): void
-  /** Rebuilds every row, after a sort or a large filter. Find loses its match. */
+  /** Reads every row again, after a sort or a large filter. Find goes on from the rows in view. */
   reset(count?: number): void
   /** The row a node inside the layer belongs to. */
   rowOf(node: Node, offset?: number): number | undefined
@@ -405,7 +410,7 @@ function commonEnds(a: string, b: string): [number, number] {
 }
 
 export function createTextLayer(options: TextLayerOptions): TextLayer {
-  if (options.wrap) return options.wrap(options)
+  if (options.wrap) return options.wrap(options, editsAroundMatch)
   const {
     container,
     scrollElement,
@@ -494,6 +499,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   let madeGroups = 0
   let staleFrom = Infinity
   let isBatching = false
+  let isResetting = false
   let slowEditAt = -Infinity
   let painted: StaticRange[] = []
   let rowsInView = [0, -1]
@@ -2366,6 +2372,29 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     queueFit()
   }
 
+  function resetInPlace(next: number) {
+    const held = pinned && [pinned.first, pinned.first + pinned.count - 1]
+    const row = rowOfSelection()
+    const edits = editsAroundMatch(rows, count, next, row, held, plainSize)
+    if (!edits) return
+    const wasGrid = isGrid
+    isGrid = hasTriedGrid = false
+    countCells(1)
+    readGroups(0, 1, next)
+    if (nestGroups ? allCells > 1 : keepsGrid && isGrid && !wasGrid) return
+    isResetting = true
+    for (const [at, removed, added] of edits) {
+      remove(at, removed)
+      insert(at, added)
+      update(at + added)
+    }
+    isResetting = false
+    // The next reset can come once the match has left the view.
+    pinned ??= groups[groupIndexOfRow(edits.at(-1)![0] - 1)]
+    measure()
+    return true
+  }
+
   function addGroups(first: number, rows: Rows[], at: number, total: number) {
     let next: Element | undefined = groups[at]?.el
     let inside: ParentNode | undefined
@@ -2586,6 +2615,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   // Edits made together share one layout. The text, the layer's height and the
   // drawn rows move right away, and the rest waits for a read or a microtask.
   function afterResize(from: number) {
+    // The app may not have sizes for the old rows anymore.
+    if (isResetting) return
     staleFrom = Math.min(staleFrom, from)
     if (inFlow) placeFrom(from)
     for (const g of shown)
@@ -2851,6 +2882,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       remove(next, count - next)
     },
     reset(next = count) {
+      host.onReset?.()
+      if (resetInPlace(next)) return
       count = next
       build()
       sync()
