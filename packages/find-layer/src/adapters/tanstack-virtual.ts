@@ -81,8 +81,7 @@ export function createTanstackTextLayer(
   function rowStart(index: number) {
     const row = rowAt(index)
     if (row) return row.start - margin()
-    const rows = items()
-    const last = rows[rows.length - 1]
+    const last = items().at(-1)
     return last ? last.start + last.size - margin() : 0
   }
   const fixed = options.rowHeight !== undefined
