@@ -311,6 +311,7 @@ const GROUPS_PER_BREAK = 100
 const BREAK = "flbreak"
 // Safari walks every text node after load, which stalls the page in long lists.
 const WEBKIT_CELL_NODES = 100_000
+const CUT_AHEAD_CELLS = 128
 
 // The layer sits above the rows so their backgrounds never cover the text.
 // Groups skip style containment: with it, Firefox 162 doesn't lay out a group's
@@ -1948,10 +1949,23 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       visibleText.placeRows(a, b)
     }
     for (const g of inWindow) {
+      const wasShown = shown.has(g)
       showGroup(g)
       g.lastShown = t
       ensureMeasured(g, spacers)
-      if (!deferCut(g, t)) layoutRows(g, a - g.first, b - g.first, spacers)
+      if (deferCut(g, t)) continue
+      const before = spacers.length
+      layoutRows(g, a - g.first, b - g.first, spacers)
+      const ahead = Math.floor(CUT_AHEAD_CELLS / cellCount)
+      // Any cut lays out the whole block again, so one makes room for many frames.
+      if (
+        completeShown &&
+        ahead > 0 &&
+        wasShown &&
+        spacers.length > before &&
+        !areEditsSlow(100)
+      )
+        splitRows(g, a - g.first - ahead, b - g.first + ahead, spacers)
     }
     const selected = selectionGroupEl()
     // oxlint-disable-next-line unicorn/no-useless-spread -- hideGroup() removes the group.
