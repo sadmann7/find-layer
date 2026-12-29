@@ -645,9 +645,12 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     isPending = false
     const [top, bottom] = view()
     if (rowStart(row) >= top && rowStart(row) + rowSize(row) <= bottom) return
-    if (options.scrollToRow) options.scrollToRow(row)
-    else
-      rowElement(row)!.scrollIntoView({ block: "center", behavior: "instant" })
+    const reveal = (block: ScrollLogicalPosition) =>
+      rowElement(row)?.scrollIntoView({ block, behavior: "instant" })
+    if (!options.scrollToRow) return reveal("center")
+    options.scrollToRow(row)
+    // The app scrolls its list, but Safari leaves the page around it where it was.
+    if (isWebKit) win.requestAnimationFrame(() => reveal("nearest"))
   }
 
   function onBeforeMatch(event: Event) {
@@ -729,15 +732,22 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     if (options.ariaHidden && win.navigator.vendor === "Google Inc.") return
     pinned.el.tabIndex = -1
     pinned.el.focus({ preventScroll: true })
-    if (range)
-      doc
-        .getSelection()!
-        .setBaseAndExtent(
-          range.startContainer,
-          range.startOffset,
-          range.endContainer,
-          range.endOffset,
-        )
+    if (!range) return
+    let { startContainer: node, startOffset: at } = range
+    let { endContainer: end, endOffset: to } = range
+    // Safari skips a match equal to the selection, so it starts from the character before.
+    if (isWebKit) {
+      const texts = doc.createTreeWalker(pinned.el, 4)
+      texts.currentNode = node
+      if (!at) {
+        node = texts.previousNode() ?? node
+        at = node === range.startContainer ? 0 : (node as Text).length
+      }
+      end = node
+      to = at
+      at = Math.max(0, at - 1)
+    }
+    doc.getSelection()!.setBaseAndExtent(node, at, end, to)
   }
 
   build()
