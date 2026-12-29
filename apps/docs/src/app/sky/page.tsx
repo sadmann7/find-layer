@@ -35,7 +35,7 @@ export default function SkyPage() {
     <main
       className={cn(
         homeTheme,
-        "dark fixed inset-0 overflow-hidden bg-[#05070d] text-foreground scheme-dark",
+        "dark fixed inset-0 overflow-clip bg-[#05070d] text-foreground scheme-dark",
       )}
     >
       <StarMap>

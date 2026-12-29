@@ -71,7 +71,7 @@ export function TermButton({
       <span
         role="status"
         className={cn(
-          "text-sm text-(--subtle)",
+          "ms-2 text-sm tracking-normal text-(--subtle)",
           (!status || status === "Copied") && "sr-only",
         )}
       >

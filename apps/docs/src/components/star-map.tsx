@@ -151,8 +151,8 @@ function HintLine({
   return (
     <p
       className={cn(
-        "transition-[opacity,visibility] duration-300",
-        !isShown && "invisible opacity-0",
+        "transition-[opacity,visibility] duration-300 motion-reduce:transition-none",
+        isShown ? "delay-200" : "invisible opacity-0",
       )}
     >
       {children}

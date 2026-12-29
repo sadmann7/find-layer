@@ -39,8 +39,8 @@ const constellations = new Map(
     properties.name,
   ]),
 )
-const stars = read("stars.6.json").features.map(
-  ({ id, properties, geometry }) => {
+const stars = read("stars.6.json")
+  .features.map(({ id, properties, geometry }) => {
     const { name, desig, c } = names[id] ?? {}
     const [ra, dec] = geometry.coordinates
     const { mag, bv } = properties
@@ -54,14 +54,16 @@ const stars = read("stars.6.json").features.map(
       mag,
       bv: Number(bv || 0.6),
     }
-  },
-)
+  })
+  .toSorted((a, b) => a.mag - b.mag)
 const indexOf = (name) => stars.findIndex((star) => star.name === name)
 
 function getText({ id, name, desig, constellation }) {
   const figure = figures.find(({ path }) => path.includes(name))
-  if (name) return `${name}  ${figure?.name ?? constellation}`
-  return desig ? `${desig} ${constellation}` : `HIP ${id}`
+  const place = figure?.name ?? constellation
+  if (name) return place ? `${name}  ${place}` : name
+  if (desig) return place ? `${desig} ${place}` : desig
+  return `HIP ${id}`
 }
 
 // Each outline's edges by the degree of declination they cross.
