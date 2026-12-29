@@ -687,7 +687,14 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       if (g.el.hasAttribute(hiddenAttribute))
         g.el.removeAttribute(hiddenAttribute)
     }
-    if (!shown.has(g)) readGrid(g)
+    markShown(g)
+  }
+
+  function markShown(g: Group) {
+    if (!shown.has(g)) {
+      readGrid(g)
+      sizeStruts(g)
+    }
     shown.add(g)
     styleGrid(g)
   }
@@ -2277,9 +2284,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     pinned = g
     leaveIfNeeded(g)
     const wasShown = shown.has(g)
-    if (!wasShown) readGrid(g)
-    shown.add(g)
-    styleGrid(g)
+    markShown(g)
     g.lastShown = lastRevealAt
     const row = selectedMatch(g)
     // WebKit scrolls before revealing (304174), so cells are placed while the
@@ -2677,7 +2682,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     if (nestGroups) for (const g of shown) measureGroup(g)
     else {
       placeGroups(groups)
-      for (const g of groups) sizeStruts(g)
+      for (const g of shown) sizeStruts(g)
     }
     layer.style.height = totalSize() + "px"
     sync()
