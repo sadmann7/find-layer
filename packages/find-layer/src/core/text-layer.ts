@@ -490,8 +490,9 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   }
 
   function sync() {
-    if (destroyed || !groups.length) return
+    if (destroyed) return
     flush()
+    if (!groups.length) return
     const [top, bottom] = view()
     const a = Math.max(0, rowAt(top) - overscan)
     const b = Math.min(count - 1, rowAt(bottom) + overscan)

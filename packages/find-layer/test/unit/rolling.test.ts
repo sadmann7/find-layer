@@ -117,11 +117,10 @@ async function exercise(input: Input) {
     const layer = log.layer()!
     if (layer.count !== lines.length)
       problems.push(`${name}: ${layer.count} rows instead of ${lines.length}`)
-    const blocks =
-      mode === "wrap"
-        ? layer.element.querySelectorAll(".fl-row")
-        : blocksOf(layer.element)
-    const own = Array.from(blocks).flatMap((el) => el.textContent!.split("\n"))
+    const rows = layer.element.querySelectorAll(
+      mode === "wrap" ? ".fl-row" : "flrow",
+    )
+    const own = Array.from(rows, (row) => row.textContent)
     const at = lines.findIndex((line, i) => line.text !== own[i])
     if (at >= 0 || own.length !== lines.length)
       problems.push(`${name}: row ${at} is "${own[at]}" of ${own.length}`)
