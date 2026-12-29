@@ -1,6 +1,7 @@
 {
   "extends": "@find-layer/config/tsconfig.base.json",
   "compilerOptions": {
+    "allowImportingTsExtensions": true,
     "allowJs": true,
     "noEmit": true,
     "jsx": "react-jsx",
