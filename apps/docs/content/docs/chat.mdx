@@ -310,6 +310,8 @@ function focusRowLink({ target }: React.FocusEvent) {
 ```
 
 - Both copies need the same links in the same order.
+- VoiceOver on Mac reads each link once, inside its sentence, in Safari. NVDA hasn’t
+  been tested with this.
 - Keep the layer’s `background: none`, or it covers the link’s focus ring.
 - Tab skips most code blocks that scroll sideways. Wrap their lines if people need to
   read them with the keyboard.
