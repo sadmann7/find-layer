@@ -1,24 +1,17 @@
-import { test, before, after } from "node:test"
+import { test } from "node:test"
 import assert from "node:assert/strict"
 import path from "node:path"
-import type { Page } from "playwright"
 import { serve } from "../../bench/lib.ts"
 import { engines } from "./engines.ts"
 import { addLayerReaders } from "./layer-dom.ts"
 
 const root = path.resolve(import.meta.dirname, "../..")
-let server: import("node:http").Server, base: string
-before(async () => ({ server, base } = await serve(root)))
-after(() => server.close())
-
-async function open(page: Page) {
-  await page.goto(`${base}test/unit/fixture.html`)
-  await page.waitForFunction(() => window.ready)
-}
 
 for (const [name, type] of engines) {
   if (name !== "chromium") continue
   test(name, async (context) => {
+    const { server, base } = await serve(root)
+    context.after(() => server.close())
     const browser = await type.launch()
     const page = await browser.newPage({
       viewport: { width: 800, height: 600 },
@@ -27,7 +20,8 @@ for (const [name, type] of engines) {
     context.after(() => browser.close())
 
     async function scrollByRow(editMs = 0, cells = 3) {
-      await open(page)
+      await page.goto(`${base}test/unit/fixture.html`)
+      await page.waitForFunction(() => window.ready)
       return page.evaluate(
         async ({ editMs, cells }) => {
           window.requestIdleCallback = () => 0
