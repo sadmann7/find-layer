@@ -173,6 +173,9 @@ const Q = {
 }
 const cellStartRow = Number(cellStartId + "0") - 1
 const [m1, m2, m3] = tokens[Q.order]
+const isInFilter = (i: number) => i % 2 === 0 || tokens[Q.order].includes(i)
+const placeInFilter = (row: number) =>
+  rows.slice(0, row).filter((_, i) => isInFilter(i)).length
 
 const SCENARIOS: Record<string, Scenario> = {
   order: {
@@ -252,6 +255,53 @@ const SCENARIOS: Record<string, Scenario> = {
       },
     },
   },
+  filter: {
+    title: "Filter under an open find bar",
+    desc: "After the second match, the page filters out every other row. Enter continues from the match, not from the first one.",
+    query: Q.order,
+    count: "3",
+    steps: [
+      ["open"],
+      ["next"],
+      ["wait", "the page filters the list"],
+      ["next"],
+      ["next", "wraps to the first"],
+    ],
+    expected: [m1, m2, placeInFilter(m3), placeInFilter(m1)],
+    actions: {
+      2: () => {
+        observer.shift(placeInFilter(m2) - m2)
+        const kept = rows.filter((_, i) => isInFilter(i))
+        rows.length = 0
+        for (const row of kept) rows.push(row)
+        resetRows()
+        banner("Filtered out every other row. Press Enter twice.")
+      },
+    },
+  },
+  hide: {
+    title: "Hide a column under an open find bar",
+    desc: "After the second match, the page hides the customer column. Enter continues from the match, not from the first one.",
+    query: Q.order,
+    count: "3",
+    steps: [
+      ["open"],
+      ["next"],
+      ["wait", "the page hides a column"],
+      ["next"],
+      ["next", "wraps to the first"],
+    ],
+    expected: [m1, m2, m3, m1],
+    actions: {
+      2: () => {
+        isCustomerHidden = true
+        columns = "130px minmax(0, 1fr)"
+        layer.setColumns(columns)
+        resetRows()
+        banner("Hid the customer column. Press Enter twice.")
+      },
+    },
+  },
   cellstart: {
     title: "Matches at the start of a row",
     desc: 'Ten matches, each the first characters of a row. Firefox\'s index once read "10 of 10" here.',
@@ -321,14 +371,17 @@ const ARIA_HIDDEN =
   (params.get("ariahidden") ?? (/^(own|chat|app)/.test(LIST) ? "0" : "1")) ===
   "1"
 // Uneven by default: even columns hide a WebKit layout that spaces cells with tab stops.
-const columns = params.get("columns") ?? "130px 96px minmax(0, 1fr)"
+let columns = params.get("columns") ?? "130px 96px minmax(0, 1fr)"
 // cells=1 puts each row in one cell, so the layer makes no cuts at all.
 // heights=1 also gives rows their own heights, so hidden rows share parents as in a chat.
 const VARIED = LIST === "own" && params.get("heights") === "1"
 const ONE_CELL = VARIED || params.get("cells") === "1"
-const getText: (i: number) => string | string[] = ONE_CELL
-  ? (i) => `${rows[i].id}  ${rows[i].customer}  ${rows[i].note}`
-  : (i) => [rows[i].id, rows[i].customer, rows[i].note]
+let isCustomerHidden = false
+function getText(i: number) {
+  const { id, customer, note } = rows[i]
+  const cells = isCustomerHidden ? [id, note] : [id, customer, note]
+  return ONE_CELL ? cells.join("  ") : cells
+}
 let offsets: number[] = []
 function measureRows() {
   if (!VARIED) return
@@ -493,6 +546,12 @@ function redrawRow(i: number) {
   else layer.update(i)
 }
 
+function resetRows() {
+  measureRows()
+  list.setCount(rows.length)
+  if (!list.chat) layer.reset(rows.length)
+}
+
 // Event log, for the report.
 function log(kind: string, data: object = {}) {
   events.push({
@@ -555,8 +614,8 @@ function rowsInView(): RowBox[] {
   const [a, b] = visibleRows()
   const boxes = []
   for (let row = a - 1; row <= b + 1; row++) {
-    const top = row * ROW - scroller.scrollTop
-    boxes.push({ row, top, bottom: top + ROW })
+    const top = rowStart(row) - scroller.scrollTop
+    boxes.push({ row, top, bottom: top + rowSize(row) })
   }
   return boxes
 }

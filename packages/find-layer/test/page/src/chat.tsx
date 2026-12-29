@@ -185,8 +185,13 @@ function syncLayer(
     end++
   // The hook may already have applied rows added at the end.
   if (layer.count === before.length) {
-    layer.remove(start, before.length - start - end)
-    layer.insert(start, after.length - start - end)
+    const removed = before.length - start - end
+    const added = after.length - start - end
+    if (removed && added) layer.reset(after.length)
+    else {
+      layer.remove(start, removed)
+      layer.insert(start, added)
+    }
   }
   for (let i = 0; i < start; i++) if (before[i] !== after[i]) layer.update(i)
   for (let i = after.length - end; i < after.length; i++)

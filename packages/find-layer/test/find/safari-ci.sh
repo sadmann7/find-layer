@@ -13,11 +13,12 @@ cd "$(dirname "$0")/../.."
 runs=(
   "own ${ROWS:-100000} ${SCENARIOS:-order,drawn,edges,deep,handoff}"
   # Up to 100,000 cells, found rows also keep uneven columns in line.
-  "own ${COLUMN_ROWS:-33000} order,edges,deep"
+  "own ${COLUMN_ROWS:-33000} order,edges,deep,filter,hide"
   # Rows of different heights, so hidden rows share parents as in a long chat.
-  "heights ${CHAT_ROWS:-10000} ${CHAT_SCENARIOS:-order,drawn,edges,mutate,scrollaway,deep,handoff} own heights=1"
+  "heights ${CHAT_ROWS:-10000} ${CHAT_SCENARIOS:-order,drawn,edges,mutate,scrollaway,deep,handoff,filter} own heights=1"
   # Safari sometimes misses a text-fragment link to a chat, so "deep" isn't judged there.
   "chat-app ${WRAP_ROWS:-1000} order,drawn,edges,handoff chat"
+  "chat-app 5000 filter chat"
   "chat-app 1000 order,drawn,handoff app-text"
   "chat-app 1000 order,handoff app-cells"
   # Above 100,000 cells, Safari only gets a row's cells once Find reaches it.
