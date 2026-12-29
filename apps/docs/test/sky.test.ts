@@ -128,7 +128,7 @@ test("switching find-layer off hides the stars from Find until it's back on", as
   assert.ok(sky.equals(await captureSky()), "the view moved")
 
   for (let i = 0; i < 5; i++) await layerSwitch.click()
-  await offHint.waitFor({ state: "detached" })
+  await offHint.waitFor({ state: "hidden" })
   assert.ok(sky.equals(await captureSky()), "the view moved")
   assert.equal(await page.locator(".fl-layer").count(), 1)
   await findNext(page, "Big Dipper")

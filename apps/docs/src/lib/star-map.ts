@@ -124,8 +124,6 @@ export function createStarMap({
   let view = getView()
   const point = { x: 0, y: 0 }
 
-  track.style.height = `${rows.length * ROW}px`
-
   const pointers = new Map<number, PointerEvent>()
   const resizeObserver = new ResizeObserver(onResize)
   resizeObserver.observe(canvas)
@@ -145,6 +143,7 @@ export function createStarMap({
   return { addLayer }
 
   function addLayer() {
+    track.style.height = `${rows.length * ROW}px`
     const layer = createTextLayer({
       container: track,
       scrollElement: finder,
@@ -156,6 +155,7 @@ export function createStarMap({
       layer.destroy()
       row = 0
       finder.scrollTop = 0
+      track.style.height = ""
       finale = undefined
       fade = { from: 0, to: 0, start: 0 }
       drawings.forEach(clear)

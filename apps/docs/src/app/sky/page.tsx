@@ -53,7 +53,7 @@ export default function SkyPage() {
             <Button
               variant="ghost"
               className={cn(
-                "ms-2 px-2 pointer-coarse:h-11 pointer-coarse:px-3.5",
+                "ms-2 px-2 max-[345px]:ms-0 pointer-coarse:h-11 pointer-coarse:px-3.5",
                 focusRing,
               )}
               nativeButton={false}

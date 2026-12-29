@@ -103,11 +103,11 @@ export function StarMap({ nav, children }: StarMapProps) {
         <Hints hint={hint} />
         {children}
       </div>
-      <div className="pointer-events-none absolute inset-x-0 top-0 flex h-14 items-center px-5 *:pointer-events-auto sm:px-7">
+      <div className="pointer-events-none absolute inset-x-0 top-0 flex h-14 items-center px-5 *:pointer-events-auto max-[345px]:px-3 sm:px-7">
         {nav}
         {hint !== "failed" && hint !== "no-webgl" && (
           // Chromium's find bar covers the top right corner of the page.
-          <div className="ms-4 pointer-coarse:ms-auto">
+          <div className="ms-4 max-[345px]:ms-2 pointer-coarse:ms-auto">
             <LayerSwitch
               isOn={isOn}
               onSwitch={(next) => {
@@ -122,47 +122,20 @@ export function StarMap({ nav, children }: StarMapProps) {
   )
 }
 
-const switchHints = {
-  off: (
-    <>
-      <span className="whitespace-nowrap" translate="no">
-        find-layer
-      </span>{" "}
-      is off, so Find can’t see the stars. Turn it back on, then retype the last
-      letter.
-    </>
-  ),
-  back: "Find can see the stars again. Search, or retype the last letter.",
-}
+const layers = "grid items-end *:col-start-1 *:row-start-1"
 
 function Hints({ hint }: { hint: Hint }) {
-  const switchHint =
-    hint === "off" || hint === "back" ? switchHints[hint] : null
-
   return (
-    <div className="grid items-end text-xl leading-relaxed font-semibold tracking-tight pointer-coarse:font-medium *:col-start-1 *:row-start-1 sm:text-[28px]">
-      <HintLine isShown={hint === "search" || switchHint !== null}>
-        <span className="in-data-[until-found=false]:hidden">
-          {switchHint ?? (
-            <>
-              <span className="pointer-coarse:hidden">
-                Press{" "}
-                <Key className={keySize}>
-                  <FindShortcut />
-                </Key>{" "}
-                and search for
-              </span>
-              <span className="hidden pointer-coarse:inline">
-                Open <TouchMenus /> and search for
-              </span>{" "}
-              <TermButton
-                term="Big Dipper"
-                className="pointer-events-auto me-2 align-middle"
-              />
-            </>
-          )}
-        </span>
-        <span className="hidden in-data-[until-found=false]:inline">
+    <div
+      className={cn(
+        layers,
+        "text-xl leading-relaxed font-semibold tracking-tight pointer-coarse:font-medium sm:text-[28px]",
+      )}
+    >
+      <div className="hidden in-data-[until-found=false]:block">
+        <HintLine
+          isShown={hint === "search" || hint === "off" || hint === "back"}
+        >
           This browser’s Find can’t reach the stars. See{" "}
           <Link
             href="/docs/browser-support"
@@ -174,8 +147,45 @@ function Hints({ hint }: { hint: Hint }) {
             browser support
           </Link>
           .
-        </span>
-      </HintLine>
+        </HintLine>
+      </div>
+      <div className="in-data-[until-found=false]:hidden">
+        <HintLine isShown={hint === "search"}>
+          <span className="pointer-coarse:hidden">
+            Press{" "}
+            <Key className={keySize}>
+              <FindShortcut />
+            </Key>{" "}
+            and search for
+          </span>
+          <span className="hidden pointer-coarse:inline">
+            Open <TouchMenus /> and search for
+          </span>{" "}
+          <TermButton
+            term="Big Dipper"
+            className="pointer-events-auto me-2 align-middle"
+          />
+        </HintLine>
+      </div>
+      <div
+        role="status"
+        className={cn(layers, "in-data-[until-found=false]:hidden")}
+      >
+        <HintLine isShown={hint === "off"}>
+          <span className="whitespace-nowrap" translate="no">
+            find-layer
+          </span>{" "}
+          is off, so Find can’t see the stars. Turn it back on, then retype the
+          last letter.
+        </HintLine>
+        <HintLine isShown={hint === "back"}>
+          Find can see the stars again. Retype the last letter, or search for{" "}
+          <TermButton
+            term="Big Dipper"
+            className="pointer-events-auto me-2 align-middle"
+          />
+        </HintLine>
+      </div>
       <HintLine isShown={hint === "next"}>
         <span className="pointer-coarse:hidden">
           Press <Key className={keySize}>Enter</Key> for the next star
