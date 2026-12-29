@@ -169,6 +169,7 @@ function Hints({ hint }: { hint: Hint }) {
       </div>
       <div
         role="status"
+        aria-atomic={false}
         className={cn(layers, "in-data-[until-found=false]:hidden")}
       >
         <HintLine isShown={hint === "off"}>
