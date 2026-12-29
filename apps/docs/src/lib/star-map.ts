@@ -134,7 +134,7 @@ export function createStarMap({
   const pointers = new Map<number, PointerEvent>()
   const resizeObserver = new ResizeObserver(onResize)
   resizeObserver.observe(canvas)
-  points.addEventListener("webglcontextlost", onLost, { signal })
+  points.addEventListener("webglcontextlost", preventDefault, { signal })
   points.addEventListener("webglcontextrestored", onRestore, { signal })
   finder.addEventListener("scroll", onScroll, { signal })
   canvas.addEventListener("wheel", onWheel, { signal, passive: false })
@@ -158,10 +158,6 @@ export function createStarMap({
     canvas.height = height * ratio
     context.setTransform(ratio, 0, 0, ratio, 0, 0)
     draw(performance.now())
-  }
-
-  function onLost(event: Event) {
-    event.preventDefault()
   }
 
   function onRestore() {
@@ -464,6 +460,10 @@ export function createStarMap({
     label.top = y - ROW / 2 + (y < height / 2 ? -shift : shift)
     finder.style.transform = `translate(${label.left}px, ${label.top}px)`
   }
+}
+
+function preventDefault(event: Event) {
+  event.preventDefault()
 }
 
 function isDone({ path, visited }: Drawing) {
