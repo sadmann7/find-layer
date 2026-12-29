@@ -3,12 +3,11 @@ title: Performance and limits
 description: Estimate native Find latency, memory use and the scroll height your list can use.
 ---
 
-With a million 16 px rows, Chromium took 426 ms to build the layer in
-[the benchmark](#how-to-compare-your-list). The first match took 10.48 seconds
+With a million 16 px rows, Chromium took 481 ms to build the layer in
+[the benchmark](#how-to-compare-your-list). The first match took 3.65 seconds
 to appear. Building the layer puts the text in the page. The browser still
 has to search it and can lay out hidden text before it tells the layer
-which block to reveal. [Lists with `ariaHidden` or
-`appText()`](#lists-with-ariahidden) are faster.
+which block to reveal. Rows of different heights take about three times as long.
 
 ## Check the scroll height
 
@@ -62,38 +61,46 @@ Fixed rows are 16 px high. Mixed rows alternate between 14 and 18 px.
 | ---------- | ----: | -----: | ---: | ----: |
 | 10k fixed  |    23 |    196 |   34 |   212 |
 | 10k mixed  |    21 |    205 |   33 |   217 |
-| 100k fixed |    62 |  1,082 |   90 |   557 |
+| 100k fixed |   112 |    504 |   83 |   258 |
 | 100k mixed |    68 |  1,089 |   71 |   563 |
-| 1M fixed   |   426 | 10,483 |  843 | 3,860 |
+| 1M fixed   |   481 |  3,648 |  719 |   636 |
 | 1M mixed   |   417 | 10,344 |  825 | 3,882 |
 
-At one million fixed rows, the first visible match took 10.13–11.66 seconds
-across the four runs. The first `beforematch` event alone took a median
-of 10.08 seconds.
+#### Long lists with one row height
 
-#### Lists with `ariaHidden`
+In Chrome and Edge 145 or later, the layer stores the text of a long list in a format that
+Find searches faster and with less memory. A list gets it when you pass one `rowHeight` for
+all rows and it has at least 100,000 cells: its rows times its
+[searchable columns](/docs/core#choose-searchable-columns). That’s 100,000 rows with one
+column, or 34,000 with three. Below that, the gain is too small to make up for a slower
+build.
 
-Find is faster and uses less memory in Chrome and Edge 145 or later when the layer
-has [`ariaHidden: true`](/docs/core#tune-the-layer) or [`appText()`](/docs/app-text), and
-you pass one `rowHeight` for all rows. [Label your rows](/docs/screen-readers#label-rows-and-cells)
-when you turn on `ariaHidden`.
+A list can grow or shrink past 100,000 cells at any time, also while Find is open. Only the
+rows added after that use the other format, until you call `reset()`.
 
-These are medians from four runs per build, before and after the change that made
-these lists faster, with three columns:
+These are medians before and after, with three columns:
 
 | Rows | First before | After | MiB before | After |
 | ---- | -----------: | ----: | ---------: | ----: |
-| 10k  |          200 |   163 |        214 |   191 |
-| 100k |        1,147 |   445 |        558 |   257 |
-| 1M   |       10,180 | 3,421 |      3,794 |   606 |
+| 34k  |          512 |   266 |        304 |   212 |
+| 100k |        1,169 |   504 |        561 |   258 |
+| 1M   |       11,693 | 3,648 |      3,783 |   636 |
 
-Build and Next times barely changed. With a match in each of 100,000 rows, a jump to a
-distant row went from 333 to 49 ms, and a frame while scrolling from 53 to 17 ms.
-Lists with [mouse selection](/docs/core#let-people-select-text) are just as fast. With
-`appText()`, the first match in 100,000 rows went from 1,355 to 385 ms, and memory from
-701 to 266 MiB.
+Building the layer takes longer: 112 ms instead of 101 with 100,000 rows, and 481 instead
+of 411 with a million. In 100,000 rows with three matches, the next match right after the
+first takes 83 ms instead of 68. With 114 matches, 16 presses of Enter in a row took a
+median of 85 ms each instead of 390.
 
-Some things are slower:
+With a match in each of 100,000 rows, a jump to a distant row went from 596 to 49 ms, and a
+frame while scrolling from 74 to 17 ms.
+
+Rows that have been in view leave the faster format, so searching them again takes longer.
+To keep them in it, pass [`appText()`](/docs/app-text), or pass
+[`ariaHidden: true`](/docs/core#tune-the-layer) and
+[label your rows](/docs/screen-readers#label-rows-and-cells). Those lists use the format at
+any length. With `appText()`, the first match in 100,000 rows went from 1,355 to 385 ms, and memory from 701 to 266 MiB.
+
+Some things are slower, measured with `ariaHidden`:
 
 - With no search open, a jump to a distant row takes 8 ms instead of 7 with 3 columns,
   and 60 instead of 53 with 30.
@@ -103,15 +110,16 @@ Some things are slower:
 
 Some things work differently:
 
-- A pasted query with a tab in it doesn’t match text in two cells.
-- After people select text while Find is open, its other highlights in the selected
-  blocks return at the next match.
+- A pasted query with a tab in it doesn’t match text in two cells of a row in the faster
+  format.
+- With `ariaHidden` or `appText()`, when people select text while Find is open, its other
+  highlights in the selected blocks can return only at the next match.
 - `textContent` and `Range.toString()` can include the layer’s own control characters. So
   can `getSelection().toString()` while Find holds thousands of matches. Copied text
   doesn’t.
 - A character that no font can draw takes no space instead of showing an empty box.
-- `window.find()` selects a match in a hidden row but doesn’t scroll to it.
-  The browser’s own Find does.
+- `window.find()` selects a match in a hidden row but can scroll to another part of its
+  block, as in lists without this format. The browser’s own Find scrolls to the row.
 
 These lists don’t get faster:
 
@@ -120,7 +128,8 @@ These lists don’t get faster:
 - Right-to-left lists, or lists whose own `text-align` is center or end
 - Letter-spacing, or more than 30 searchable columns, or 18 with `appText()`
 - A column that starts more than 500 times the font size from the first one
-- Blocks of rows with a cell longer than 1,000 characters
+- Blocks of rows with a cell longer than 1,000 characters, or one with control or
+  text-direction characters
 
 ### Firefox
 
@@ -154,8 +163,8 @@ with one row per group work as before, so their times haven’t changed.
 
 ## Streaming a wrapped reply
 
-Each cell shows the extra milliseconds per update with find-layer 0.6.0,
-including layout. The [chat benchmark](https://github.com/sadmann7/find-layer/blob/main/packages/find-layer/bench/stream.ts)
+Each cell shows the extra milliseconds per update, including layout. The
+Firefox Markdown rows use find-layer 0.8.0, and the rest use 0.6.0. The [chat benchmark](https://github.com/sadmann7/find-layer/blob/main/packages/find-layer/bench/stream.ts)
 scheduled 80 four-character updates per second near each reply length.
 Find highlighted the start of the reply. Chats had 1,000 messages unless noted.
 
@@ -166,8 +175,8 @@ Find highlighted the start of the reply. Chats had 1,000 messages unless noted.
 | Chromium 160, Markdown              |              0.7 |    1.4 |     3.8 |
 | Firefox 162, plain text             |              0.7 |    0.9 |     2.0 |
 | Firefox 162, plain text in pieces   |              0.8 |    0.9 |     0.8 |
-| Firefox 162, Markdown               |              1.7 |    2.3 |     5.8 |
-| Firefox 162, Markdown, 10k messages |             12.3 |   12.0 |    17.7 |
+| Firefox 162, Markdown               |              0.8 |    0.8 |     2.6 |
+| Firefox 162, Markdown, 10k messages |              0.7 |    1.1 |     2.8 |
 
 These are differences between median update times over three paired Linux
 runs. Chromium took 8.6 ms without the layer and 17.4 ms with it to update
@@ -228,7 +237,11 @@ Later changes to the text layer affect edits, which run after these
 measurements. Both sides of the notes comparison used the original
 baseline.
 
-Each table shows medians from four runs per build. The builds took
+The Chromium rows with one height are newer. They compare the faster format with
+[the build before it](https://github.com/sadmann7/find-layer/commit/4bf9845), in 3 to 36
+runs per build.
+
+The other numbers are medians from four runs per build. The builds took
 turns running first in each pair. The [benchmark](https://github.com/sadmann7/find-layer/blob/4259c895955a206c970e15ce7e01a6d89d81bd6d/packages/find-layer/bench/README.md)
 used fresh browsers under Xvfb on a shared Ubuntu 26.04.1 machine with
 eight AMD EPYC 9354P vCPUs and 31 GiB of RAM. It used three searchable

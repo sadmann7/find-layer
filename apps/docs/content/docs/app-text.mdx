@@ -123,7 +123,7 @@ all the text in those cells, including buttons and badges.
 full examples below.
 
 After you edit or reorder rows out of view, call `update(i)` or `reset()` on the layer that
-`useTextLayer` returns, or Find can keep the old text. See
+`useTextLayer` returns, or Find can keep the old text for a while. See
 [Update rows](/docs/react#update-rows).
 
 ## Add it to AG Grid
@@ -651,8 +651,8 @@ People can drag, double-click a word, triple-click a row or **Shift**-click to s
 text, and **Ctrl+A** or **Cmd+A** copies every row. Pass `selectable: false` to turn this
 off. In a grid with `user-select: none`, such as AG Grid, the mouse selects nothing, and
 only Safari includes the rows in **Cmd+A**.
-[Let people select text](/docs/core#let-people-select-text) covers draggable rows, lists
-inside a row, and when **Cmd+A** misses rows in Safari.
+[Let people select text](/docs/core#let-people-select-text) covers draggable rows and
+lists inside a row.
 
 ## Know the limits
 
