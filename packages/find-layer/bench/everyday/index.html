@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Everyday sizes</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="chat.css" />
+    <style>
+      body {
+        margin: 0;
+        padding: 12px;
+        background: #fff;
+        font:
+          14px/1.4 system-ui,
+          sans-serif;
+      }
+      .scroller {
+        position: relative;
+        width: 900px;
+        height: 600px;
+        overflow: auto;
+        border: 1px solid #ddd;
+      }
+      .scroller.chat {
+        width: 760px;
+        height: 640px;
+      }
+      .track {
+        position: relative;
+      }
+      .row {
+        position: absolute;
+        left: 0;
+        right: 0;
+        box-sizing: border-box;
+        padding-inline: 8px;
+        border-bottom: 1px solid #eee;
+        line-height: 31px;
+        white-space: nowrap;
+        overflow: hidden;
+      }
+      .fl-layer {
+        line-height: 31px;
+      }
+      .row.odd {
+        background: #fafafa;
+      }
+      .row.grid {
+        display: grid;
+        padding-inline: 0;
+      }
+      .cell {
+        padding-inline: 8px;
+        overflow: hidden;
+        white-space: nowrap;
+      }
+      .cell input {
+        width: 100%;
+        box-sizing: border-box;
+      }
+      .list .fl-group {
+        padding-inline: 8px;
+      }
+      [role="gridcell"][aria-label] {
+        overflow: hidden;
+        white-space: nowrap;
+      }
+      [role="gridcell"][aria-label]::before {
+        content: attr(aria-label);
+        opacity: 0;
+        pointer-events: none;
+        user-select: none;
+      }
+      @supports (-moz-appearance: none) {
+        [role="gridcell"][aria-label]::before {
+          content: "" / attr(aria-label);
+        }
+      }
+      .chat .message-text:not(.app-text) {
+        visibility: visible;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="app.js"></script>
+  </body>
+</html>
