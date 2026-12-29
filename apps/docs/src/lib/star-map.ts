@@ -134,13 +134,7 @@ export function createStarMap({
   const pointers = new Map<number, PointerEvent>()
   const resizeObserver = new ResizeObserver(onResize)
   resizeObserver.observe(canvas)
-  points.addEventListener(
-    "webglcontextlost",
-    (event) => event.preventDefault(),
-    {
-      signal,
-    },
-  )
+  points.addEventListener("webglcontextlost", onLost, { signal })
   points.addEventListener("webglcontextrestored", onRestore, { signal })
   finder.addEventListener("scroll", onScroll, { signal })
   canvas.addEventListener("wheel", onWheel, { signal, passive: false })
@@ -164,6 +158,10 @@ export function createStarMap({
     canvas.height = height * ratio
     context.setTransform(ratio, 0, 0, ratio, 0, 0)
     draw(performance.now())
+  }
+
+  function onLost(event: Event) {
+    event.preventDefault()
   }
 
   function onRestore() {
@@ -357,11 +355,9 @@ export function createStarMap({
     return true
   }
 
-  function isOnScreen(margin: number) {
+  function isOnScreen() {
     const { x, y } = point
-    return (
-      x > -margin && y > -margin && x < width + margin && y < height + margin
-    )
+    return x > 0 && y > 0 && x < width && y < height
   }
 
   function draw(now: number) {
@@ -449,7 +445,7 @@ export function createStarMap({
     if (star === undefined) return
     const isInFront = project(stars[star].position)
     // Find doesn't scroll to a match it's already on, so a blank row makes it come back here.
-    if (flight?.isManual && !(isInFront && isOnScreen(0))) finder.scrollTop = 0
+    if (flight?.isManual && !(isInFront && isOnScreen())) finder.scrollTop = 0
     finder.style.opacity = isInFront ? "1" : "0"
     if (!isInFront) return
     const { x, y } = point
@@ -461,8 +457,8 @@ export function createStarMap({
     context.beginPath()
     context.arc(x, y, 15 + pulse, 0, Math.PI * 2)
     context.stroke()
-    const labelEnd = x + LABEL_GAP + label.width + EDGE_MARGIN
-    const past = Math.max(0, labelEnd - width)
+    const reach = LABEL_GAP + label.width + EDGE_MARGIN
+    const past = Math.max(0, Math.min(reach, x + reach - width))
     label.left = x + LABEL_GAP - past
     const shift = Math.min(34, past)
     label.top = y - ROW / 2 + (y < height / 2 ? -shift : shift)

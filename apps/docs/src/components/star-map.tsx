@@ -81,7 +81,7 @@ export function StarMap({ children }: { children: React.ReactNode }) {
           className="pointer-events-none absolute -inset-10 h-[calc(100%+5rem)] w-[calc(100%+5rem)]"
         />
       </div>
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 flex flex-col gap-4 bg-linear-to-t from-[#05070d]/85 to-transparent p-5 select-none sm:p-7">
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 flex flex-col gap-4 bg-[linear-gradient(to_top,#05070dd9,transparent)] p-5 select-none sm:p-7">
         <Hints hint={hint} />
         {children}
       </div>
