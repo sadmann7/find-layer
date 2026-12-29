@@ -21,6 +21,7 @@
     "apps/docs/.next/**",
     "apps/docs/**/.source/**",
     "apps/docs/next-env.d.ts",
+    "apps/docs/public/sky/stars.json",
     "pnpm-lock.yaml",
     "**/*.md"
   ]

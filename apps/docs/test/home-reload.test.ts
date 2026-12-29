@@ -1,8 +1,5 @@
 import assert from "node:assert/strict"
-import { spawn, type ChildProcess } from "node:child_process"
-import { once } from "node:events"
-import { createServer, type AddressInfo } from "node:net"
-import path from "node:path"
+import type { ChildProcess } from "node:child_process"
 import { after, before, test } from "node:test"
 import {
   chromium,
@@ -10,8 +7,8 @@ import {
   type BrowserContextOptions,
   type Page,
 } from "playwright"
+import { startServer } from "./server.ts"
 
-const root = path.resolve(import.meta.dirname, "..")
 const desktop = "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/160.0.0.0"
 const wide = { viewport: { width: 1440, height: 900 } }
 const phone = {
@@ -95,23 +92,6 @@ after(async () => {
   await browser?.close()
   server?.kill()
 })
-
-async function startServer(command: "start" | "dev") {
-  const probe = createServer().listen(0)
-  await once(probe, "listening")
-  const { port } = probe.address() as AddressInfo
-  probe.close()
-  await once(probe, "close")
-  const server = spawn(
-    process.execPath,
-    ["node_modules/next/dist/bin/next", command, "-p", String(port)],
-    { cwd: root, stdio: ["ignore", "pipe", "inherit"] },
-  )
-  for await (const chunk of server.stdout.iterator({ destroyOnReturn: false }))
-    if (String(chunk).includes("Ready")) break
-  server.stdout.resume()
-  return { server, url: `http://localhost:${port}/` }
-}
 
 async function open(device: Device, { hasScripts }: { hasScripts: boolean }) {
   const { platform, hasUntilFound = true, ...options } = device

@@ -71,7 +71,7 @@ export function TermButton({
       <span
         role="status"
         className={cn(
-          "text-sm text-(--subtle)",
+          "text-sm tracking-normal text-(--subtle)",
           (!status || status === "Copied") && "sr-only",
         )}
       >
@@ -101,15 +101,26 @@ function TermOutline({ term }: { term: string }) {
   )
 }
 
-export function Key({ children }: { children: React.ReactNode }) {
+export function Key({
+  className,
+  children,
+}: {
+  className?: string
+  children: React.ReactNode
+}) {
   return (
-    <kbd className="rounded-[5px] border bg-card px-1.5 py-0.5 font-sans text-[13px] font-medium whitespace-nowrap text-foreground shadow-[0_1px_0_var(--color-fd-border)]">
+    <kbd
+      className={cn(
+        "rounded-[5px] border bg-card px-1.5 py-0.5 font-sans text-[13px] font-medium whitespace-nowrap text-foreground shadow-[0_1px_0_var(--color-fd-border)]",
+        className,
+      )}
+    >
       {children}
     </kbd>
   )
 }
 
-function FindShortcut() {
+export function FindShortcut() {
   return (
     <>
       <span className="in-data-[mod-key=cmd]:hidden">Ctrl</span>
@@ -192,7 +203,7 @@ const touchMenus = [
   },
 ]
 
-function TouchMenus() {
+export function TouchMenus() {
   return touchMenus.map(({ menu, item, icon: Icon, className }) => (
     <span key={className} className={className}>
       <strong className="font-medium text-foreground">{menu}</strong>
