@@ -1,5 +1,13 @@
 # find-layer
 
+## 0.8.1
+
+### Patch Changes
+
+- 9dadb35: Scroll long `wrapText` chats more smoothly in Chrome, above all after a search. Each message that came into or left view made Chrome go through every element on the page to renumber lists. Chats inside a shadow root gain less.
+- 8d81923: Jump around a list with measured rows faster. Each time the list measured new rows, the layer resized the text of every row that had been in view. It now resizes only the text near the view, and the rest when it comes back into view, so a jump in an 8-column grid takes about a quarter less work.
+- ed22272: Scroll lists and grids more smoothly in Chromium on slow computers. Scrolling a row into view made the browser lay out its whole block of rows again, one row at a time. The layer now prepares several rows at once, so an 8-column grid on a CPU slowed four times drops far fewer frames. Grids with 20 columns or more gain little.
+
 ## 0.8.0
 
 ### Minor Changes
