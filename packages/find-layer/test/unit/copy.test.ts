@@ -329,7 +329,12 @@ for (const [name, type] of engines) {
         const listeners = new Set<unknown>()
         const { addEventListener, removeEventListener } = window
         window.addEventListener = (type: string, ...rest: [any, any?]) => {
-          if (type === "copy") listeners.add(rest[0])
+          if (type === "copy") {
+            listeners.add(rest[0])
+            rest[1]?.signal?.addEventListener("abort", () =>
+              listeners.delete(rest[0]),
+            )
+          }
           addEventListener.call(window, type, ...rest)
         }
         window.removeEventListener = (type: string, ...rest: [any, any?]) => {

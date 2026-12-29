@@ -1718,13 +1718,18 @@ for (const [name, type] of engines) {
           const live: string[] = []
           const add = document.addEventListener
           const remove = document.removeEventListener
+          const drop = (type: unknown) => {
+            const at = live.indexOf(String(type))
+            if (at >= 0) live.splice(at, 1)
+          }
           document.addEventListener = (...args: unknown[]) => {
             live.push(String(args[0]))
+            const { signal } = (args[2] ?? {}) as AddEventListenerOptions
+            signal?.addEventListener("abort", () => drop(args[0]))
             Reflect.apply(add, document, args)
           }
           document.removeEventListener = (...args: unknown[]) => {
-            const at = live.indexOf(String(args[0]))
-            if (at >= 0) live.splice(at, 1)
+            drop(args[0])
             Reflect.apply(remove, document, args)
           }
           const options = {
