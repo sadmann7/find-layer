@@ -29,8 +29,15 @@ after(async () => {
 // Headless Chromium has no find bar, and window.find() selects a match without scrolling to it.
 function findNext(page: Page, term: string) {
   return page.evaluate((term) => {
-    const { find } = window as unknown as { find(text: string): boolean }
-    if (!find.call(window, term)) return
+    const { find } = window as unknown as {
+      find(
+        text: string,
+        isCaseSensitive: boolean,
+        isBackward: boolean,
+        isWrapping: boolean,
+      ): boolean
+    }
+    if (!find.call(window, term, false, false, true)) return false
     const { startContainer, startOffset } = getSelection()!.getRangeAt(0)
     const scroller = document.querySelector("[data-finder]")!
     const range = document.createRange()
@@ -42,6 +49,7 @@ function findNext(page: Page, term: string) {
       0,
       (match.top + match.bottom - view.top - view.bottom) / 2,
     )
+    return true
   }, term)
 }
 
@@ -91,5 +99,41 @@ test("each search for Big Dipper lands on its next star", async () => {
       `${star} has no ring beside its label`,
     )
   }
+  await page.close()
+})
+
+test("switching find-layer off hides the stars from Find until it's back on", async () => {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
+  let downloads = 0
+  page.on("request", (request) => {
+    if (request.url().endsWith("stars.json")) downloads++
+  })
+  await page.goto(`${url}sky`)
+  await page.locator("div.opacity-100").waitFor()
+  const layerSwitch = page.getByRole("switch", { name: "find-layer" })
+  const offHint = page.getByText("is off, so Find can’t see the stars")
+  const captureSky = () =>
+    page.screenshot({ clip: { x: 0, y: 100, width: 300, height: 400 } })
+
+  await findNext(page, "Big Dipper")
+  await page.waitForTimeout(1600)
+  const sky = await captureSky()
+
+  await layerSwitch.press("Space")
+  await offHint.waitFor()
+  await page.waitForTimeout(500)
+  for (const term of ["Big Dipper", "Orion", "Alkaid"])
+    assert.equal(await findNext(page, term), false, `Find still sees ${term}`)
+  assert.equal(await countYellow(page, 640, 400, 800), 0)
+  assert.ok(sky.equals(await captureSky()), "the view moved")
+
+  for (let i = 0; i < 5; i++) await layerSwitch.click()
+  await offHint.waitFor({ state: "detached" })
+  assert.ok(sky.equals(await captureSky()), "the view moved")
+  assert.equal(await page.locator(".fl-layer").count(), 1)
+  await findNext(page, "Big Dipper")
+  await page.waitForTimeout(1600)
+  assert.equal((await readLabel(page)).star, "Alkaid")
+  assert.equal(downloads, 1)
   await page.close()
 })

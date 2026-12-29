@@ -88,7 +88,7 @@ export function createStarMap({
   const { stars, lines } = sky
   const context = canvas.getContext("2d")!
   const starPoints = createStarPoints(points, sky)
-  if (!starPoints) return false
+  if (!starPoints) return null
   const { draw: drawPoints, restore } = starPoints
   const { fontFamily } = getComputedStyle(canvas)
   const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)")
@@ -125,13 +125,6 @@ export function createStarMap({
   const point = { x: 0, y: 0 }
 
   track.style.height = `${rows.length * ROW}px`
-  const layer = createTextLayer({
-    container: track,
-    scrollElement: finder,
-    count: rows.length,
-    rowHeight: ROW,
-    getText,
-  })
 
   const pointers = new Map<number, PointerEvent>()
   const resizeObserver = new ResizeObserver(onResize)
@@ -148,9 +141,27 @@ export function createStarMap({
   signal.addEventListener("abort", () => {
     cancelAnimationFrame(request)
     resizeObserver.disconnect()
-    layer.destroy()
   })
-  return true
+  return { addLayer }
+
+  function addLayer() {
+    const layer = createTextLayer({
+      container: track,
+      scrollElement: finder,
+      count: rows.length,
+      rowHeight: ROW,
+      getText,
+    })
+    return () => {
+      layer.destroy()
+      row = 0
+      finder.scrollTop = 0
+      finale = undefined
+      fade = { from: 0, to: 0, start: 0 }
+      drawings.forEach(clear)
+      keepDrawing(0)
+    }
+  }
 
   function onResize() {
     ratio = Math.min(2, devicePixelRatio)
@@ -181,10 +192,8 @@ export function createStarMap({
     const drawing = drawings.find(({ path }) => path.includes(star))
     const isFirst = drawing?.path[0] === star
     for (const other of drawings)
-      if (other === drawing ? isDone(other) && isFirst : !isDone(other)) {
-        other.visited.clear()
-        other.edges = []
-      }
+      if (other === drawing ? isDone(other) && isFirst : !isDone(other))
+        clear(other)
     const wasDone = drawing && isDone(drawing)
     if (drawing) visit(drawing, star, now)
 
@@ -467,6 +476,11 @@ export function createStarMap({
 
 function preventDefault(event: Event) {
   event.preventDefault()
+}
+
+function clear(drawing: Drawing) {
+  drawing.visited.clear()
+  drawing.edges = []
 }
 
 function isDone({ path, visited }: Drawing) {
