@@ -76,6 +76,19 @@ export default function Home() {
               >
                 Get started
               </Button>
+              <p className="mt-1 text-center text-sm text-(--subtle) not-pointer-coarse:hidden in-data-[until-found=false]:hidden">
+                Try it on a canvas:{" "}
+                <Link
+                  href="/sky"
+                  prefetch={false}
+                  className={cn(
+                    "inline-block rounded-sm py-3 underline underline-offset-4",
+                    focusRing,
+                  )}
+                >
+                  search 5,044 stars
+                </Link>
+              </p>
             </>
           }
         />

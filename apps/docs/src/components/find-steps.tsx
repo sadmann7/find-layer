@@ -160,7 +160,15 @@ export function FindSteps({ className }: { className?: string }) {
           <Key>
             <FindShortcut />
           </Key>{" "}
-          and paste it. {switchStep}
+          and paste it. {switchStep} Or{" "}
+          <Link
+            href="/sky"
+            prefetch={false}
+            className={cn("rounded-sm underline underline-offset-4", focusRing)}
+          >
+            search stars on a canvas
+          </Link>
+          .
         </p>
         <p className="hidden pointer-coarse:block">
           Copy it, open <TouchMenus /> and paste it. {switchStep}
