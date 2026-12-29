@@ -231,6 +231,95 @@ The layer and your list must draw the same rows, or some text is read on its own
 some rows sound empty. The TanStack Virtual adapter does this for you. With another
 list, set the layer’s `overscan` to the number of extra rows your list draws.
 
+## Keep links in Tab order
+
+You need this when messages have links and your rows have buttons. The layer’s links
+are outside your rows, so Tab goes through the links and the buttons separately. The
+list scrolls on the way, so some of them can be skipped.
+
+To fix it, draw each link in your row too, and take the layer’s copy out of the Tab
+order. This needs the [`aria-owns` setup](#support-screen-readers) above.
+
+First, wrap each link’s text in your row, and give the link an ID and a label. Pass
+`MessageLink` to your Markdown renderer.
+
+```tsx
+function MessageLink({ href, children }: React.ComponentProps<"a">) {
+  return (
+    <a href={href}>
+      <span>{children}</span>
+    </a>
+  )
+}
+
+function MessageText({ message }: { message: Message }) {
+  const ref = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    ref.current?.querySelectorAll("a").forEach((a, i) => {
+      a.id = `link-${message.id}-${i}`
+      a.setAttribute("aria-label", a.textContent ?? "")
+    })
+  }, [message.id, message.text])
+  return (
+    <div ref={ref} className="message-text">
+      <Markdown components={{ a: MessageLink }}>{message.text}</Markdown>
+    </div>
+  )
+}
+```
+
+The link can get focus, but its text stays hidden, so Find counts it once.
+
+```css
+.message .message-text a {
+  visibility: visible;
+}
+
+.message .message-text a > span {
+  visibility: hidden;
+}
+```
+
+Then point the layer’s copy to your link. Pass `getText: (i) => toNode(messages[i])`.
+
+```ts
+function toNode(message: Message) {
+  template.innerHTML = sanitize(markdownToHtml(message.text))
+  template.content.querySelectorAll("a").forEach((a, i) => {
+    const owner = document.createElement("span")
+    owner.setAttribute("aria-owns", `link-${message.id}-${i}`)
+    a.before(owner)
+    a.tabIndex = -1
+    a.setAttribute("aria-hidden", "true")
+  })
+  return template.content
+}
+```
+
+A click still lands on the layer’s copy. Move focus to your link, so the next Tab goes
+on from there.
+
+```tsx
+function focusRowLink({ target }: React.FocusEvent) {
+  const owner = target.closest(".fl-row a")?.previousElementSibling
+  const id = owner?.getAttribute("aria-owns")
+  if (id) document.getElementById(id)?.focus({ preventScroll: true })
+}
+
+<div ref={scrollRef} onFocus={focusRowLink}>
+```
+
+- Both copies need the same links in the same order.
+- VoiceOver on Mac reads each link once, inside its sentence, in Safari. NVDA hasn’t
+  been tested with this.
+- Keep the layer’s `background: none`, or it covers the link’s focus ring.
+- Tab skips most code blocks that scroll sideways. Wrap their lines if people need to
+  read them with the keyboard.
+- After a click on plain text, Tab doesn’t go on from that message.
+- While a reply streams, a link keeps focus only if your renderer keeps its element.
+  It loses focus if you replace the row’s HTML, or if Markdown moves the link into a
+  new element, such as `<strong>`.
+
 ## Use other lists
 
 The layer tells your list a message’s real height just before Find scrolls to it.
