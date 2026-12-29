@@ -1746,6 +1746,66 @@ for (const [name, type] of engines) {
       )
     }
 
+    for (const [variable, isCut] of [
+      [false, false],
+      [false, true],
+      [true, true],
+    ])
+      await context.test(
+        `rows added before others are removed keep their cells (variable=${variable}, isCut=${isCut})`,
+        async () => {
+          await open(page, "", { variable, isCut })
+          const result = await page.evaluate(() => {
+            const { layer, rows } = t
+            rows[1918] = ["ID-1918", "name", ""]
+            rows[1919] = ["ID-1919"]
+            layer.update(1918)
+            layer.update(1919)
+            const cellsOf = () =>
+              [1917, 1918, 1919].map((i) =>
+                [0, 1, 2].map((c) => layer.select(i, c, 0, 99)?.toString()),
+              )
+            const before = cellsOf()
+            layer.select(0, 0, 0, 1)
+            layer.sync()
+            const match = t.rangeOn("word1010")
+            const added = Array.from({ length: 60 }, (_, i) => ["new", `${i}`])
+            rows.splice(1920, 80, ...added, ...rows.slice(1920, 1930))
+            layer.insert(1920, 60)
+            layer.remove(1990, 70)
+            const sizes = blocksOf(layer.element).map(
+              (block) => textOf(block).split("\n").length,
+            )
+            return {
+              before,
+              after: cellsOf(),
+              count: layer.count,
+              largest: Math.max(...sizes),
+              total: sizes.reduce((sum, size) => sum + size, 0),
+              wrong: rows.findIndex(
+                (cells, i) =>
+                  layer.rows.heldText(i) !== cells.join("\t").trimEnd(),
+              ),
+              match: match.toString(),
+            }
+          })
+          const cells = [
+            ["ID-1917", "name6", "note 1917 word1917"],
+            ["ID-1918", "name", ""],
+            ["ID-1919", undefined, undefined],
+          ]
+          assert.deepEqual(result, {
+            before: cells,
+            after: cells,
+            count: 1990,
+            largest: 50,
+            total: 1990,
+            wrong: -1,
+            match: "word1010",
+          })
+        },
+      )
+
     await context.test(
       "insert and remove keep rows in order and a range in place",
       async () => {

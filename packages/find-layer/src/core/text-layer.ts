@@ -733,28 +733,34 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     first: number,
     n: number,
     inGrid = isGrid && isLong(count),
+    readRow = textOf,
   ): Rows {
     hasOddCell = false
     let lines: string[] = []
     // A wider row can lower groupSize while its group fills.
     while (lines.length < Math.min(n, groupSize)) {
       const before = cellCount
-      const text = textOf(first + lines.length)
-      if (inGrid && !isGrid) return readRows(first, n, false)
+      const text = readRow(first + lines.length)
+      if (inGrid && !isGrid) return readRows(first, n, false, readRow)
       if (inGrid && before < cellCount)
         lines = lines.map((line) => line + missingCells(before, cellCount))
       lines.push(lineOf(text, { isGrid: inGrid, cells: cellCount }))
     }
     return inGrid && hasOddCell
-      ? readRows(first, n, false)
+      ? readRows(first, n, false, readRow)
       : { lines, inGrid, cells: cellCount }
   }
 
-  function readGroups(first: number, n: number, total = count): Rows[] {
+  function readGroups(
+    first: number,
+    n: number,
+    total = count,
+    readRow = textOf,
+  ): Rows[] {
     const read: Rows[] = []
     for (let k = 0; k < n; k += read.at(-1)!.lines.length) {
       if (startGrid(total)) placeSteps(win.getComputedStyle(fontSample))
-      read.push(readRows(first + k, n - k, isGrid && isLong(total)))
+      read.push(readRows(first + k, n - k, isGrid && isLong(total), readRow))
     }
     return read
   }
@@ -944,7 +950,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     return options.searchable ? kept.map((c) => text[c] ?? "") : text
   }
 
-  function heldText(i: number) {
+  function heldLine(i: number) {
     const g = groups[groupIndexOfRow(i)]
     let texts = readTexts.get(g)
     if (!texts) {
@@ -955,8 +961,10 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       if (readTexts.size >= MAX_READ_GROUPS) readTexts.clear()
       readTexts.set(g, texts)
     }
-    return trimEmptyCells(texts[i - g.first])
+    return texts[i - g.first]
   }
+
+  const heldText = (i: number) => trimEmptyCells(heldLine(i))
 
   const latestText = (i: number) =>
     trimEmptyCells(
@@ -2448,7 +2456,9 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     oversized.delete(g)
     const k = groups.indexOf(g)
     if (k < 0) return
-    const rows = readGroups(g.first, g.count)
+    const rows = readGroups(g.first, g.count, count, (i) =>
+      heldLine(i).split("\t"),
+    )
     groups.splice(k, 1)
     addGroups(g.first, rows, k, count)
     removeGroup(g)
