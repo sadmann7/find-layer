@@ -76,13 +76,13 @@ export default function Home() {
               >
                 Get started
               </Button>
-              <p className="mt-1 text-center text-sm text-(--subtle) not-pointer-coarse:hidden in-data-[until-found=false]:hidden">
+              <p className="mt-3 text-center text-sm text-(--subtle) pointer-coarse:mt-0 in-data-[until-found=false]:hidden">
                 Try it on a canvas:{" "}
                 <Link
                   href="/sky"
                   prefetch={false}
                   className={cn(
-                    "inline-block rounded-sm py-3 underline underline-offset-4",
+                    "rounded-sm underline underline-offset-4 pointer-coarse:inline-block pointer-coarse:py-3",
                     focusRing,
                   )}
                 >
