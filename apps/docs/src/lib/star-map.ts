@@ -255,7 +255,8 @@ export function createStarMap({
   function aim(target: Vector, fov: number): Camera {
     if (!preview) return { look: target, fov }
     const free = height - NAV_HEIGHT - preview.covered
-    const fit = Math.min(1, free / (Math.min(width, height) * 0.6))
+    const wanted = Math.min(width, height) * 0.6
+    const fit = Math.max(0.45, Math.min(1, free / wanted))
     const scale = getScale(fov) * fit
     const lift = (preview.covered - NAV_HEIGHT) / 2
     const angle = 2 * Math.atan(lift / scale)
