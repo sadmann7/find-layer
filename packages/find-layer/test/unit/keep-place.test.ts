@@ -216,6 +216,109 @@ for (const [name, type] of engines) {
       })
     })
 
+    await context.test(
+      "a sparse filter keeps the match near its start",
+      async () => {
+        await page.goto(`${base}test/unit/fixture.html`)
+        await page.waitForFunction(() => window.ready)
+        const kept = await page.evaluate(() => {
+          const all = Array.from({ length: 10_000 }, (_, i) => [
+            `id${i}`,
+            "plum",
+          ])
+          const container = document.getElementById("track")!
+          const kept: boolean[][] = []
+          for (const groupSize of [undefined, 1])
+            for (const every of [50, 400]) {
+              let rows = all.filter((_, i) => i % every === 0)
+              const layer = window.lib.createTextLayer({
+                container,
+                scrollElement: document.getElementById("scroller")!,
+                count: rows.length,
+                rowHeight: 20,
+                groupSize,
+                getText: (i) => rows[i],
+              })
+              const node = layer.select(3, 0, 0, 3)!.startContainer
+              rows = all
+              layer.reset(rows.length)
+              kept.push([
+                layer.rowOfSelection() === every * 3,
+                getSelection()!.anchorNode === node,
+              ])
+              layer.destroy()
+            }
+          return kept
+        })
+        assert.deepEqual(kept.flat(), Array(8).fill(true))
+      },
+    )
+
+    await context.test("reset reads only the new rows' sizes", async () => {
+      await page.goto(`${base}test/unit/fixture.html`)
+      await page.waitForFunction(() => window.ready)
+      const result = await page.evaluate(() => {
+        const all = Array.from({ length: 300 }, (_, i) => [`id${i}`, "plum"])
+        const scroller = document.getElementById("scroller")!
+        const container = document.getElementById("track")!
+        container.style.height = "6000px"
+        let rows = all
+        const layer = window.lib.createTextLayer({
+          container,
+          scrollElement: scroller,
+          count: rows.length,
+          getText: (i) => rows[i],
+          getRowSize: (i) => {
+            if (!rows[i]) throw new Error(`no row ${i}`)
+            return 20
+          },
+        })
+        scroller.scrollTop = 150 * 20
+        layer.sync()
+        const node = layer.select(150, 0, 0, 3)!.startContainer
+        rows = all.slice(60, 156)
+        layer.reset(rows.length)
+        return [
+          layer.rowOfSelection(),
+          getSelection()!.anchorNode === node,
+          layer.element.offsetHeight,
+        ]
+      })
+      assert.deepEqual(result, [90, true, 96 * 20])
+    })
+
+    await context.test(
+      "a layer works after getText throws in reset",
+      async () => {
+        await page.goto(`${base}test/unit/fixture.html`)
+        await page.waitForFunction(() => window.ready)
+        const heights = await page.evaluate(() => {
+          let isBroken = false
+          const layer = window.lib.createTextLayer({
+            container: document.getElementById("track")!,
+            scrollElement: document.getElementById("scroller")!,
+            count: 1000,
+            rowHeight: 20,
+            getText: (i) => {
+              if (isBroken && i === 700) throw new Error("not loaded")
+              return [`id${i}`, "plum"]
+            },
+          })
+          isBroken = true
+          try {
+            layer.reset()
+          } catch {}
+          isBroken = false
+          const broken = layer.count
+          layer.insert(broken, 10)
+          const grown = layer.element.offsetHeight - broken * 20
+          layer.reset(1000)
+          return [grown, layer.element.offsetHeight]
+        })
+        assert.deepEqual(heights, [200, 20_000])
+      },
+    )
+
     await context.test("a match in a chat stays through a reset", async () => {
       await page.goto(`${base}test/unit/wrap.html`)
       await page.waitForFunction(() => window.ready)

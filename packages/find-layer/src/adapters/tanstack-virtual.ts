@@ -135,9 +135,9 @@ export function createTanstackTextLayer(
     const next = virtualizer.measurementsCache
     if (rows === next) return false
     rows = next
-    for (const [index, { start, size }] of read)
-      if (next[index]?.start !== start || next[index].size !== size) return true
-    return false
+    return [...read].some(
+      ([i, row]) => next[i]?.start !== row.start || next[i].size !== row.size,
+    )
   }
 
   function refresh() {

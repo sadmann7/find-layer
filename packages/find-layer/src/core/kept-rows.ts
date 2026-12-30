@@ -1,5 +1,7 @@
 import type { LayerRows } from "./text-layer"
 
+const MAX_GAP = 500
+
 // Edits that make every row again except those around Find's match, as the rows
 // to remove and to insert at each index. The row after each edit keeps its text.
 // Chromium doesn't say which row holds the match, so it can be any row in view.
@@ -9,7 +11,6 @@ export function editsAroundMatch(
   next: number,
   selected: number | undefined,
   pinned = [0, -1],
-  blockSize = 100,
 ) {
   const places = new Map<string, number>()
   if (next !== count)
@@ -21,7 +22,7 @@ export function editsAroundMatch(
   const ranges =
     selected === undefined
       ? [pinned, inView()].sort((a, b) => a[0] - b[0])
-      : [[selected - 20, selected + 20]]
+      : [[selected - 10, selected + 10]]
   const edits: number[][] = []
   let from = 0
   let at = 0
@@ -32,9 +33,10 @@ export function editsAroundMatch(
       const j = next === count ? i : places.get(heldText(i))!
       if (j > after) kept.push([i, (after = j)])
     }
+    const middle = kept.find(([i]) => i === selected) ?? kept[kept.length >> 1]
     for (const [i, j] of kept) {
       // Rows added between two kept rows land in one block.
-      if (Math.abs(j - kept[kept.length >> 1][1]) >= blockSize) continue
+      if (Math.abs(j - middle[1]) > MAX_GAP) continue
       edits.push([at, i - from, j - at])
       from = i + 1
       at = j + 1
@@ -43,5 +45,5 @@ export function editsAroundMatch(
   if (!at) return
   // Chromium checks every match for each node removed, and faster once the
   // blocks around them are gone.
-  return [[from + blockSize, count, 0], ...edits, [at, blockSize, next - at]]
+  return [[from + MAX_GAP, count, 0], ...edits, [at, MAX_GAP, next - at]]
 }

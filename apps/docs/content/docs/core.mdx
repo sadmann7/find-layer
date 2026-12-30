@@ -138,9 +138,10 @@ Every method keeps Find’s match if its row stays. So if a log drops its oldest
 ones arrive, call `remove(0, dropped)`, then `setCount`.
 
 `reset` keeps the rows in view and makes the others again. After a filter, Find keeps a match
-in one of those rows. After a sort, or if the match’s row is gone, the next step goes on from
-the rows in view. In Chrome, Find starts over if you scrolled away from the match first, or
-if none of the rows in view are left.
+in one of those rows, unless another row has the same text. After a sort, or if the match’s
+row is gone, the next step goes on from the rows in view. If clearing a filter puts hundreds
+of rows between the ones in view, only those near the middle are kept. In Chrome, Find
+starts over if you scrolled away from the match first, or if none of the rows in view are left.
 
 The [React](/docs/react#update-rows), Vue, Svelte, Solid and Angular bindings follow most
 changes to your rows and call these for you.
