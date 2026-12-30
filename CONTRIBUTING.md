@@ -82,6 +82,14 @@ node packages/find-layer/test/find/safari.ts 100000 order,drawn,edges,deep,hando
 BROWSERS=webkit pnpm --filter=find-layer test:unit
 ```
 
+### Bundle size
+
+`pnpm test` fails when an import grows past its limit in `packages/find-layer/test/bundle-size.ts`. The limits cover what an app downloads: the core, a React list, a list with `mouseSelection`, a grid with `appText()` and a chat. Each adapter and framework is limited by what it adds to the core. The Test check's summary on a pull request shows what each import gained or lost.
+
+- Raising a limit takes one dated line in the pull request that says why, such as `2027-01-15: React chat 32.6 to 33.1 kB, keeps the highlight when a message is edited`, and the maintainer's approval.
+- After each minor release, limits come down to the new size plus about 1 kB, or 0.5 kB for an adapter or framework.
+- A React list never passes 25 kB without a separate decision.
+
 ### Commit your changes
 
 When committing your changes, use the following format:

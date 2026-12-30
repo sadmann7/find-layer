@@ -3,86 +3,125 @@ import { join } from "node:path"
 import { gzipSync } from "node:zlib"
 import { buildSync } from "esbuild"
 
-// A safety net with 3 to 4 kB of room, less for the small entries and more for
-// app-text, which is still growing. A pull request's job summary shows changes.
-const limits: Record<string, number> = {
-  ".": 20000,
-  "./wrap": 11000,
-  "./search": 6500,
-  "./search/worker": 2500,
-  "./mouse-selection": 4500,
-  "./app-text": 12000,
-  "./tanstack-virtual": 20500,
-  "./virtua": 20000,
-  "./react-window": 20500,
-  "./lit-virtualizer": 20000,
-  "./react": 24500,
-  "./vue": 24000,
-  "./svelte": 24000,
-  "./solid": 24000,
-  "./angular": 24000,
+interface Import {
+  name: string
+  code: string
+  limit: number
+  isAddOn?: boolean
 }
 
-function measure(dir: string) {
-  const pkg: { exports: Record<string, { default: string }> } = JSON.parse(
-    readFileSync(join(dir, "package.json"), "utf8"),
-  )
-  const sizes = new Map<string, number>()
-  for (const [path, entry] of Object.entries(pkg.exports)) {
-    const { outputFiles } = buildSync({
-      absWorkingDir: dir,
-      entryPoints: [entry.default],
-      bundle: true,
-      platform: "browser",
-      format: "esm",
-      packages: "external",
-      minify: true,
-      write: false,
-    })
-    sizes.set(path, gzipSync(outputFiles[0].contents, { level: 9 }).length)
-  }
-  return sizes
-}
+const core = 'export { createTextLayer } from "find-layer"'
+const list = 'export { useTanstackTextLayer } from "find-layer/react";'
+const addOn = (path: string, limit: number): Import => ({
+  name: `${path}, on top of the core`,
+  code: `export * from "${path}"`,
+  limit,
+  isAddOn: true,
+})
 
-const sizes = measure(join(import.meta.dirname, ".."))
-const rows = []
-for (const [path, size] of sizes) {
+// CONTRIBUTING.md says when a limit can go up. Sizes are gzipped bytes.
+const imports: Import[] = [
+  { name: "Core", code: 'export * from "find-layer"', limit: 20400 },
+  { name: "React list", code: list, limit: 23500 },
+  {
+    name: "React list with mouseSelection",
+    code: `${list} export * from "find-layer/mouse-selection"`,
+    limit: 26900,
+  },
+  {
+    name: "React grid with appText",
+    code: `${list} export * from "find-layer/app-text"`,
+    limit: 32900,
+  },
+  {
+    name: "React chat with wrapText",
+    code: `${list} export * from "find-layer/wrap"`,
+    limit: 32600,
+  },
+  addOn("find-layer/tanstack-virtual", 1200),
+  addOn("find-layer/virtua", 700),
+  addOn("find-layer/react-window", 900),
+  addOn("find-layer/lit-virtualizer", 500),
+  addOn("find-layer/react", 4500),
+  addOn("find-layer/vue", 4000),
+  addOn("find-layer/svelte", 3900),
+  addOn("find-layer/solid", 4000),
+  addOn("find-layer/angular", 4000),
+  {
+    name: "find-layer/search",
+    code: 'export * from "find-layer/search"',
+    limit: 6500,
+  },
+  {
+    name: "find-layer/search/worker",
+    code: 'import("find-layer/search/worker")',
+    limit: 2500,
+  },
+]
+
+const root = join(import.meta.dirname, "..")
+const pkg: {
+  exports: Record<string, unknown>
+  peerDependencies: Record<string, string>
+} = JSON.parse(readFileSync(join(root, "package.json"), "utf8"))
+
+for (const path of Object.keys(pkg.exports)) {
   const name = `find-layer${path.slice(1)}`
-  const limit = limits[path]
-  if (limit === undefined)
+  if (!imports.some(({ code }) => code.includes(`"${name}"`)))
     throw new Error(`Missing bundle size limit for ${name}`)
-
-  rows.push({
-    import: name,
-    "gzip (kB)": size / 1000,
-    "limit (kB)": limit / 1000,
-  })
-  if (size > limit) {
-    console.error(
-      `${name} is ${size} bytes gzipped, over the ${limit} byte limit`,
-    )
-    process.exitCode = 1
-  }
 }
-console.table(rows)
+
+function sizeOf(dir: string, code: string) {
+  const { outputFiles } = buildSync({
+    stdin: { contents: code, resolveDir: dir },
+    bundle: true,
+    platform: "browser",
+    format: "esm",
+    external: Object.keys(pkg.peerDependencies),
+    minify: true,
+    write: false,
+  })
+  return gzipSync(outputFiles[0].contents, { level: 9 }).length
+}
+
+const measure = (dir: string, { code, isAddOn }: Import) =>
+  sizeOf(dir, code) - (isAddOn ? sizeOf(dir, core) : 0)
+
+const sizes = imports.map((entry) => measure(root, entry))
+console.table(
+  imports.map(({ name, limit }, i) => ({
+    import: name,
+    "gzip (kB)": sizes[i] / 1000,
+    "limit (kB)": limit / 1000,
+  })),
+)
+for (const [i, { name, limit }] of imports.entries()) {
+  if (sizes[i] <= limit) continue
+  console.error(`${name} is ${sizes[i]} bytes, over the ${limit} byte limit`)
+  process.exitCode = 1
+}
 
 const baseDir = process.argv[2]
 if (baseDir) {
-  const baseSizes = measure(baseDir)
+  // The base can lack an entry that this branch adds.
+  const baseSizes = imports.map((entry) => {
+    try {
+      return measure(baseDir, entry)
+    } catch {
+      return undefined
+    }
+  })
   const lines = [
     "### Bundle size, gzipped bytes",
     "",
-    "| Import | Base | PR | Difference |",
-    "| --- | ---: | ---: | ---: |",
+    "| Import | Base | PR | Difference | Limit |",
+    "| --- | ---: | ---: | ---: | ---: |",
+    ...imports.map(({ name, limit }, i) => {
+      const base = baseSizes[i]
+      const difference = sizes[i] - (base ?? 0)
+      return `| ${name} | ${base ?? "none"} | ${sizes[i]} | ${difference > 0 ? "+" : ""}${difference} | ${limit} |`
+    }),
   ]
-  for (const path of new Set([...baseSizes.keys(), ...sizes.keys()])) {
-    const base = baseSizes.get(path)
-    const size = sizes.get(path)
-    const difference = (size ?? 0) - (base ?? 0)
-    lines.push(
-      `| \`find-layer${path.slice(1)}\` | ${base ?? "none"} | ${size ?? "none"} | ${difference > 0 ? "+" : ""}${difference} |`,
-    )
-  }
   const summary = lines.join("\n") + "\n"
   console.log(summary)
   if (process.env.GITHUB_STEP_SUMMARY)

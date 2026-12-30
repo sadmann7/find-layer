@@ -33,3 +33,4 @@ At the workspace root, `apps/docs` is the Next.js and Fumadocs site.
 - The package has no runtime dependencies. Adapters read the instance they're given and import nothing from the virtualizers, not even types.
 - Raw benchmark output and recordings go in `results/` or `bench/tmp/`, which stay out of git.
 - A claim in the README about a browser needs a run behind it. Say which browser and version, and when a result is from before the current version.
+- Never raise a size limit in `test/bundle-size.ts` on your own. `CONTRIBUTING.md` says what a raise takes.
