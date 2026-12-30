@@ -275,21 +275,22 @@ function toNode(text: string) {
 }
 ```
 
-Wrap it in any providers it needs. State isn’t copied, so a code block that people
-expand stays cut off in the layer. `react-dom/server` adds about 63 KB gzipped.
+Wrap it in any providers it needs. State isn’t copied, so draw code blocks fully open. If
+people expand one, the new part looks blank. `react-dom/server` adds about 63 KB gzipped.
 
 ### Keep copy buttons clickable
 
-The layer covers the buttons inside your messages. Put each `<pre>` and its button in a
-`.code-block` that has the background. Then show your own block, and let the pointer
-through everything in the layer except the text.
+The layer covers the buttons inside your messages. Wrap each code block in a
+`.code-block` that has the background, and put the button in a bar above the `<pre>`,
+not on top of it. Return an extra `markdown` class from `getRowClass` for these messages.
+Your own bar then shows and takes clicks, and the layer keeps the code.
 
 ```css
 .message .code-block {
   visibility: visible;
 }
 
-.message .code-block code {
+.message .code-block pre {
   visibility: hidden;
 }
 
@@ -297,15 +298,17 @@ through everything in the layer except the text.
   background: none;
 }
 
-.fl-layer .code-block button {
+.fl-layer .code-bar {
   visibility: hidden;
 }
 
-.fl-layer .fl-row {
+.fl-layer .markdown {
   pointer-events: none;
 }
 
-.fl-layer .fl-row :is(p, li, h1, h2, h3, td, th, code) {
+.fl-layer
+  .markdown
+  :is(p, h1, h2, h3, h4, h5, h6, td, th, pre, li:not(:has(.code-block))) {
   pointer-events: auto;
 }
 ```
