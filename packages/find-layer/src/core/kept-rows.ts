@@ -1,6 +1,6 @@
 import type { LayerRows } from "./text-layer"
 
-const MAX_GAP = 500
+const MAX_GAP = 100
 
 // Edits that make every row again except those around Find's match, as the rows
 // to remove and to insert at each index. The row after each edit keeps its text.
