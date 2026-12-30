@@ -83,6 +83,45 @@ for (const [name, engine] of engines)
         assert.equal(after, before)
       })
 
+    for (const type of ["keydown", "pointerdown", "wheel"])
+      await t.test(
+        `leave the page alone after a ${type} in the frame Find lands`,
+        async () => {
+          const page = await open("height=60")
+          const [before, after] = await page.evaluate(async (type) => {
+            const { find, frames, measureAround, pane } = window.landing
+            await find(1000, true, () =>
+              document.body.dispatchEvent(new Event(type, { bubbles: true })),
+            )
+            const before = pane.scrollTop
+            measureAround(1000)
+            await frames(4)
+            return [before, pane.scrollTop]
+          }, type)
+          await page.close()
+          assert.equal(after, before)
+        },
+      )
+
+    for (const row of [3, 1996])
+      await t.test(
+        `leave the page alone when row ${row} can't be centered`,
+        async () => {
+          const page = await open("height=60")
+          const [before, after] = await page.evaluate(async (row) => {
+            const { find, frames, measureAround, pane } = window.landing
+            await find(1000, false)
+            await find(row, false)
+            const before = pane.scrollTop
+            measureAround(row)
+            await frames(4)
+            return [before, pane.scrollTop]
+          }, row)
+          await page.close()
+          assert.equal(after, before)
+        },
+      )
+
     await t.test("leave a scroll the list corrects itself", async () => {
       const page = await open("height=34")
       const [expected, top] = await page.evaluate(async () => {

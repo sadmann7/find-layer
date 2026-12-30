@@ -2174,11 +2174,15 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       landing = win.requestAnimationFrame(() => landOn(row, frames - 1, top))
   }
 
-  // Chromium doesn't say which row matched, but its Find centers it.
+  // Chromium doesn't say which row matched, but its Find centers it, unless the
+  // list starts or ends there.
   function noteLanding(g: Group) {
     if (fixed || glide || destroyed) return
     const { top, height } = viewport()
-    landed = [selectedMatch(g) ?? rowAt(top + height / 2), top]
+    const isCentered = top > 1 && top + height < totalSize() - 1
+    const row =
+      selectedMatch(g) ?? (isCentered ? rowAt(top + height / 2) : undefined)
+    landed = row === undefined ? undefined : [row, top]
   }
 
   // Rows measured after Find lands can push the match out of view. Once the
@@ -2336,10 +2340,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     measureSpacers(spacers)
     placeGrid(g)
     if (!wasShown) reveal(g, row)
-    win.requestAnimationFrame(() => {
-      scrollToMatch(g)
-      noteLanding(g)
-    })
+    win.requestAnimationFrame(() => scrollToMatch(g))
+    if (!glide) landing = win.requestAnimationFrame(() => noteLanding(g))
   }
 
   function shiftGroups(from: number, delta: number) {
@@ -2858,6 +2860,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   scrollTarget.addEventListener("scrollend", landGlide, { signal })
   win.addEventListener("pointerdown", endGlide, capture)
   win.addEventListener("keydown", endGlide, capture)
+  win.addEventListener("wheel", endGlide, { ...capture, passive: true })
   win.addEventListener("resize", sync, { signal })
   layer.addEventListener("beforematch", onBeforeMatch, { signal })
   if (completeShown) doc.addEventListener("keydown", onKeyDown, capture)

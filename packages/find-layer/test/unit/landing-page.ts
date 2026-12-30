@@ -30,12 +30,12 @@ const frames = async (count: number) => {
 }
 
 function measureAround(row: number) {
-  sizes.fill(height, row - 100, row + 100)
+  sizes.fill(height, Math.max(0, row - 100), row + 100)
   layer.measure()
 }
 
 /** Reveals a row the way the browser's Find does. */
-async function find(row: number, isKnown: boolean) {
+async function find(row: number, isKnown: boolean, onLand?: () => void) {
   const word = `mango${row}`
   // Firefox's blocks sit in shadow roots.
   const block = [layer.element, ...layer.element.children]
@@ -49,6 +49,7 @@ async function find(row: number, isKnown: boolean) {
   block.dispatchEvent(new Event("beforematch", { bubbles: true }))
   block.removeAttribute("hidden")
   pane.scrollTop = startOf(row) + GUESS / 2 - pane.clientHeight / 2
+  onLand?.()
   await frames(3)
 }
 
