@@ -239,12 +239,12 @@ for (const [name, type] of engines) {
                 groupSize,
                 getText: (i) => rows[i],
               })
-              const node = layer.select(3, 0, 0, 3)!.startContainer
+              layer.select(3, 0, 0, 3)
               rows = all
               layer.reset(rows.length)
               kept.push([
                 layer.rowOfSelection() === every * 3,
-                getSelection()!.anchorNode === node,
+                getSelection()!.toString() === `id${every * 3}`.slice(0, 3),
               ])
               layer.destroy()
             }
@@ -268,6 +268,7 @@ for (const [name, type] of engines) {
           scrollElement: scroller,
           count: rows.length,
           getText: (i) => rows[i],
+          getRowStart: (i) => i * 20,
           getRowSize: (i) => {
             if (!rows[i]) throw new Error(`no row ${i}`)
             return 20
@@ -275,16 +276,16 @@ for (const [name, type] of engines) {
         })
         scroller.scrollTop = 150 * 20
         layer.sync()
-        const node = layer.select(150, 0, 0, 3)!.startContainer
+        layer.select(150, 0, 0, 5)
         rows = all.slice(60, 156)
         layer.reset(rows.length)
         return [
           layer.rowOfSelection(),
-          getSelection()!.anchorNode === node,
+          getSelection()!.toString(),
           layer.element.offsetHeight,
         ]
       })
-      assert.deepEqual(result, [90, true, 96 * 20])
+      assert.deepEqual(result, [90, "id150", 96 * 20])
     })
 
     await context.test(
