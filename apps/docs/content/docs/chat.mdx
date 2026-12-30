@@ -261,8 +261,54 @@ function toNode(text: string) {
 ```
 
 Pass it as `getText: (i) => toNode(messages[i].text)`. Sanitize the HTML as you
-would for the row. Replace parts that need JavaScript, such as a copy button, with
+would for the row. Replace parts that need JavaScript, such as a chart, with
 an empty element of the same size.
+
+If your Markdown is a React component, render it to HTML:
+
+```tsx
+import { renderToStaticMarkup } from "react-dom/server"
+
+function toNode(text: string) {
+  template.innerHTML = renderToStaticMarkup(<Markdown>{text}</Markdown>)
+  return template.content
+}
+```
+
+Wrap it in any providers it needs. State isn’t copied, so a code block that people
+expand stays cut off in the layer. `react-dom/server` adds about 63 KB gzipped.
+
+### Keep copy buttons clickable
+
+The layer covers the buttons inside your messages. Put each `<pre>` and its button in a
+`.code-block` that has the background. Then show your own block, and let the pointer
+through everything in the layer except the text.
+
+```css
+.message .code-block {
+  visibility: visible;
+}
+
+.message .code-block code {
+  visibility: hidden;
+}
+
+.fl-layer .code-block {
+  background: none;
+}
+
+.fl-layer .code-block button {
+  visibility: hidden;
+}
+
+.fl-layer .fl-row {
+  pointer-events: none;
+}
+
+.fl-layer .fl-row :is(p, li, h1, h2, h3, td, th, code) {
+  pointer-events: auto;
+}
+```
 
 ## Stream a reply
 

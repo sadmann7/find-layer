@@ -49,6 +49,9 @@ export function Names({ rows }: { rows: string[] }) {
 }
 ```
 
+If the list mounts late, such as inside `AutoSizer`, call `useTextLayer` in the component
+that renders `AutoSizer`. The hook waits for the list.
+
 ## Update rows
 
 The hook reads your rows after each render and follows them as you add, remove, edit,

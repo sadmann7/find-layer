@@ -7,7 +7,8 @@ Use this when your cells already have their own colors, fonts or alignment.
 
 By default, the layer draws the text and your cells stay empty. With `appText()`,
 your cells draw their text as they do now. The layer turns transparent and only
-shows Find’s highlights.
+shows Find’s highlights. Testing Library’s `getByText` and the browser’s page translation
+[don’t see that text](#what-changes-in-your-cells).
 
 ```tsx
 import { appText } from "find-layer/app-text"
@@ -648,7 +649,8 @@ Find counts it once. Your framework can still update the text as usual.
 ## Select and copy
 
 People can drag, double-click a word, triple-click a row or **Shift**-click to select
-text, and **Ctrl+A** or **Cmd+A** copies every row. Pass `selectable: false` to turn this
+text, and **Ctrl+A** or **Cmd+A** copies every row. A drag that starts on a link or button
+selects nothing. Pass `selectable: false` to turn this
 off. In a grid with `user-select: none`, such as AG Grid, the mouse selects nothing, and
 only Safari includes the rows in **Cmd+A**.
 [Let people select text](/docs/core#let-people-select-text) covers draggable rows and
@@ -663,7 +665,8 @@ lists inside a row.
 - If a cell cuts its text off with “…”, a match in the hidden part is highlighted
   over the next cell, or past the edge of the list.
 - In rows with several different layouts, the layer can take over the wrong text until
-  scrolling pauses.
+  scrolling pauses. If rows are indented by different amounts, highlights can sit beside
+  the word until then.
 - A match under a pinned column is highlighted on top of that column. Scroll
   sideways to see its text.
 - After a column resize that doesn’t change the list’s width, call `layer.measure()`.
