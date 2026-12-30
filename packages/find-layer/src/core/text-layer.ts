@@ -308,6 +308,7 @@ const BREAK = "flbreak"
 // Safari walks every text node after load, which stalls the page in long lists.
 const WEBKIT_CELL_NODES = 100_000
 const CUT_AHEAD_CELLS = 128
+const LAYOUT_STEP_MS = 8
 
 // The layer sits above the rows so their backgrounds never cover the text.
 // Groups skip style containment: with it, Firefox 162 doesn't lay out a group's
@@ -462,6 +463,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   let pendingMatch: Group | undefined
   let glide: [first: number, starts: number[], end: number] | undefined
   let landing = 0
+  let layoutTask = 0
   let findGroups = new WeakSet<Group>()
   let lastRevealAt = -Infinity
   let lastScrollAt = -Infinity
@@ -1813,7 +1815,26 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       ((e.ctrlKey || e.metaKey) && !e.altKey && /^[fg]$/i.test(e.key))
     ) {
       for (const g of shown) findGroups.add(g)
+      layOutForFind(e)
     }
+  }
+
+  // Chromium's first search lays out every hidden block at once and keeps the
+  // result, so blocks done early leave it less to do. Reading a range in a
+  // hidden block lays it out.
+  function layOutForFind(e: KeyboardEvent, k = 0) {
+    win.cancelIdleCallback(layoutTask)
+    layoutTask = win.requestIdleCallback((deadline) => {
+      if (destroyed || e.defaultPrevented) return
+      const { children } = layer
+      const range = doc.createRange()
+      const end = now() + LAYOUT_STEP_MS
+      while (k < children.length && now() < end && deadline.timeRemaining()) {
+        range.setStart(children[k++], 0)
+        range.getBoundingClientRect()
+      }
+      if (k < children.length) layOutForFind(e, k)
+    })
   }
 
   // Keys can arrive faster than the scroll events that draw the next rows.
