@@ -82,7 +82,9 @@ export function touchSelection(host: SelectionHost): () => void {
   const onPointerCancel = () => takeTouches(isTaking && holdsSelection())
 
   function onSelectionChange() {
-    if (isTaking && !holdsSelection()) takeTouches(false)
+    if (!isTaking) return
+    if (holdsSelection()) hasSelected = true
+    else takeTouches(false)
   }
 
   function onPointerOver(event: PointerEvent) {

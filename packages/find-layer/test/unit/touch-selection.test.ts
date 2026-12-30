@@ -16,10 +16,11 @@ interface Setup {
   selectable?: false
   userSelect?: string
   rowUserSelect?: string
+  query?: string
 }
 
 async function open(page: Page, setup: Setup = {}) {
-  await page.goto(`${base}test/unit/fixture.html`)
+  await page.goto(`${base}test/unit/fixture.html${setup.query ?? ""}`)
   await page.waitForFunction(() => window.ready)
   await page.evaluate((setup) => {
     const container = document.getElementById("track")!
@@ -166,6 +167,22 @@ for (const [name, engine] of engines) {
       await page.evaluate(() => getSelection()!.removeAllRanges())
       await page.waitForTimeout(50)
       assert.equal(await isOnText(page, 130, 90), false)
+    })
+    await context.test("on an iPhone, which has no selectstart", async () => {
+      await open(page, { query: "?apple" })
+      await touch(cdp, "touchStart", 130, 30)
+      await page.waitForTimeout(HELD_MS)
+      assert.equal(await isOnText(page, 130, 30), true)
+      await page.evaluate(() =>
+        getSelection()!.selectAllChildren(
+          document.querySelector(".fl-group:not(.fl-ruler)")!,
+        ),
+      )
+      await page.waitForTimeout(50)
+      await touch(cdp, "touchEnd")
+      assert.equal(await isOnText(page, 130, 90), true)
+      await page.touchscreen.tap(130, 70)
+      assert.deepEqual((await log(page)).at(-1), "click 3")
     })
     await context.test("and a mouse hits the rows again", async () => {
       await open(page)

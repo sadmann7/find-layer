@@ -2840,7 +2840,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   doc.fonts?.addEventListener?.("loadingdone", onFonts, { signal })
   const removeSelection = selectable ? selectable(host) : undefined
   const removeTouch =
-    options.selectable !== false && win.navigator.vendor === "Google Inc."
+    options.selectable !== false &&
+    (isIOS || win.navigator.vendor === "Google Inc.")
       ? touchSelection(host)
       : undefined
   sync()
