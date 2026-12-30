@@ -200,16 +200,24 @@ for (const [name, engine] of engines) {
         await page.waitForTimeout(HELD_MS)
         await selectFirstText(page)
         await page.waitForTimeout(50)
-        await touch(cdp, "touchEnd")
-        const isTextTouched = async (y: number, end: "End" | "Cancel") => {
-          await touch(cdp, "touchStart", 130, y)
-          const isTouched = await isOnText(page, 130, y)
-          await touch(cdp, `touch${end}`)
-          return [isTouched, await isOnText(page, 130, y)]
+        await touch(cdp, "touchCancel")
+        const isTextTouched = async (x: number, y: number, ms = 0) => {
+          await touch(cdp, "touchStart", x, y)
+          await page.waitForTimeout(ms)
+          const isTouched = await isOnText(page, x, y)
+          await touch(cdp, "touchCancel")
+          return [isTouched, await isOnText(page, x, y)]
         }
-        assert.deepEqual(await isTextTouched(10, "Cancel"), [true, true])
-        assert.deepEqual(await isTextTouched(210, "Cancel"), [false, true])
-        assert.deepEqual(await isTextTouched(210, "End"), [false, false])
+        assert.deepEqual(await isTextTouched(10, 10), [true, true])
+        assert.deepEqual(await isTextTouched(300, 10), [false, true])
+        assert.deepEqual(await isTextTouched(10, 210), [false, true])
+        assert.deepEqual(await isTextTouched(300, 210, HELD_MS), [true, true])
+        assert.deepEqual(await isTextTouched(470, 10, HELD_MS), [false, true])
+        await touch(cdp, "touchStart", 300, 210)
+        await touch(cdp, "touchEnd")
+        await selectFirstText(page)
+        await page.evaluate(() => dispatchEvent(new Event("pointercancel")))
+        assert.equal(await isOnText(page, 300, 210), false)
       },
     )
     await context.test(
