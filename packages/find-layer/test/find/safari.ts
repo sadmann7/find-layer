@@ -16,6 +16,7 @@ import { execFileSync, spawn } from "node:child_process"
 import fs from "node:fs"
 import http from "node:http"
 import path from "node:path"
+import { PNG } from "pngjs"
 import { sleep } from "../../bench/lib.ts"
 import { scenarios } from "./scenarios.ts"
 
@@ -471,6 +472,34 @@ function capture(file: string) {
   }
 }
 
+// Safari draws the current match yellow. A match it only selects is gray.
+async function countHighlightPixels(file: string) {
+  const box = await evaluate<Record<"x" | "y" | "right" | "bottom", number>>(
+    `(() => {
+      const { left, top, right, bottom } =
+        __test.scroller.getBoundingClientRect()
+      const y = screenY + outerHeight - innerHeight
+      const scale = 1 / screen.width
+      return {
+        x: (screenX + left) * scale,
+        y: (y + top) * scale,
+        right: (screenX + right) * scale,
+        bottom: (y + Math.min(bottom, innerHeight)) * scale,
+      }
+    })()`,
+  )
+  const { width, height, data } = PNG.sync.read(fs.readFileSync(file))
+  let pixels = 0
+  for (let i = 0; i < width * height; i++) {
+    const x = (i % width) / width
+    const y = Math.floor(i / width) / width
+    const [red, green, blue] = data.subarray(i * 4, i * 4 + 3)
+    const isInside = x > box.x && x < box.right && y > box.y && y < box.bottom
+    if (isInside && red > 200 && green > 200 && blue < 100) pixels++
+  }
+  return pixels
+}
+
 function safariVersion() {
   return execFileSync("defaults", [
     "read",
@@ -527,6 +556,7 @@ interface Result {
     query?: string
     count?: string
     expectedCount?: string
+    highlightPixels?: number
     retyped?: boolean
     missed?: Awaited<ReturnType<typeof describeMiss>>
     shot?: string
@@ -548,6 +578,10 @@ const results = {
 
 function hasWrongCount({ steps }: Result) {
   return steps.some((st) => !isExpectedCount(st.count, st.expectedCount))
+}
+
+function lacksHighlight({ steps }: Result) {
+  return steps.some((st) => (st.highlightPixels ?? 100) < 100)
 }
 
 for (const id of names) {
@@ -605,6 +639,7 @@ for (const id of names) {
       }
       const state = await evaluate<PageState>("window.__test.state()")
       const shot = capture(path.join(outDir, `${id}-${i}.png`))
+      const highlightPixels = shot && (await countHighlightPixels(shot))
       const o = state.obs[i]
       const missed =
         o || entry.steps.some((st) => st.missed)
@@ -623,6 +658,7 @@ for (const id of names) {
         inView: o?.inView,
         ...bar,
         expectedCount: expectedCount(id, state.expected!, i),
+        highlightPixels: highlightPixels || 0,
         retyped,
         missed,
         shot: shot && path.basename(shot),
@@ -633,7 +669,7 @@ for (const id of names) {
           `safari ${id} step ${i + 1}: no match recorded; 5 s later: observations ${missed.later.observations}, scrollTop ${missed.later.scrollTop}, selection "${missed.later.selection}"; page events ${JSON.stringify(missed.events)}`,
         )
       console.log(
-        `safari ${id} step ${i + 1}: expected ${step.expected} reached ${step.reached} (${step.via ?? "-"}${o && !o.inView ? ", off screen" : ""}); observations ${state.obs.length}, scrollTop ${state.scrollTop}; bar "${step.query}" ${step.count ?? "no count"}${step.expectedCount ? ", expected " + step.expectedCount : ""}${retyped ? "; retyped the query" : ""}`,
+        `safari ${id} step ${i + 1}: expected ${step.expected} reached ${step.reached} (${step.via ?? "-"}${o && !o.inView ? ", off screen" : ""}); observations ${state.obs.length}, scrollTop ${state.scrollTop}; bar "${step.query}" ${step.count ?? "no count"}${step.expectedCount ? ", expected " + step.expectedCount : ""}; ${step.highlightPixels} highlighted pixels${retyped ? "; retyped the query" : ""}`,
       )
     }
     if (id === "deep") {
@@ -652,6 +688,7 @@ for (const id of names) {
     entry.verdict = final.verdict ?? "error"
     // Safari's count sometimes runs one match behind in a chat, so it's only reported there.
     if (list !== "chat" && hasWrongCount(entry)) entry.verdict = "fail"
+    if (counted.has(id) && lacksHighlight(entry)) entry.verdict = "fail"
     // The second read gives a late match time to land, which must not pass the scenario.
     if (entry.steps.some((st) => st.missed)) entry.verdict = "fail"
     entry.obs = final.obs
@@ -686,10 +723,11 @@ const retypes = Object.values(results.scenarios).filter((s) =>
   s.steps.some((st) => st.retyped),
 ).length
 const miscounts = Object.values(results.scenarios).filter(hasWrongCount).length
+const unlit = Object.values(results.scenarios).filter(lacksHighlight).length
 const failed = Object.entries(results.scenarios).filter(
   ([, s]) => s.verdict !== "pass",
 )
 console.log(
-  `Safari ${version} at ${N} rows (${list} list${extra ? ", " + extra : ""}): ${names.length - failed.length}/${names.length} passed${failed.length ? "; not passed: " + failed.map(([k, s]) => k + "=" + s.verdict).join(", ") : ""}${retries ? `; retried setup in ${retries} scenario(s)` : ""}${refocuses ? `; refocused the find field in ${refocuses} scenario(s)` : ""}${retypes ? `; retyped the query in ${retypes} scenario(s)` : ""}${miscounts ? `; wrong count in ${miscounts} scenario(s)` : ""}`,
+  `Safari ${version} at ${N} rows (${list} list${extra ? ", " + extra : ""}): ${names.length - failed.length}/${names.length} passed${failed.length ? "; not passed: " + failed.map(([k, s]) => k + "=" + s.verdict).join(", ") : ""}${retries ? `; retried setup in ${retries} scenario(s)` : ""}${refocuses ? `; refocused the find field in ${refocuses} scenario(s)` : ""}${retypes ? `; retyped the query in ${retypes} scenario(s)` : ""}${miscounts ? `; wrong count in ${miscounts} scenario(s)` : ""}${unlit ? `; no highlight in ${unlit} scenario(s)` : ""}`,
 )
 process.exitCode = failed.length ? 1 : 0

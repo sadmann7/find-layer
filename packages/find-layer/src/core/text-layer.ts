@@ -2270,11 +2270,11 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     g.lastShown = lastRevealAt
     const row = selectedMatch(g)
     // WebKit scrolls before revealing (304174), so cells are placed while the
-    // block is still hidden. An uncut block stays intact through dispatch.
+    // block is still hidden. Cutting it any later drops Safari's highlight.
     if (isWebKit) {
       pendingMatch = g
       g.holdsFind = isIOS
-      if (g.hasCellNodes) {
+      if (g.hasCellNodes || (row !== undefined && !keepsWhole(g))) {
         drawHidden(g, true)
         const spacers: Spacer[] = []
         ensureMeasured(g, spacers)

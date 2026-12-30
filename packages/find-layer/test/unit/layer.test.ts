@@ -2086,6 +2086,47 @@ for (const [name, type] of engines) {
     )
 
     await context.test(
+      "WebKit path cuts a found block in a very large list before Safari highlights the match",
+      async () => {
+        await open(page, "?apple")
+        const result = await page.evaluate(async () => {
+          t.layer.destroy()
+          t.layer = window.lib.createTextLayer({
+            ...t.options,
+            count: 50_000,
+            columns: undefined,
+            getText: (i) => ["a", "b", i % 1000 === 50 ? "found" + i : "c"],
+          })
+          const reveal = async (word: string, isLinked: boolean) => {
+            const range = t.rangeOn(word)
+            const block = range.startContainer.parentElement!
+            if (isLinked) location.hash = block.id = "fragment"
+            const selection = getSelection()!
+            selection.removeAllRanges()
+            selection.addRange(range)
+            block.dispatchEvent(new Event("beforematch", { bubbles: true }))
+            const node = selection.anchorNode as Text
+            const text = node.data.trim()
+            const isHidden = block.hasAttribute("hidden")
+            block.removeAttribute("hidden")
+            await t.frame()
+            await t.frame()
+            const isSameNode = selection.anchorNode === node
+            return { isHidden, isCut: text === word, isSameNode }
+          }
+          const found = await reveal("found40050", false)
+          const linked = await reveal("found20050", true)
+          t.layer.destroy()
+          return { found, linked }
+        })
+        assert.deepEqual(result, {
+          found: { isHidden: true, isCut: true, isSameNode: true },
+          linked: { isHidden: true, isCut: false, isSameNode: true },
+        })
+      },
+    )
+
+    await context.test(
       "WebKit path keeps uneven columns and every match's offsets in found rows",
       async () => {
         for (const variable of [false, true]) {
