@@ -81,3 +81,23 @@ scrolling sideways when the columns overflow. It checks that the last cell's
 text is in view. Each JSON line includes the bundle hash, frame intervals and
 node counts before and after scrolling. Chromium can finish splitting rows
 during the run. Compare builds on the same machine and browser version.
+
+## Everyday sizes
+
+`bench/everyday` mounts a React list, a six-column grid and a chat with and
+without the published package, and times mounting, one edit, scrolling, memory
+and the first match in the real find bar. `chat` draws Markdown and `text` draws
+the same messages as plain text.
+
+```sh
+mkdir -p bench/tmp/npm && npm pack find-layer@0.8.1 --pack-destination bench/tmp/npm
+tar xzf bench/tmp/npm/find-layer-0.8.1.tgz -C bench/tmp/npm
+node bench/everyday/build.ts npm bench/tmp/npm/package
+xvfb-run -a -s "-screen 0 1400x1000x24" node bench/everyday/run.ts results/everyday.jsonl chromium:npm:grid:2000:1:1 chromium:npm:grid:2000:0:1
+node bench/everyday/table.ts results/everyday.jsonl
+```
+
+A case is `browser:build:app:rows:layer:cpu`. A CPU of 4 slows Chromium's main
+thread 4 times. Alternate which side runs first, and run nothing else beside it.
+Mount, edit and scroll times are main-thread work, with layout and paint but
+without the wait for the next frame.
