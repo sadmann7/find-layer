@@ -3,8 +3,8 @@ title: Performance and limits
 description: Estimate native Find latency, memory use and the scroll height your list can use.
 ---
 
-With a million 16 px rows, Chromium took 481 ms to build the layer in
-[the benchmark](#how-to-compare-your-list). The first match took 3.65 seconds
+With a million 16 px rows, Chromium took 389 ms to build the layer in
+[the benchmark](#how-to-compare-your-list). The first match took 3.52 seconds
 to appear. Building the layer puts the text in the page. The browser still
 has to search it and can lay out hidden text before it tells the layer
 which block to reveal. Rows of different heights take about three times as long.
@@ -59,12 +59,12 @@ Fixed rows are 16 px high. Mixed rows alternate between 14 and 18 px.
 
 | Rows       | Build |  First | Next |   MiB |
 | ---------- | ----: | -----: | ---: | ----: |
-| 10k fixed  |    23 |    196 |   34 |   212 |
-| 10k mixed  |    21 |    205 |   33 |   217 |
-| 100k fixed |   112 |    504 |   83 |   258 |
-| 100k mixed |    68 |  1,089 |   71 |   563 |
-| 1M fixed   |   481 |  3,648 |  719 |   636 |
-| 1M mixed   |   417 | 10,344 |  825 | 3,882 |
+| 10k fixed  |    21 |    218 |   35 |   214 |
+| 10k mixed  |    21 |    196 |   35 |   219 |
+| 100k fixed |    72 |    441 |   64 |   257 |
+| 100k mixed |    71 |    959 |   67 |   576 |
+| 1M fixed   |   389 |  3,518 |  578 |   624 |
+| 1M mixed   |   406 | 11,346 |  648 | 3,853 |
 
 #### Long lists with one row height
 
@@ -78,7 +78,8 @@ build.
 A list can grow or shrink past 100,000 cells at any time, also while Find is open. Only the
 rows added after that use the other format, until you call `reset()`.
 
-These are medians before and after, with three columns:
+These are medians before and after that change, with three columns. The two builds ran
+side by side, so the times differ a little from the table above:
 
 | Rows | First before | After | MiB before | After |
 | ---- | -----------: | ----: | ---------: | ----: |
@@ -135,14 +136,14 @@ These lists don’t get faster:
 
 | Rows       | Build | First | Next | MiB |
 | ---------- | ----: | ----: | ---: | --: |
-| 10k fixed  |    22 |    38 |   30 | 138 |
-| 10k mixed  |    22 |    44 |   33 | 140 |
-| 100k fixed |    79 |   121 |  123 | 190 |
-| 100k mixed |    80 |   127 |  129 | 192 |
-| 1M fixed   |   552 | 1,005 |  992 | 386 |
-| 1M mixed   |   550 |   979 |  989 | 391 |
+| 10k fixed  |    23 |    38 |   33 | 141 |
+| 10k mixed  |    25 |    37 |   38 | 142 |
+| 100k fixed |    89 |   116 |  118 | 191 |
+| 100k mixed |    97 |   126 |  131 | 192 |
+| 1M fixed   |   617 |   850 |  860 | 379 |
+| 1M mixed   |   604 |   925 |  864 | 381 |
 
-At one million fixed rows, the first visible match took 0.98–1.04 seconds.
+At one million fixed rows, the first visible match took 0.81–1.07 seconds.
 Pressing Enter can take nearly as long as the first search.
 
 A search that matches every row used to slow Firefox down on every jump.
@@ -163,30 +164,30 @@ with one row per group work as before, so their times haven’t changed.
 
 ## Streaming a wrapped reply
 
-Each cell shows the extra milliseconds per update, including layout. The
-Firefox Markdown rows use find-layer 0.8.0, and the rest use 0.6.0. The [chat benchmark](https://github.com/sadmann7/find-layer/blob/main/packages/find-layer/bench/stream.ts)
+Each cell shows the extra milliseconds per update with find-layer 0.8.1,
+including layout. The [chat benchmark](https://github.com/sadmann7/find-layer/blob/main/packages/find-layer/bench/stream.ts)
 scheduled 80 four-character updates per second near each reply length.
 Find highlighted the start of the reply. Chats had 1,000 messages unless noted.
 
 | Browser and reply                   | 2,000 characters | 20,000 | 100,000 |
 | ----------------------------------- | ---------------: | -----: | ------: |
-| Chromium 160, plain text            |              0.8 |    2.4 |     8.8 |
-| Chromium 160, plain text in pieces  |              0.8 |    0.8 |     0.7 |
-| Chromium 160, Markdown              |              0.7 |    1.4 |     3.8 |
-| Firefox 162, plain text             |              0.7 |    0.9 |     2.0 |
-| Firefox 162, plain text in pieces   |              0.8 |    0.9 |     0.8 |
-| Firefox 162, Markdown               |              0.8 |    0.8 |     2.6 |
-| Firefox 162, Markdown, 10k messages |              0.7 |    1.1 |     2.8 |
+| Chromium 160, plain text            |              0.6 |    1.9 |     8.2 |
+| Chromium 160, plain text in pieces  |              0.8 |    0.6 |     0.6 |
+| Chromium 160, Markdown              |              0.5 |    1.0 |     2.5 |
+| Firefox 162, plain text             |              0.5 |    0.7 |     1.7 |
+| Firefox 162, plain text in pieces   |              0.5 |    0.5 |     0.4 |
+| Firefox 162, Markdown               |              0.7 |    0.9 |     2.5 |
+| Firefox 162, Markdown, 10k messages |              0.6 |    0.3 |     1.7 |
 
 These are differences between median update times over three paired Linux
-runs. Chromium took 8.6 ms without the layer and 17.4 ms with it to update
-one 100,000-character text node. That exceeds the 16.7 ms available per
-frame at 60 Hz. [Splitting the text](/docs/chat#split-very-long-plain-text)
-brought it down to 1.5 ms with the layer.
+runs. Chromium took 7.9 ms without the layer and 16.1 ms with it to update
+one 100,000-character text node. That is nearly all of the 16.7 ms available
+per frame at 60 Hz. [Splitting the text](/docs/chat#split-very-long-plain-text)
+brought it down to 1.2 ms with the layer.
 
-Slower devices miss that limit with shorter replies. With find-layer 0.7.0 in Chromium
-160 and the CPU slowed 6 times, splitting cut a whole update at 20,000 characters from
-38.2 to 9.2 ms. At 2,000 characters, it took 8.9 ms instead of 8.2.
+Slower devices miss that limit with shorter replies. In Chromium 160 with the CPU slowed
+6 times, splitting cut a whole update at 20,000 characters from 31.1 to 9.2 ms. At 2,000
+characters, it took 8.6 ms instead of 5.5.
 
 The Markdown renderer kept finished blocks and parsed only the last block. Apps that
 parse the whole reply on every update do more work.
@@ -196,12 +197,12 @@ parse the whole reply on every update do more work.
 After closing Find, the benchmark added 1,000 rows to a list of one
 million 16 px rows. The insert landed 50 rows past the 90% mark. The
 append started in a partially filled block at the end. Times cover the
-layer call in milliseconds, with the median and range across four runs.
+layer call in milliseconds, with the median and range across three runs of find-layer 0.8.1.
 
-| Browser  |           Insert |           Append |
-| -------- | ---------------: | ---------------: |
-| Chromium | 35.2 (28.1–42.1) | 25.9 (24.2–29.8) |
-| Firefox  |       16 (15–19) |       10 (10–11) |
+| Browser  |         Insert |          Append |
+| -------- | -------------: | --------------: |
+| Chromium | 9.1 (8.6–18.7) | 11.4 (7.4–12.7) |
+| Firefox  |        4 (3–6) |         3 (3–3) |
 
 Changing the data array, resizing the virtualizer and painting the next
 frame take additional time.
@@ -211,8 +212,8 @@ frame take additional time.
 - [Choose searchable columns](/docs/core#choose-searchable-columns) if readers
   only need a few fields. In a separate million-row Chromium comparison,
   searching just the notes reduced the median time to the first visible
-  match from 10.15 to 5.03 seconds. The largest content process went
-  from 3,861 to 1,719 MiB. The app drew the IDs and customer names, so
+  match from 3.52 to 2.07 seconds. The largest content process went
+  from 624 to 548 MiB. The app drew the IDs and customer names, so
   Find could no longer reach those values offscreen.
 - [Update one row](/docs/core#update-the-data) when its text changes.
   Inserting near the top moves more blocks than appending. Pasting many
@@ -226,23 +227,11 @@ frame take additional time.
 
 ## How to compare your list
 
-The insertion table shows times with [incremental group placement](https://github.com/sadmann7/find-layer/commit/99a514921a5aa6616d7cc374caf3e907ab60ea84).
-Each run was paired with a run [before the change](https://github.com/sadmann7/find-layer/commit/4259c895955a206c970e15ce7e01a6d89d81bd6d).
+Times on this page are for find-layer 0.8.1, in Chromium 160 and Firefox 162, except the
+before and after comparisons. Those ran when each change was made.
 
-The build, Find and memory tables use [the original baseline](https://github.com/sadmann7/find-layer/commit/e397c9e0c9573651b08be4ac69db6ab43a61505b)
-with [group placement](https://github.com/sadmann7/find-layer/commit/36d57e56a4bdddbe95d22baf593db9f73710b054),
-[height warnings](https://github.com/sadmann7/find-layer/commit/95c42e403acaa5b23ac6721f7b5f1fd1d0bd0636)
-and [Chrome highlights](https://github.com/sadmann7/find-layer/commit/551fb3cf59d6268c4d76cd5a7bd7274d2130bc40).
-Later changes to the text layer affect edits, which run after these
-measurements. Both sides of the notes comparison used the original
-baseline.
-
-The Chromium rows with one height are newer. They compare the faster format with
-[the build before it](https://github.com/sadmann7/find-layer/commit/4bf9845), in 3 to 36
-runs per build.
-
-The other numbers are medians from four runs per build. The builds took
-turns running first in each pair. The [benchmark](https://github.com/sadmann7/find-layer/blob/4259c895955a206c970e15ce7e01a6d89d81bd6d/packages/find-layer/bench/README.md)
+The build, Find, insertion and streaming numbers are medians from three runs. The
+[benchmark](https://github.com/sadmann7/find-layer/blob/main/packages/find-layer/bench/README.md)
 used fresh browsers under Xvfb on a shared Ubuntu 26.04.1 machine with
 eight AMD EPYC 9354P vCPUs and 31 GiB of RAM. It used three searchable
 columns, 100 rows per group and a 560 px viewport. Build times exclude

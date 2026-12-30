@@ -12,8 +12,9 @@ function bundle(dir: string) {
   return { body, sha256: createHash("sha256").update(body).digest("hex") }
 }
 const after = bundle("lib")
-const before = notesOnly ? after : bundle("lib-base")
-if (!notesOnly && before.sha256 === after.sha256)
+const candidateOnly = !!process.env.CANDIDATE_ONLY
+const before = notesOnly || candidateOnly ? after : bundle("lib-base")
+if (!notesOnly && !candidateOnly && before.sha256 === after.sha256)
   throw new Error("Both layer builds are identical")
 const { server, base } = await serve()
 process.env.XK_DELAY_MS = "0"
@@ -195,7 +196,11 @@ try {
         for (const variable of process.env.FIXED_ONLY
           ? [false]
           : [false, true]) {
-          for (const baseline of round % 2 ? [true, false] : [false, true]) {
+          for (const baseline of candidateOnly
+            ? [false]
+            : round % 2
+              ? [true, false]
+              : [false, true]) {
             const sample = await trial(name, rows, variable, baseline)
             const result = { round, name, rows, variable, baseline, ...sample }
             appendFileSync(output, JSON.stringify(result) + "\n")

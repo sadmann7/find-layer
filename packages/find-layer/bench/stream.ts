@@ -3,7 +3,7 @@
 // Repeat with firefox, plain, pieces and counts 100 and 10000. Pieces is plain
 // text drawn in inline blocks of 2,000 characters or more. Set FIND to closed,
 // pastmarker or replymarker to run one state. CAPTURE names an existing directory.
-// RATE=80 schedules STEPS=40 four-character chunks per length. BATCH=1
+// CPU=6 slows Chromium 6 times. RATE=80 schedules STEPS=40 four-character chunks per length. BATCH=1
 // commits pending chunks once per animation frame. Samples are milliseconds
 // for app rendering, layer.update, measurement through layout and their total.
 // Take the median of each arm’s per-run p50s or p95s before subtracting off from on.
@@ -36,7 +36,14 @@ declare global {
 }
 
 const [name, out, count, format, rounds = "1"] = process.argv.slice(2)
-const { FIND, CAPTURE, STEPS = "40", RATE = "80", BATCH } = process.env
+const {
+  FIND,
+  CAPTURE,
+  STEPS = "40",
+  RATE = "80",
+  BATCH,
+  CPU = "1",
+} = process.env
 const queries = ["closed", "pastmarker", "replymarker"]
 if (
   !["chromium", "firefox"].includes(name) ||
@@ -92,6 +99,10 @@ function highlighted(file: string) {
 async function trial(round: number, find: string, layer: boolean) {
   const { browser, page, version } = await launch(name)
   try {
+    if (+CPU > 1) {
+      const cdp = await page.context().newCDPSession(page)
+      await cdp.send("Emulation.setCPUThrottlingRate", { rate: +CPU })
+    }
     let failure: Error | undefined
     page.on("pageerror", (e) => {
       failure = e
@@ -171,6 +182,7 @@ async function trial(round: number, find: string, layer: boolean) {
         layer,
         round,
         load,
+        cpu: +CPU,
         before,
         after,
         steps: +STEPS,

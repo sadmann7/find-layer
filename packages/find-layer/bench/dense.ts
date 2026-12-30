@@ -1,5 +1,6 @@
 // Times find in a list with a match in every row, on fixtures/lib-base and lib.
 // Usage: node bench/dense.ts <out.jsonl> <rounds> <chromium|firefox> <rows> [page params].
+// CANDIDATE_ONLY=1 leaves out lib-base.
 import { appendFileSync, mkdirSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { launch, rssOfTree, serve, sleep, x } from "./lib.ts"
@@ -175,7 +176,11 @@ async function dense(lib: string) {
 }
 
 for (let round = 1; round <= +rounds; round++)
-  for (const lib of round % 2 ? ["lib-base", "lib"] : ["lib", "lib-base"])
+  for (const lib of process.env.CANDIDATE_ONLY
+    ? ["lib"]
+    : round % 2
+      ? ["lib-base", "lib"]
+      : ["lib", "lib-base"])
     for (const run of [retype, dense]) {
       const result = {
         round,
