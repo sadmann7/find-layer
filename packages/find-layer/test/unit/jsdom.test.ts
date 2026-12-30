@@ -11,6 +11,7 @@ const { outputFiles } = buildSync({
       export { createTextLayer } from "./src/core"
       export { appText } from "./src/app-text"
       export { mouseSelection } from "./src/mouse-selection"
+      export { wrapText } from "./src/wrap"
     `,
     resolveDir: path.resolve(import.meta.dirname, "../.."),
   },
@@ -24,7 +25,7 @@ const ROWS = `<div id="scroller"><div id="list">
   <p><span class="cell">name</span> <span class="cell">שלום</span></p>
 </div></div>`
 
-async function clickIn(hasCSS: boolean, options: string) {
+async function clickIn(isNew: boolean, options: string) {
   const errors: unknown[] = []
   const virtualConsole = new VirtualConsole()
   virtualConsole.on("jsdomError", (error) => errors.push(error))
@@ -33,14 +34,15 @@ async function clickIn(hasCSS: boolean, options: string) {
     pretendToBeVisual: true,
     virtualConsole,
   })
-  // jsdom 26 and older have no CSS object.
-  if (!hasCSS) window.eval("delete window.CSS")
+  // jsdom 26 has no CSS object, and jsdom 20 no onbeforematch either.
+  if (!isNew)
+    window.eval("delete window.CSS; delete HTMLElement.prototype.onbeforematch")
   window.eval(outputFiles[0].text)
   window.eval(`
     var layer = lib.createTextLayer({
       scrollElement: document.getElementById("scroller"),
       container: document.getElementById("list"),
-      count: 3,
+      count: 300,
       columns: [0, 100],
       getText: (i) => ["name", "שלום " + i],
       ...${options},
@@ -55,8 +57,13 @@ async function clickIn(hasCSS: boolean, options: string) {
       target.dispatchEvent(
         new window.MouseEvent(type, { bubbles: true, button }),
       )
+  // A double click on the list selects text in its rows.
+  window.eval(`
+    const hidden = [...layer.element.querySelectorAll("[hidden]")].at(-1)
+    getSelection().selectAllChildren(hidden.querySelector(".fl-row") ?? hidden)`)
+  await new Promise((resolve) => setTimeout(resolve, 100))
   const text = cell.textContent
-  window.eval("layer.setCount(4); layer.measure(); layer.destroy()")
+  window.eval("layer.setCount(301); layer.measure(); layer.destroy()")
   window.close()
   return { errors, text }
 }
@@ -70,14 +77,16 @@ const extras = {
   " with appText()": "visibleText: lib.appText()",
   " with appText({ cells })": 'visibleText: lib.appText({ cells: ".cell" })',
   " with mouseSelection": "selectable: lib.mouseSelection",
+  " with scrollToRow": "scrollToRow() {}",
+  " with wrapText": "wrap: lib.wrapText, getText: (i) => `hello ${i}`",
 }
 
-for (const hasCSS of [true, false])
+for (const isNew of [true, false])
   for (const [kind, height] of Object.entries(heights))
     for (const [name, extra] of Object.entries(extras))
-      test(`${kind} rows${name} work in jsdom ${hasCSS ? "with" : "without"} window.CSS`, async () => {
+      test(`${kind} rows${name} work in ${isNew ? "new" : "old"} jsdom`, async () => {
         const options = `{ ${height}, ${extra} }`
-        const { errors, text } = await clickIn(hasCSS, options)
+        const { errors, text } = await clickIn(isNew, options)
         assert.deepEqual(errors, [])
         assert.equal(text, "name")
       })

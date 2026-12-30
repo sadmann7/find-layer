@@ -80,7 +80,7 @@ export function scrollAround(
     const top = distance(pane) / (pane ? scaleOf(pane) : 1)
     if (top) (pane ?? win).scrollBy({ top, behavior: "instant" })
   }
-  if (distance(scroller)) return
+  if (!range.getBoundingClientRect || distance(scroller)) return
   const root = win.document.scrollingElement
   for (let el = scroller; el && el !== root; el = parentOf(el)) {
     const { position, overflowY } = win.getComputedStyle(el)

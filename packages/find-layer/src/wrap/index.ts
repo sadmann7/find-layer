@@ -419,7 +419,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
   const isNear = (a: number, b: number) => Math.abs(a - b) <= 0.5
 
   function scrollBy(top: number) {
-    if (!isNear(top, 0)) scroller.scrollBy({ top, behavior: "instant" })
+    if (!isNear(top, 0)) scroller.scrollBy?.({ top, behavior: "instant" })
   }
 
   // The scroller's scale is rounded, so the second pass corrects a long jump.
@@ -854,8 +854,8 @@ export function wrapText(options: TextLayerOptions): TextLayer {
 
   function showRange(row: HTMLElement, range: Range) {
     const [top, bottom] = viewEdges()
-    const box = range.getBoundingClientRect()
-    if (box.top >= top && box.bottom <= bottom) return
+    const box = range.getBoundingClientRect?.()
+    if (!box || (box.top >= top && box.bottom <= bottom)) return
     center(range)
     hold(row)
     sync()

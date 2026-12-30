@@ -1485,6 +1485,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   function measureSpacers(spacers: Spacer[]) {
     if (!spacers.length) return
     const range = doc.createRange()
+    // jsdom can't measure text.
+    if (!range.getBoundingClientRect) return
     for (const spacer of spacers) markDirection(spacer)
     const scale = scaleOf(container, "width")
     let tabWidth = 0
@@ -1495,7 +1497,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     if (drawsTab) {
       range.setStart(drawsTab.nextSibling!, 0)
       range.setEnd(drawsTab.nextSibling!, 1)
-      tabWidth = (range.getBoundingClientRect?.().width ?? 0) / scale
+      tabWidth = range.getBoundingClientRect().width / scale
     }
     let inset = 0
     if (isWebKit) {
@@ -2163,7 +2165,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   }
 
   function scrollBy(top: number, behavior?: ScrollBehavior) {
-    scrollElement.scrollBy({ top, behavior })
+    scrollElement.scrollBy?.({ top, behavior })
   }
 
   function centerRow(i: number, behavior?: ScrollBehavior) {
