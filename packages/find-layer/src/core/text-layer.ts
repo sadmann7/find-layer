@@ -517,7 +517,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     fixed &&
     reaches &&
     Number.isInteger(rowHeight) &&
-    (!isWebKit || win.CSS.supports("display", "grid-lanes"))
+    (!isWebKit || win.CSS?.supports("display", "grid-lanes"))
   if (inFlow) layer.classList.add("fl-flow")
   if (options.ariaHidden || placesAll) layer.setAttribute("aria-hidden", "true")
   if (fixed) {
@@ -1495,7 +1495,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     if (drawsTab) {
       range.setStart(drawsTab.nextSibling!, 0)
       range.setEnd(drawsTab.nextSibling!, 1)
-      tabWidth = range.getBoundingClientRect().width / scale
+      tabWidth = (range.getBoundingClientRect?.().width ?? 0) / scale
     }
     let inset = 0
     if (isWebKit) {

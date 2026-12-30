@@ -31,6 +31,8 @@ export function mouseSelection(host: SelectionHost): () => void {
     nearestIn,
   } = host
   const doc = container.ownerDocument
+  // jsdom can't measure text, so it can't tell which character is pressed.
+  if (!doc.createRange().getBoundingClientRect) return () => {}
   const win = doc.defaultView!
   const isWindow =
     scrollElement === win || scrollElement === doc.scrollingElement
@@ -440,7 +442,7 @@ export function mouseSelection(host: SelectionHost): () => void {
       const y = (clientY - rect.top - rect.height / 2) / scale
       layer.style.translate = `${x}px ${y}px`
     } else {
-      const under = root.elementFromPoint(clientX, clientY)
+      const under = root.elementFromPoint?.(clientX, clientY)
       if (
         !isOverRows(under, event) ||
         under!.closest(INTERACTIVE) ||
