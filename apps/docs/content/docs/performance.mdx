@@ -10,8 +10,7 @@ to 7 ms to an edit. Long chats and slow devices cost much more.
 
 Each cell shows the page **with find-layer / without it**. Times are milliseconds of
 work in the page, and memory is the whole page’s. Mounts are the first in a browser that just
-opened. The list has one line per row, the grid has six
-columns and the chat draws Markdown messages of about 100 characters. These are medians
+opened. The list has one line per row, the grid has six columns and the chat draws Markdown messages of about 100 characters. These are medians
 from three runs of find-layer 0.8.1 in Chromium 160 on Linux.
 
 |                         |       500 |     2,000 |     5,000 |    20,000 |
@@ -32,7 +31,8 @@ from three runs of find-layer 0.8.1 in Chromium 160 on Linux.
 A reload takes less time on both sides. With 20,000 rows, the grid took 43 ms instead of 6 and the
 chat 599 instead of 12.
 
-In Firefox 162, mounting and edits in lists and grids cost about the same. Other things cost more:
+In Firefox 162, find-layer adds about as much to mounting and edits in lists and grids as in
+Chromium. It adds more elsewhere:
 
 - Scrolling a grid adds 1.7 to 2.7 ms per frame.
 - With 20,000 rows, a grid uses 20 MiB more and a list 12.
@@ -59,9 +59,9 @@ frame has 16.7 ms.
 
 - **Late frames** came more than 25 ms after the one before. The scroll moves 120 px per frame,
   and the fast one crosses the list in 30 frames.
-- The 20,000-message chat does about 390 ms more work in the frames after it mounts.
-- A plain list of 20,000 rows mounts in 136 ms instead of 98, an edit adds 4 to 6 ms, and
-  scrolling costs about the same.
+- The 20,000-message chat does another 0.1 to 1 second of work in the frames after it mounts.
+- A plain list of 20,000 rows mounts in 136 ms instead of 98, and an edit adds 4 to 6 ms.
+  Steady scrolling costs about the same, and fast scrolling takes 13 ms per frame instead of 8.8.
 
 ### Where it costs the most
 
