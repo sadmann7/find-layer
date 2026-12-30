@@ -46,7 +46,8 @@ const rowHeight = 32
 const viewport = document.createElement("div")
 viewport.style.cssText = "height: 360px; overflow: auto"
 const track = document.createElement("div")
-track.style.cssText = `position: relative; height: ${rows.length * rowHeight}px`
+track.style.position = "relative"
+track.style.height = `${rows.length * rowHeight}px`
 viewport.append(track)
 document.body.append(viewport)
 
