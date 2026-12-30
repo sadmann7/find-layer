@@ -37,25 +37,22 @@ The core has no runtime dependencies.
 Give the list a scrolling viewport and a track as tall as all its rows. The top
 of the track is the top of the first row.
 
-```html
-<div id="viewport" style="height: 360px; overflow: auto">
-  <div id="track" style="position: relative"></div>
-</div>
-```
-
-Then set the track’s height and create the layer.
-
 ```js
 import { createTextLayer } from "find-layer"
 
 const rows = Array.from({ length: 100_000 }, (_, i) => `Invoice ${i + 1}`)
-const track = document.querySelector("#track")
 const rowHeight = 32
-track.style.height = `${rows.length * rowHeight}px`
 
-const layer = createTextLayer({
+const viewport = document.createElement("div")
+viewport.style.cssText = "height: 360px; overflow: auto"
+const track = document.createElement("div")
+track.style.cssText = `position: relative; height: ${rows.length * rowHeight}px`
+viewport.append(track)
+document.body.append(viewport)
+
+export const layer = createTextLayer({
   container: track,
-  scrollElement: document.querySelector("#viewport"),
+  scrollElement: viewport,
   count: rows.length,
   rowHeight,
   getText: (i) => rows[i],
