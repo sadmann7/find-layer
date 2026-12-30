@@ -716,6 +716,8 @@ export function wrapText(options: TextLayerOptions): TextLayer {
 
   function textToHold(row: HTMLElement) {
     if (!row.querySelector("img")) return undefined
+    // jsdom can't measure text.
+    if (!doc.createRange().getBoundingClientRect) return undefined
     const match = selectedMatch(blockOf.get(row.parentElement!)!)
     if (match?.row === row) return match.range
     const [top, bottom] = viewEdges()

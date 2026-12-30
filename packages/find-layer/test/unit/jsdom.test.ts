@@ -1,5 +1,5 @@
 // Apps run their own tests in jsdom, which has no layout.
-import { test } from "node:test"
+import { test, type TestContext } from "node:test"
 import assert from "node:assert/strict"
 import path from "node:path"
 import { buildSync } from "esbuild"
@@ -12,6 +12,11 @@ const { outputFiles } = buildSync({
       export { appText } from "./src/app-text"
       export { mouseSelection } from "./src/mouse-selection"
       export { wrapText } from "./src/wrap"
+      export function message(i) {
+        const text = document.createElement("p")
+        text.append("hello " + i, document.createElement("img"))
+        return text
+      }
     `,
     resolveDir: path.resolve(import.meta.dirname, "../.."),
   },
@@ -25,7 +30,7 @@ const ROWS = `<div id="scroller"><div id="list">
   <p><span class="cell">name</span> <span class="cell">שלום</span></p>
 </div></div>`
 
-async function clickIn(isNew: boolean, options: string) {
+async function clickIn(t: TestContext, isNew: boolean, options: string) {
   const errors: unknown[] = []
   const virtualConsole = new VirtualConsole()
   virtualConsole.on("jsdomError", (error) => errors.push(error))
@@ -34,6 +39,7 @@ async function clickIn(isNew: boolean, options: string) {
     pretendToBeVisual: true,
     virtualConsole,
   })
+  t.after(() => window.close())
   // jsdom 26 has no CSS object, and jsdom 20 no onbeforematch either.
   if (!isNew)
     window.eval("delete window.CSS; delete HTMLElement.prototype.onbeforematch")
@@ -64,7 +70,6 @@ async function clickIn(isNew: boolean, options: string) {
   await new Promise((resolve) => setTimeout(resolve, 100))
   const text = cell.textContent
   window.eval("layer.setCount(301); layer.measure(); layer.destroy()")
-  window.close()
   return { errors, text }
 }
 
@@ -78,15 +83,15 @@ const extras = {
   " with appText({ cells })": 'visibleText: lib.appText({ cells: ".cell" })',
   " with mouseSelection": "selectable: lib.mouseSelection",
   " with scrollToRow": "scrollToRow() {}",
-  " with wrapText": "wrap: lib.wrapText, getText: (i) => `hello ${i}`",
+  " with images and wrapText": "wrap: lib.wrapText, getText: lib.message",
 }
 
 for (const isNew of [true, false])
   for (const [kind, height] of Object.entries(heights))
     for (const [name, extra] of Object.entries(extras))
-      test(`${kind} rows${name} work in ${isNew ? "new" : "old"} jsdom`, async () => {
+      test(`${kind} rows${name} work in ${isNew ? "new" : "old"} jsdom`, async (t) => {
         const options = `{ ${height}, ${extra} }`
-        const { errors, text } = await clickIn(isNew, options)
+        const { errors, text } = await clickIn(t, isNew, options)
         assert.deepEqual(errors, [])
         assert.equal(text, "name")
       })
