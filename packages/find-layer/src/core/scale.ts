@@ -56,16 +56,21 @@ export function viewEdgesOf(
   return [top, top + scroller.clientHeight * scale]
 }
 
+export function copyRange(range: AbstractRange): Range {
+  const live = range.startContainer.ownerDocument!.createRange()
+  live.setStart(range.startContainer, range.startOffset)
+  live.setEnd(range.endContainer, range.endOffset)
+  return live
+}
+
 // Safari scrolls before it reveals a match, so what scrolls around the list
 // is still where it was.
 export function scrollAround(
   scroller: HTMLElement,
-  { startContainer, startOffset, endContainer, endOffset }: AbstractRange,
+  match: AbstractRange,
   win: Window,
 ) {
-  const range = win.document.createRange()
-  range.setStart(startContainer, startOffset)
-  range.setEnd(endContainer, endOffset)
+  const range = copyRange(match)
   function distance(pane?: HTMLElement) {
     const { top, bottom } = range.getBoundingClientRect()
     const [start, end] = viewEdgesOf(pane, win)

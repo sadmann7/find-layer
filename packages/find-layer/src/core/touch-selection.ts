@@ -6,7 +6,7 @@ import { allowsSelection, INTERACTIVE } from "./user-select"
 const HOLD_MS = 200
 
 export function touchSelection(host: SelectionHost): () => void {
-  const { container, scrollElement, layer, rowOf } = host
+  const { container, scrollElement, layer } = host
   const doc = container.ownerDocument
   const win = doc.defaultView!
   let holdTimer: ReturnType<typeof setTimeout> | undefined
@@ -22,13 +22,10 @@ export function touchSelection(host: SelectionHost): () => void {
 
   function holdsSelection() {
     const root = layer.getRootNode() as Document
-    const { anchorNode, anchorOffset, focusNode, focusOffset, isCollapsed } =
-      (root.getSelection?.() ?? doc.getSelection())!
-    const isInLayer = (node: Node | null, offset: number) =>
-      !!node && rowOf(node, offset) !== undefined
+    const { anchorNode, focusNode, isCollapsed } = (root.getSelection?.() ??
+      doc.getSelection())!
     return (
-      !isCollapsed &&
-      (isInLayer(anchorNode, anchorOffset) || isInLayer(focusNode, focusOffset))
+      !isCollapsed && (layer.contains(anchorNode) || layer.contains(focusNode))
     )
   }
 
