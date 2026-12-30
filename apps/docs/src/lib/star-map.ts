@@ -91,6 +91,7 @@ export function createStarMap({
   if (!starPoints) return null
   const { draw: drawPoints, restore } = starPoints
   const { fontFamily } = getComputedStyle(canvas)
+  const isBlink = navigator.vendor === "Google Inc."
   const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)")
   const drawings: Drawing[] = sky.figures.map((figure) => ({
     ...figure,
@@ -372,6 +373,10 @@ export function createStarMap({
     moveCamera(now)
     view = getView()
     drawPoints(view, ratio)
+    // Blink scrolls to a match after a frame's scroll events, so the new row stays clipped until the label moves.
+    // Safari must not clip it, because its find indicator is a picture of the row.
+    if (isBlink)
+      track.style.clipPath = `inset(${row * ROW}px 0 calc(100% - ${(row + 1) * ROW}px))`
     if (row === 0 && !hasDrawn) return
     hasDrawn = true
     context.clearRect(0, 0, width, height)
