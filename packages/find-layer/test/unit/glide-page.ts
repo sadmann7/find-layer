@@ -4,6 +4,7 @@ import {
   observeElementRect,
   Virtualizer,
 } from "@tanstack/virtual-core"
+import { createTextLayer, type TextLayer } from "../../src/core/text-layer.ts"
 import { createTanstackTextLayer } from "../../src/adapters/tanstack-virtual.ts"
 
 const COUNT = 10_000
@@ -20,6 +21,7 @@ const heightOf = (i: number) => 40 + ((i * 7) % 5) * 14
 
 const scroller = document.getElementById("scroller")!
 const track = document.getElementById("track")!
+const isKnown = query.has("known")
 const isIPhone = navigator.userAgent.includes("iPhone")
 if (query.has("smooth")) scroller.style.scrollBehavior = "smooth"
 const header = query.has("header") ? 300 : 0
@@ -27,12 +29,12 @@ track.style.marginTop = `${header}px`
 const drawn = new Map<number, HTMLElement>()
 let isGliding = false
 let isStopped = false
-let list: ReturnType<typeof createTanstackTextLayer> | undefined
+let list: { layer: TextLayer; refresh?(): void } | undefined
 
 const virtualizer = new Virtualizer<HTMLElement, HTMLElement>({
   count: COUNT,
   getScrollElement: () => scroller,
-  estimateSize: () => guess,
+  estimateSize: isKnown ? heightOf : () => guess,
   overscan: 4,
   scrollMargin: header,
   // Chrome's glide goes on to its own target when the page scrolls meanwhile,
@@ -68,16 +70,27 @@ function draw() {
     row.style.transform = `translateY(${start - header}px)`
     virtualizer.measureElement(row)
   }
-  list?.refresh()
+  list?.refresh?.()
 }
 
 virtualizer._didMount()
 draw()
-list = createTanstackTextLayer(virtualizer, {
+const shared = {
   container: track,
   groupSize,
-  getText: (i) => `row ${i} mango${i}`,
-})
+  getText: (i: number) => `row ${i} mango${i}`,
+}
+list = isKnown
+  ? {
+      layer: createTextLayer({
+        ...shared,
+        scrollElement: scroller,
+        count: COUNT,
+        getRowStart: (i) => virtualizer.measurementsCache[i].start - header,
+        getRowSize: heightOf,
+      }),
+    }
+  : createTanstackTextLayer(virtualizer, shared)
 
 function rangeOf(index: number) {
   const word = `mango${index}`

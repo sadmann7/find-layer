@@ -105,28 +105,35 @@ for (const [name, browserType] of engines) {
         },
       )
 
-    await t.test("leaves the next glide on an iPhone alone", async (t) => {
-      const phone = await openPhone(t)
-      await open(phone)
-      const moved = await phone.evaluate(async () => {
-        const { find, scroller } = window.glide
-        const frame = () => new Promise(requestAnimationFrame)
-        const landed = new Promise((done) =>
-          scroller.addEventListener("scrollend", done, { once: true }),
-        )
-        const found = find(3050)
-        await landed
-        for (let i = 0; i < 5; i++) await frame()
-        const top = scroller.scrollTop
-        for (let i = 0; i < 25; i++) {
-          scroller.scrollTop += 40
-          await frame()
-        }
-        await found
-        return scroller.scrollTop - top
-      })
-      assert.equal(moved, 1000)
-    })
+    for (const [kind, query] of [
+      ["guessed", ""],
+      ["known", "?known"],
+    ])
+      await t.test(
+        `leaves the next glide on an iPhone alone with ${kind} heights`,
+        async (t) => {
+          const phone = await openPhone(t)
+          await open(phone, query)
+          const moved = await phone.evaluate(async () => {
+            const { find, scroller } = window.glide
+            const frame = () => new Promise(requestAnimationFrame)
+            const landed = new Promise((done) =>
+              scroller.addEventListener("scrollend", done, { once: true }),
+            )
+            const found = find(3050)
+            await landed
+            for (let i = 0; i < 5; i++) await frame()
+            const top = scroller.scrollTop
+            for (let i = 0; i < 25; i++) {
+              scroller.scrollTop += 40
+              await frame()
+            }
+            await found
+            return scroller.scrollTop - top
+          })
+          assert.equal(moved, 1000)
+        },
+      )
 
     await t.test("puts the text back on its rows when touched", async () => {
       await open(page)

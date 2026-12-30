@@ -2163,9 +2163,11 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   ) {
     const { top } = viewport()
     // On iOS, lists fight repeated scrolls, and correct theirs once it ends.
-    if (!isIOS || !options.scrollToRow) centerRow(row, "instant")
-    else if (frames % LAND_FRAMES === 0 && top === last && !isInView(row))
-      options.scrollToRow(row)
+    if (!isIOS) centerRow(row, "instant")
+    else if (frames % LAND_FRAMES === 0 && top === last && !isInView(row)) {
+      if (options.scrollToRow) options.scrollToRow(row)
+      else centerRow(row, "instant")
+    }
     if (frames)
       landing = win.requestAnimationFrame(() => landOn(row, frames - 1, top))
   }
