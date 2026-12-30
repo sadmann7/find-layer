@@ -36,6 +36,8 @@ type AdjustsScroll =
   | ((item: any, delta: number, virtualizer: any) => boolean)
   | undefined
 
+type Hold = NonNullable<AdjustsScroll> & { own?: AdjustsScroll }
+
 export interface TanstackTextLayerOptions extends Omit<
   TextLayerOptions,
   "scrollElement" | "count" | "getRowStart" | "getRowSize"
@@ -103,23 +105,27 @@ export function createTanstackTextLayer(
   // iOS Safari. The layer has a minimum height only during a glide.
   const isGliding = () =>
     "GestureEvent" in window && !!layer.element.style.minHeight
-  let adjustsScroll: AdjustsScroll
-  const holdScroll: AdjustsScroll = (item, delta, instance) => {
-    if (isGliding()) return false
-    virtualizer.shouldAdjustScrollPositionOnItemSizeChange = adjustsScroll
-    return adjustsScroll
-      ? adjustsScroll(item, delta, instance)
-      : item.start < virtualizer.scrollOffset!
+  function holdScroll() {
+    const current: Hold | undefined =
+      virtualizer.shouldAdjustScrollPositionOnItemSizeChange
+    // Another layer on the virtualizer can have left its hold here.
+    const own = current && "own" in current ? current.own : current
+    const hold: Hold = (item, delta, instance) => {
+      if (isGliding()) return false
+      if (virtualizer.shouldAdjustScrollPositionOnItemSizeChange === hold)
+        virtualizer.shouldAdjustScrollPositionOnItemSizeChange = own
+      return own
+        ? own(item, delta, instance)
+        : item.start < virtualizer.scrollOffset!
+    }
+    hold.own = own
+    virtualizer.shouldAdjustScrollPositionOnItemSizeChange = hold
   }
 
   const layer = createTextLayer({
     ...options,
     onReveal(detail) {
-      const current = virtualizer.shouldAdjustScrollPositionOnItemSizeChange
-      if (isGliding() && current !== holdScroll) {
-        adjustsScroll = current
-        virtualizer.shouldAdjustScrollPositionOnItemSizeChange = holdScroll
-      }
+      if (isGliding()) holdScroll()
       options.onReveal?.(detail)
     },
     // A wrapped row's text belongs to the row the app draws, so both draw the same ones.
