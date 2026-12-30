@@ -102,6 +102,56 @@ test("each search for Big Dipper lands on its next star", async () => {
   await page.close()
 })
 
+test("a star's name isn't painted before its label moves to it", async () => {
+  const page = await browser.newPage({
+    viewport: { width: 1280, height: 800 },
+    reducedMotion: "reduce",
+  })
+  await page.addInitScript(() => {
+    addEventListener(
+      "scroll",
+      (event) => {
+        if ("isHeld" in window) event.stopImmediatePropagation()
+      },
+      true,
+    )
+  })
+  await page.goto(`${url}sky`)
+  await page.locator("div.opacity-100").waitFor()
+  await page.waitForTimeout(1000)
+
+  const setVisibility = (visibility: string) =>
+    page.evaluate((visibility) => {
+      document.querySelector<HTMLElement>("[data-finder]")!.style.visibility =
+        visibility
+    }, visibility)
+
+  for (const before of ["the first match", "the next match"]) {
+    await page.evaluate(() => {
+      Object.assign(window, { isHeld: true })
+      const selection = getSelection()!
+      if (selection.rangeCount) selection.collapseToEnd()
+      document.querySelector("[data-finder]")!.scrollTop = 0
+    })
+    const blank = await page.screenshot()
+    await findNext(page, "Big Dipper")
+    const held = await page.screenshot()
+    assert.ok(blank.equals(held), `the name shows too early on ${before}`)
+    await page.evaluate(() => {
+      Reflect.deleteProperty(window, "isHeld")
+      document
+        .querySelector("[data-finder]")!
+        .dispatchEvent(new Event("scroll"))
+    })
+    await page.waitForTimeout(1600)
+    const moved = await page.screenshot()
+    await setVisibility("hidden")
+    assert.ok(!moved.equals(await page.screenshot()), "the name never shows")
+    await setVisibility("")
+  }
+  await page.close()
+})
+
 test("switching find-layer off hides the stars from Find until it's back on", async () => {
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
   let downloads = 0
