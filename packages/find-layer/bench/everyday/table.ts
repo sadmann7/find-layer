@@ -72,10 +72,13 @@ const metrics: Record<string, (entry: Entry) => number[]> = {
   "first match ms": ({ first }) => some(first),
 }
 
-const groups = Map.groupBy(
-  entries,
-  ({ browser, build, app, cpu }) => `${browser} ${build} ${app} CPU ÷${cpu}`,
-)
+const groups = new Map<string, Entry[]>()
+for (const entry of entries) {
+  const { browser, build, app, cpu } = entry
+  const name = `${browser} ${build} ${app} CPU ÷${cpu}`
+  groups.set(name, [...(groups.get(name) ?? []), entry])
+}
+
 const short = (value: number) => value.toFixed(value < 10 ? 1 : 0)
 
 for (const [name, group] of groups) {
