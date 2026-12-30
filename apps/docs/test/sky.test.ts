@@ -191,14 +191,14 @@ test("switching find-layer off hides the stars from Find until it's back on", as
 test("X's in-app browser gets a preview of the Big Dipper instead of Find steps", async () => {
   for (const app of ["Twitter for iPhone/12.26", "TwitterAndroid/12.28.0"]) {
     const page = await browser.newPage({
-      viewport: { width: 390, height: 700 },
+      viewport: { width: 390, height: 664 },
       hasTouch: true,
       isMobile: true,
       userAgent: `Mozilla/5.0 AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/24A437 ${app}`,
     })
     await page.goto(`${url}sky`)
     await page.locator("div.opacity-100").waitFor()
-    const openHint = page.getByText("X may not have Find")
+    const openHint = page.getByText("X may not have Find").first()
     await openHint.waitFor()
     assert.equal(
       await page.getByRole("button", { name: "Copy Big Dipper" }).count(),
@@ -221,6 +221,9 @@ test("X's in-app browser gets a preview of the Big Dipper instead of Find steps"
       await rows.evaluate((seen) => [...seen]),
       [1, 2, 3, 4, 5, 6, 7],
     )
+    const label = await page.locator("[data-finder]").boundingBox()
+    const hint = await openHint.boundingBox()
+    assert.ok(label!.y + label!.height < hint!.y, "the label covers the hint")
 
     await page.getByRole("button", { name: "Play a preview" }).click()
     await page.getByRole("button", { name: "Stop preview" }).click()

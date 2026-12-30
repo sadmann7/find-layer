@@ -39,6 +39,7 @@ export function StarMap({ nav, children }: StarMapProps) {
   const frame = React.useRef<HTMLDivElement>(null)
   const finder = React.useRef<HTMLDivElement>(null)
   const track = React.useRef<HTMLDivElement>(null)
+  const panel = React.useRef<HTMLDivElement>(null)
   const [map, setMap] = React.useState<ReturnType<typeof createStarMap>>(null)
   const [isOn, setIsOn] = React.useState(true)
   const [hint, setHint] = React.useState<Hint>("search")
@@ -83,7 +84,7 @@ export function StarMap({ nav, children }: StarMapProps) {
 
   function onPreview() {
     if (hint === "preview") return map?.stopPreview()
-    map?.playPreview()
+    map?.playPreview(panel.current!.clientHeight)
     setHint("preview")
   }
 
@@ -125,7 +126,10 @@ export function StarMap({ nav, children }: StarMapProps) {
           className="pointer-events-none absolute -inset-10 h-[calc(100%+5rem)] w-[calc(100%+5rem)]"
         />
       </div>
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 flex flex-col gap-4 bg-[linear-gradient(to_top,#05070dd9,transparent)] p-5 select-none sm:p-7">
+      <div
+        ref={panel}
+        className="pointer-events-none absolute inset-x-0 bottom-0 flex flex-col gap-4 bg-[linear-gradient(to_top,#05070dd9,transparent)] p-5 select-none sm:p-7"
+      >
         <Hints hint={hint} />
         {hint !== "failed" && hint !== "no-webgl" && (
           <Button
@@ -165,6 +169,12 @@ export function StarMap({ nav, children }: StarMapProps) {
   )
 }
 
+const openElsewhere = (
+  <span className="hidden in-data-[touch-browser=x]:inline">
+    X may not have Find. Open this page in your own browser to search the stars.
+  </span>
+)
+
 const layers = "grid items-end *:col-start-1 *:row-start-1"
 
 function Hints({ hint }: { hint: Hint }) {
@@ -194,10 +204,7 @@ function Hints({ hint }: { hint: Hint }) {
       </div>
       <div className="in-data-[until-found=false]:hidden">
         <HintLine isShown={hint === "search"}>
-          <span className="hidden in-data-[touch-browser=x]:inline">
-            X may not have Find. Open this page in your own browser to search
-            the stars.
-          </span>
+          {openElsewhere}
           <span className="in-data-[touch-browser=x]:hidden">
             <span className="pointer-coarse:hidden">
               Press{" "}
@@ -232,9 +239,9 @@ function Hints({ hint }: { hint: Hint }) {
           .
         </HintLine>
         <HintLine isShown={hint === "back"}>
-          Find can see the stars again.{" "}
+          {openElsewhere}
           <span className="in-data-[touch-browser=x]:hidden">
-            Retype the last letter, or search for{" "}
+            Find can see the stars again. Retype the last letter, or search for{" "}
             <TermButton
               term="Big Dipper"
               className="pointer-events-auto me-2 align-middle"
@@ -244,7 +251,10 @@ function Hints({ hint }: { hint: Hint }) {
       </div>
       <div role="status">
         <HintLine isShown={hint === "preview"}>
-          This is a preview. In your own browser, Find flies to each star.
+          This is a preview.{" "}
+          <span className="in-data-[until-found=false]:hidden">
+            In your own browser, Find flies to each star.
+          </span>
         </HintLine>
       </div>
       <HintLine isShown={hint === "next"}>
