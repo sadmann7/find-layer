@@ -80,6 +80,14 @@ const selectBlock = (page: Page) =>
     getSelection()!.selectAllChildren(block)
   })
 
+const selectFirstText = (page: Page) =>
+  page.evaluate(() => {
+    const block = document.querySelector(".fl-group:not(.fl-ruler)")!
+    const texts = document.createTreeWalker(block, NodeFilter.SHOW_TEXT)
+    const text = texts.nextNode() as Text
+    getSelection()!.setBaseAndExtent(text, 0, text, text.length)
+  })
+
 const HELD_MS = 350
 
 for (const [name, engine] of engines) {
@@ -184,6 +192,53 @@ for (const [name, engine] of engines) {
       await page.touchscreen.tap(130, 70)
       assert.deepEqual((await log(page)).at(-1), "click 3")
     })
+    await context.test(
+      "on an iPhone, except for touches away from the selection",
+      async () => {
+        await open(page, { query: "?apple" })
+        await touch(cdp, "touchStart", 130, 30)
+        await page.waitForTimeout(HELD_MS)
+        await selectFirstText(page)
+        await page.waitForTimeout(50)
+        await touch(cdp, "touchEnd")
+        const isTextTouched = async (y: number, end: "End" | "Cancel") => {
+          await touch(cdp, "touchStart", 130, y)
+          const isTouched = await isOnText(page, 130, y)
+          await touch(cdp, `touch${end}`)
+          return [isTouched, await isOnText(page, 130, y)]
+        }
+        assert.deepEqual(await isTextTouched(10, "Cancel"), [true, true])
+        assert.deepEqual(await isTextTouched(210, "Cancel"), [false, true])
+        assert.deepEqual(await isTextTouched(210, "End"), [false, false])
+      },
+    )
+    await context.test(
+      "on an iPhone without moving a row Find reached before",
+      async () => {
+        await open(page, { query: "?apple" })
+        const top = await page.evaluate(async () => {
+          const scroller = document.getElementById("scroller")!
+          scroller.scrollTop = 10
+          await new Promise(requestAnimationFrame)
+          document
+            .querySelector(".fl-group:not(.fl-ruler)")!
+            .dispatchEvent(new Event("beforematch", { bubbles: true }))
+          await new Promise(requestAnimationFrame)
+          return scroller.scrollTop
+        })
+        await touch(cdp, "touchStart", 130, 5)
+        await page.waitForTimeout(HELD_MS)
+        await selectFirstText(page)
+        await page.waitForTimeout(100)
+        await touch(cdp, "touchEnd")
+        assert.equal(
+          await page.evaluate(
+            () => document.getElementById("scroller")!.scrollTop,
+          ),
+          top,
+        )
+      },
+    )
     await context.test("and a mouse hits the rows again", async () => {
       await open(page)
       await touch(cdp, "touchStart", 130, 30)

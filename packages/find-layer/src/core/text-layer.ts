@@ -2842,7 +2842,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   const removeTouch =
     options.selectable !== false &&
     (isIOS || win.navigator.vendor === "Google Inc.")
-      ? touchSelection(host)
+      ? touchSelection(host, isIOS)
       : undefined
   sync()
   const rows = {

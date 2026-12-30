@@ -4,13 +4,18 @@ import { allowsSelection, INTERACTIVE } from "./user-select"
 // Shorter than a long press, and longer than most taps. In a long list, taking
 // touches restyles every block, which would delay taps and scrolls.
 const HOLD_MS = 200
+const HANDLE_SIZE = 30
 
-export function touchSelection(host: SelectionHost): () => void {
+export function touchSelection(
+  host: SelectionHost,
+  isIOS: boolean,
+): () => void {
   const { container, scrollElement, layer } = host
   const doc = container.ownerDocument
   const win = doc.defaultView!
   let holdTimer: ReturnType<typeof setTimeout> | undefined
   let isTaking = false
+  let wasTaking = false
   let hasSelected = false
 
   function takeTouches(next: boolean) {
@@ -27,6 +32,13 @@ export function touchSelection(host: SelectionHost): () => void {
     return (
       !isCollapsed && (layer.contains(anchorNode) || layer.contains(focusNode))
     )
+  }
+
+  function isOnSelection(y: number) {
+    const range = holdsSelection() && doc.getSelection()!.getRangeAt(0)
+    if (!range) return false
+    const { top, bottom } = range.getBoundingClientRect()
+    return y > top - HANDLE_SIZE && y < bottom + HANDLE_SIZE
   }
 
   function canSelect(path: EventTarget[]) {
@@ -50,14 +62,19 @@ export function touchSelection(host: SelectionHost): () => void {
   }
 
   function onPointerDown(event: Event) {
-    const { pointerType, isPrimary } = event as PointerEvent
+    const { pointerType, isPrimary, clientY } = event as PointerEvent
     clearTimeout(holdTimer)
     hasSelected = false
     if (pointerType !== "touch") return takeTouches(false)
     if (!isPrimary) return
     const path = event.composedPath()
+    wasTaking = isTaking
+    // Safari picks what a tap hits when the finger lands, not when it lifts.
+    if (isIOS && isTaking && !isOnSelection(clientY)) takeTouches(false)
     holdTimer = setTimeout(() => {
-      if (canSelect(path)) takeTouches(true)
+      if (!wasTaking && !canSelect(path)) return
+      host.onStart()
+      takeTouches(true)
     }, HOLD_MS)
   }
 
@@ -79,7 +96,8 @@ export function touchSelection(host: SelectionHost): () => void {
   // The click after a tap goes to the row, even while other text is selected.
   const onPointerUp = () => takeTouches(hasSelected && holdsSelection())
   // Dragging a selection handle only finds text that takes touches.
-  const onPointerCancel = () => takeTouches(isTaking && holdsSelection())
+  const onPointerCancel = () =>
+    takeTouches((isTaking || wasTaking) && holdsSelection())
 
   function onSelectionChange() {
     if (!isTaking) return
