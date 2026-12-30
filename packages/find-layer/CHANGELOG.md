@@ -1,5 +1,12 @@
 # find-layer
 
+## 0.8.2
+
+### Patch Changes
+
+- d817410: Lists and grids find the first match sooner in Chromium. Pressing Ctrl+F or Cmd+F now gets the hidden rows ready while the page is idle, so there's less to do once you type.
+- 32b45c4: Make the package about 0.4 kB smaller for every list, gzipped. Nothing works differently.
+
 ## 0.8.1
 
 ### Patch Changes
