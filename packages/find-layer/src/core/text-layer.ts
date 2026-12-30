@@ -2127,8 +2127,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       .join("\n")
   }
 
-  // Chrome on Android glides to where the match was when Find revealed it, and
-  // rows measured on the way move it. This keeps the rows' places before that.
+  // Find on phones glides to where the match was when it revealed it, and rows
+  // measured on the way move it. This keeps the rows' places before that.
   function startGlide({ first, count }: Group) {
     endGlide()
     const starts = Array.from({ length: count }, (_, i) => rowStart(first + i))
@@ -2156,10 +2156,25 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
 
   // The rows around the match are measured only once they're drawn, and the list
   // can correct the scroll for them from the place it knew before.
-  function landOn(row: number, frames = LAND_FRAMES) {
-    centerRow(row, "instant")
+  function landOn(
+    row: number,
+    frames = isIOS ? 2 * LAND_FRAMES : LAND_FRAMES,
+    last = viewport().top,
+  ) {
+    const { top } = viewport()
+    // On iOS, lists fight repeated scrolls, and correct theirs once it ends.
+    if (!isIOS || !options.scrollToRow) centerRow(row, "instant")
+    else if (frames % LAND_FRAMES === 0 && top === last && !isInView(row))
+      options.scrollToRow(row)
     if (frames)
-      landing = win.requestAnimationFrame(() => landOn(row, frames - 1))
+      landing = win.requestAnimationFrame(() => landOn(row, frames - 1, top))
+  }
+
+  function isInView(i: number) {
+    const { top, height } = viewport()
+    const above = rowStart(i) - top
+    const below = above + rowSize(i) - height
+    return above * below <= 0
   }
 
   function scrollBy(top: number, behavior?: ScrollBehavior) {
@@ -2262,7 +2277,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     if (nestGroups) measureGroup(g)
     if (completeShown) findGroups = new WeakSet([g])
     lastRevealAt = now()
-    if (!fixed && /Android/.test(win.navigator.userAgent)) startGlide(g)
+    if (!fixed && (isIOS || /Android/.test(win.navigator.userAgent)))
+      startGlide(g)
     pinned = g
     leaveIfNeeded(g)
     const wasShown = shown.has(g)

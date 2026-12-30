@@ -28,7 +28,13 @@ export interface TanstackVirtualizer {
     options?: { align?: "start" | "center" | "end" | "auto" },
   ): void
   resizeItem?(index: number, size: number): void
+  readonly scrollOffset?: number | null
+  shouldAdjustScrollPositionOnItemSizeChange?: AdjustsScroll
 }
+
+type AdjustsScroll =
+  | ((item: any, delta: number, virtualizer: any) => boolean)
+  | undefined
 
 export interface TanstackTextLayerOptions extends Omit<
   TextLayerOptions,
@@ -93,8 +99,29 @@ export function createTanstackTextLayer(
     isStale = true
   }
 
+  // Correcting the scroll for a row measured on the way stops Find's glide in
+  // iOS Safari. The layer has a minimum height only during a glide.
+  const isGliding = () =>
+    "GestureEvent" in window && !!layer.element.style.minHeight
+  let adjustsScroll: AdjustsScroll
+  const holdScroll: AdjustsScroll = (item, delta, instance) => {
+    if (isGliding()) return false
+    virtualizer.shouldAdjustScrollPositionOnItemSizeChange = adjustsScroll
+    return adjustsScroll
+      ? adjustsScroll(item, delta, instance)
+      : item.start < virtualizer.scrollOffset!
+  }
+
   const layer = createTextLayer({
     ...options,
+    onReveal(detail) {
+      const current = virtualizer.shouldAdjustScrollPositionOnItemSizeChange
+      if (isGliding() && current !== holdScroll) {
+        adjustsScroll = current
+        virtualizer.shouldAdjustScrollPositionOnItemSizeChange = holdScroll
+      }
+      options.onReveal?.(detail)
+    },
     // A wrapped row's text belongs to the row the app draws, so both draw the same ones.
     overscan:
       options.overscan ??

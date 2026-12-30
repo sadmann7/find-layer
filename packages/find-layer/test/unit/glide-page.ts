@@ -20,11 +20,13 @@ const heightOf = (i: number) => 40 + ((i * 7) % 5) * 14
 
 const scroller = document.getElementById("scroller")!
 const track = document.getElementById("track")!
+const isIPhone = navigator.userAgent.includes("iPhone")
 if (query.has("smooth")) scroller.style.scrollBehavior = "smooth"
 const header = query.has("header") ? 300 : 0
 track.style.marginTop = `${header}px`
 const drawn = new Map<number, HTMLElement>()
 let isGliding = false
+let isStopped = false
 let list: ReturnType<typeof createTanstackTextLayer> | undefined
 
 const virtualizer = new Virtualizer<HTMLElement, HTMLElement>({
@@ -33,9 +35,11 @@ const virtualizer = new Virtualizer<HTMLElement, HTMLElement>({
   estimateSize: () => guess,
   overscan: 4,
   scrollMargin: header,
-  // Chrome's glide goes on to its own target when the page scrolls meanwhile.
+  // Chrome's glide goes on to its own target when the page scrolls meanwhile,
+  // and Safari's stops.
   scrollToFn: (...args) => {
-    if (!isGliding) elementScroll(...args)
+    isStopped = true
+    if (!isGliding || isIPhone) elementScroll(...args)
   },
   observeElementRect,
   observeElementOffset,
@@ -119,8 +123,10 @@ async function find(index: number, onStep?: () => boolean) {
   const end = scroller.scrollHeight - scroller.clientHeight
   const by = Math.max(0, Math.min(end, target)) - from
   isGliding = true
+  isStopped = false
   for (let step = 1; step <= STEPS; step++) {
     await new Promise(requestAnimationFrame)
+    if (isIPhone && isStopped) break
     if (step === STEPS / 2 && onStep?.() === false) break
     scroller.scrollTo({ top: from + (by * step) / STEPS, behavior: "instant" })
   }

@@ -1,6 +1,6 @@
-// Chrome on Android glides to a match, simulated here with steps in headless
+// Find on phones glides to a match, simulated here with steps in headless
 // Chromium. The list guesses its row heights too low.
-import { test } from "node:test"
+import { test, type TestContext } from "node:test"
 import assert from "node:assert/strict"
 import path from "node:path"
 import { build } from "esbuild"
@@ -38,6 +38,22 @@ for (const [name, browserType] of engines) {
       userAgent: "Mozilla/5.0 (Linux; Android 10; K) Chrome/149.0.0.0 Mobile",
     })
 
+    async function openPhone(t: TestContext) {
+      const phone = await browser.newPage({
+        userAgent:
+          "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.5 Mobile/15E148 Safari/604.1",
+        hasTouch: true,
+      })
+      t.after(() => phone.close())
+      await phone.addInitScript(() => {
+        Object.defineProperty(navigator, "vendor", {
+          value: "Apple Computer, Inc.",
+        })
+        Object.assign(window, { GestureEvent: Event })
+      })
+      return phone
+    }
+
     const matches = [3050, 6100, 9150, 9999, 5000, 9990, 20, 9997, 0]
     for (const [kind, query] of [
       ["low", ""],
@@ -64,6 +80,53 @@ for (const [name, browserType] of engines) {
           )
         },
       )
+
+    for (const [kind, query] of [
+      ["low", ""],
+      ["high", "?guess=140"],
+    ])
+      await t.test(
+        `ends on each match on an iPhone with heights guessed ${kind}`,
+        async (t) => {
+          const phone = await openPhone(t)
+          await open(phone, query)
+          const seen = await phone.evaluate(async (matches) => {
+            const seen: unknown[] = []
+            for (const index of matches) {
+              await window.glide.find(index)
+              seen.push({ index, ...window.glide.check(index) })
+            }
+            return seen
+          }, matches)
+          assert.deepEqual(
+            seen,
+            matches.map((index) => ({ index, isInView: true, isOnRow: true })),
+          )
+        },
+      )
+
+    await t.test("leaves the next glide on an iPhone alone", async (t) => {
+      const phone = await openPhone(t)
+      await open(phone)
+      const moved = await phone.evaluate(async () => {
+        const { find, scroller } = window.glide
+        const frame = () => new Promise(requestAnimationFrame)
+        const landed = new Promise((done) =>
+          scroller.addEventListener("scrollend", done, { once: true }),
+        )
+        const found = find(3050)
+        await landed
+        for (let i = 0; i < 5; i++) await frame()
+        const top = scroller.scrollTop
+        for (let i = 0; i < 25; i++) {
+          scroller.scrollTop += 40
+          await frame()
+        }
+        await found
+        return scroller.scrollTop - top
+      })
+      assert.equal(moved, 1000)
+    })
 
     await t.test("puts the text back on its rows when touched", async () => {
       await open(page)
