@@ -1629,6 +1629,84 @@ for (const [name, type] of engines) {
       )
 
       await context.test(
+        "Blink lays out hidden blocks in idle time once find opens",
+        async () => {
+          await open(page, "?insecure")
+          const out = await page.evaluate(() => {
+            const { layer, rows } = t
+            const read = new Set<Node>()
+            const { getBoundingClientRect } = Range.prototype
+            Range.prototype.getBoundingClientRect = function () {
+              if (this.collapsed) read.add(this.startContainer)
+              return getBoundingClientRect.call(this)
+            }
+            let tasks = new Map<number, IdleRequestCallback>()
+            let id = 0
+            window.requestIdleCallback = (task) => {
+              tasks.set(++id, task)
+              return id
+            }
+            window.cancelIdleCallback = (id) => void tasks.delete(id)
+            const idle = (left: number) => {
+              const ready = tasks
+              tasks = new Map()
+              for (const task of ready.values())
+                task({ didTimeout: false, timeRemaining: () => left })
+            }
+            const missed = () => {
+              for (let i = 0; tasks.size && i < 1000; i++) idle(50)
+              return blocksOf(layer.element).filter((el) => !read.has(el))
+                .length
+            }
+            const press = () => {
+              read.clear()
+              document.dispatchEvent(
+                new KeyboardEvent("keydown", {
+                  key: "f",
+                  ctrlKey: true,
+                  bubbles: true,
+                  cancelable: true,
+                }),
+              )
+            }
+            press()
+            const onPress = read.size
+            const all = missed()
+
+            press()
+            press()
+            idle(0)
+            const busy = read.size
+            layer.remove(0, 1)
+            rows.splice(0, 1)
+            rows.push(...rows.slice(0, 300))
+            layer.insert(1999, 300)
+            const edited = missed()
+
+            window.addEventListener("keydown", (e) => e.preventDefault(), {
+              once: true,
+            })
+            press()
+            missed()
+            const prevented = read.size
+
+            press()
+            layer.destroy()
+            missed()
+            return { onPress, all, busy, edited, prevented, after: read.size }
+          })
+          assert.deepEqual(out, {
+            onPress: 0,
+            all: 0,
+            busy: 0,
+            edited: 0,
+            prevented: 0,
+            after: 0,
+          })
+        },
+      )
+
+      await context.test(
         "Blink keeps a hidden match through a large insert until another reveal",
         async () => {
           for (const revealed of [true, false]) {
