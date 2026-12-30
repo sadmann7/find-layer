@@ -227,7 +227,7 @@ for (const [name, type] of engines) {
             "plum",
           ])
           const container = document.getElementById("track")!
-          const kept: boolean[][] = []
+          const kept: string[] = []
           for (const groupSize of [undefined, 1])
             for (const every of [50, 400]) {
               let rows = all.filter((_, i) => i % every === 0)
@@ -239,18 +239,22 @@ for (const [name, type] of engines) {
                 groupSize,
                 getText: (i) => rows[i],
               })
-              layer.select(3, 0, 0, 3)
+              layer.select(3, 0, 0, rows[3][0].length)
               rows = all
               layer.reset(rows.length)
-              kept.push([
-                layer.rowOfSelection() === every * 3,
-                getSelection()!.toString() === `id${every * 3}`.slice(0, 3),
-              ])
+              kept.push(
+                `${layer.rowOfSelection()} ${getSelection()!.getRangeAt(0)}`,
+              )
               layer.destroy()
             }
           return kept
         })
-        assert.deepEqual(kept.flat(), Array(8).fill(true))
+        assert.deepEqual(kept, [
+          "150 id150",
+          "1200 id1200",
+          "150 id150",
+          "1200 id1200",
+        ])
       },
     )
 
