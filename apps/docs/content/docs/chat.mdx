@@ -293,7 +293,7 @@ function copyCode({ target }: React.MouseEvent) {
 <div ref={scrollRef} onClick={copyCode}>
 ```
 
-Use an icon for the button. Find would count a text label in every message.
+Use an icon with an `aria-label`. Find would count a text label in every message.
 
 ## Stream a reply
 
@@ -384,7 +384,7 @@ click or right-click while the pointer is over that text. To handle those too, a
 ```ts
 scrollElement.addEventListener("click", (event) => {
   const target = event.target as Element
-  if (target.closest("a") || !getSelection()?.isCollapsed) return
+  if (target.closest("a, button") || !getSelection()?.isCollapsed) return
   const row = layer?.rowOf(target)
   if (row !== undefined) openMessage(row)
 })
