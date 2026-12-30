@@ -30,6 +30,7 @@ const drawn = new Map<number, HTMLElement>()
 let isGliding = false
 let isStopped = false
 let list: { layer: TextLayer; refresh?(): void } | undefined
+let other: typeof list
 
 const virtualizer = new Virtualizer<HTMLElement, HTMLElement>({
   count: COUNT,
@@ -71,6 +72,7 @@ function draw() {
     virtualizer.measureElement(row)
   }
   list?.refresh?.()
+  other?.refresh?.()
 }
 
 virtualizer._didMount()
@@ -91,6 +93,15 @@ list = isKnown
       }),
     }
   : createTanstackTextLayer(virtualizer, shared)
+if (query.has("two")) {
+  const container = track.appendChild(document.createElement("div"))
+  container.style.cssText = "position:absolute;inset:0 0 auto 50%;height:100%"
+  other = createTanstackTextLayer(virtualizer, { ...shared, container })
+}
+
+function swap() {
+  ;[list, other] = [other, list]
+}
 
 function rangeOf(index: number) {
   const word = `mango${index}`
@@ -159,7 +170,7 @@ function check(index: number) {
   }
 }
 
-const glide = { find, check, scroller }
+const glide = { find, check, swap, scroller, virtualizer }
 
 declare global {
   interface Window {
