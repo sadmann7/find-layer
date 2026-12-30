@@ -11,6 +11,7 @@ import path from "node:path"
 import { rssOfTree, serve, sleep, x } from "../lib.ts"
 
 const [outFile, ...cases] = process.argv.slice(2)
+fs.mkdirSync(path.dirname(outFile), { recursive: true })
 const { server, base } = await serve(
   path.join(import.meta.dirname, "../tmp/everyday"),
 )
@@ -86,7 +87,7 @@ for (const spec of cases) {
   }
 
   try {
-    // The first mount also starts the browser, so table.ts leaves it out.
+    // The first mount also starts the browser, so table.ts lists it apart.
     const loads = [await open()]
     entry.version = await page.evaluate(() => navigator.userAgent)
     await wait(1500)

@@ -56,7 +56,11 @@ function lateShare(frames: number[][] | undefined) {
 const some = (value: number | undefined) => (value === undefined ? [] : [value])
 
 const metrics: Record<string, (entry: Entry) => number[]> = {
-  "mount ms": ({ loads = [] }) =>
+  "first mount ms": ({ loads }) =>
+    (loads ?? [])
+      .slice(0, 1)
+      .map(({ sync, frame, late }) => sync + frame + late),
+  "mount again ms": ({ loads = [] }) =>
     loads.slice(1).map(({ sync, frame, late }) => sync + frame + late),
   "edit ms": ({ edits = [] }) => edits.map(({ sync, frame }) => sync + frame),
   "scroll ms": ({ steady }) => settled(steady).map(([, work]) => work),
