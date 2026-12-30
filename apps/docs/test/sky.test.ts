@@ -187,3 +187,63 @@ test("switching find-layer off hides the stars from Find until it's back on", as
   assert.equal(downloads, 1)
   await page.close()
 })
+
+test("X's in-app browser gets a preview of the Big Dipper instead of Find steps", async () => {
+  for (const app of ["Twitter for iPhone/12.26", "TwitterAndroid/12.28.0"]) {
+    const page = await browser.newPage({
+      viewport: { width: 390, height: 700 },
+      hasTouch: true,
+      isMobile: true,
+      userAgent: `Mozilla/5.0 AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/24A437 ${app}`,
+    })
+    await page.goto(`${url}sky`)
+    await page.locator("div.opacity-100").waitFor()
+    const openHint = page.getByText("X may not have Find")
+    await openHint.waitFor()
+    assert.equal(
+      await page.getByRole("button", { name: "Copy Big Dipper" }).count(),
+      0,
+    )
+
+    const rows = await page.evaluateHandle(() => {
+      const finder = document.querySelector("[data-finder]")!
+      const seen = new Set<number>()
+      finder.addEventListener("scroll", () => {
+        seen.add(Math.round(finder.scrollTop / 32))
+      })
+      return seen
+    })
+    await page.getByRole("button", { name: "Play a preview" }).click()
+    await page.getByText("This is a preview").waitFor()
+    await page.getByRole("button", { name: "Play a preview" }).waitFor()
+    await openHint.waitFor()
+    assert.deepEqual(
+      await rows.evaluate((seen) => [...seen]),
+      [1, 2, 3, 4, 5, 6, 7],
+    )
+
+    await page.getByRole("button", { name: "Play a preview" }).click()
+    await page.getByRole("button", { name: "Stop preview" }).click()
+    await openHint.waitFor()
+
+    await page.getByRole("button", { name: "Play a preview" }).click()
+    await page.getByRole("switch", { name: "find-layer" }).click()
+    await page.getByText("is off, so Find can’t see the stars").waitFor()
+    assert.ok(
+      await page.getByRole("button", { name: "Play a preview" }).isDisabled(),
+    )
+    await page.close()
+  }
+})
+
+test("the Enter hint goes away once the page has the focus again", async () => {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
+  await page.goto(`${url}sky`)
+  await page.locator("div.opacity-100").waitFor()
+  await findNext(page, "Big Dipper")
+  const nextHint = page.getByText("for the next star").first()
+  await nextHint.waitFor()
+  await page.evaluate(() => dispatchEvent(new Event("focus")))
+  await nextHint.waitFor({ state: "hidden" })
+  await page.close()
+})

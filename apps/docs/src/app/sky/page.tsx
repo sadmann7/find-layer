@@ -66,6 +66,22 @@ export default function SkyPage() {
         }
       >
         <h1 className="sr-only">{title}</h1>
+        <p className="text-[15px] leading-normal text-pretty">
+          <span className="whitespace-nowrap" translate="no">
+            find-layer
+          </span>{" "}
+          makes long lists, chats and canvas apps searchable with the browser’s
+          own Find.{" "}
+          <Link
+            href="/"
+            className={cn(
+              creditLink,
+              "relative after:absolute after:inset-x-0 after:-inset-y-3",
+            )}
+          >
+            See how it works
+          </Link>
+        </p>
         <p className="text-[13px] leading-normal text-pretty text-[#aab3c8]">
           <strong className="font-semibold text-foreground">5,044 stars</strong>{" "}
           on a canvas. Stars, names, lines and the Milky Way’s outline come from{" "}
