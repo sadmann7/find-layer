@@ -191,7 +191,7 @@ test("switching find-layer off hides the stars from Find until it's back on", as
 test("X's in-app browser gets a preview of the Big Dipper instead of Find steps", async () => {
   for (const app of ["Twitter for iPhone/12.26", "TwitterAndroid/12.28.0"]) {
     const page = await browser.newPage({
-      viewport: { width: 390, height: 664 },
+      viewport: { width: 320, height: 568 },
       hasTouch: true,
       isMobile: true,
       userAgent: `Mozilla/5.0 AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/24A437 ${app}`,
@@ -213,17 +213,31 @@ test("X's in-app browser gets a preview of the Big Dipper instead of Find steps"
       })
       return seen
     })
+    const lowest = await page.evaluateHandle(() => {
+      const finder = document.querySelector("[data-finder]")!
+      const lowest = { label: 0 }
+      function measure() {
+        const { bottom } = finder.getBoundingClientRect()
+        if (finder.scrollTop > 32) lowest.label = Math.max(lowest.label, bottom)
+        requestAnimationFrame(measure)
+      }
+      measure()
+      return lowest
+    })
+    const previewHint = page.getByText("This is a preview")
     await page.getByRole("button", { name: "Play a preview" }).click()
-    await page.getByText("This is a preview").waitFor()
+    await previewHint.waitFor()
     await page.getByRole("button", { name: "Play a preview" }).waitFor()
     await openHint.waitFor()
     assert.deepEqual(
       await rows.evaluate((seen) => [...seen]),
       [1, 2, 3, 4, 5, 6, 7],
     )
-    const label = await page.locator("[data-finder]").boundingBox()
-    const hint = await openHint.boundingBox()
-    assert.ok(label!.y + label!.height < hint!.y, "the label covers the hint")
+    assert.ok(
+      (await lowest.evaluate(({ label }) => label)) <
+        (await previewHint.boundingBox())!.y,
+      "a star's name covers the hint",
+    )
 
     await page.getByRole("button", { name: "Play a preview" }).click()
     await page.getByRole("button", { name: "Stop preview" }).click()

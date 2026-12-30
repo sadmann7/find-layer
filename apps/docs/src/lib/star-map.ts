@@ -254,16 +254,15 @@ export function createStarMap({
 
   function aim(target: Vector, fov: number): Camera {
     if (!preview) return { look: target, fov }
+    const size = Math.min(width, height)
     const free = height - NAV_HEIGHT - preview.covered
-    const wanted = Math.min(width, height) * 0.6
-    const fit = Math.max(0.45, Math.min(1, free / wanted))
-    const scale = getScale(fov) * fit
-    const lift = (preview.covered - NAV_HEIGHT) / 2
-    const angle = 2 * Math.atan(lift / scale)
+    const fit = Math.min(1, free / (size * 0.6))
+    const scale = Math.max(getScale(MAX_FOV), getScale(fov) * fit)
+    const angle = 2 * Math.atan((preview.covered - NAV_HEIGHT) / 2 / scale)
     const { up } = getAxes(target)
     return {
       look: combine(target, Math.cos(angle), up, -Math.sin(angle)),
-      fov: (Math.atan(Math.tan((fov * Math.PI) / 720) / fit) * 720) / Math.PI,
+      fov: (Math.atan(size / 2 / scale) * 720) / Math.PI,
     }
   }
 
