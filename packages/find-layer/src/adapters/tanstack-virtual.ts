@@ -106,7 +106,8 @@ export function createTanstackTextLayer(
   const isGliding = () =>
     "GestureEvent" in window && !!layer.element.style.minHeight
   function holdScroll() {
-    const current = virtualizer.shouldAdjustScrollPositionOnItemSizeChange
+    const current: Hold | undefined =
+      virtualizer.shouldAdjustScrollPositionOnItemSizeChange
     // Another layer on the virtualizer can have left its hold here.
     const own = current && "own" in current ? current.own : current
     const hold: Hold = (item, delta, instance) => {

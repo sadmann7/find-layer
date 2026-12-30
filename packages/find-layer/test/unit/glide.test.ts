@@ -162,7 +162,9 @@ for (const [name, browserType] of engines) {
           const rows = [
             ...document.querySelectorAll<HTMLElement>("[data-index]"),
           ]
-            .sort((a, b) => Number(a.dataset.index) - Number(b.dataset.index))
+            .toSorted(
+              (a, b) => Number(a.dataset.index) - Number(b.dataset.index),
+            )
             .map((row) => row.getBoundingClientRect())
           return rows.slice(1).map((row, i) => row.top - rows[i].bottom)
         })
