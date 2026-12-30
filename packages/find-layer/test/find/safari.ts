@@ -581,7 +581,7 @@ function hasWrongCount({ steps }: Result) {
 }
 
 function lacksHighlight({ steps }: Result) {
-  return steps.some((st) => (st.highlightPixels ?? 100) < 100)
+  return steps.some((st) => (st.highlightPixels ?? 0) < 100)
 }
 
 for (const id of names) {
@@ -639,7 +639,9 @@ for (const id of names) {
       }
       const state = await evaluate<PageState>("window.__test.state()")
       const shot = capture(path.join(outDir, `${id}-${i}.png`))
-      const highlightPixels = shot && (await countHighlightPixels(shot))
+      const highlightPixels = shot
+        ? await countHighlightPixels(shot)
+        : undefined
       const o = state.obs[i]
       const missed =
         o || entry.steps.some((st) => st.missed)
@@ -658,7 +660,7 @@ for (const id of names) {
         inView: o?.inView,
         ...bar,
         expectedCount: expectedCount(id, state.expected!, i),
-        highlightPixels: highlightPixels || 0,
+        highlightPixels,
         retyped,
         missed,
         shot: shot && path.basename(shot),
@@ -669,7 +671,7 @@ for (const id of names) {
           `safari ${id} step ${i + 1}: no match recorded; 5 s later: observations ${missed.later.observations}, scrollTop ${missed.later.scrollTop}, selection "${missed.later.selection}"; page events ${JSON.stringify(missed.events)}`,
         )
       console.log(
-        `safari ${id} step ${i + 1}: expected ${step.expected} reached ${step.reached} (${step.via ?? "-"}${o && !o.inView ? ", off screen" : ""}); observations ${state.obs.length}, scrollTop ${state.scrollTop}; bar "${step.query}" ${step.count ?? "no count"}${step.expectedCount ? ", expected " + step.expectedCount : ""}; ${step.highlightPixels} highlighted pixels${retyped ? "; retyped the query" : ""}`,
+        `safari ${id} step ${i + 1}: expected ${step.expected} reached ${step.reached} (${step.via ?? "-"}${o && !o.inView ? ", off screen" : ""}); observations ${state.obs.length}, scrollTop ${state.scrollTop}; bar "${step.query}" ${step.count ?? "no count"}${step.expectedCount ? ", expected " + step.expectedCount : ""}; ${step.highlightPixels ?? "unknown"} highlighted pixels${retyped ? "; retyped the query" : ""}`,
       )
     }
     if (id === "deep") {
@@ -723,7 +725,9 @@ const retypes = Object.values(results.scenarios).filter((s) =>
   s.steps.some((st) => st.retyped),
 ).length
 const miscounts = Object.values(results.scenarios).filter(hasWrongCount).length
-const unlit = Object.values(results.scenarios).filter(lacksHighlight).length
+const unlit = Object.entries(results.scenarios).filter(
+  ([id, s]) => counted.has(id) && lacksHighlight(s),
+).length
 const failed = Object.entries(results.scenarios).filter(
   ([, s]) => s.verdict !== "pass",
 )

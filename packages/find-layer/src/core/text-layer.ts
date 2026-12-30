@@ -2278,7 +2278,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
         drawHidden(g, true)
         const spacers: Spacer[] = []
         ensureMeasured(g, spacers)
-        splitAll(g, spacers)
+        layoutRows(g, 0, g.count - 1, spacers)
         measureSpacers(spacers)
       } else layoutUncutGroup(g)
       reveal(g, row)

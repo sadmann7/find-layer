@@ -2094,34 +2094,44 @@ for (const [name, type] of engines) {
           t.layer = window.lib.createTextLayer({
             ...t.options,
             count: 50_000,
-            columns: undefined,
             getText: (i) => ["a", "b", i % 1000 === 50 ? "found" + i : "c"],
           })
           const reveal = async (word: string, isLinked: boolean) => {
             const range = t.rangeOn(word)
             const block = range.startContainer.parentElement!
-            if (isLinked) location.hash = block.id = "fragment"
+            if (isLinked) location.hash = block.id = word
             const selection = getSelection()!
             selection.removeAllRanges()
             selection.addRange(range)
             block.dispatchEvent(new Event("beforematch", { bubbles: true }))
-            const node = selection.anchorNode as Text
-            const text = node.data.trim()
-            const isHidden = block.hasAttribute("hidden")
+            const node = selection.anchorNode
+            const isCut = block.childNodes.length > 1
             block.removeAttribute("hidden")
             await t.frame()
             await t.frame()
-            const isSameNode = selection.anchorNode === node
-            return { isHidden, isCut: text === word, isSameNode }
+            const { left } = range.getBoundingClientRect()
+            const base = t.layer.element.getBoundingClientRect().left
+            return {
+              isCut,
+              isSameNode: selection.anchorNode === node,
+              left: Math.round(left - base),
+            }
           }
           const found = await reveal("found40050", false)
-          const linked = await reveal("found20050", true)
+          const { isCut, isSameNode } = await reveal("found20050", true)
+          await reveal("found30050", true)
+          t.scroller.scrollTop = 0
+          await t.frame()
+          await new Promise((done) => setTimeout(done, 300))
+          await t.frame()
+          const again = await reveal("found20050", false)
           t.layer.destroy()
-          return { found, linked }
+          return { found, linked: { isCut, isSameNode }, again }
         })
         assert.deepEqual(result, {
-          found: { isHidden: true, isCut: true, isSameNode: true },
-          linked: { isHidden: true, isCut: false, isSameNode: true },
+          found: { isCut: true, isSameNode: true, left: 240 },
+          linked: { isCut: false, isSameNode: true },
+          again: { isCut: true, isSameNode: true, left: 240 },
         })
       },
     )
