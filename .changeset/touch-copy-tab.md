@@ -2,4 +2,4 @@
 "find-layer": patch
 ---
 
-Copy only the cells people select by touch in Chrome on Android. Before, dragging a selection handle could add a tab before the first word or after the last one.
+Copy no extra tab when people drag a selection handle on a phone. Before, a small drag could add a tab before the first word or after the last one.
