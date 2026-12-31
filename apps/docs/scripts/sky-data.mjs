@@ -29,23 +29,38 @@ const figures = [
   },
 ]
 
+const pleiades = [
+  "Alcyone",
+  "Atlas",
+  "Electra",
+  "Maia",
+  "Merope",
+  "Taygeta",
+  "Pleione",
+  "Celaeno",
+  "Asterope",
+]
+
 const commonNames = [
   { name: "North Star", stars: ["Polaris"] },
+  { name: "Pleiades", stars: pleiades },
+  { name: "Seven Sisters", stars: pleiades },
+  { name: "Scorpio", stars: ["Antares"] },
+  { name: "Dog Star", stars: ["Sirius"] },
   {
-    name: "Pleiades",
+    name: "Little Dipper",
     stars: [
-      "Alcyone",
-      "Atlas",
-      "Electra",
-      "Maia",
-      "Merope",
-      "Taygeta",
-      "Pleione",
-      "Celaeno",
-      "Asterope",
+      "Polaris",
+      "Yildun",
+      "Circitores",
+      "Akfa Farkadain",
+      "Anwa Farkadain",
+      "Pherkad",
+      "Kochab",
     ],
   },
-  { name: "Scorpio", stars: ["Antares"] },
+  { name: "Orion’s Belt", stars: ["Alnitak", "Alnilam", "Mintaka"] },
+  { name: "Summer Triangle", stars: ["Vega", "Deneb", "Altair"] },
   {
     name: "Southern Cross",
     stars: ["Acrux", "Mimosa", "Gacrux", "Imai", "Ginan"],
@@ -84,8 +99,18 @@ const indexOf = (name) => stars.findIndex((star) => star.name === name)
 function getText({ id, name, desig, constellation }) {
   const figure = figures.find(({ path }) => path.includes(name))
   const place = figure?.name ?? constellation
-  const common = commonNames.find(({ stars }) => stars.includes(name))?.name
-  if (name) return [name, common, place].filter(Boolean).join("  ")
+  if (name) {
+    const common = commonNames
+      .filter(({ stars }) => stars.includes(name))
+      .map(({ name }) => name)
+    // Orion’s Belt already has Orion in it, and Find would count both.
+    const hasPlace = common.some((other) => other.includes(place))
+    // A fourth name wouldn’t fit on a phone.
+    return [name, ...common, !hasPlace && place]
+      .filter(Boolean)
+      .slice(0, 3)
+      .join("  ")
+  }
   if (desig) return place ? `${desig} ${place}` : desig
   return `HIP ${id}`
 }
