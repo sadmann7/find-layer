@@ -23,6 +23,7 @@ interface StarMapOptions {
   sky: Sky
   signal: AbortSignal
   onFind: (isFirstInFigure: boolean) => void
+  onPreviewEnd: () => void
 }
 
 interface Camera {
@@ -60,6 +61,9 @@ const NORTH: Vector = [0, 0, 1]
 const DRIFT_SETTLE = 45_000
 const PULSE_SETTLE = 1500
 const FADE_SETTLE = 470
+const PREVIEW_STEP = 1400
+const PREVIEW_FINALE = 3500
+const NAV_HEIGHT = 56
 const YELLOW = "#ffd257"
 
 const labelOffsets: Record<string, [x: number, y: number]> = {
@@ -84,6 +88,7 @@ export function createStarMap({
   sky,
   signal,
   onFind,
+  onPreviewEnd,
 }: StarMapOptions) {
   const { stars, lines } = sky
   const context = canvas.getContext("2d")!
@@ -113,7 +118,8 @@ export function createStarMap({
   let row = 0
   let foundAt = 0
   const label = { left: 0, top: 0, width: 0 }
-  let finale: { start: number; look: Vector } | undefined
+  let finale: { start: number; to: Camera } | undefined
+  let preview: { row: number; next: number; covered: number } | undefined
   let fade = { from: 0, to: 0, start: 0 }
   let request = 0
   let hasDrawn = false
@@ -141,7 +147,7 @@ export function createStarMap({
     cancelAnimationFrame(request)
     resizeObserver.disconnect()
   })
-  return { addLayer }
+  return { addLayer, playPreview, stopPreview }
 
   function addLayer() {
     track.style.height = `${rows.length * ROW}px`
@@ -154,6 +160,7 @@ export function createStarMap({
     })
     return () => {
       layer.destroy()
+      preview = undefined
       row = 0
       finder.scrollTop = 0
       track.style.height = ""
@@ -162,6 +169,35 @@ export function createStarMap({
       drawings.forEach(clear)
       keepDrawing(0)
     }
+  }
+
+  function playPreview(covered: number) {
+    drawings.forEach(clear)
+    finale = undefined
+    preview = { row: 0, next: 0, covered }
+    finder.scrollTop = 0
+    onScroll()
+    keepDrawing(0)
+  }
+
+  function stopPreview() {
+    if (!preview) return
+    preview = undefined
+    onPreviewEnd()
+  }
+
+  function stepPreview(now: number) {
+    if (!preview || now < preview.next) return
+    const last = sky.figures[0].path.length
+    if (preview.row === last) return stopPreview()
+    const row = preview.row + 1
+    preview = {
+      ...preview,
+      row,
+      next: now + (row === last ? PREVIEW_FINALE : PREVIEW_STEP),
+    }
+    finder.scrollTop = row * ROW
+    onScroll()
   }
 
   function onResize() {
@@ -183,6 +219,7 @@ export function createStarMap({
     const next = Math.round(finder.scrollTop / ROW)
     if (next === row) return
     row = next
+    if (row !== preview?.row) stopPreview()
     const star = rows[row]
     if (star !== undefined) find(star, performance.now())
     keepDrawing(0)
@@ -203,16 +240,30 @@ export function createStarMap({
     label.width = context.measureText(text).width
     const target = drawing ? getMiddle([position, drawing.middle]) : position
     const isFar = getAngle(camera.look, target) > (25 * Math.PI) / 180
-    fly({ look: target, fov: drawing ? 43 : 34 }, isFar ? 1500 : 620, now)
+    fly(aim(target, drawing ? 43 : 34), isFar ? 1500 : 620, now)
     keepDrawing(PULSE_SETTLE * 3)
 
     finale = undefined
     if (drawing && isDone(drawing) && !wasDone) {
       const look = normalize(combine(drawing.middle, 0.88, position, 0.12))
-      finale = { start: now + 900, look }
+      finale = { start: now + 900, to: aim(look, 64) }
     }
     if (!wasDone) fadeLines(0, now)
-    onFind(isFirst)
+    if (!preview) onFind(isFirst)
+  }
+
+  function aim(target: Vector, fov: number): Camera {
+    if (!preview) return { look: target, fov }
+    const size = Math.min(width, height)
+    const free = height - NAV_HEIGHT - preview.covered
+    const fit = Math.min(1, free / (size * 0.6))
+    const scale = Math.max(getScale(MAX_FOV), getScale(fov) * fit)
+    const angle = 2 * Math.atan((preview.covered - NAV_HEIGHT) / 2 / scale)
+    const { up } = getAxes(target)
+    return {
+      look: combine(target, Math.cos(angle), up, -Math.sin(angle)),
+      fov: (Math.atan(size / 2 / scale) * 720) / Math.PI,
+    }
   }
 
   function visit(drawing: Drawing, star: number, now: number) {
@@ -259,14 +310,15 @@ export function createStarMap({
   function onFrame(now: number) {
     request = 0
     if (finale && now >= finale.start) {
-      if (!flight?.isManual) fly({ look: finale.look, fov: 64 }, 2600, now)
+      if (!flight?.isManual) fly(finale.to, 2600, now)
       fadeLines(1, now)
       finale = undefined
     }
+    stepPreview(now)
     draw(now)
     const isDrifting =
       !flight && !reducedMotion.matches && now < opening + DRIFT_SETTLE * 3
-    if (isDrifting || now < movesUntil)
+    if (isDrifting || preview || now < movesUntil)
       request ||= requestAnimationFrame(onFrame)
   }
 
@@ -312,6 +364,7 @@ export function createStarMap({
   }
 
   function move({ x = 0, y = 0, dx = 0, dy = 0, ratio = 1, ms = 0 }) {
+    stopPreview()
     const base = flight?.isManual ? flight.to : camera
     const fov = Math.max(MIN_FOV, Math.min(MAX_FOV, base.fov * ratio))
     const scale = getScale(fov)
