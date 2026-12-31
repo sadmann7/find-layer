@@ -7,10 +7,13 @@ description: See which browsers can find text in rows that aren’t on screen.
 | ------------------ | ------------ | ------------------------------------------------------------ |
 | Chrome, Edge       | 102          | The first search in a very long list is slow.                |
 | Firefox            | 139          | A search with a space can count extra matches.               |
-| Safari on Mac      | 26.2         | The current match number can be off.                         |
-| Safari on iPhone   | 26.2         | Searching 100,000 rows for a common letter can take minutes. |
+| Safari on Mac      | 27.0         | The current match number can be off.                         |
+| Safari on iPhone   | 27.2         | Searching 100,000 rows for a common letter can take minutes. |
 | Chrome on Android  | 102          | –                                                            |
 | Firefox on Android | 139          | –                                                            |
+
+Safari 26.2 added what find-layer needs, but versions before 27.0 haven’t been tested.
+On iPhone, Find was only tested in the 27.2 simulator.
 
 ## Older browsers
 
@@ -19,7 +22,7 @@ search every row if the list has one searchable column and equal row heights. Th
 [wrapped text](/docs/chat) or [`appText()`](/docs/app-text). `onReveal` doesn’t
 run there.
 
-In other cases, and in older Safari, Find only reaches the rows near the view.
+In other cases, and in Safari before 26.2, Find only reaches the rows near the view.
 Offer [app search](/docs/app-search) instead. Check after your rows load:
 
 ```ts
@@ -133,5 +136,5 @@ Offer [app search](/docs/app-search) and move focus to the result once it’s dr
 | NVDA               | 2026.3        | Windows, with Chrome 159 and Firefox 162 |
 | VoiceOver          | Not recorded  | Mac, with Safari and Chrome              |
 
-Not tested: Android in portrait on a real phone, chats in Android WebView, VoiceOver on iPhone, TalkBack, older Safari, and
+Not tested: Android in portrait on a real phone, chats in Android WebView, VoiceOver on iPhone, TalkBack, Safari before 27.0, and
 the Vue, Svelte, Solid, Angular and Lit bindings in Safari’s Find.

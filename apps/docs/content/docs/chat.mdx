@@ -36,6 +36,9 @@ on a wrapper, so it stays visible.
 
 ```tsx
 <article className="message">
+  <h3 className={message.isMine ? "author mine" : "author"}>
+    {message.author}
+  </h3>
   <div className={message.isMine ? "bubble mine" : "bubble"}>
     <div className="message-text">{message.text}</div>
   </div>
@@ -46,7 +49,20 @@ The layer’s copy is one element with both classes, `bubble` and `message-text`
 
 ```css
 .message {
+  position: relative;
   padding-block: 28px 8px;
+}
+
+.author {
+  position: absolute;
+  top: 8px;
+  margin: 0;
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.author.mine {
+  right: 0;
 }
 
 .bubble {
@@ -54,6 +70,10 @@ The layer’s copy is one element with both classes, `bubble` and `message-text`
   width: fit-content;
   max-width: 78%;
   background: #e9e9ef;
+}
+
+.bubble.mine {
+  margin-left: auto;
 }
 
 .message-text {
@@ -73,6 +93,9 @@ The layer’s copy is one element with both classes, `bubble` and `message-text`
 }
 ```
 
+- The 28px at the top of `.message` is room for the author’s name. Keep the name
+  `position: absolute`. In normal flow, it pushes the bubble down and the text no
+  longer lines up with it.
 - `getRowClass` returns the classes that set the font, padding and width. If the
   font comes from an outer element, put it on the class too.
 - Use margins to move the copy. The layer sets `position`, `top`, `left` and `right`.
@@ -83,6 +106,145 @@ The layer’s copy is one element with both classes, `bubble` and `message-text`
 
 In development, the console warns once if a row’s height differs between the two
 copies. The usual cause is missing markup or a missing font rule.
+
+## Copy a full TanStack Virtual chat
+
+These two files are a complete chat that opens at the newest message.
+
+```tsx title="chat.tsx"
+import { useLayoutEffect, useRef } from "react"
+import { useVirtualizer } from "@tanstack/react-virtual"
+import { useTanstackTextLayer } from "find-layer/react"
+import { wrapText } from "find-layer/wrap"
+import "./chat.css"
+
+export interface Message {
+  id: string
+  author: string
+  isMine: boolean
+  text: string
+}
+
+export function Chat({ messages }: { messages: Message[] }) {
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const containerRef = useRef<HTMLDivElement>(null)
+  const virtualizer = useVirtualizer({
+    count: messages.length,
+    getScrollElement: () => scrollRef.current,
+    estimateSize: () => 90,
+    getItemKey: (i) => messages[i].id,
+    overscan: 5,
+  })
+
+  useTanstackTextLayer(virtualizer, {
+    containerRef,
+    wrap: wrapText,
+    getText: (i) => messages[i].text,
+    getRowClass: (i) =>
+      messages[i].isMine ? "bubble message-text mine" : "bubble message-text",
+    getRowId: (i) => `text-${messages[i].id}`,
+  })
+
+  useLayoutEffect(() => {
+    virtualizer.scrollToIndex(messages.length - 1, { align: "end" })
+  }, [virtualizer, messages.length])
+
+  return (
+    <div ref={scrollRef} className="chat">
+      <div
+        ref={containerRef}
+        style={{ position: "relative", height: virtualizer.getTotalSize() }}
+      >
+        {virtualizer.getVirtualItems().map(({ index, key, start }) => {
+          const { id, author, isMine, text } = messages[index]
+          return (
+            <article
+              key={key}
+              ref={virtualizer.measureElement}
+              data-index={index}
+              className="message"
+              style={{ transform: `translateY(${start}px)` }}
+              aria-labelledby={`author-${id}`}
+            >
+              <h3
+                id={`author-${id}`}
+                className={isMine ? "author mine" : "author"}
+              >
+                {author}
+              </h3>
+              <div aria-owns={`text-${id}`} />
+              <div className={isMine ? "bubble mine" : "bubble"}>
+                <div className="message-text">{text}</div>
+              </div>
+            </article>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+```
+
+```css title="chat.css"
+.chat {
+  height: 600px;
+  overflow: auto;
+  padding-inline: 16px;
+}
+
+.message {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  padding-block: 28px 8px;
+}
+
+.author {
+  position: absolute;
+  top: 8px;
+  margin: 0;
+  font:
+    600 12px/16px system-ui,
+    sans-serif;
+}
+
+.author.mine {
+  right: 0;
+}
+
+.bubble {
+  box-sizing: border-box;
+  width: fit-content;
+  max-width: 78%;
+  border-radius: 12px;
+  background: #e9e9ef;
+}
+
+.bubble.mine {
+  margin-left: auto;
+  background: #cfe3ff;
+}
+
+.message-text {
+  padding: 8px 14px;
+  overflow-wrap: break-word;
+  color: #16161a;
+  font:
+    15px/22px system-ui,
+    sans-serif;
+  text-align: start;
+}
+
+.message .message-text {
+  visibility: hidden;
+}
+
+.fl-layer .fl-row {
+  margin-block: 28px 8px;
+  background: none;
+}
+```
 
 ## Draw Markdown
 
@@ -338,6 +500,8 @@ element before you render the list.
 
 ## Know the limits
 
+- Find reaches an author’s name only while its message is drawn, so the count for a
+  name changes as people scroll.
 - `columns`, `cellPadding`, `searchable`, `split`, `merge`, `maxSplitRows`, `groupSize`,
   `visibleText` and `selectable` don’t apply. People can already [select the text](#keep-rows-clickable).
 - If the window narrows while a match is deep in a very tall message, the word
