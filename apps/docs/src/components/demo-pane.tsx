@@ -53,17 +53,24 @@ export function DemoPane({
           <h3 className="text-[15px] leading-[22px] font-semibold tracking-tight">
             {title}
           </h3>
-          <p className="mt-0.5 text-sm tabular-nums">
-            <span hidden={result !== undefined}>
-              <span className="in-data-[until-found=false]:hidden">
-                Find reaches all {format(count)} {unit}
+          <div className="mt-0.5 grid text-sm tabular-nums *:col-start-1 *:row-start-1">
+            <p className="hidden-while-loading">
+              <span hidden={result !== undefined}>
+                <span className="in-data-[until-found=false]:hidden">
+                  Find reaches all {format(count)} {unit}
+                </span>
+                <span className="hidden in-data-[until-found=false]:inline">
+                  {limit}
+                </span>
               </span>
-              <span className="hidden in-data-[until-found=false]:inline">
-                {limit}
-              </span>
-            </span>
-            <span role="status">{result}</span>
-          </p>
+              <span role="status">{result}</span>
+            </p>
+            <div role="status">
+              <p className="shown-while-loading">
+                Loading {format(count)} {unit}…
+              </p>
+            </div>
+          </div>
         </div>
         <LayerSwitch isOn={isOn} onSwitch={onSwitch} />
       </div>

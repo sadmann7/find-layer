@@ -48,3 +48,30 @@ button:not(:disabled) {
 .shiki > .fd-scroll-container {
   margin-inline-end: 2.5rem;
 }
+
+/* A fast load ends before the delay, so its loading text never shows. */
+@utility shown-while-loading {
+  visibility: hidden;
+
+  [data-loading] & {
+    animation: show-text 0s 1.5s forwards;
+  }
+}
+
+@utility hidden-while-loading {
+  [data-loading] & {
+    animation: hide-text 0s 1.5s forwards;
+  }
+}
+
+@keyframes show-text {
+  to {
+    visibility: visible;
+  }
+}
+
+@keyframes hide-text {
+  to {
+    visibility: hidden;
+  }
+}

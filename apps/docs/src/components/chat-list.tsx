@@ -61,7 +61,7 @@ function PlainList(props: ChatListProps) {
 function LayeredList(props: ChatListProps) {
   const { messages, onReveal } = props
   const containerRef = React.useRef<HTMLDivElement>(null)
-  const { virtualizer, hasLanded } = useChatVirtualizer(props)
+  const { virtualizer, hasLanded, onLand } = useChatVirtualizer(props)
   const layer = useTanstackTextLayer(virtualizer, {
     containerRef,
     wrap: wrapText,
@@ -72,6 +72,7 @@ function LayeredList(props: ChatListProps) {
     getRowClass: (i) => getTextClass(messages[i].isMine),
     getRowId: (i) => `chat-text-${messages[i].id}`,
     onReveal: ({ row, groupStart, groupCount }) => {
+      onLand()
       // Chromium reports the group without a row.
       const isMatch =
         row === undefined
@@ -115,7 +116,7 @@ function useChatVirtualizer({ messages, viewport, hasLayer }: ChatListProps) {
     () => virtualizer.scrollToEnd({ onSettled: () => setHasLanded(true) }),
     [virtualizer],
   )
-  return { virtualizer, hasLanded }
+  return { virtualizer, hasLanded, onLand: () => setHasLanded(true) }
 }
 
 interface RowsProps extends ChatListProps {

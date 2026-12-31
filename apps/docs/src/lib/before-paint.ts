@@ -42,6 +42,25 @@ export function markBrowser() {
   }
 }
 
+export function holdLoad() {
+  if (navigator.vendor !== "Google Inc.") return
+  // A frame made before the first paint would delay it.
+  requestAnimationFrame(() =>
+    setTimeout(() => {
+      const isDone =
+        document.readyState === "complete" ||
+        !document.querySelector("#hold-load")
+      if (isDone) return
+      const frame = document.createElement("iframe")
+      frame.dataset.loadHold = ""
+      frame.hidden = true
+      document.body.append(frame)
+      frame.contentDocument?.open()
+      setTimeout(() => frame.remove(), 30_000)
+    }),
+  )
+}
+
 export function paintDemo(
   measure: typeof getGrid,
   draw: typeof drawStrip,

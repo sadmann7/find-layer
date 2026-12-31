@@ -10,6 +10,7 @@ import {
   TouchMenus,
 } from "@/components/find-steps"
 import { LayerSwitch } from "@/components/layer-switch"
+import { LoadHold } from "@/components/load-hold"
 import { Button } from "@/components/ui/button"
 import { focusRing } from "@/lib/focus-ring"
 import { loadSky } from "@/lib/sky"
@@ -44,7 +45,7 @@ export function StarMap({ nav, children }: StarMapProps) {
   const [isOn, setIsOn] = React.useState(true)
   const [hint, setHint] = React.useState<Hint>("search")
 
-  React.useEffect(() => {
+  React.useLayoutEffect(() => {
     if (isOn) return map?.addLayer()
   }, [map, isOn])
 
@@ -82,6 +83,9 @@ export function StarMap({ nav, children }: StarMapProps) {
     return () => controller.abort()
   }, [])
 
+  const hasFailed = hint === "failed" || hint === "no-webgl"
+  const isLoading = !map && !hasFailed
+
   function onPreview() {
     if (hint === "preview") return map?.stopPreview()
     map?.playPreview(panel.current!.clientHeight)
@@ -90,6 +94,7 @@ export function StarMap({ nav, children }: StarMapProps) {
 
   return (
     <>
+      {isLoading && <LoadHold />}
       {/* Find starts at the top of the page, so the stars come before the page's own text. */}
       <div
         ref={frame}
@@ -130,8 +135,19 @@ export function StarMap({ nav, children }: StarMapProps) {
         ref={panel}
         className="pointer-events-none absolute inset-x-0 bottom-0 flex flex-col gap-4 bg-[linear-gradient(to_top,#05070dd9,transparent)] p-5 select-none sm:p-7"
       >
-        <Hints hint={hint} />
-        {hint !== "failed" && hint !== "no-webgl" && (
+        <div
+          data-loading={isLoading ? "" : undefined}
+          className={cn(
+            layers,
+            "text-xl leading-relaxed font-semibold tracking-tight pointer-coarse:font-medium sm:text-[28px]",
+          )}
+        >
+          <div role="status">
+            <p className="shown-while-loading">Loading the stars…</p>
+          </div>
+          <Hints hint={hint} />
+        </div>
+        {!hasFailed && (
           <Button
             className={cn(
               "pointer-events-auto hidden h-11 gap-2 self-start bg-clip-border px-4 in-data-[touch-browser=x]:inline-flex",
@@ -152,7 +168,7 @@ export function StarMap({ nav, children }: StarMapProps) {
       </div>
       <div className="pointer-events-none absolute inset-x-0 top-0 flex h-14 items-center px-5 *:pointer-events-auto max-[345px]:px-3 sm:px-7">
         {nav}
-        {hint !== "failed" && hint !== "no-webgl" && (
+        {!hasFailed && (
           // Chromium's find bar covers the top right corner of the page.
           <div className="ms-4 max-[345px]:ms-2 pointer-coarse:ms-auto">
             <LayerSwitch
@@ -179,12 +195,7 @@ const layers = "grid items-end *:col-start-1 *:row-start-1"
 
 function Hints({ hint }: { hint: Hint }) {
   return (
-    <div
-      className={cn(
-        layers,
-        "text-xl leading-relaxed font-semibold tracking-tight pointer-coarse:font-medium sm:text-[28px]",
-      )}
-    >
+    <div className={cn(layers, "hidden-while-loading")}>
       <div className="hidden in-data-[until-found=false]:block">
         <HintLine
           isShown={hint === "search" || hint === "off" || hint === "back"}
@@ -285,8 +296,10 @@ function HintLine({
   return (
     <p
       className={cn(
-        "transition-[opacity,visibility] duration-300 motion-reduce:transition-none",
-        isShown ? "delay-200" : "invisible opacity-0",
+        "duration-300 motion-reduce:transition-none",
+        isShown
+          ? "transition-opacity delay-200"
+          : "invisible opacity-0 transition-[opacity,visibility]",
       )}
     >
       {children}

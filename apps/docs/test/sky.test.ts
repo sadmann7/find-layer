@@ -102,6 +102,46 @@ test("each search for Big Dipper lands on its next star", async () => {
   await page.close()
 })
 
+test("a common name lands on its first star", async () => {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
+  await page.goto(`${url}sky`)
+  await page.locator("div.opacity-100").waitFor()
+
+  for (const [term, before] of [
+    ["Little Dipper", "Polaris  North Star"],
+    ["Orion's Belt", "Mintaka"],
+    ["Orion’s Belt", "Mintaka"],
+    ["Summer Triangle", "Vega"],
+  ]) {
+    await page.evaluate(() => getSelection()!.removeAllRanges())
+    await findNext(page, term)
+    await page.waitForTimeout(1600)
+    assert.equal((await readLabel(page)).star, before, term)
+  }
+  await page.close()
+})
+
+test("a slow map says it's loading until Find reaches the stars", async () => {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
+  let release!: () => void
+  const stars = new Promise<void>((resolve) => (release = resolve))
+  await page.route("**/stars.json", async (route) => {
+    await stars
+    await route.continue()
+  })
+  await page.goto(`${url}sky`, { waitUntil: "domcontentloaded" })
+  const loading = page.getByText("Loading the stars…")
+  const steps = page.getByText("and search for").first()
+
+  await loading.waitFor()
+  assert.ok(await steps.isHidden())
+  release()
+  await steps.waitFor()
+  assert.ok(await loading.isHidden())
+  assert.ok(await findNext(page, "Big Dipper"))
+  await page.close()
+})
+
 test("a star's name isn't painted before its label moves to it", async () => {
   const page = await browser.newPage({
     viewport: { width: 1280, height: 800 },

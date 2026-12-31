@@ -12,6 +12,7 @@ import {
 } from "@/components/chat-data"
 import type { ChatListHandle, ChatView } from "@/components/chat-list"
 import { DemoPane } from "@/components/demo-pane"
+import { LoadHold } from "@/components/load-hold"
 import { STRIP_CELLS } from "@/lib/before-paint"
 import { Button } from "@/components/ui/button"
 import { focusRing } from "@/lib/focus-ring"
@@ -26,7 +27,13 @@ const matches = [chatMatch]
 
 const guessedView = { first: chatCount - 7, end: chatCount }
 
-export function ChatDemo({ preview }: { preview: React.ReactNode }) {
+interface ChatDemoProps {
+  preview: React.ReactNode
+  isLoaded: boolean
+  onLoad: () => void
+}
+
+export function ChatDemo({ preview, isLoaded, onLoad }: ChatDemoProps) {
   const isHydrating = React.useSyncExternalStore(
     subscribe,
     () => false,
@@ -121,13 +128,14 @@ export function ChatDemo({ preview }: { preview: React.ReactNode }) {
           role="feed"
           tabIndex={0}
           aria-label="Messages"
-          aria-busy={isStreaming}
+          aria-busy={isStreaming || !isLoaded}
           onWheel={onBrowse}
           onPointerDown={onBrowse}
           onKeyDown={onKeyDown}
           className="relative h-full overflow-y-scroll overscroll-contain text-[15px] leading-6 outline-none [overflow-anchor:none] [scrollbar-width:thin] focus-visible:inset-ring-2 focus-visible:inset-ring-ring"
         >
           {!hasList && preview}
+          {!isLoaded && <LoadHold />}
           {viewport && (
             // Each side starts at the newest message, away from the match.
             <ChatList
@@ -138,12 +146,16 @@ export function ChatDemo({ preview }: { preview: React.ReactNode }) {
               handleRef={list}
               onMount={() => setHasList(true)}
               onView={(next) => {
+                onLoad()
                 const isStillOpening =
                   !view && !next.isAtEnd && !hasBrowsed.current
                 if (isStillOpening) return
                 setView((old) => (isSameView(old, next) ? old : next))
               }}
-              onReveal={() => setHasRevealed(true)}
+              onReveal={() => {
+                hasBrowsed.current = true
+                setHasRevealed(true)
+              }}
             />
           )}
         </div>

@@ -73,7 +73,7 @@ export function ReachStrip({
         aria-hidden
         suppressHydrationWarning
         onClick={onClick}
-        className="absolute inset-0 size-full cursor-pointer bg-background text-foreground"
+        className="hidden-while-loading absolute inset-0 size-full cursor-pointer bg-background text-foreground"
       />
     </div>
   )
