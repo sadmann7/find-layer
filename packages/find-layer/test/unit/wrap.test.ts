@@ -438,10 +438,16 @@ for (const [name, type] of engines) {
     await t.test("updates don't download a reply's video again", async () => {
       await open(page)
       let asked = 0
-      await page.route("**/clip.mp4", (route) => {
-        asked++
+      await page.route("**/*.mp4", (route) => {
+        if (route.request().url().endsWith("clip.mp4")) asked++
         return route.fulfill({ status: 404 })
       })
+      const videosSettle = () =>
+        page.waitForFunction(() =>
+          Array.from(document.querySelectorAll("video")).every(
+            (video) => video.error,
+          ),
+        )
       await page.evaluate(() => {
         const reply = document.createElement("div")
         reply.innerHTML = '<video src="/clip.mp4"></video><p>x</p>'
@@ -451,13 +457,16 @@ for (const [name, type] of engines) {
             reply.lastElementChild!.append(" more")
             layer.update(1)
           }
+          const last = document.createElement("video")
+          last.src = "/last.mp4"
+          document.body.append(last)
         }
       })
-      await page.waitForTimeout(300)
+      await videosSettle()
       const before = asked
       await page.evaluate(() => w.show!())
-      await page.waitForTimeout(300)
-      await page.unroute("**/clip.mp4")
+      await videosSettle()
+      await page.unroute("**/*.mp4")
       assert.ok(before > 0)
       assert.equal(asked - before, 0)
     })

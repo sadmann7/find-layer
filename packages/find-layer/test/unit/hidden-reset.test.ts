@@ -138,12 +138,13 @@ for (const [name, type] of engines) {
         async () => {
           for (const reset of ["", resets.important]) {
             const page = await browser.newPage()
+            await page.clock.install()
             await page.addInitScript("globalThis.process = { env: {} }")
             const warnings: string[] = []
             page.on("console", (message) => warnings.push(message.text()))
             const query = new URLSearchParams({ shape, reset, unstyled: "" })
             await page.goto(`${base}test/unit/hidden-reset.html?${query}`)
-            await page.waitForTimeout(1000)
+            await page.clock.runFor(1000)
             const count = warnings.filter((text) =>
               text.includes("hidden rows display: none"),
             ).length
