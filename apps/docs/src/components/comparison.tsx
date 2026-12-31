@@ -31,6 +31,7 @@ interface ComparisonProps {
 
 export function Comparison({ intro, install, chatPreview }: ComparisonProps) {
   const [name, setName] = React.useState(chat.name)
+  const [hasChat, setHasChat] = React.useState(false)
   const demo = demos.find((item) => item.name === name)!
   const example = examples.find((item) => item.name === name)
 
@@ -38,6 +39,7 @@ export function Comparison({ intro, install, chatPreview }: ComparisonProps) {
     <Tabs
       value={name}
       onValueChange={setName}
+      data-loading={example || hasChat ? undefined : ""}
       className="min-h-0 flex-1 gap-0 [--pad:20px] sm:[--pad:24px] lg:grid lg:grid-cols-[400px_minmax(0,1fr)] xl:grid-cols-[428px_minmax(0,1fr)] 2xl:grid-cols-[460px_minmax(0,1fr)]"
     >
       <div className="contents lg:flex lg:min-h-0 lg:flex-col lg:overflow-y-auto lg:p-6 lg:pt-8">
@@ -95,7 +97,7 @@ export function Comparison({ intro, install, chatPreview }: ComparisonProps) {
             {example ? (
               <ListDemo example={example} />
             ) : (
-              <ChatDemo preview={chatPreview} />
+              <ChatDemo preview={chatPreview} onLoad={() => setHasChat(true)} />
             )}
           </TabsContent>
         </div>

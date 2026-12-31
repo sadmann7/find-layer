@@ -159,15 +159,18 @@ export function FindSteps({ className }: { className?: string }) {
           X may not have Find. Open this page in your own browser, then search
           for it there.
         </p>
-        <div className="in-data-[touch-browser=x]:hidden">
-          <p className="pointer-coarse:hidden">
+        <div className="grid *:col-start-1 *:row-start-1 in-data-[touch-browser=x]:hidden">
+          <p className="shown-while-loading">
+            The chat is still loading. Search once it’s ready.
+          </p>
+          <p className="hidden-while-loading pointer-coarse:hidden">
             Press{" "}
             <Key>
               <FindShortcut />
             </Key>{" "}
             and paste it. {switchStep}
           </p>
-          <p className="hidden pointer-coarse:block">
+          <p className="hidden-while-loading hidden pointer-coarse:block">
             Copy it, open <TouchMenus /> and paste it. {switchStep}
           </p>
         </div>

@@ -123,8 +123,16 @@ async function open(device: Device, { hasScripts }: { hasScripts: boolean }) {
     { platform, hasUntilFound },
   )
   const page = await context.newPage()
-  await page.goto(url)
+  // Without its scripts, the page never finishes loading.
+  await page.goto(url, { waitUntil: hasScripts ? "load" : "domcontentloaded" })
+  if (!hasScripts) await stopLoadingText(page)
   return page
+}
+
+function stopLoadingText(page: Page) {
+  return page.evaluate(() => {
+    for (const animation of document.getAnimations()) animation.cancel()
+  })
 }
 
 function getLog(page: Page) {
@@ -184,6 +192,28 @@ for (const [name, device] of Object.entries(devices)) {
     await settled.context().close()
   })
 }
+
+test("a slow home page says it's loading until Find reaches the chat", async () => {
+  const context = await browser.newContext(wide)
+  let release!: () => void
+  const scripts = new Promise<void>((resolve) => (release = resolve))
+  await context.route(/\/_next\/static\/.*\.js/, async (route) => {
+    await scripts
+    await route.continue()
+  })
+  const page = await context.newPage()
+  await page.goto(url, { waitUntil: "domcontentloaded" })
+  const claim = page.getByText("Find reaches all 4,000 messages")
+  const loading = page.getByText("Loading 4,000 messages…")
+
+  assert.ok(await claim.isVisible())
+  await loading.waitFor()
+  assert.ok(await claim.isHidden())
+  release()
+  await claim.waitFor()
+  assert.ok(await loading.isHidden())
+  await context.close()
+})
 
 test("the home page gets shorter again in a narrower window", async () => {
   const narrow = { width: 800, height: 600 }
