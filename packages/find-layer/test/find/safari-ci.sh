@@ -54,17 +54,16 @@ else
   echo "Safari Return delivery diagnostics unavailable"
 fi
 
+# The runner only captures page text and highlights that Safari draws without
+# the GPU.
+killall Safari
+defaults write com.apple.Safari WebKitPreferences.acceleratedDrawingEnabled -bool NO
+
 SECONDS=0
 status=0
 for run in "${runs[@]}"; do
   read -r run_group rows scenarios list extra <<< "$run"
   if [ -n "$group" ] && [ "$run_group" != "$group" ]; then continue; fi
-  # A list that draws its own cells. The runner only captures page text that
-  # Safari draws without the GPU.
-  if [[ "$list" == app-* ]]; then
-    killall Safari
-    defaults write com.apple.Safari WebKitPreferences.acceleratedDrawingEnabled -bool NO
-  fi
   node test/find/safari.ts "$rows" "$scenarios" ${list:+"$list"} ${extra:+"$extra"} || status=1
 done
 echo "scenarios took ${SECONDS} s"
