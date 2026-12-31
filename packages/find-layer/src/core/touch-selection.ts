@@ -5,6 +5,7 @@ import { allowsSelection, INTERACTIVE } from "./user-select"
 // touches restyles every block, which would delay taps and scrolls.
 const HOLD_MS = 200
 const HANDLE_SIZE = 30
+const DRAG_SLOP = 10
 
 export function touchSelection(
   host: SelectionHost,
@@ -17,7 +18,7 @@ export function touchSelection(
   let isTaking = false
   let wasTaking = false
   let hasSelected = false
-  let isDragging = false
+  let grab: PointerEvent | undefined
 
   function takeTouches(next: boolean) {
     clearTimeout(holdTimer)
@@ -84,9 +85,11 @@ export function touchSelection(
     if (!isPrimary) return
     let path = event.composedPath()
     wasTaking = isTaking
-    isDragging = isIOS && isOnHandle(clientX, clientY)
+    const isGrab =
+      isIOS && isOnHandle(clientX, clientY) && (isTaking || canSelect(path))
+    grab = isGrab ? (event as PointerEvent) : undefined
     // Safari picks what a tap hits when the finger lands, not when it lifts.
-    if (isDragging) takeTouches(true)
+    if (isGrab) takeTouches(true)
     else if (isIOS && isTaking) {
       takeTouches(false)
       path = pathAt(clientX, clientY)
@@ -114,15 +117,18 @@ export function touchSelection(
   }
 
   // The click after a tap goes to the row, even while other text is selected.
-  const onPointerUp = () => {
+  const onPointerUp = ({ clientX, clientY }: PointerEvent) => {
+    const hasDragged =
+      !!grab &&
+      Math.hypot(clientX - grab.clientX, clientY - grab.clientY) > DRAG_SLOP
+    grab = undefined
     wasTaking = false
     // Safari can report what a handle selected after the finger lifts.
-    takeTouches((hasSelected || isDragging) && holdsSelection())
-    isDragging = false
+    takeTouches((hasSelected || hasDragged) && holdsSelection())
   }
   // Dragging a selection handle only finds text that takes touches.
   const onPointerCancel = () => {
-    isDragging = false
+    grab = undefined
     takeTouches((isTaking || wasTaking) && holdsSelection())
   }
 

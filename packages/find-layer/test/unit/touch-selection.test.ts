@@ -253,9 +253,41 @@ for (const [name, engine] of engines) {
         await point("pointerdown", 10, 10)
         assert.equal(await isOnText(page, 130, 210), true)
         await point("pointerup", 10, 10)
+        assert.equal(await isOnText(page, 130, 210), false)
         await page.evaluate(() => getSelection()!.removeAllRanges())
         await page.waitForTimeout(50)
         assert.equal(await isOnText(page, 130, 210), false)
+      },
+    )
+    await context.test(
+      "on an iPhone, except for a second tap on a button by a handle",
+      async () => {
+        await open(page, { query: "?apple" })
+        const isOnButton = () =>
+          page.evaluate(() => {
+            const button = document.querySelector<HTMLElement>("#track button")!
+            button.style.left = "20px"
+            const target = document.elementFromPoint(30, 10)!
+            for (const type of ["pointerdown", "pointerup"])
+              target.dispatchEvent(
+                new PointerEvent(type, {
+                  pointerType: "touch",
+                  isPrimary: true,
+                  clientX: 30,
+                  clientY: 10,
+                  bubbles: true,
+                }),
+              )
+            return target === button
+          })
+        await touch(cdp, "touchStart", 130, 30)
+        await page.waitForTimeout(HELD_MS)
+        await selectFirstText(page)
+        await page.waitForTimeout(50)
+        await touch(cdp, "touchCancel")
+        const taps = []
+        for (let i = 0; i < 3; i++) taps.push(await isOnButton())
+        assert.deepEqual(taps, [false, true, true])
       },
     )
     await context.test(
