@@ -87,7 +87,8 @@ jobs:
 
       - name: Install browsers
         if: needs.changes.outputs.docs-only != 'true'
-        run: pnpm --filter=find-layer exec playwright install --with-deps chromium firefox
+        timeout-minutes: 10
+        run: bash .github/setup/browsers.sh "chromium firefox"
 
       - name: Build
         run: pnpm turbo build --filter=find-layer
@@ -119,11 +120,14 @@ jobs:
 
       - run: pnpm build
 
+      - name: Install Chromium
+        if: needs.changes.outputs.docs-site == 'true'
+        timeout-minutes: 10
+        run: bash .github/setup/browsers.sh chromium
+
       - name: Check that the home page stays still on reload
         if: needs.changes.outputs.docs-site == 'true'
-        run: |
-          pnpm exec playwright install --with-deps chromium
-          pnpm --filter=docs test:reload
+        run: pnpm --filter=docs test:reload
 
   find-bar:
     needs: changes
@@ -154,9 +158,10 @@ jobs:
       - uses: ./.github/setup
 
       - name: Install browser and X tools
-        run: |
-          pnpm --filter=find-layer exec playwright install --with-deps ${{ matrix.browser }}
-          sudo apt-get install -y --no-install-recommends xvfb libxtst6 ffmpeg
+        timeout-minutes: 10
+        run: bash .github/setup/browsers.sh "$BROWSER" "xvfb libxtst6 ffmpeg"
+        env:
+          BROWSER: ${{ matrix.browser }}
 
       - run: pnpm turbo build --filter=find-layer
 

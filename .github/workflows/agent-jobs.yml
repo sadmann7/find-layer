@@ -5,6 +5,10 @@ name: Agent jobs
 # Each job runs from the repo root with the library built, and uploads what it
 # leaves in `agent-jobs-out`. Linux jobs get Chromium, Firefox and an X server.
 # Add `"mac": true` to run a job on macOS, for Safari.
+#
+# A job whose tests fail is red, with the failures in its summary, but the run
+# stays green. The run is red only when a job crashed or stopped without a test
+# result in its output. A script of your own reports one as "FAIL <what>".
 
 on:
   push:
@@ -43,6 +47,7 @@ jobs:
     runs-on: ${{ matrix.job.mac && 'macos-26' || 'ubuntu-latest' }}
     name: ${{ matrix.job.name }}
     timeout-minutes: 45
+    continue-on-error: true
     strategy:
       fail-fast: false
       # Leaves runners free for the checks on open PRs.
@@ -58,23 +63,26 @@ jobs:
 
       - name: Install browsers and X tools
         if: runner.os == 'Linux'
-        run: |
-          pnpm --filter=find-layer exec playwright install --with-deps chromium firefox
-          sudo apt-get install -y --no-install-recommends xvfb libxtst6 ffmpeg
+        timeout-minutes: 10
+        run: bash .github/setup/browsers.sh "chromium firefox" "xvfb libxtst6 ffmpeg"
 
       - run: pnpm turbo build --filter=find-layer
 
       - name: Run the job
+        id: job
         run: |
           mkdir -p agent-jobs-out
           display=()
           if [ "$RUNNER_OS" = Linux ]; then
             display=(xvfb-run -a -s "-screen 0 1400x1000x24")
           fi
+          status=0
           "${display[@]}" bash -euo pipefail -c "$RUN" 2>&1 |
-            tee agent-jobs-out/output.log
+            tee agent-jobs-out/output.log || status=$?
+          bash .github/setup/report-job.sh "$NAME" "$status" agent-jobs-out/output.log
         shell: bash
         env:
+          NAME: ${{ matrix.job.name }}
           RUN: ${{ matrix.job.run }}
 
       - name: Upload results
@@ -84,3 +92,27 @@ jobs:
           name: ${{ matrix.job.name }}
           path: agent-jobs-out
           retention-days: 7
+
+      - name: Fail for the failed tests
+        if: steps.job.outputs.has-failed-tests == 'true'
+        run: exit 1
+
+  ran:
+    needs: run
+    if: ${{ !cancelled() && needs.run.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    name: Every job ran
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    steps:
+      - name: Look for jobs that couldn't run
+        run: |
+          jobs=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs" --jq '
+            .jobs[] | select(.name != "Every job ran" and .conclusion != "success" and .conclusion != "skipped")
+            | [if any(.steps[]; .name == "Fail for the failed tests" and .conclusion == "failure") then "failed tests" else "did not run" end, .name] | join(": ")')
+          if [ -z "$jobs" ]; then exit; fi
+          printf '## ❌ Not every job passed\n\n```\n%s\n```\n' "$jobs" | tee "$GITHUB_STEP_SUMMARY"
+          ! grep -q '^did not run' <<< "$jobs"
+        env:
+          GH_TOKEN: ${{ github.token }}
