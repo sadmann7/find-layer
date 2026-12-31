@@ -42,7 +42,7 @@ Most data grids make their own elements, so you have to add an empty track. Put 
 element that holds the rows, start it below the header, and make it as tall as all the
 rows and as wide as all the columns. AG Grid doesn’t need a track, as the table below shows.
 
-This example uses react-data-grid.
+This example uses react-data-grid, which needs React 19.2 or later.
 
 ```tsx
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
@@ -603,6 +603,7 @@ export function Orders({ rows }: { rows: Order[] }) {
 }
 ```
 
+- **React:** Glide Data Grid 6.0 needs React 18 or earlier.
 - **Track:** Glide adds its scroller after it mounts and hides what’s inside.
   `visibility: visible` lets Find see the track.
 - **`smoothScrollX` and `smoothScrollY`:** without them, Glide snaps to whole rows and
