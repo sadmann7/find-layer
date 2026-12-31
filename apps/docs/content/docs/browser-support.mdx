@@ -84,6 +84,9 @@ To check before you create a layer, call `supportsUntilFound()` from `find-layer
   rows differ in size. Use `split: "all"` if the list fits in memory. This can
   also happen after a [link to text](#text-fragments) in Safari on Mac.
 - In a chat, a step can [stop before the match](/docs/chat#know-the-limits).
+- In a list that measures its rows, a step to a match less than 100 rows away can
+  stop just out of view. With virtua, a longer step sometimes stops early too.
+  Give the list its real row heights if you know them.
 
 ### Links to text [#text-fragments]
 

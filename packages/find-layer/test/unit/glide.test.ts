@@ -1,6 +1,6 @@
-// Chrome on Android glides to a match, simulated here with steps in headless
+// Find on phones glides to a match, simulated here with steps in headless
 // Chromium. The list guesses its row heights too low.
-import { test } from "node:test"
+import { test, type TestContext } from "node:test"
 import assert from "node:assert/strict"
 import path from "node:path"
 import { build } from "esbuild"
@@ -38,6 +38,22 @@ for (const [name, browserType] of engines) {
       userAgent: "Mozilla/5.0 (Linux; Android 10; K) Chrome/149.0.0.0 Mobile",
     })
 
+    async function openPhone(t: TestContext) {
+      const phone = await browser.newPage({
+        userAgent:
+          "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.5 Mobile/15E148 Safari/604.1",
+        hasTouch: true,
+      })
+      t.after(() => phone.close())
+      await phone.addInitScript(() => {
+        Object.defineProperty(navigator, "vendor", {
+          value: "Apple Computer, Inc.",
+        })
+        Object.assign(window, { GestureEvent: Event })
+      })
+      return phone
+    }
+
     const matches = [3050, 6100, 9150, 9999, 5000, 9990, 20, 9997, 0]
     for (const [kind, query] of [
       ["low", ""],
@@ -64,6 +80,152 @@ for (const [name, browserType] of engines) {
           )
         },
       )
+
+    for (const [kind, query] of [
+      ["low", ""],
+      ["high", "?guess=140"],
+    ])
+      await t.test(
+        `ends on each match on an iPhone with heights guessed ${kind}`,
+        async (t) => {
+          const phone = await openPhone(t)
+          await open(phone, query)
+          const seen = await phone.evaluate(async (matches) => {
+            const seen: unknown[] = []
+            for (const index of matches) {
+              await window.glide.find(index)
+              seen.push({ index, ...window.glide.check(index) })
+            }
+            return seen
+          }, matches)
+          assert.deepEqual(
+            seen,
+            matches.map((index) => ({ index, isInView: true, isOnRow: true })),
+          )
+        },
+      )
+
+    for (const [kind, query] of [
+      ["guessed", ""],
+      ["known", "?known"],
+    ])
+      await t.test(
+        `leaves the next glide on an iPhone alone with ${kind} heights`,
+        async (t) => {
+          const phone = await openPhone(t)
+          await open(phone, query)
+          const moved = await phone.evaluate(async () => {
+            const { find, scroller } = window.glide
+            const frame = () => new Promise(requestAnimationFrame)
+            const landed = new Promise((done) =>
+              scroller.addEventListener("scrollend", done, { once: true }),
+            )
+            const found = find(3050)
+            await landed
+            for (let i = 0; i < 5; i++) await frame()
+            const top = scroller.scrollTop
+            for (let i = 0; i < 25; i++) {
+              scroller.scrollTop += 40
+              await frame()
+            }
+            await found
+            return scroller.scrollTop - top
+          })
+          assert.equal(moved, 1000)
+        },
+      )
+
+    await t.test(
+      "lets two layers share a virtualizer on an iPhone",
+      async (t) => {
+        const phone = await openPhone(t)
+        const errors: string[] = []
+        phone.on("pageerror", (error) => errors.push(error.message))
+        await open(phone, "?two")
+        const gaps = await phone.evaluate(async () => {
+          const { find, scroller, swap } = window.glide
+          const frame = () => new Promise(requestAnimationFrame)
+          for (let top = 0; top < 12_000; top += 300) {
+            scroller.scrollTop = top
+            await frame()
+          }
+          for (const index of [20, 150, 20]) {
+            await find(index)
+            swap()
+          }
+          scroller.scrollTop = 14_000
+          for (let i = 0; i < 10; i++) {
+            await frame()
+            scroller.scrollTop += 300
+          }
+          await new Promise((done) => setTimeout(done, 300))
+          const rows = [
+            ...document.querySelectorAll<HTMLElement>("[data-index]"),
+          ]
+            .toSorted(
+              (a, b) => Number(a.dataset.index) - Number(b.dataset.index),
+            )
+            .map((row) => row.getBoundingClientRect())
+          return rows.slice(1).map((row, i) => row.top - rows[i].bottom)
+        })
+        assert.deepEqual(errors, [])
+        assert.ok(
+          gaps.length > 5 && gaps.every((gap) => Math.abs(gap) < 1),
+          `${gaps}`,
+        )
+      },
+    )
+
+    await t.test(
+      "keeps an app's own scroll adjustment on an iPhone",
+      async (t) => {
+        const phone = await openPhone(t)
+        await open(phone)
+        const out = await phone.evaluate(async () => {
+          const { find, scroller, virtualizer } = window.glide
+          const calls: string[] = []
+          type Adjusts =
+            typeof virtualizer.shouldAdjustScrollPositionOnItemSizeChange
+          const set = (adjusts: Adjusts) =>
+            (virtualizer.shouldAdjustScrollPositionOnItemSizeChange = adjusts)
+          const measure = async (top: number) => {
+            calls.length = 0
+            scroller.scrollTop = top
+            await new Promise((done) => setTimeout(done, 200))
+            return [...new Set(calls)]
+          }
+          const before: Adjusts = () => !calls.push("before")
+          set(before)
+          await find(3050)
+          const kept = await measure(20_000)
+          const isBack =
+            virtualizer.shouldAdjustScrollPositionOnItemSizeChange === before
+
+          let wrapper: Adjusts
+          await find(6100, () => {
+            const last = virtualizer.shouldAdjustScrollPositionOnItemSizeChange!
+            wrapper = (...args) => {
+              calls.push("during")
+              return last(...args)
+            }
+            set(wrapper)
+            return true
+          })
+          const wrapped = await measure(30_000)
+          const isKept =
+            virtualizer.shouldAdjustScrollPositionOnItemSizeChange === wrapper
+          await find(9150)
+          return { kept, isBack, wrapped, isKept, again: await measure(40_000) }
+        })
+        assert.deepEqual(out, {
+          kept: ["before"],
+          isBack: true,
+          wrapped: ["during", "before"],
+          isKept: true,
+          again: ["during", "before"],
+        })
+      },
+    )
 
     await t.test("puts the text back on its rows when touched", async () => {
       await open(page)
