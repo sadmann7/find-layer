@@ -44,7 +44,11 @@ async function open(page: Page, setup: Setup = {}) {
       container,
       scrollElement: scroller,
       count: 1000,
-      getText: (i) => [`ID-${i}`, `Acme Corp${i}`, "note"],
+      getText: (i) => [
+        i === 3 ? "" : `ID-${i}`,
+        `Acme Corp${i}`,
+        i === 2 ? "last" : "note",
+      ],
       rowHeight: 20,
       columns: [0, 120, 240],
       selectable:
@@ -216,6 +220,7 @@ for (const [name, engine] of engines) {
             [cell, 1, "\tnote", 1, "Acme Corp1"],
             [cell, 0, "\tnote", 3, "Acme Corp1\tno"],
             ["ID-1", 3, cell, 11, "1\tAcme Corp1"],
+            ["last\n", 5, "\tAcme Corp3", 11, "\tAcme Corp3"],
             [cell, 0, "ID-2", 4, "Acme Corp1\tnote\nID-2"],
           ] as const) {
             await page.evaluate(
@@ -240,6 +245,11 @@ for (const [name, engine] of engines) {
             )
             assert.equal(await copiedText(page), copied)
           }
+          await selectBlock(page)
+          assert.match(
+            (await copiedText(page))!,
+            /^ID-0\tAcme Corp0\tnote\nID-1/,
+          )
         },
       )
     await context.test("on an iPhone, which has no selectstart", async () => {

@@ -147,19 +147,22 @@ export function touchSelection(
     if (event.pointerType !== "touch") takeTouches(false)
   }
 
+  const cellsAt = (node: Node, offset: number) =>
+    node.nodeType === 3 ? (cellsOf(rowOf(node, offset) ?? -1) ?? []) : []
+
   // A drag in Chrome can leave a handle across a separator from its cell.
   // Moving it back from here hides both handles, so that waits for a copy.
   function onCopy() {
     if (!isTaking || !holdsSelection()) return
     const range = getSelection().getRangeAt(0)
     const { startContainer, startOffset, endContainer, endOffset } = range
-    const first = cellsOf(rowOf(startContainer, startOffset) ?? -1)?.find(
-      ({ node, end }) =>
+    const first = cellsAt(startContainer, startOffset).find(
+      ({ node, start, end }) =>
         range.comparePoint(node, end) >= 0 &&
-        (node !== startContainer || end !== startOffset),
+        (node !== startContainer || end !== startOffset || start === end),
     )
-    const last = cellsOf(rowOf(endContainer, endOffset) ?? -1)
-      ?.filter(
+    const last = cellsAt(endContainer, endOffset)
+      .filter(
         ({ node, start }) =>
           range.comparePoint(node, start) <= 0 &&
           (node !== endContainer || start !== endOffset),
