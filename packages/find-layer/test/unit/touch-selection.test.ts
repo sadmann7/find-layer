@@ -47,7 +47,8 @@ async function open(page: Page, setup: Setup = {}) {
       getText: (i) => [`ID-${i}`, `Acme Corp${i}`, "note"],
       rowHeight: 20,
       columns: [0, 120, 240],
-      selectable: setup.selectable,
+      selectable:
+        setup.query === "?apptext" ? window.mouseSelection : setup.selectable,
     })
     Object.assign(window, { log })
   }, setup)
@@ -87,6 +88,28 @@ const selectFirstText = (page: Page) =>
     const text = texts.nextNode() as Text
     getSelection()!.setBaseAndExtent(text, 0, text, text.length)
   })
+
+async function copiedText(page: Page) {
+  await page.evaluate(() => {
+    const { log } = window as unknown as { log: string[] }
+    log.length = 0
+    // The layer's own listener on the window is added during the event.
+    const read = (event: ClipboardEvent) =>
+      log.push(
+        event.clipboardData!.getData("text/plain") || String(getSelection()),
+      )
+    window.addEventListener(
+      "copy",
+      () => window.addEventListener("copy", read, { once: true }),
+      { capture: true, once: true },
+    )
+  })
+  await page.keyboard.press("Control+c")
+  await page.waitForFunction(
+    () => (window as unknown as { log: string[] }).log.length,
+  )
+  return (await log(page))[0]
+}
 
 const HELD_MS = 350
 
@@ -176,6 +199,49 @@ for (const [name, engine] of engines) {
       await page.waitForTimeout(50)
       assert.equal(await isOnText(page, 130, 90), false)
     })
+    for (const query of ["", "?apptext"])
+      await context.test(
+        `and Copy leaves out a separator beside a handle ${query}`,
+        async () => {
+          await open(page, { query })
+          await touch(cdp, "touchStart", 130, 30)
+          await page.waitForTimeout(HELD_MS)
+          await selectFirstText(page)
+          await touch(cdp, "touchCancel")
+          const cell = "\tAcme Corp1"
+          for (const [from, start, to, end, copied] of [
+            [cell, 0, cell, 11, "Acme Corp1"],
+            [cell, 0, cell, 5, "Acme"],
+            [cell, 3, cell, 5, "me"],
+            [cell, 1, "\tnote", 1, "Acme Corp1"],
+            [cell, 0, "\tnote", 3, "Acme Corp1\tno"],
+            ["ID-1", 3, cell, 11, "1\tAcme Corp1"],
+            [cell, 0, "ID-2", 4, "Acme Corp1\tnote\nID-2"],
+          ] as const) {
+            await page.evaluate(
+              ([from, start, to, end]) => {
+                const nodes: Text[] = []
+                const texts = document.createTreeWalker(
+                  document.querySelector(".fl-layer")!,
+                  NodeFilter.SHOW_TEXT,
+                )
+                while (texts.nextNode()) nodes.push(texts.currentNode as Text)
+                const pointAt = (text: string, offset: number) => {
+                  while (!nodes[0].data.includes(text)) nodes.shift()
+                  const [node] = nodes
+                  return [node, node.data.indexOf(text) + offset] as const
+                }
+                getSelection()!.setBaseAndExtent(
+                  ...pointAt(from, start),
+                  ...pointAt(to, end),
+                )
+              },
+              [from, start, to, end] as const,
+            )
+            assert.equal(await copiedText(page), copied)
+          }
+        },
+      )
     await context.test("on an iPhone, which has no selectstart", async () => {
       await open(page, { query: "?apple" })
       await touch(cdp, "touchStart", 130, 30)
