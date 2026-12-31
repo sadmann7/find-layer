@@ -72,7 +72,6 @@ button:not(:disabled) {
 
 @keyframes hide-text {
   to {
-    opacity: 0;
     visibility: hidden;
   }
 }
