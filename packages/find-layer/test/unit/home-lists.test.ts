@@ -43,7 +43,7 @@ before(async () => {
         const viewport = document.querySelector(".viewport")
         viewport.parentElement.dataset.example = name
         viewport.style.setProperty("--row", example.rowHeight + "px")
-        mountList(viewport, example, { onView() {}, onRevealSample() {} })`,
+        window.list = mountList(viewport, example, { onView() {}, onRevealSample() {} })`,
       resolveDir: path.join(docs, "components"),
     },
     outfile: path.join(out, "app.js"),
@@ -108,4 +108,28 @@ for (const [name, type] of engines)
           }
           await page.close()
         })
+    for (const { name: list } of examples)
+      await t.test(`removes ${list} in a few DOM changes`, async () => {
+        const page = await browser.newPage()
+        await page.goto(
+          `${base}bench/tmp/home-lists-test/index.html?list=${list}`,
+        )
+        await page.locator('[role="listitem"]').first().waitFor()
+        await page.waitForTimeout(300)
+        const changes = await page.evaluate(() => {
+          const observer = new MutationObserver(() => {})
+          observer.observe(document.querySelector(".track")!, {
+            childList: true,
+            characterData: true,
+            subtree: true,
+          })
+          const { list } = window as unknown as {
+            list: { destroy: () => void }
+          }
+          list.destroy()
+          return observer.takeRecords().length
+        })
+        assert.ok(changes <= 5, `${changes} DOM changes`)
+        await page.close()
+      })
   })

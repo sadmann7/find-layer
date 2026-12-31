@@ -2086,6 +2086,57 @@ for (const [name, type] of engines) {
     )
 
     await context.test(
+      "WebKit path cuts a found block in a very large list before Safari highlights the match",
+      async () => {
+        await open(page, "?apple")
+        const result = await page.evaluate(async () => {
+          t.layer.destroy()
+          t.layer = window.lib.createTextLayer({
+            ...t.options,
+            count: 50_000,
+            getText: (i) => ["a", "b", i % 1000 === 50 ? "found" + i : "c"],
+          })
+          const reveal = async (word: string, isLinked: boolean) => {
+            const range = t.rangeOn(word)
+            const block = range.startContainer.parentElement!
+            if (isLinked) location.hash = block.id = word
+            const selection = getSelection()!
+            selection.removeAllRanges()
+            selection.addRange(range)
+            block.dispatchEvent(new Event("beforematch", { bubbles: true }))
+            const node = selection.anchorNode
+            const isCut = block.childNodes.length > 1
+            block.removeAttribute("hidden")
+            await t.frame()
+            await t.frame()
+            const { left } = range.getBoundingClientRect()
+            const base = t.layer.element.getBoundingClientRect().left
+            return {
+              isCut,
+              isSameNode: selection.anchorNode === node,
+              left: Math.round(left - base),
+            }
+          }
+          const found = await reveal("found40050", false)
+          const { isCut, isSameNode } = await reveal("found20050", true)
+          await reveal("found30050", true)
+          t.scroller.scrollTop = 0
+          await t.frame()
+          await new Promise((done) => setTimeout(done, 300))
+          await t.frame()
+          const again = await reveal("found20050", false)
+          t.layer.destroy()
+          return { found, linked: { isCut, isSameNode }, again }
+        })
+        assert.deepEqual(result, {
+          found: { isCut: true, isSameNode: true, left: 240 },
+          linked: { isCut: false, isSameNode: true },
+          again: { isCut: true, isSameNode: true, left: 240 },
+        })
+      },
+    )
+
+    await context.test(
       "WebKit path keeps uneven columns and every match's offsets in found rows",
       async () => {
         for (const variable of [false, true]) {

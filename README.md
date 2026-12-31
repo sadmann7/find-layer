@@ -26,7 +26,7 @@ with or without find-layer. At 100% zoom, Chromium can scroll to matches in abou
 npm install find-layer
 ```
 
-The core has no runtime dependencies. [Choose an adapter or framework](https://find-layer.vercel.app/docs#install).
+The core is about 19 KB gzipped and has no runtime dependencies. [Choose an adapter or framework](https://find-layer.vercel.app/docs#install).
 
 <details>
 <summary>Install with an agent</summary>

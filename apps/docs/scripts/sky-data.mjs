@@ -29,6 +29,29 @@ const figures = [
   },
 ]
 
+const commonNames = [
+  { name: "North Star", stars: ["Polaris"] },
+  {
+    name: "Pleiades",
+    stars: [
+      "Alcyone",
+      "Atlas",
+      "Electra",
+      "Maia",
+      "Merope",
+      "Taygeta",
+      "Pleione",
+      "Celaeno",
+      "Asterope",
+    ],
+  },
+  { name: "Scorpio", stars: ["Antares"] },
+  {
+    name: "Southern Cross",
+    stars: ["Acrux", "Mimosa", "Gacrux", "Imai", "Ginan"],
+  },
+]
+
 const read = (file) =>
   JSON.parse(readFileSync(path.join(process.argv[2], file), "utf8"))
 
@@ -61,7 +84,8 @@ const indexOf = (name) => stars.findIndex((star) => star.name === name)
 function getText({ id, name, desig, constellation }) {
   const figure = figures.find(({ path }) => path.includes(name))
   const place = figure?.name ?? constellation
-  if (name) return place ? `${name}  ${place}` : name
+  const common = commonNames.find(({ stars }) => stars.includes(name))?.name
+  if (name) return [name, common, place].filter(Boolean).join("  ")
   if (desig) return place ? `${desig} ${place}` : desig
   return `HIP ${id}`
 }

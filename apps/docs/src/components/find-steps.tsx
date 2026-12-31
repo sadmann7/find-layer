@@ -155,16 +155,22 @@ export function FindSteps({ className }: { className?: string }) {
         .
       </p>
       <div className="in-data-[until-found=false]:hidden">
-        <p className="pointer-coarse:hidden">
-          Press{" "}
-          <Key>
-            <FindShortcut />
-          </Key>{" "}
-          and paste it. {switchStep}
+        <p className="hidden in-data-[touch-browser=x]:block">
+          X may not have Find. Open this page in your own browser, then search
+          for it there.
         </p>
-        <p className="hidden pointer-coarse:block">
-          Copy it, open <TouchMenus /> and paste it. {switchStep}
-        </p>
+        <div className="in-data-[touch-browser=x]:hidden">
+          <p className="pointer-coarse:hidden">
+            Press{" "}
+            <Key>
+              <FindShortcut />
+            </Key>{" "}
+            and paste it. {switchStep}
+          </p>
+          <p className="hidden pointer-coarse:block">
+            Copy it, open <TouchMenus /> and paste it. {switchStep}
+          </p>
+        </div>
       </div>
     </div>
   )

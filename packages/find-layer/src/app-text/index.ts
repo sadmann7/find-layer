@@ -228,6 +228,10 @@ function keepAppText(
   const { container, scrollElement, layer } = host
   const doc = container.ownerDocument
   const win = doc.defaultView!
+  const range = doc.createRange()
+  // jsdom can't measure text, so the app's own text stays as it is.
+  if (!range.getBoundingClientRect || !win.CSS)
+    return { place() {}, placeRows() {}, destroy() {} }
   const scroller =
     "tagName" in scrollElement ? (scrollElement as HTMLElement) : undefined
   const root = selector ? (scroller ?? doc.body) : container
@@ -245,7 +249,6 @@ function keepAppText(
   }
   const margins = new WeakMap<Spacer, number>()
   const widths = new WeakMap<Spacer, number>()
-  const range = doc.createRange()
   const columns: (Column | undefined)[] = []
   const pushRooms: number[] = []
   let steps: number[] = []

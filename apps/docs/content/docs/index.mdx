@@ -5,7 +5,8 @@ description: Make the browser’s Cmd+F find every row in a virtual list.
 
 A virtual list only draws the rows on screen, so **Cmd+F** or **Ctrl+F** misses
 the rest. find-layer puts every row’s text in the page. The browser’s own Find
-then counts every match and scrolls to it.
+then counts every match and scrolls to it. Find counts only the rows your app has
+loaded.
 
 ## Does it work for my app?
 
@@ -30,32 +31,31 @@ Pick your framework, then copy this prompt into your agent.
 
 <InstallCommand />
 
-The core has no runtime dependencies.
+The core has no runtime dependencies. In find-layer 0.8.2, it’s about 19 KB gzipped. A
+React hook brings that to 23 KB, and adding `appText()` or `wrapText` to 32 KB.
 
 ## Make a list searchable
 
 Give the list a scrolling viewport and a track as tall as all its rows. The top
 of the track is the top of the first row.
 
-```html
-<div id="viewport" style="height: 360px; overflow: auto">
-  <div id="track" style="position: relative"></div>
-</div>
-```
-
-Then set the track’s height and create the layer.
-
 ```js
 import { createTextLayer } from "find-layer"
 
 const rows = Array.from({ length: 100_000 }, (_, i) => `Invoice ${i + 1}`)
-const track = document.querySelector("#track")
 const rowHeight = 32
-track.style.height = `${rows.length * rowHeight}px`
 
-const layer = createTextLayer({
+const viewport = document.createElement("div")
+viewport.style.cssText = "height: 360px; overflow: auto"
+const track = document.createElement("div")
+track.style.position = "relative"
+track.style.height = `${rows.length * rowHeight}px`
+viewport.append(track)
+document.body.append(viewport)
+
+export const layer = createTextLayer({
   container: track,
-  scrollElement: document.querySelector("#viewport"),
+  scrollElement: viewport,
   count: rows.length,
   rowHeight,
   getText: (i) => rows[i],

@@ -518,7 +518,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     fixed &&
     reaches &&
     Number.isInteger(rowHeight) &&
-    (!isWebKit || win.CSS.supports("display", "grid-lanes"))
+    (!isWebKit || win.CSS?.supports("display", "grid-lanes"))
   if (inFlow) layer.classList.add("fl-flow")
   if (options.ariaHidden || placesAll) layer.setAttribute("aria-hidden", "true")
   if (fixed) {
@@ -1486,6 +1486,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   function measureSpacers(spacers: Spacer[]) {
     if (!spacers.length) return
     const range = doc.createRange()
+    // jsdom can't measure text.
+    if (!range.getBoundingClientRect) return
     for (const spacer of spacers) markDirection(spacer)
     const scale = scaleOf(container, "width")
     let tabWidth = 0
@@ -2203,7 +2205,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   }
 
   function scrollBy(top: number, behavior?: ScrollBehavior) {
-    scrollElement.scrollBy({ top, behavior })
+    scrollElement.scrollBy?.({ top, behavior })
   }
 
   function centerRow(i: number, behavior?: ScrollBehavior) {
@@ -2311,15 +2313,15 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     g.lastShown = lastRevealAt
     const row = selectedMatch(g)
     // WebKit scrolls before revealing (304174), so cells are placed while the
-    // block is still hidden. An uncut block stays intact through dispatch.
+    // block is still hidden. Cutting it any later drops Safari's highlight.
     if (isWebKit) {
       pendingMatch = g
       g.holdsFind = isIOS
-      if (g.hasCellNodes) {
+      if (g.hasCellNodes || (row !== undefined && !keepsWhole(g))) {
         drawHidden(g, true)
         const spacers: Spacer[] = []
         ensureMeasured(g, spacers)
-        splitAll(g, spacers)
+        layoutRows(g, 0, g.count - 1, spacers)
         measureSpacers(spacers)
       } else layoutUncutGroup(g)
       reveal(g, row)
@@ -2886,8 +2888,9 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   doc.fonts?.addEventListener?.("loadingdone", onFonts, { signal })
   const removeSelection = selectable ? selectable(host) : undefined
   const removeTouch =
-    options.selectable !== false && win.navigator.vendor === "Google Inc."
-      ? touchSelection(host)
+    options.selectable !== false &&
+    (isIOS || win.navigator.vendor === "Google Inc.")
+      ? touchSelection(host, isIOS)
       : undefined
   sync()
   const rows = {

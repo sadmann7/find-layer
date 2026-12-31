@@ -21,6 +21,7 @@ export function markBrowser() {
   if (touchBrowser) dataset.touchBrowser = touchBrowser
 
   function getTouchBrowser() {
+    if (/Twitter for iP(hone|ad)|TwitterAndroid/.test(userAgent)) return "x"
     const isIOS =
       /iPhone|iPad|iPod/.test(userAgent) ||
       (/Macintosh/.test(userAgent) && maxTouchPoints > 1)
