@@ -221,6 +221,44 @@ for (const [name, engine] of engines) {
       },
     )
     await context.test(
+      "on an iPhone from the moment it lands on a handle",
+      async () => {
+        await open(page, { query: "?apple" })
+        await touch(cdp, "touchStart", 130, 30)
+        await page.waitForTimeout(HELD_MS)
+        await selectFirstText(page)
+        await page.waitForTimeout(50)
+        await touch(cdp, "touchCancel")
+        // A real tap in Chromium clears the selection.
+        const point = (type: string, x: number, y: number) =>
+          page.evaluate(
+            ([type, x, y]) =>
+              document.elementFromPoint(x, y)!.dispatchEvent(
+                new PointerEvent(type, {
+                  pointerType: "touch",
+                  isPrimary: true,
+                  clientX: x,
+                  clientY: y,
+                  bubbles: true,
+                }),
+              ),
+            [type, x, y] as const,
+          )
+        await point("pointerdown", 10, 10)
+        await point("pointerup", 10, 90)
+        assert.equal(await isOnText(page, 130, 210), true)
+        await point("pointerdown", 300, 210)
+        await point("pointerup", 300, 210)
+        assert.equal(await isOnText(page, 130, 210), false)
+        await point("pointerdown", 10, 10)
+        assert.equal(await isOnText(page, 130, 210), true)
+        await point("pointerup", 10, 10)
+        await page.evaluate(() => getSelection()!.removeAllRanges())
+        await page.waitForTimeout(50)
+        assert.equal(await isOnText(page, 130, 210), false)
+      },
+    )
+    await context.test(
       "on an iPhone without moving a row Find reached before",
       async () => {
         await open(page, { query: "?apple" })

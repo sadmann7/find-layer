@@ -17,6 +17,7 @@ export function touchSelection(
   let isTaking = false
   let wasTaking = false
   let hasSelected = false
+  let isDragging = false
 
   function takeTouches(next: boolean) {
     clearTimeout(holdTimer)
@@ -83,8 +84,10 @@ export function touchSelection(
     if (!isPrimary) return
     let path = event.composedPath()
     wasTaking = isTaking
+    isDragging = isIOS && isOnHandle(clientX, clientY)
     // Safari picks what a tap hits when the finger lands, not when it lifts.
-    if (isIOS && isTaking && !isOnHandle(clientX, clientY)) {
+    if (isDragging) takeTouches(true)
+    else if (isIOS && isTaking) {
       takeTouches(false)
       path = pathAt(clientX, clientY)
     }
@@ -113,11 +116,15 @@ export function touchSelection(
   // The click after a tap goes to the row, even while other text is selected.
   const onPointerUp = () => {
     wasTaking = false
-    takeTouches(hasSelected && holdsSelection())
+    // Safari can report what a handle selected after the finger lifts.
+    takeTouches((hasSelected || isDragging) && holdsSelection())
+    isDragging = false
   }
   // Dragging a selection handle only finds text that takes touches.
-  const onPointerCancel = () =>
+  const onPointerCancel = () => {
+    isDragging = false
     takeTouches((isTaking || wasTaking) && holdsSelection())
+  }
 
   function onSelectionChange() {
     if (!isTaking) return
