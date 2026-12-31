@@ -1,5 +1,14 @@
 # find-layer
 
+## 0.8.3
+
+### Patch Changes
+
+- 8d9b1b6: Long-press a word in a list or grid on iPhone to select it. Before, that selected other text on the page, such as a button's label. The handles drag across rows, and Copy keeps cells and rows apart.
+- 092493e: On iPhone, long steps in Find end with the match on screen in TanStack Virtual and react-window lists that measure their rows, and mostly in virtua ones. Before, they could stop thousands of rows short.
+- f385db4: Fix crashes in jsdom, so an app's own tests pass with `appText()`, `mouseSelection` or right-to-left text and no stubs.
+- b796fe2: In Safari on Mac, a match in a list with more than 100,000 cells now gets the yellow highlight the first time Find reaches it. Before, it was gray until Find came back to it.
+
 ## 0.8.2
 
 ### Patch Changes
