@@ -56,6 +56,7 @@ export function holdLoad() {
       frame.hidden = true
       document.body.append(frame)
       frame.contentDocument?.open()
+      setTimeout(() => frame.remove(), 30_000)
     }),
   )
 }

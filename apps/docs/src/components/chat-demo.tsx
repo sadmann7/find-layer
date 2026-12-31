@@ -29,10 +29,11 @@ const guessedView = { first: chatCount - 7, end: chatCount }
 
 interface ChatDemoProps {
   preview: React.ReactNode
+  isLoaded: boolean
   onLoad: () => void
 }
 
-export function ChatDemo({ preview, onLoad }: ChatDemoProps) {
+export function ChatDemo({ preview, isLoaded, onLoad }: ChatDemoProps) {
   const isHydrating = React.useSyncExternalStore(
     subscribe,
     () => false,
@@ -127,14 +128,14 @@ export function ChatDemo({ preview, onLoad }: ChatDemoProps) {
           role="feed"
           tabIndex={0}
           aria-label="Messages"
-          aria-busy={isStreaming || !view}
+          aria-busy={isStreaming || !isLoaded}
           onWheel={onBrowse}
           onPointerDown={onBrowse}
           onKeyDown={onKeyDown}
           className="relative h-full overflow-y-scroll overscroll-contain text-[15px] leading-6 outline-none [overflow-anchor:none] [scrollbar-width:thin] focus-visible:inset-ring-2 focus-visible:inset-ring-ring"
         >
           {!hasList && preview}
-          {!view && <LoadHold />}
+          {!isLoaded && <LoadHold />}
           {viewport && (
             // Each side starts at the newest message, away from the match.
             <ChatList
@@ -145,13 +146,16 @@ export function ChatDemo({ preview, onLoad }: ChatDemoProps) {
               handleRef={list}
               onMount={() => setHasList(true)}
               onView={(next) => {
+                onLoad()
                 const isStillOpening =
                   !view && !next.isAtEnd && !hasBrowsed.current
                 if (isStillOpening) return
-                onLoad()
                 setView((old) => (isSameView(old, next) ? old : next))
               }}
-              onReveal={() => setHasRevealed(true)}
+              onReveal={() => {
+                hasBrowsed.current = true
+                setHasRevealed(true)
+              }}
             />
           )}
         </div>

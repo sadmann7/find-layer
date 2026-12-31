@@ -58,7 +58,7 @@ export function TermButton({
     <>
       <Button
         className={cn(
-          "h-9 gap-2 rounded-md bg-(--match) px-3 text-(--match-ink) hover:bg-[#ffd24c] pointer-coarse:h-11",
+          "h-9 gap-2 rounded-md bg-(--match) px-3 text-(--match-ink) transition-colors hover:bg-[#ffd24c] pointer-coarse:h-11",
           focusRing,
           className,
         )}

@@ -97,7 +97,11 @@ export function Comparison({ intro, install, chatPreview }: ComparisonProps) {
             {example ? (
               <ListDemo example={example} />
             ) : (
-              <ChatDemo preview={chatPreview} onLoad={() => setHasChat(true)} />
+              <ChatDemo
+                preview={chatPreview}
+                isLoaded={hasChat}
+                onLoad={() => setHasChat(true)}
+              />
             )}
           </TabsContent>
         </div>
