@@ -112,12 +112,11 @@ function useChatVirtualizer({ messages, viewport, hasLayer }: ChatListProps) {
     // Without the layer, Find would also reach the extra rows.
     overscan: hasLayer ? 4 : 0,
   })
-  const onLand = () => setHasLanded(true)
   React.useLayoutEffect(
     () => virtualizer.scrollToEnd({ onSettled: () => setHasLanded(true) }),
     [virtualizer],
   )
-  return { virtualizer, hasLanded, onLand }
+  return { virtualizer, hasLanded, onLand: () => setHasLanded(true) }
 }
 
 interface RowsProps extends ChatListProps {
