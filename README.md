@@ -48,23 +48,23 @@ Set up find-layer in this plain JavaScript project. No framework is required.
 
 Give the list a scrolling viewport and a track as tall as all its rows.
 
-```html
-<div id="viewport" style="height: 360px; overflow: auto">
-  <div id="track" style="position: relative"></div>
-</div>
-```
-
 ```js
 import { createTextLayer } from "find-layer"
 
-const track = document.querySelector("#track")
 const count = 100_000
 const rowHeight = 32
-track.style.height = `${count * rowHeight}px`
 
-const layer = createTextLayer({
+const viewport = document.createElement("div")
+viewport.style.cssText = "height: 360px; overflow: auto"
+const track = document.createElement("div")
+track.style.position = "relative"
+track.style.height = `${count * rowHeight}px`
+viewport.append(track)
+document.body.append(viewport)
+
+export const layer = createTextLayer({
   container: track,
-  scrollElement: document.querySelector("#viewport"),
+  scrollElement: viewport,
   count,
   rowHeight,
   getText: (i) => `Invoice ${i + 1}`,
