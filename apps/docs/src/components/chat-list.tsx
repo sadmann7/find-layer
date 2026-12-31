@@ -55,13 +55,13 @@ export default function ChatList(props: ChatListProps) {
 }
 
 function PlainList(props: ChatListProps) {
-  return <Rows {...props} virtualizer={useChatVirtualizer(props)} />
+  return <Rows {...props} {...useChatVirtualizer(props)} />
 }
 
 function LayeredList(props: ChatListProps) {
   const { messages, onReveal } = props
   const containerRef = React.useRef<HTMLDivElement>(null)
-  const virtualizer = useChatVirtualizer(props)
+  const { virtualizer, hasLanded } = useChatVirtualizer(props)
   const layer = useTanstackTextLayer(virtualizer, {
     containerRef,
     wrap: wrapText,
@@ -86,11 +86,17 @@ function LayeredList(props: ChatListProps) {
   }, [layer, messages])
 
   return (
-    <Rows {...props} virtualizer={virtualizer} containerRef={containerRef} />
+    <Rows
+      {...props}
+      virtualizer={virtualizer}
+      hasLanded={hasLanded}
+      containerRef={containerRef}
+    />
   )
 }
 
 function useChatVirtualizer({ messages, viewport, hasLayer }: ChatListProps) {
+  const [hasLanded, setHasLanded] = React.useState(false)
   const virtualizer = useVirtualizer({
     count: messages.length,
     getScrollElement: () => viewport,
@@ -105,12 +111,16 @@ function useChatVirtualizer({ messages, viewport, hasLayer }: ChatListProps) {
     // Without the layer, Find would also reach the extra rows.
     overscan: hasLayer ? 4 : 0,
   })
-  React.useLayoutEffect(() => virtualizer.scrollToEnd(), [virtualizer])
-  return virtualizer
+  React.useLayoutEffect(
+    () => virtualizer.scrollToEnd({ onSettled: () => setHasLanded(true) }),
+    [virtualizer],
+  )
+  return { virtualizer, hasLanded }
 }
 
 interface RowsProps extends ChatListProps {
-  virtualizer: ReturnType<typeof useChatVirtualizer>
+  virtualizer: ReturnType<typeof useChatVirtualizer>["virtualizer"]
+  hasLanded: boolean
   containerRef?: React.Ref<HTMLDivElement>
 }
 
@@ -122,6 +132,7 @@ function Rows({
   onMount,
   onView,
   virtualizer,
+  hasLanded,
   containerRef,
 }: RowsProps) {
   React.useImperativeHandle(
@@ -133,15 +144,11 @@ function Rows({
     [virtualizer],
   )
 
-  const hasReported = React.useRef(false)
   const items = virtualizer.getVirtualItems()
   const height = virtualizer.getTotalSize()
   const report = React.useEffectEvent(() => {
+    if (!hasLanded) return
     const { scrollHeight, scrollTop, clientHeight } = viewport
-    const isRangeStale =
-      Math.abs(scrollTop - (virtualizer.scrollOffset ?? 0)) > 1
-    if (!hasReported.current && isRangeStale) return
-    hasReported.current = true
     const { startIndex = 0, endIndex = 0 } = virtualizer.calculateRange() ?? {}
     onView({
       first: startIndex,
