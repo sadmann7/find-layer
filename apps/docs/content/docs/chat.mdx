@@ -261,8 +261,39 @@ function toNode(text: string) {
 ```
 
 Pass it as `getText: (i) => toNode(messages[i].text)`. Sanitize the HTML as you
-would for the row. Replace parts that need JavaScript, such as a copy button, with
+would for the row. Replace parts that need JavaScript, such as a chart, with
 an empty element of the same size.
+
+If your Markdown is a React component, render it to HTML:
+
+```tsx
+import { renderToStaticMarkup } from "react-dom/server"
+
+function toNode(text: string) {
+  template.innerHTML = renderToStaticMarkup(<Markdown>{text}</Markdown>)
+  return template.content
+}
+```
+
+Wrap it in any providers it needs. State isn’t copied, so draw code blocks fully open. If
+people expand one, the new part looks blank. `react-dom/server` adds about 63 KB gzipped.
+
+### Handle copy buttons
+
+People click the layer’s copy of a button, which has no click handler. Handle the click on
+the list instead. Here, `.code-block` wraps the button and the `<pre>`.
+
+```tsx
+function copyCode({ target }: React.MouseEvent) {
+  const button = (target as Element).closest(".fl-layer .copy-code")
+  const code = button?.closest(".code-block")?.querySelector("pre")
+  if (code) navigator.clipboard.writeText(code.textContent)
+}
+
+<div ref={scrollRef} onClick={copyCode}>
+```
+
+Use an icon with an `aria-label`. Find would count a text label in every message.
 
 ## Stream a reply
 
@@ -353,7 +384,7 @@ click or right-click while the pointer is over that text. To handle those too, a
 ```ts
 scrollElement.addEventListener("click", (event) => {
   const target = event.target as Element
-  if (target.closest("a") || !getSelection()?.isCollapsed) return
+  if (target.closest("a, button") || !getSelection()?.isCollapsed) return
   const row = layer?.rowOf(target)
   if (row !== undefined) openMessage(row)
 })

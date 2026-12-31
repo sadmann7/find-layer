@@ -5,7 +5,8 @@ description: Make the browser’s Cmd+F find every row in a virtual list.
 
 A virtual list only draws the rows on screen, so **Cmd+F** or **Ctrl+F** misses
 the rest. find-layer puts every row’s text in the page. The browser’s own Find
-then counts every match and scrolls to it.
+then counts every match and scrolls to it. Find counts only the rows your app has
+loaded.
 
 ## Does it work for my app?
 
@@ -30,7 +31,8 @@ Pick your framework, then copy this prompt into your agent.
 
 <InstallCommand />
 
-The core has no runtime dependencies.
+The core has no runtime dependencies. In find-layer 0.8.2, it’s about 19 KB gzipped. A
+React hook brings that to 23 KB, and adding `appText()` or `wrapText` to 32 KB.
 
 ## Make a list searchable
 
