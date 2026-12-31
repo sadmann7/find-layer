@@ -85,12 +85,10 @@ export function touchSelection(
     if (!isPrimary) return
     let path = event.composedPath()
     wasTaking = isTaking
-    const isGrab =
-      isIOS && isOnHandle(clientX, clientY) && (isTaking || canSelect(path))
+    const isGrab = isIOS && isOnHandle(clientX, clientY)
     grab = isGrab ? (event as PointerEvent) : undefined
     // Safari picks what a tap hits when the finger lands, not when it lifts.
-    if (isGrab) takeTouches(true)
-    else if (isIOS && isTaking) {
+    if (isIOS && isTaking && !isGrab) {
       takeTouches(false)
       path = pathAt(clientX, clientY)
     }
@@ -99,6 +97,17 @@ export function touchSelection(
       host.onStart()
       takeTouches(true)
     }, HOLD_MS)
+  }
+
+  function onPointerMove({ pointerId, clientX, clientY }: PointerEvent) {
+    if (
+      pointerId !== grab?.pointerId ||
+      Math.hypot(clientX - grab.clientX, clientY - grab.clientY) < DRAG_SLOP
+    )
+      return
+    takeTouches(true)
+    // Safari can report what a handle selected after the finger lifts.
+    hasSelected = true
   }
 
   const onSelectStart = () => (hasSelected = true)
@@ -117,20 +126,13 @@ export function touchSelection(
   }
 
   // The click after a tap goes to the row, even while other text is selected.
-  const onPointerUp = ({ clientX, clientY }: PointerEvent) => {
-    const hasDragged =
-      !!grab &&
-      Math.hypot(clientX - grab.clientX, clientY - grab.clientY) > DRAG_SLOP
-    grab = undefined
+  const onPointerUp = () => {
     wasTaking = false
-    // Safari can report what a handle selected after the finger lifts.
-    takeTouches((hasSelected || hasDragged) && holdsSelection())
+    takeTouches(hasSelected && holdsSelection())
   }
   // Dragging a selection handle only finds text that takes touches.
-  const onPointerCancel = () => {
-    grab = undefined
+  const onPointerCancel = () =>
     takeTouches((isTaking || wasTaking) && holdsSelection())
-  }
 
   function onSelectionChange() {
     if (!isTaking) return
@@ -147,12 +149,14 @@ export function touchSelection(
   layer.addEventListener("pointerover", onPointerOver)
   layer.addEventListener("selectstart", onSelectStart)
   layer.addEventListener("contextmenu", onContextMenu)
+  win.addEventListener("pointermove", onPointerMove, true)
   win.addEventListener("pointerup", onPointerUp, true)
   win.addEventListener("pointercancel", onPointerCancel, true)
   doc.addEventListener("selectionchange", onSelectionChange)
   return () => {
     clearTimeout(holdTimer)
     scrollTarget.removeEventListener("pointerdown", onPointerDown, true)
+    win.removeEventListener("pointermove", onPointerMove, true)
     win.removeEventListener("pointerup", onPointerUp, true)
     win.removeEventListener("pointercancel", onPointerCancel, true)
     doc.removeEventListener("selectionchange", onSelectionChange)

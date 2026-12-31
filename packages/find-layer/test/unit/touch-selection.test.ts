@@ -220,76 +220,45 @@ for (const [name, engine] of engines) {
         assert.equal(await isOnText(page, 300, 210), false)
       },
     )
-    await context.test(
-      "on an iPhone from the moment it lands on a handle",
-      async () => {
-        await open(page, { query: "?apple" })
-        await touch(cdp, "touchStart", 130, 30)
-        await page.waitForTimeout(HELD_MS)
-        await selectFirstText(page)
-        await page.waitForTimeout(50)
-        await touch(cdp, "touchCancel")
-        // A real tap in Chromium clears the selection.
-        const point = (type: string, x: number, y: number) =>
-          page.evaluate(
-            ([type, x, y]) =>
-              document.elementFromPoint(x, y)!.dispatchEvent(
-                new PointerEvent(type, {
-                  pointerType: "touch",
-                  isPrimary: true,
-                  clientX: x,
-                  clientY: y,
-                  bubbles: true,
-                }),
-              ),
-            [type, x, y] as const,
-          )
-        await point("pointerdown", 10, 10)
-        await point("pointerup", 10, 90)
-        assert.equal(await isOnText(page, 130, 210), true)
-        await point("pointerdown", 300, 210)
-        await point("pointerup", 300, 210)
-        assert.equal(await isOnText(page, 130, 210), false)
-        await point("pointerdown", 10, 10)
-        assert.equal(await isOnText(page, 130, 210), true)
-        await point("pointerup", 10, 10)
-        assert.equal(await isOnText(page, 130, 210), false)
-        await page.evaluate(() => getSelection()!.removeAllRanges())
-        await page.waitForTimeout(50)
-        assert.equal(await isOnText(page, 130, 210), false)
-      },
-    )
-    await context.test(
-      "on an iPhone, except for a second tap on a button by a handle",
-      async () => {
-        await open(page, { query: "?apple" })
-        const isOnButton = () =>
-          page.evaluate(() => {
-            const button = document.querySelector<HTMLElement>("#track button")!
-            button.style.left = "20px"
-            const target = document.elementFromPoint(30, 10)!
-            for (const type of ["pointerdown", "pointerup"])
-              target.dispatchEvent(
-                new PointerEvent(type, {
-                  pointerType: "touch",
-                  isPrimary: true,
-                  clientX: 30,
-                  clientY: 10,
-                  bubbles: true,
-                }),
-              )
-            return target === button
-          })
-        await touch(cdp, "touchStart", 130, 30)
-        await page.waitForTimeout(HELD_MS)
-        await selectFirstText(page)
-        await page.waitForTimeout(50)
-        await touch(cdp, "touchCancel")
-        const taps = []
-        for (let i = 0; i < 3; i++) taps.push(await isOnButton())
-        assert.deepEqual(taps, [false, true, true])
-      },
-    )
+    await context.test("on an iPhone while a handle is dragged", async () => {
+      await open(page, { query: "?apple" })
+      await touch(cdp, "touchStart", 130, 30)
+      await page.waitForTimeout(HELD_MS)
+      await selectFirstText(page)
+      await page.waitForTimeout(50)
+      await touch(cdp, "touchCancel")
+      // A real tap in Chromium clears the selection.
+      const point = (type: string, x: number, y: number) =>
+        page.evaluate(
+          ([type, x, y]) => {
+            document.elementFromPoint(x, y)!.dispatchEvent(
+              new PointerEvent(type, {
+                pointerType: "touch",
+                pointerId: 9,
+                isPrimary: true,
+                clientX: x,
+                clientY: y,
+                bubbles: true,
+              }),
+            )
+            return !!document.elementFromPoint(x, y)!.closest(".fl-layer")
+          },
+          [type, x, y] as const,
+        )
+      await point("pointerdown", 300, 210)
+      await point("pointerup", 300, 210)
+      for (const y of [10, 30]) {
+        assert.equal(await point("pointerdown", 10, y), false)
+        assert.equal(await point("pointermove", 12, y), false)
+        assert.equal(await point("pointerup", 12, y), false)
+      }
+      await point("pointerdown", 10, 10)
+      assert.equal(await point("pointermove", 10, 90), true)
+      assert.equal(await point("pointerup", 10, 90), true)
+      await page.evaluate(() => getSelection()!.removeAllRanges())
+      await page.waitForTimeout(50)
+      assert.equal(await isOnText(page, 130, 210), false)
+    })
     await context.test(
       "on an iPhone without moving a row Find reached before",
       async () => {
