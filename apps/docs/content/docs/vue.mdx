@@ -35,7 +35,7 @@ const list = useVirtualizer(
 
 useTanstackTextLayer(list, {
   container: track,
-  getText: (i) => props.rows[i],
+  getText: (i) => props.rows[i]!,
   rowHeight: 32,
 })
 </script>
@@ -70,7 +70,7 @@ const layer = useVirtuaTextLayer({
   container: track,
   scrollElement: viewport,
   count: () => props.rows.length,
-  getText: (i) => props.rows[i],
+  getText: (i) => props.rows[i]!,
 })
 </script>
 
@@ -136,7 +136,7 @@ useTextLayer({
   count: () => props.rows.length,
   rowHeight: 40,
   getText: (i) => {
-    const { id, customer, note, tag } = props.rows[i]
+    const { id, customer, note, tag } = props.rows[i]!
     return [id, customer, note, tag]
   },
   columns,
@@ -195,7 +195,7 @@ const layer = useTextLayer({
   scrollElement: viewport,
   count: () => props.messages.length,
   wrap: wrapText,
-  getText: (i) => props.messages[i].text,
+  getText: (i) => props.messages[i]!.text,
   getRowClass: () => "bubble message-text",
   getRowStart: (i) => list.value?.getItemOffset(i) ?? 0,
   getRowSize: (i) => list.value?.getItemSize(props.messages[i], i) || 60,

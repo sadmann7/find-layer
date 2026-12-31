@@ -6,6 +6,10 @@ description: Make a react-virtuoso chat searchable.
 There is no adapter for react-virtuoso. Connect it with `useTextLayer` and
 [`wrapText`](/docs/chat): Virtuoso’s scroller scrolls, and its item list holds the layer.
 
+```sh
+pnpm add find-layer react-virtuoso
+```
+
 ## Connect a chat
 
 ```tsx
@@ -16,8 +20,8 @@ import { wrapText } from "find-layer/wrap"
 
 export function Chat({ messages }: { messages: string[] }) {
   const listRef = useRef<VirtuosoHandle>(null)
-  const scrollRef = useRef<HTMLElement>(null)
-  const containerRef = useRef<HTMLElement>(null)
+  const scrollRef = useRef<HTMLElement | null>(null)
+  const containerRef = useRef<HTMLElement | null>(null)
   const starts = useRef<number[]>([])
   const sizes = useRef<number[]>([])
   const [, setIsReady] = useState(false)

@@ -7,10 +7,11 @@ description: Make a list in a shadow root searchable, with or without Lit.
 
 Create the layer once its container is in the shadow root.
 
-```js
-import { createTextLayer } from "find-layer"
+```ts
+import { createTextLayer, type TextLayer } from "find-layer"
 
 class InvoiceList extends HTMLElement {
+  layer?: TextLayer
   root = this.attachShadow({ mode: "open" })
   viewport = document.createElement("div")
 
@@ -28,7 +29,7 @@ class InvoiceList extends HTMLElement {
   }
 
   disconnectedCallback() {
-    this.layer.destroy()
+    this.layer?.destroy()
   }
 }
 
@@ -49,13 +50,17 @@ pnpm add find-layer lit @lit-labs/virtualizer
 Put the layer in a positioned track around `<lit-virtualizer>`. Let an outer element
 scroll, and leave the `scroller` attribute off.
 
-```js
+```ts
 import { html, LitElement } from "lit"
 import "@lit-labs/virtualizer"
 import { grid } from "@lit-labs/virtualizer/layouts/grid.js"
-import { createLitTextLayer } from "find-layer/lit-virtualizer"
+import {
+  createLitTextLayer,
+  type LitTextLayer,
+} from "find-layer/lit-virtualizer"
 
 class OrderList extends LitElement {
+  adapter?: LitTextLayer
   rows = Array.from({ length: 100_000 }, (_, i) => `Order ${i + 1}`)
   layout = grid({
     itemSize: { width: "320px", height: "32px" },
@@ -81,11 +86,11 @@ class OrderList extends LitElement {
     super.connectedCallback()
     await this.updateComplete
     if (!this.isConnected || this.adapter) return
-    const list = this.renderRoot.querySelector("lit-virtualizer")
-    const track = list.parentElement
+    const list = this.renderRoot.querySelector("lit-virtualizer")!
+    const track = list.parentElement!
     this.adapter = createLitTextLayer(list, {
       container: track,
-      scrollElement: track.parentElement,
+      scrollElement: track.parentElement!,
       rowHeight: 32,
       getText: (i) => this.rows[i],
     })
