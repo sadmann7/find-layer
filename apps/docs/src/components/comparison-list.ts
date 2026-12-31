@@ -130,9 +130,11 @@ export function mountList(
   }
 
   function clear() {
-    layer?.destroy()
-    for (const row of drawn.values()) row.remove()
+    // The layer gives rows still here their text back cell by cell, which
+    // freezes Chromium after a search with many matches.
+    rows.replaceChildren()
     drawn.clear()
+    layer?.destroy()
   }
 
   function onResize() {
