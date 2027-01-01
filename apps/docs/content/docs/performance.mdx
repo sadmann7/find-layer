@@ -201,7 +201,8 @@ These lists don’t get faster:
 
 - Rows of different heights, `split: "all"` or `groupSize: 1`
 - [Wrapped text](/docs/chat)
-- Right-to-left lists, or lists whose own `text-align` is center or end
+- Right-to-left lists, or lists whose own `text-align` is center or end. With `appText()`,
+  `.fl-layer { text-align: start }` keeps those in the faster format.
 - Letter-spacing, or more than 30 searchable columns, or 18 with `appText()`
 - A column that starts more than 500 times the font size from the first one
 - Blocks of rows with a cell longer than 1,000 characters, or one with control or
