@@ -29,7 +29,7 @@ track.style.marginTop = `${header}px`
 const drawn = new Map<number, HTMLElement>()
 let isGliding = false
 let isStopped = false
-let list: { layer: TextLayer; refresh?(): void } | undefined
+let list: { layer: TextLayer; refresh?(): void; destroy?(): void } | undefined
 let other: typeof list
 
 const virtualizer = new Virtualizer<HTMLElement, HTMLElement>({
@@ -170,7 +170,12 @@ function check(index: number) {
   }
 }
 
-const glide = { find, check, swap, scroller, virtualizer }
+function destroy() {
+  list?.destroy?.()
+  list = undefined
+}
+
+const glide = { find, check, swap, destroy, scroller, virtualizer }
 
 declare global {
   interface Window {

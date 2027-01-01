@@ -4,7 +4,7 @@ import { test, type TestContext } from "node:test"
 import assert from "node:assert/strict"
 import path from "node:path"
 import { build } from "esbuild"
-import type { Page } from "playwright"
+import type { Browser, Page } from "playwright"
 import { engines } from "./engines.ts"
 
 const { outputFiles } = await build({
@@ -29,7 +29,91 @@ async function open(page: Page, query = "") {
   await page.waitForFunction(() => window.glide)
 }
 
+async function openPhone(t: TestContext, browser: Browser) {
+  const phone = await browser.newPage({
+    userAgent:
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.5 Mobile/15E148 Safari/604.1",
+    hasTouch: true,
+  })
+  t.after(() => phone.close())
+  await phone.addInitScript(() => {
+    Object.defineProperty(navigator, "vendor", {
+      value: "Apple Computer, Inc.",
+    })
+    Object.defineProperty(navigator, "maxTouchPoints", { value: 5 })
+    Object.assign(window, { GestureEvent: Event })
+  })
+  return phone
+}
+
 for (const [name, browserType] of engines) {
+  if (name !== "firefox")
+    test(`${name}: scroll adjustment after a glide on an iPhone`, async (t) => {
+      const browser = await browserType.launch()
+      t.after(() => browser.close())
+
+      for (const end of ["touched", "destroyed"])
+        await t.test(`a row in view grows once it is ${end}`, async (t) => {
+          const phone = await openPhone(t, browser)
+          await open(phone)
+          const out = await phone.evaluate(async (end) => {
+            const { find, destroy, scroller, virtualizer } = window.glide
+            await find(3050, () => false)
+            const isHeld =
+              !!virtualizer.shouldAdjustScrollPositionOnItemSizeChange
+            if (end === "destroyed") destroy()
+            else scroller.dispatchEvent(new Event("pointerdown"))
+            scroller.scrollTop = 15
+            await new Promise((done) => setTimeout(done, 300))
+            virtualizer.resizeItem(0, 80)
+            await new Promise((done) => setTimeout(done, 300))
+            return { isHeld, top: scroller.scrollTop }
+          }, end)
+          assert.deepEqual(out, { isHeld: true, top: 15 })
+        })
+
+      await t.test("the app's own comes back", async (t) => {
+        const phone = await openPhone(t, browser)
+        await open(phone, "?two")
+        const out = await phone.evaluate(async () => {
+          const { find, destroy, swap, scroller, virtualizer } = window.glide
+          const before = () => false
+          const during = () => false
+          const set = (adjusts: typeof before) =>
+            (virtualizer.shouldAdjustScrollPositionOnItemSizeChange = adjusts)
+          const isSet = (adjusts: typeof before) =>
+            virtualizer.shouldAdjustScrollPositionOnItemSizeChange === adjusts
+          const touch = () => scroller.dispatchEvent(new Event("pointerdown"))
+          const stop = () => false
+          const seen: Record<string, boolean> = {}
+          set(before)
+          await find(3050, stop)
+          seen["held in a glide"] = !isSet(before)
+          await find(6100, stop)
+          seen["held in the next glide"] = !isSet(before)
+          touch()
+          await Promise.resolve()
+          seen["after two glides"] = isSet(before)
+          await find(3050, stop)
+          swap()
+          await find(6100, stop)
+          destroy()
+          await Promise.resolve()
+          seen["after both layers glide"] = isSet(before)
+          swap()
+          await find(9150, stop)
+          set(during)
+          touch()
+          await Promise.resolve()
+          seen["set in a glide"] = isSet(during)
+          return seen
+        })
+        assert.deepEqual(
+          Object.entries(out).filter(([, isRight]) => !isRight),
+          [],
+        )
+      })
+    })
   if (name !== "chromium") continue
   test("a glide in a list with guessed heights", async (t) => {
     const browser = await browserType.launch()
@@ -37,22 +121,6 @@ for (const [name, browserType] of engines) {
     const page = await browser.newPage({
       userAgent: "Mozilla/5.0 (Linux; Android 10; K) Chrome/149.0.0.0 Mobile",
     })
-
-    async function openPhone(t: TestContext) {
-      const phone = await browser.newPage({
-        userAgent:
-          "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.5 Mobile/15E148 Safari/604.1",
-        hasTouch: true,
-      })
-      t.after(() => phone.close())
-      await phone.addInitScript(() => {
-        Object.defineProperty(navigator, "vendor", {
-          value: "Apple Computer, Inc.",
-        })
-        Object.assign(window, { GestureEvent: Event })
-      })
-      return phone
-    }
 
     const matches = [3050, 6100, 9150, 9999, 5000, 9990, 20, 9997, 0]
     for (const [kind, query] of [
@@ -88,7 +156,7 @@ for (const [name, browserType] of engines) {
       await t.test(
         `ends on each match on an iPhone with heights guessed ${kind}`,
         async (t) => {
-          const phone = await openPhone(t)
+          const phone = await openPhone(t, browser)
           await open(phone, query)
           const seen = await phone.evaluate(async (matches) => {
             const seen: unknown[] = []
@@ -112,7 +180,7 @@ for (const [name, browserType] of engines) {
       await t.test(
         `leaves the next glide on an iPhone alone with ${kind} heights`,
         async (t) => {
-          const phone = await openPhone(t)
+          const phone = await openPhone(t, browser)
           await open(phone, query)
           const moved = await phone.evaluate(async () => {
             const { find, scroller } = window.glide
@@ -138,7 +206,7 @@ for (const [name, browserType] of engines) {
     await t.test(
       "lets two layers share a virtualizer on an iPhone",
       async (t) => {
-        const phone = await openPhone(t)
+        const phone = await openPhone(t, browser)
         const errors: string[] = []
         phone.on("pageerror", (error) => errors.push(error.message))
         await open(phone, "?two")
@@ -179,7 +247,7 @@ for (const [name, browserType] of engines) {
     await t.test(
       "keeps an app's own scroll adjustment on an iPhone",
       async (t) => {
-        const phone = await openPhone(t)
+        const phone = await openPhone(t, browser)
         await open(phone)
         const out = await phone.evaluate(async () => {
           const { find, scroller, virtualizer } = window.glide
