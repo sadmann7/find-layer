@@ -32,6 +32,7 @@ export function followRows(
   let check: Generator<void, void> | undefined
   let pause = CHECK_PAUSE_MS
   let needsCheck = false
+  let hasMoved = false
   let nextCheckAt = 0
   let cost = 0
   let rest = 0
@@ -80,6 +81,7 @@ export function followRows(
       start < kept &&
       shiftRows(start, count - start, next - start)
     ) {
+      hasMoved = true
       if (!updateOne(next)) apply(next, false)
       return
     }
@@ -100,6 +102,7 @@ export function followRows(
     batch(() => {
       for (const [at, removed, added] of gaps) {
         const shared = Math.min(removed, added)
+        hasMoved ||= removed !== added
         for (let i = 0; i < shared; i++) update(at + i)
         remove(at + shared, removed - shared)
         insert(at + shared, added - shared)
@@ -173,13 +176,10 @@ export function followRows(
     return false
   }
 
-  function* findCheapestShift(
-    start: number,
-    best: number,
-    mostCommonText: string,
-  ) {
+  function* findCheapestShift(start: number, mostCommonText: string) {
     const { length } = held
     let shift = 0
+    let best = Infinity
     function* costOf(from: string[], to: string[], n: number) {
       let cost = 0
       for (let i = start; i < length && cost < best; i++) {
@@ -189,6 +189,7 @@ export function followRows(
       }
       return cost
     }
+    best = yield* costOf(held, latest, 0)
     const maxShift = Math.min(MAX_CHECK_SHIFT, MAX_CHECK_STEPS / length)
     for (let n = 1; n <= maxShift && start + n < length; n++)
       for (const [from, to, sign] of [
@@ -220,7 +221,6 @@ export function followRows(
     }
     const { length } = held
     let changed = 0
-    let differing = 0
     for (let i = 0; i < length; i++) {
       if (i % 1000 === 0) yield
       if (held[i] === latest[i]) continue
@@ -230,17 +230,9 @@ export function followRows(
         break
       }
       if (changed > MAX_CHECK_EDITS + MAX_EDITS) return [() => reset()]
-      if (!differing)
-        for (let k = i; k < length; k++) {
-          if (held[k] !== latest[k]) differing++
-          if (k % 1000 === 0) yield
-        }
-      const shift = isMany
-        ? 0
-        : yield* findCheapestShift(i, differing, mostCommonText)
+      const shift = isMany ? 0 : yield* findCheapestShift(i, mostCommonText)
       const n = Math.abs(shift)
       if (!n) {
-        differing--
         edits.push(() => {
           update(first + i)
           if (!isSame(first + i, first + i)) canCheck = false
@@ -249,12 +241,12 @@ export function followRows(
       }
       const [from, to] = shift > 0 ? [length - n, i] : [i, length - n]
       edits.push(() => {
+        needsCheck = true
+        // The layer moved its rows since the check read them.
+        if (hasMoved) return
         remove(first + from, n)
         insert(first + to, n)
-        // A row the app updated during the check can have moved too.
-        needsCheck = true
       })
-      differing = 0
       held.splice(from, n)
       held.splice(to, 0, ...latest.slice(to, to + n))
     }
@@ -275,7 +267,6 @@ export function followRows(
     }
     if (!held.length) return
     const first = at - held.length
-    const [text] = held
     const edits = yield* planEdits(first)
     if (appCount() !== layer.count) return
     // A virtualizer's count can be behind, so this throws before rows move.
@@ -283,7 +274,7 @@ export function followRows(
     const isStale =
       layer.count < at ||
       (first && !isSame(first - 1, first - 1)) ||
-      rows.heldText(first) !== text
+      isSame(first, first)
     if (isStale) needsCheck = true
     else batch(() => edits.forEach((edit) => edit()))
     layer.measure()
@@ -293,7 +284,7 @@ export function followRows(
 
   function runCheck() {
     if (!check) {
-      needsCheck = false
+      needsCheck = hasMoved = false
       cost = 0
       rest = CHECK_REST_RATIO
       check = compareRows()
@@ -312,6 +303,7 @@ export function followRows(
       checkTimer = setTimeout(runCheck, pause)
       return
     }
+    held = latest = []
     check = checkTimer = undefined
     pause = CHECK_PAUSE_MS
     nextCheckAt = performance.now() + Math.min(cost * rest, MAX_CHECK_REST_MS)
@@ -357,10 +349,12 @@ export function followRows(
 
   layer.setCount = follow
   layer.insert = (index, n) => {
+    hasMoved = true
     insert(index, n)
     onEdit()
   }
   layer.remove = (index, n) => {
+    hasMoved = true
     remove(index, n)
     onEdit()
   }

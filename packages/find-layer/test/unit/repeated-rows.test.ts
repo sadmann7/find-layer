@@ -240,10 +240,7 @@ for (const [name, engine] of engines)
           }, hasFindKey)
           assert.equal(result.wrongRow, -1)
           assert.equal(result.hasStarted, hasFindKey)
-          assert.ok(
-            result.delay < result.checkMs * 2 + 3000,
-            `${result.delay} ms, and a check takes ${result.checkMs} ms`,
-          )
+          assert.ok(result.wait < 4000, `waited ${result.wait} ms`)
         },
       )
     await t.test("edits in 100,000 rows leave no long task", async () => {
@@ -253,6 +250,13 @@ for (const [name, engine] of engines)
       }, "/test/page/lib/repeated-rows.js")
       assert.equal(result.wrongRow, -1)
       assert.ok(result.task < 30, `${result.tasks} ms`)
+    })
+    await t.test("rows move after they are compared", async () => {
+      const wrongRow = await run(async (url) => {
+        const { moveAfterComparing }: Fixture = await import(url)
+        return moveAfterComparing()
+      }, "/test/page/lib/repeated-rows.js")
+      assert.equal(wrongRow, -1)
     })
     await t.test("a sort measures the layer once, not per move", async () => {
       const result = await run(async (url) => {
