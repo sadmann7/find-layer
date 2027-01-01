@@ -9,8 +9,10 @@ Import a hook from `find-layer/react`. React 18 or later is required.
 pnpm add find-layer
 ```
 
-Vite’s React starter centers all text, which moves columns and highlights out of place. If
-you keep its `index.css`, add `.fl-layer { text-align: start }`.
+Vite’s React starter centers all text, which moves columns out of place. If you keep its
+`index.css`, add `.fl-layer { text-align: start }`. With
+[`appText()`](/docs/app-text), highlights line up without it, but
+[long lists are faster with it](/docs/performance#long-lists-with-one-row-height) in Chromium.
 
 | Your list                                               | Hook                      |
 | ------------------------------------------------------- | ------------------------- |
