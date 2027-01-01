@@ -81,6 +81,12 @@ function topOf(row: HTMLElement) {
   return parseFloat(row.parentElement!.style.top) + parseFloat(row.style.top)
 }
 
+// A custom element can write its text from its attributes.
+function sourceOf(node: Node) {
+  const text = node.textContent!
+  return text.trim() ? text : new XMLSerializer().serializeToString(node)
+}
+
 function isLoading(row: Element) {
   return Array.from(row.querySelectorAll("img")).some((el) => !el.complete)
 }
@@ -226,7 +232,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     const id = getRowId ? getRowId(index) + "\n" : ""
     if (comparesIdsOnly()) return id
     const content = contentOf(index)
-    return id + (typeof content === "string" ? content : content.textContent)
+    return id + (typeof content === "string" ? content : sourceOf(content))
   }
 
   function hasLatestText(index: number) {
@@ -256,7 +262,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
 
   function readContent(row: HTMLElement, index: number) {
     const content = contentOf(index)
-    if (typeof content !== "string") nodeTexts.set(row, content.textContent!)
+    if (typeof content !== "string") nodeTexts.set(row, sourceOf(content))
     else nodeTexts.delete(row)
     return content
   }

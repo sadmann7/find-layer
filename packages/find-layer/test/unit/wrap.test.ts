@@ -1261,35 +1261,62 @@ for (const [name, type] of engines) {
             }
           },
         )
-        const render = (text: string) =>
-          w.html(`<chat-message text="${text}"></chat-message>`)
-        const messages = (text: string) => [
-          render(text),
-          document.importNode(render(text), true).firstChild!,
-          w.html(`<p>says ${render(text).firstElementChild!.outerHTML}</p>`),
+        const render = (text: string, end: string) => [
+          w.html(`<chat-message text="${text}">\n</chat-message>`),
+          document.importNode(
+            w.html(`<chat-message text="${text}"></chat-message>`),
+            true,
+          ).firstChild!,
+          w.html(`<p><chat-message text="${text}"></chat-message>${end}</p>`),
         ]
-        const list = w.makeList(messages(""))
-        const { rows } = list.layer
-        return ["", "mango", "mango", "kiwi"].map((text) => {
-          list.rows.splice(0, 3, ...messages(text))
-          for (let i = 0; i < 3; i++) list.layer.update(i)
-          return Array.from(
-            list.layer.element.querySelectorAll(".fl-row"),
-            (row, i) => [
-              row.textContent,
-              rows.heldText(i) === rows.latestText(i),
-            ],
-          )
+        const list = w.makeList(render("", ""))
+        const { layer } = list
+        const indexes = [0, 1, 2]
+        const isLatest = (i: number) =>
+          layer.rows.heldText(i) === layer.rows.latestText(i)
+        const parts = () =>
+          Array.from(layer.element.querySelectorAll("chat-message"))
+        const edits = [
+          ["mango", " a"],
+          ["mango", " ab"],
+          ["kiwi", " ab"],
+        ]
+        return edits.map(([text, end]) => {
+          const before = parts()
+          list.rows.splice(0, 3, ...render(text, end))
+          const edited = indexes.filter((i) => !isLatest(i))
+          for (const i of indexes) layer.update(i)
+          return {
+            edited,
+            texts: Array.from(
+              layer.element.querySelectorAll(".fl-row"),
+              (row) => row.textContent,
+            ),
+            kept: parts().filter((part, i) => part === before[i]).length,
+            isLatest: indexes.every(isLatest),
+          }
         })
       })
-      assert.deepEqual(
-        states,
-        ["", "mango", "mango", "kiwi"].map((text) => [
-          [text, true],
-          [text, true],
-          [`says ${text}`, true],
-        ]),
-      )
+      assert.deepEqual(states, [
+        {
+          edited: [0, 1, 2],
+          texts: ["mango", "mango", "mango a"],
+          kept: 0,
+          isLatest: true,
+        },
+        {
+          edited: [2],
+          texts: ["mango", "mango", "mango ab"],
+          kept: 3,
+          isLatest: true,
+        },
+        {
+          edited: [0, 1],
+          texts: ["kiwi", "kiwi", "kiwi ab"],
+          kept: 0,
+          isLatest: true,
+        },
+      ])
     })
 
     await t.test("copy includes skipped rows in either direction", async () => {

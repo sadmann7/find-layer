@@ -18,20 +18,27 @@ function attributesOf(el: Element) {
   return all
 }
 
+// A custom element given no content can write its own once it's on the page.
+function isBare(node: Node) {
+  return (
+    node.nodeName.includes("-") &&
+    !(node as Element).firstElementChild &&
+    !node.textContent!.trim()
+  )
+}
+
 // Compares from the end, where a reply grows. A copy of a node could download its
 // media again, and copies of a long reply fill Firefox's memory.
 function isSame(a: Node, b: Node): boolean {
   if (a.isEqualNode(b)) return true
-  if (
-    a.nodeType !== 1 ||
-    b.nodeType !== 1 ||
-    a.childNodes.length !== b.childNodes.length
-  )
-    return false
-  let other = b.lastChild
-  for (let node = a.lastChild; node; node = node.previousSibling) {
-    if (!isSame(node, other!)) return false
-    other = other!.previousSibling
+  if (a.nodeType !== 1 || b.nodeType !== 1) return false
+  if (!isBare(b)) {
+    if (a.childNodes.length !== b.childNodes.length) return false
+    let other = b.lastChild
+    for (let node = a.lastChild; node; node = node.previousSibling) {
+      if (!isSame(node, other!)) return false
+      other = other!.previousSibling
+    }
   }
   const el = a as Element
   const next = attributesOf(b as Element)
@@ -108,8 +115,7 @@ export function editChildren(
     else if (!now) parent.removeChild(was)
     else if (
       was.nodeName !== now.nodeName ||
-      // A custom element without children can write its text when it connects.
-      (now.nodeName.includes("-") && !now.firstChild)
+      (isBare(now) && !(was as Element).shadowRoot)
     )
       parent.replaceChild(take(now), was)
     else if (was.nodeType === 3) editText(was as Text, (now as Text).data)
