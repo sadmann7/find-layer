@@ -16,7 +16,7 @@ import { hiddenCss, injectStyles, protectHidden } from "../core/styles"
 import { isBlinkFind, supportsUntilFound } from "../core/support"
 import type { TextLayer, TextLayerOptions } from "../core/text-layer"
 import { followDrag, selectionIn } from "./drag"
-import { editChildren, withLazyMedia } from "./edit"
+import { editChildren, sourceOf, withLazyMedia } from "./edit"
 
 declare const process: { env: { NODE_ENV?: string } }
 
@@ -148,7 +148,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
   let hasNodes = false
   let isBatching = false
   // Custom elements can add text to the copy the layer makes.
-  const templateTexts = new WeakMap<HTMLElement, string>()
+  const nodeTexts = new WeakMap<HTMLElement, string>()
 
   if (options.injectStyles !== false) injectStyles(container, STYLE_ID, wrapCss)
 
@@ -218,7 +218,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     const row = rowElement(index)
     const text = comparesIdsOnly()
       ? ""
-      : (templateTexts.get(row) ?? row.textContent)
+      : (nodeTexts.get(row) ?? row.textContent)
     return (getRowId ? row.id + "\n" : "") + text
   }
 
@@ -226,11 +226,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
     const id = getRowId ? getRowId(index) + "\n" : ""
     if (comparesIdsOnly()) return id
     const content = contentOf(index)
-    if (typeof content === "string") return id + content
-    const isWaiting = content.ownerDocument === doc && !hasRendered(content)
-    return (
-      id + (isWaiting ? doc.importNode(content, true) : content).textContent
-    )
+    return id + (typeof content === "string" ? content : sourceOf(content))
   }
 
   function hasLatestText(index: number) {
@@ -260,9 +256,8 @@ export function wrapText(options: TextLayerOptions): TextLayer {
 
   function readContent(row: HTMLElement, index: number) {
     const content = contentOf(index)
-    if (typeof content !== "string" && content.ownerDocument !== doc)
-      templateTexts.set(row, content.textContent!)
-    else templateTexts.delete(row)
+    if (typeof content !== "string") nodeTexts.set(row, sourceOf(content))
+    else nodeTexts.delete(row)
     return content
   }
 

@@ -18,20 +18,39 @@ function attributesOf(el: Element) {
   return all
 }
 
+// A custom element given no content can write its own once it's on the page.
+function isBare(node: Node) {
+  return (
+    node.nodeType === 1 &&
+    node.nodeName.includes("-") &&
+    !(node as Element).firstElementChild &&
+    !node.textContent!.trim()
+  )
+}
+
+const madeBare = new WeakSet<Node>()
+
+// A custom element can write its text from its attributes.
+export function sourceOf(node: Node) {
+  const text = node.textContent!
+  if (text.trim()) return text
+  const inside = (node as Element).querySelectorAll?.("*") ?? []
+  const bare = [node, ...inside].filter(isBare) as Element[]
+  return text + bare.flatMap((el) => [el.nodeName, ...attributesOf(el)])
+}
+
 // Compares from the end, where a reply grows. A copy of a node could download its
 // media again, and copies of a long reply fill Firefox's memory.
 function isSame(a: Node, b: Node): boolean {
   if (a.isEqualNode(b)) return true
-  if (
-    a.nodeType !== 1 ||
-    b.nodeType !== 1 ||
-    a.childNodes.length !== b.childNodes.length
-  )
-    return false
-  let other = b.lastChild
-  for (let node = a.lastChild; node; node = node.previousSibling) {
-    if (!isSame(node, other!)) return false
-    other = other!.previousSibling
+  if (a.nodeType !== 1 || b.nodeType !== 1) return false
+  if (!madeBare.has(a) || !isBare(b)) {
+    if (a.childNodes.length !== b.childNodes.length) return false
+    let other = b.lastChild
+    for (let node = a.lastChild; node; node = node.previousSibling) {
+      if (!isSame(node, other!)) return false
+      other = other!.previousSibling
+    }
   }
   const el = a as Element
   const next = attributesOf(b as Element)
@@ -106,9 +125,17 @@ export function editChildren(
     const now = i < end ? fresh[i] : undefined
     if (!was) after = parent.insertBefore(take(now!), after)
     else if (!now) parent.removeChild(was)
-    else if (was.nodeName !== now.nodeName) parent.replaceChild(take(now), was)
-    else if (was.nodeType === 3) editText(was as Text, (now as Text).data)
+    else if (
+      was.nodeName !== now.nodeName ||
+      ((madeBare.has(was) || isBare(now)) &&
+        !((was as Element).shadowRoot && isBare(was)))
+    ) {
+      const made = take(now)
+      if (isBare(now)) madeBare.add(made)
+      parent.replaceChild(made, was)
+    } else if (was.nodeType === 3) editText(was as Text, (now as Text).data)
     else if (was.nodeType === 1) {
+      madeBare.delete(was)
       editAttributes(was as Element, attributesOf(now as Element))
       editChildren(was, now.childNodes, isInUse)
     }

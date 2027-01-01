@@ -1250,6 +1250,176 @@ for (const [name, type] of engines) {
       ])
     })
 
+    await t.test("an edit keeps text a custom element writes", async () => {
+      await open(page)
+      const states = await page.evaluate(() => {
+        customElements.define(
+          "chat-message",
+          class extends HTMLElement {
+            connectedCallback() {
+              this.textContent = this.getAttribute("text")
+            }
+          },
+        )
+        const render = (text: string, end: string) => [
+          w.html(`<chat-message text="${text}">\n</chat-message>`),
+          document.importNode(
+            w.html(`<chat-message text="${text}"></chat-message>`),
+            true,
+          ).firstChild!,
+          w.html(`<p><chat-message text="${text}"></chat-message>${end}</p>`),
+        ]
+        const list = w.makeList(render("", ""))
+        const { layer } = list
+        const indexes = [0, 1, 2]
+        const isLatest = (i: number) =>
+          layer.rows.heldText(i) === layer.rows.latestText(i)
+        const parts = () =>
+          Array.from(layer.element.querySelectorAll("chat-message"))
+        const edits = [
+          ["mango", " a"],
+          ["mango", " ab"],
+          ["kiwi", " ab"],
+        ]
+        return edits.map(([text, end]) => {
+          const before = parts()
+          list.rows.splice(0, 3, ...render(text, end))
+          const edited = indexes.filter((i) => !isLatest(i))
+          for (const i of indexes) layer.update(i)
+          return {
+            edited,
+            texts: Array.from(
+              layer.element.querySelectorAll(".fl-row"),
+              (row) => row.textContent,
+            ),
+            kept: parts().filter((part, i) => part === before[i]).length,
+            isLatest: indexes.every(isLatest),
+          }
+        })
+      })
+      assert.deepEqual(states, [
+        {
+          edited: [0, 1, 2],
+          texts: ["mango", "mango", "mango a"],
+          kept: 0,
+          isLatest: true,
+        },
+        {
+          edited: [2],
+          texts: ["mango", "mango", "mango ab"],
+          kept: 3,
+          isLatest: true,
+        },
+        {
+          edited: [0, 1],
+          texts: ["kiwi", "kiwi", "kiwi ab"],
+          kept: 0,
+          isLatest: true,
+        },
+      ])
+    })
+
+    await t.test(
+      "an edit removes text a custom element was given",
+      async () => {
+        await open(page)
+        const texts = await page.evaluate(() => {
+          customElements.define(
+            "slot-message",
+            class extends HTMLElement {
+              connectedCallback() {
+                this.attachShadow({ mode: "open" }).innerHTML = "<slot></slot>"
+                this.textContent = this.getAttribute("text")
+              }
+            },
+          )
+          const edits = [
+            [
+              "<x-card>secret</x-card>",
+              '<slot-message text="a"></slot-message>',
+            ],
+            ["<x-card></x-card>", '<slot-message text="b"></slot-message>'],
+            [
+              "<x-card>again</x-card>",
+              '<slot-message text="b">c</slot-message>',
+            ],
+            ["<x-card></x-card>", '<slot-message text="d"></slot-message>'],
+          ]
+          const list = w.makeList(edits[0].map(w.html))
+          const { element, update } = list.layer
+          return edits.map((next) => {
+            list.rows.splice(0, 2, ...next.map(w.html))
+            for (const i of [0, 1]) update(i)
+            return Array.from(
+              element.querySelectorAll(".fl-row"),
+              (row) => row.textContent,
+            )
+          })
+        })
+        assert.deepEqual(texts, [
+          ["secret", "a"],
+          ["", "b"],
+          ["again", "b"],
+          ["", "d"],
+        ])
+      },
+    )
+
+    await t.test("a shadow root stays while a reply grows", async () => {
+      await open(page)
+      const out = await page.evaluate(() => {
+        let made = 0
+        customElements.define(
+          "x-chart",
+          class extends HTMLElement {
+            connectedCallback() {
+              made++
+              this.attachShadow({ mode: "open" }).innerHTML = "<slot></slot>"
+              this.setAttribute("ready", "")
+            }
+          },
+        )
+        const list = w.makeList(["thinking"])
+        const { layer } = list
+        for (const end of ["a", "ab", "abc"]) {
+          list.rows[0] = w.html(`<x-chart>\n</x-chart><p>${end}</p>`)
+          layer.update(0)
+        }
+        const streamed = made
+        const texts = ["secret", ""].map((text) => {
+          list.rows[0] = w.html(`<x-chart ready>${text}</x-chart>`)
+          layer.update(0)
+          return layer.element.querySelector("x-chart")!.textContent
+        })
+        list.rows[0] = w.html("<x-typing></x-typing>")
+        layer.update(0)
+        list.rows[0] = w.html("<x-failed></x-failed>")
+        const isSwapSeen = layer.rows.heldText(0) !== layer.rows.latestText(0)
+        return { streamed, texts, isSwapSeen }
+      })
+      assert.deepEqual(out, {
+        streamed: 1,
+        texts: ["secret", ""],
+        isSwapSeen: true,
+      })
+    })
+
+    await t.test(
+      "an image that changes on each read isn't an edit",
+      async () => {
+        await open(page)
+        const isLatest = await page.evaluate(() => {
+          let reads = 0
+          const list = w.makeList([""], {
+            getText: () => w.html(`<img alt="" id="image-${reads++}">`),
+          })
+          const { rows } = list.layer
+          return rows.heldText(0) === rows.latestText(0)
+        })
+        assert.equal(isLatest, true)
+      },
+    )
+
     await t.test("copy includes skipped rows in either direction", async () => {
       await open(page)
       const failures = await page.evaluate(async () => {

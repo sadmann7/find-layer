@@ -18,6 +18,10 @@ const edits = {
     `# one\n\nsay ${WORD} now`,
     `now ${WORD} alone`,
   ],
+  "a custom element that writes its text gets another text": [
+    `<chat-message text="say ${WORD} now"></chat-message>`,
+    `<chat-message text="now ${WORD} alone"></chat-message>`,
+  ],
 }
 
 const { server, base } = await serve(
@@ -46,6 +50,16 @@ let failures = 0
 for (const [label, [before, after]] of Object.entries(edits)) {
   await page.goto(`${base}chat.html?n=60`)
   await page.waitForFunction(() => document.documentElement.dataset.ready)
+  await page.evaluate(() =>
+    customElements.define(
+      "chat-message",
+      class extends HTMLElement {
+        connectedCallback() {
+          this.textContent = this.getAttribute("text")
+        }
+      },
+    ),
+  )
   await page.evaluate(
     ({ before, word, edited }) =>
       window.__chat.edit((old) =>
