@@ -1,5 +1,12 @@
 # find-layer
 
+## 0.8.4
+
+### Patch Changes
+
+- 4b649dd: Put highlights on the words with `appText()` when the page centers or right-aligns its text, as Vite's React starter does. If you added `.fl-layer { text-align: start }` for this, keep it: it also keeps long lists fast in Chromium.
+- ba9de6b: On iPhone, TanStack Virtual lists go back to their own scroll correction as soon as a jump from Find ends or is stopped. Before, touching the list mid-jump could make a later row that grew, such as a streaming message, move the list once.
+
 ## 0.8.3
 
 ### Patch Changes
