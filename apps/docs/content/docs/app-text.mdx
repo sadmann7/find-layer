@@ -30,6 +30,8 @@ framework binding. The layer reads it once, when it’s created.
   measures where your text is. If your grid only draws the columns on screen, pass both,
   or Firefox can stop short of a match off to the side.
 - Leave out `ariaHidden` and the label CSS. Screen readers read your cells.
+- If your page centers its text, as Vite’s React starter does, add
+  `.fl-layer { text-align: start }`. Otherwise highlights sit beside the words.
 
 `appText()` takes over only the text that shows a row’s `getText` cells, including
 formatted or shortened values. Row buttons, badges, headings and empty states stay your
@@ -42,7 +44,7 @@ Most data grids make their own elements, so you have to add an empty track. Put 
 element that holds the rows, start it below the header, and make it as tall as all the
 rows and as wide as all the columns. AG Grid doesn’t need a track, as the table below shows.
 
-This example uses react-data-grid.
+This example uses react-data-grid, which needs React 19.2 or later.
 
 ```tsx
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
@@ -603,6 +605,7 @@ export function Orders({ rows }: { rows: Order[] }) {
 }
 ```
 
+- **React:** Glide Data Grid 6.0 needs React 18.
 - **Track:** Glide adds its scroller after it mounts and hides what’s inside.
   `visibility: visible` lets Find see the track.
 - **`smoothScrollX` and `smoothScrollY`:** without them, Glide snaps to whole rows and
