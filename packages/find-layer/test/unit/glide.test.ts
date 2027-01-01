@@ -89,19 +89,19 @@ for (const [name, browserType] of engines) {
           await find(6100, stop)
           seen["held in the next glide"] = !isSet(before)
           touch()
-          await 0
+          await Promise.resolve()
           seen["after two glides"] = isSet(before)
           await find(3050, stop)
           swap()
           await find(6100, stop)
           destroy()
-          await 0
+          await Promise.resolve()
           seen["after both layers glide"] = isSet(before)
           swap()
           await find(9150, stop)
           set(during)
           touch()
-          await 0
+          await Promise.resolve()
           seen["set in a glide"] = isSet(during)
           return seen
         })
