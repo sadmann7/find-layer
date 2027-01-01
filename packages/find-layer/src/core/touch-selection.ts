@@ -11,7 +11,7 @@ export function touchSelection(
   host: SelectionHost,
   isIOS: boolean,
 ): () => void {
-  const { container, scrollElement, layer } = host
+  const { container, scrollElement, layer, cellsOf, rowOf } = host
   const doc = container.ownerDocument
   const win = doc.defaultView!
   let holdTimer: ReturnType<typeof setTimeout> | undefined
@@ -27,10 +27,13 @@ export function touchSelection(
     layer.style.pointerEvents = next ? "auto" : ""
   }
 
-  function holdsSelection() {
+  function getSelection() {
     const root = layer.getRootNode() as Document
-    const { anchorNode, focusNode, isCollapsed } = (root.getSelection?.() ??
-      doc.getSelection())!
+    return (root.getSelection?.() ?? doc.getSelection())!
+  }
+
+  function holdsSelection() {
+    const { anchorNode, focusNode, isCollapsed } = getSelection()
     return (
       !isCollapsed && (layer.contains(anchorNode) || layer.contains(focusNode))
     )
@@ -144,6 +147,33 @@ export function touchSelection(
     if (event.pointerType !== "touch") takeTouches(false)
   }
 
+  const cellsAt = (node: Node, offset: number) =>
+    node.nodeType === 3 ? (cellsOf(rowOf(node, offset) ?? -1) ?? []) : []
+
+  // A drag in Chrome can leave a handle across a separator from its cell.
+  // Moving it back from here hides both handles, so that waits for a copy.
+  function onCopy() {
+    if (!isTaking || !holdsSelection()) return
+    const range = getSelection().getRangeAt(0)
+    const { startContainer, startOffset, endContainer, endOffset } = range
+    const first = cellsAt(startContainer, startOffset).find(
+      ({ node, start, end }) =>
+        range.comparePoint(node, end) >= 0 &&
+        (node !== startContainer || end !== startOffset || start === end),
+    )
+    const last = cellsAt(endContainer, endOffset)
+      .filter(
+        ({ node, start }) =>
+          range.comparePoint(node, start) <= 0 &&
+          (node !== endContainer || start !== endOffset),
+      )
+      .at(-1)
+    if (first && range.isPointInRange(first.node, first.start))
+      range.setStart(first.node, first.start)
+    if (last && range.isPointInRange(last.node, last.end))
+      range.setEnd(last.node, last.end)
+  }
+
   const scrollTarget: EventTarget = scrollElement
   scrollTarget.addEventListener("pointerdown", onPointerDown, true)
   layer.addEventListener("pointerover", onPointerOver)
@@ -153,6 +183,7 @@ export function touchSelection(
   win.addEventListener("pointerup", onPointerUp, true)
   win.addEventListener("pointercancel", onPointerCancel, true)
   doc.addEventListener("selectionchange", onSelectionChange)
+  doc.addEventListener("copy", onCopy, true)
   return () => {
     clearTimeout(holdTimer)
     scrollTarget.removeEventListener("pointerdown", onPointerDown, true)
@@ -160,5 +191,6 @@ export function touchSelection(
     win.removeEventListener("pointerup", onPointerUp, true)
     win.removeEventListener("pointercancel", onPointerCancel, true)
     doc.removeEventListener("selectionchange", onSelectionChange)
+    doc.removeEventListener("copy", onCopy, true)
   }
 }
