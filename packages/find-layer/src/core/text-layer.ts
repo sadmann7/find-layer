@@ -463,6 +463,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   let pendingMatch: Group | undefined
   let glide: [first: number, starts: number[], end: number] | undefined
   let landing = 0
+  let landed: [row: number, top: number] | undefined
   let layoutTask = 0
   let findGroups = new WeakSet<Group>()
   let lastRevealAt = -Infinity
@@ -1983,6 +1984,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       layer.style.overflowAnchor = ""
     }
     lastTop = view.top
+    if (hasLeft(view.top)) landed = undefined
   }
 
   function groupOfNode(node: Node) {
@@ -2141,7 +2143,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
 
   function endGlide() {
     win.cancelAnimationFrame(landing)
-    glide = undefined
+    glide = landed = undefined
     layer.style.minHeight = ""
   }
 
@@ -2173,6 +2175,27 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     if (frames)
       landing = win.requestAnimationFrame(() => landOn(row, frames - 1, top))
   }
+
+  // Chromium doesn't say which row matched, but its Find centers it, unless the
+  // list starts or ends there.
+  function noteLanding(g: Group) {
+    if (fixed || glide || destroyed) return
+    const { top, height } = viewport()
+    const isCentered = top > 1 && top + height < totalSize() - 1
+    const row =
+      selectedMatch(g) ?? (isCentered ? rowAt(top + height / 2) : undefined)
+    landed = row === undefined ? undefined : [row, top]
+  }
+
+  // Rows measured after Find lands can push the match out of view. Once the
+  // person scrolls, the page is theirs.
+  function keepLanding() {
+    if (!landed || hasLeft(viewport().top) || isInView(landed[0])) return
+    centerRow(landed[0], "instant")
+    landed[1] = viewport().top
+  }
+
+  const hasLeft = (top: number) => !!landed && Math.abs(top - landed[1]) > 1
 
   function isInView(i: number) {
     const { top, height } = viewport()
@@ -2320,6 +2343,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     placeGrid(g)
     if (!wasShown) reveal(g, row)
     win.requestAnimationFrame(() => scrollToMatch(g))
+    if (!glide) landing = win.requestAnimationFrame(() => noteLanding(g))
   }
 
   function shiftGroups(from: number, delta: number) {
@@ -2681,6 +2705,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     }
     layer.style.height = totalSize() + "px"
     sync()
+    // Some lists correct the scroll themselves first.
+    if (landed) win.requestAnimationFrame(keepLanding)
   }
 
   function select(
@@ -2834,7 +2860,9 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   const capture = { capture: true, signal }
   scrollTarget.addEventListener("scroll", onScroll, { passive: true, signal })
   scrollTarget.addEventListener("scrollend", landGlide, { signal })
-  scrollTarget.addEventListener("pointerdown", endGlide, { signal })
+  win.addEventListener("pointerdown", endGlide, capture)
+  win.addEventListener("keydown", endGlide, capture)
+  win.addEventListener("wheel", endGlide, { ...capture, passive: true })
   win.addEventListener("resize", sync, { signal })
   layer.addEventListener("beforematch", onBeforeMatch, { signal })
   if (completeShown) doc.addEventListener("keydown", onKeyDown, capture)
