@@ -41,6 +41,38 @@ before(async () => {
 })
 after(() => server?.close())
 
+async function filterRows({ bundle, kind }: { bundle: string; kind: string }) {
+  const { mountList }: typeof import("../page/src/vue.ts") = await import(
+    `/test/page/lib/${bundle}.js`
+  )
+  const host = document.getElementById("scroller")!
+  host.replaceChildren()
+  const all = Array.from({ length: 6000 }, (_, i) => `row ${i}`)
+  let rows = all
+  const list = await mountList(kind, host, {
+    ROW: 28,
+    count: rows.length,
+    getText: (i) => rows[i],
+  })
+  const { layer } = list
+  const node = layer.select(4, 0, 0, 5)!.startContainer
+  rows = all.filter((_, i) => i % 2 === 0)
+  list.setCount(rows.length)
+  await new Promise<number>((resolve) =>
+    requestAnimationFrame(() => requestAnimationFrame(resolve)),
+  )
+  const selection = getSelection()!
+  const result = {
+    count: layer.count,
+    selected: selection.toString(),
+    isSameNode: selection.anchorNode === node,
+    row: layer.rowOfSelection(),
+    last: layer.rows.heldText(rows.length - 1),
+  }
+  await list.destroy?.()
+  return result
+}
+
 async function exercise({ bundle, kind }: { bundle: string; kind: string }) {
   const { mountList }: typeof import("../page/src/vue.ts") = await import(
     `/test/page/lib/${bundle}.js`
@@ -163,6 +195,27 @@ for (const [, engine] of engines) {
       })
       assert.deepEqual(text, ["a", "b", "c"])
     })
+    for (const [bundle, kind] of [
+      ["lists", "virtua"],
+      ["lists", "react-window"],
+      ["vue", "tanstack"],
+      ["svelte", "tanstack"],
+      ["solid-tanstack", "tanstack"],
+      ["angular", "tanstack"],
+    ])
+      await t.test(`${bundle} ${kind} keeps a match in a filter`, async (t) => {
+        const page = await browser.newPage()
+        await addLayerReaders(page)
+        t.after(() => page.close())
+        await page.goto(`${base}test/unit/fixture.html`)
+        assert.deepEqual(await page.evaluate(filterRows, { bundle, kind }), {
+          count: 3000,
+          selected: "row 4",
+          isSameNode: true,
+          row: 2,
+          last: "row 5998",
+        })
+      })
     const frameworks = ["vue", "svelte", "solid", "angular"]
     for (const kind of ["react", ...frameworks, "solid-tanstack"]) {
       await t.test(

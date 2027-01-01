@@ -63,8 +63,8 @@ that renders `AutoSizer`. The hook waits for the list.
 
 The hook reads your rows after each render and follows them as you add, remove, edit,
 filter or sort. Find keeps its match if its row stays, such as when a log drops old lines
-or a chat loads older messages. A sort, a large filter or changes spread over a long list
-can lose it.
+or a chat loads older messages. After a sort, or a filter that removes the row, Find
+[goes on from the rows in view](/docs/core#update-the-data).
 
 The hook compares the rows in view right away and the rest in the background. A change out
 of view, such as an edit, a sort or a new row among rows with the same text, can take

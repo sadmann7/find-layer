@@ -250,7 +250,7 @@ export function mouseSelection(host: SelectionHost): () => void {
 
   function extend() {
     if (!anchor) return
-    // A reset removes the text the drag started in.
+    // An edit can remove the text the drag started in.
     const row = rowOf(anchor.startContainer, anchor.startOffset)
     if (row === undefined) return stop()
     const point = pointAt(last.x, last.y, unit === "word")
@@ -597,6 +597,11 @@ export function mouseSelection(host: SelectionHost): () => void {
     if (focusNode) selection.extend(focusNode, focusOffset)
   }
 
+  host.onReset = () => {
+    if (!anchor) return
+    stop()
+    doc.getSelection()?.removeAllRanges()
+  }
   // On the root, so handlers in the rows run first and can prevent this.
   root.addEventListener("mousedown", onMouseDown as EventListener)
   doc.addEventListener("contextmenu", onContextMenu)

@@ -9,6 +9,7 @@ import {
 import { hiddenCss, injectStyles, protectHidden } from "./styles"
 import { watchInDev } from "./dev-warnings"
 import { clearGhostSelection } from "./ghost-selection"
+import { editsAroundMatch } from "./kept-rows"
 import { codeAt, extendSelection, type TextPoint } from "./extend-selection"
 import { checkText, cleanCell } from "./row-options"
 import { partOf, replaceSeparators, textIn } from "./selected-text"
@@ -47,7 +48,10 @@ export interface TextLayerOptions {
    * Pass `wrapText` from `find-layer/wrap` for rows whose text wraps, such as
    * chat messages. The options for cells and groups don't apply then.
    */
-  wrap?: (options: TextLayerOptions) => TextLayer
+  wrap?: (
+    options: TextLayerOptions,
+    findEdits?: typeof editsAroundMatch,
+  ) => TextLayer
   /** With `wrap`, derive the class for font, padding and width from the item, independent of its position. */
   getRowClass?: (index: number) => string
   /** With `wrap`, return a stable `id` based on the item for the app's `aria-owns` reference. */
@@ -135,6 +139,7 @@ export interface SelectionHost {
   sync(): void
   onStart(): void
   onSelect(): void
+  onReset?(): void
   leaveGrid(group: Element): void
   appCells?: string
   shadowRoots(): ShadowRoot[]
@@ -210,7 +215,7 @@ export interface TextLayer {
   remove(index: number, count?: number): void
   /** Rows were appended or dropped at the end, as in a growing log. */
   setCount(count: number): void
-  /** Rebuilds every row, after a sort or a large filter. Find loses its match. */
+  /** Reads every row again, after a sort or a large filter. Find goes on from the rows in view. */
   reset(count?: number): void
   /** The row a node inside the layer belongs to. */
   rowOf(node: Node, offset?: number): number | undefined
@@ -406,7 +411,7 @@ function commonEnds(a: string, b: string): [number, number] {
 }
 
 export function createTextLayer(options: TextLayerOptions): TextLayer {
-  if (options.wrap) return options.wrap(options)
+  if (options.wrap) return options.wrap(options, editsAroundMatch)
   const {
     container,
     scrollElement,
@@ -496,6 +501,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   let madeGroups = 0
   let staleFrom = Infinity
   let isBatching = false
+  let isResetting = false
   let slowEditAt = -Infinity
   let painted: StaticRange[] = []
   let rowsInView = [0, -1]
@@ -923,11 +929,6 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     return lo
   }
 
-  function groupOfElement(el: Element | null): Group | undefined {
-    const groupEl = el?.closest(".fl-group")
-    return groupEl ? groupOf.get(groupEl) : undefined
-  }
-
   function textOf(i: number): RowText {
     const text = getText(i)
     if (typeof text === "string")
@@ -1055,7 +1056,6 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   }
 
   function fitExtraWidth(width: number) {
-    if (width === extraWidth) return
     setExtraWidth(width)
     alignColumns()
   }
@@ -1882,7 +1882,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       inFlow = false
       layer.classList.remove("fl-flow")
       if (isRooted) styleRoots()
-      placeGroups(groups)
+      placeFrom(0)
     }
     if (!warned) {
       // Chromium can't scroll Find past 2 ** 24 device pixels, so zoom and
@@ -1986,9 +1986,9 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   }
 
   function groupOfNode(node: Node) {
-    return groupOfElement(
-      node.nodeType === 1 ? (node as Element) : node.parentElement,
-    )
+    const el = node.nodeType === 1 ? (node as Element) : node.parentElement
+    const groupEl = el?.closest(".fl-group")
+    return groupEl ? groupOf.get(groupEl) : undefined
   }
 
   function rowOf(node: Node, offset = 0): number | undefined {
@@ -2275,7 +2275,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   }
 
   function onBeforeMatch(event: Event) {
-    const g = groupOfElement(event.target as Element)
+    const g = groupOfNode(event.target as Element)
     if (!g) return
     coverWideRows()
     if (nestGroups) measureGroup(g)
@@ -2407,6 +2407,31 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     queueFit()
   }
 
+  function resetInPlace(next: number) {
+    const held = pinned && [pinned.first, pinned.first + pinned.count - 1]
+    const edits = editsAroundMatch(rows, count, next, rowOfSelection(), held)
+    if (!edits) return
+    const wasGrid = isGrid
+    isGrid = hasTriedGrid = false
+    countCells(1)
+    readGroups(0, 1, next)
+    if (nestGroups ? allCells > 1 : keepsGrid && isGrid && !wasGrid) return
+    isResetting = true
+    try {
+      for (const [at, removed, added] of edits) {
+        remove(at, removed)
+        insert(at, added)
+        update(at + added)
+      }
+    } finally {
+      isResetting = false
+    }
+    // The next reset can come once the match has left the view.
+    pinned ??= groups[groupIndexOfRow(edits.at(-1)![0] - 1)]
+    measure()
+    return true
+  }
+
   function addGroups(first: number, rows: Rows[], at: number, total: number) {
     let next: Element | undefined = groups[at]?.el
     let inside: ParentNode | undefined
@@ -2459,7 +2484,6 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   }
 
   function rebuildGroup(g: Group) {
-    oversized.delete(g)
     const k = groups.indexOf(g)
     if (k < 0) return
     const rows = readGroups(g.first, g.count, count, (i) =>
@@ -2468,8 +2492,6 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     groups.splice(k, 1)
     addGroups(g.first, rows, k, count)
     removeGroup(g)
-    splitTotal -= g.splitRows
-    incomplete.delete(g)
   }
 
   function removeGroup(g: Group) {
@@ -2477,12 +2499,15 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     groupOf.delete(g.el)
     g.el.remove()
     hideParent(parent)
+    splitTotal -= g.splitRows
+    oversized.delete(g)
+    incomplete.delete(g)
   }
 
   function insert(index: number, n = 1) {
     if (n <= 0) return
     readTexts.clear()
-    index = Math.max(0, Math.min(index, count))
+    index = Math.min(Math.max(0, index), count)
     if (!groups.length) {
       count += n
       build()
@@ -2573,11 +2598,12 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     const first = groupIndexOfRow(index)
     let k = first
     let a = index - groups[k].first
+    const from = a ? first + 1 : first
+    let emptied = 0
     while (left > 0 && k < groups.length) {
-      const g = groups[k]
+      const g = groups[k++]
       const b = Math.min(g.count, a + left)
       const removed = b - a
-      splitTotal -= g.splitRows
       if (a === 0 && b === g.count) {
         const before = g.el.previousElementSibling
         if (before?.localName === BREAK) before.remove()
@@ -2585,10 +2611,9 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
         shown.delete(g)
         if (pinned === g) pinned = undefined
         if (pendingMatch === g) pendingMatch = undefined
-        oversized.delete(g)
-        incomplete.delete(g)
-        groups.splice(k, 1)
+        emptied++
       } else {
+        splitTotal -= g.splitRows
         const range = doc.createRange()
         const { start } = rowSpan(g, a)!
         // Starting inside a fully deleted node leaves an empty cell after the surviving row.
@@ -2614,12 +2639,12 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
           g.splitRows = g.count
         } else if (g.splitRows) g.splitRows = firstSpacersIn(g)
         splitTotal += g.splitRows
-        k++
       }
       left -= removed
       a = 0
     }
     shiftGroups(k, -n)
+    groups.splice(from, emptied)
     count -= n
     afterResize(first)
   }
@@ -2627,6 +2652,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   // Edits made together share one layout. The text, the layer's height and the
   // drawn rows move right away, and the rest waits for a read or a microtask.
   function afterResize(from: number) {
+    // The app may not have sizes for the old rows anymore.
+    if (isResetting) return
     staleFrom = Math.min(staleFrom, from)
     if (inFlow) placeFrom(from)
     for (const g of shown)
@@ -2663,9 +2690,9 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
   }
 
   function sizeStruts(g: Group) {
-    if (!g.hasStruts) return
+    if (!g.hasStruts || isResetting) return
     let row = 0
-    for (let node = g.el.firstChild; node; node = node.nextSibling) {
+    for (const node of g.el.childNodes) {
       if (isElement(node, STRUT))
         node.style.height = rowSize(g.first + row) + "px"
       else if (node.nodeType === 3) row += breaksIn((node as Text).data)
@@ -2674,11 +2701,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
 
   function measure() {
     alignColumns()
-    if (nestGroups) for (const g of shown) measureGroup(g)
-    else {
-      placeGroups(groups)
-      for (const g of shown) sizeStruts(g)
-    }
+    if (!nestGroups) placeGroups(groups)
+    for (const g of shown) measureGroup(g)
     layer.style.height = totalSize() + "px"
     sync()
   }
@@ -2777,9 +2801,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
         })
   const onFonts = () => {
     for (const g of groups) g.measured = false
-    const spacers: Spacer[] = []
-    for (const g of shown) ensureMeasured(g, spacers)
-    measureSpacers(spacers)
+    sync()
   }
 
   function cellsOf(i: number) {
@@ -2824,7 +2846,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     sync,
     onStart: () => (pendingMatch = undefined),
     onSelect,
-    leaveGrid: (el) => leaveGrid(groupOfElement(el)!),
+    leaveGrid: (el) => leaveGrid(groupOfNode(el)!),
   }
   build()
   const visibleText = options.visibleText?.(host)
@@ -2857,7 +2879,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     if (isWebKit) win.requestAnimationFrame(observe)
     else observe()
   }
-  doc.fonts?.addEventListener?.("loadingdone", onFonts, { signal })
+  doc.fonts?.addEventListener("loadingdone", onFonts, { signal })
   const removeSelection = selectable ? selectable(host) : undefined
   const removeTouch =
     options.selectable !== false &&
@@ -2893,6 +2915,8 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
       remove(next, count - next)
     },
     reset(next = count) {
+      host.onReset?.()
+      if (resetInPlace(next)) return
       count = next
       build()
       sync()

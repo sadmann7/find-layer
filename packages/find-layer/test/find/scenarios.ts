@@ -30,6 +30,8 @@ export function scenarios(N: number) {
     edges: [open(Q.edges, firstWait), next(), prev()],
     mutate: [open(Q.order, firstWait + 2500), next(3500), next(), next()],
     scrollaway: [open(Q.order, firstWait + 2500), next(), next()],
+    filter: [open(Q.order, firstWait), next(3500), next(), next()],
+    hide: [open(Q.order, firstWait), next(3500), next(), next()],
     cellstart: [open(Q.cellstart, firstWait), next(), next(), prev()],
     many: [open(Q.many, firstWait + 1500), next(), next(), prev(), prev()],
     handoff: [open(Q.order, firstWait), next(), next()],
