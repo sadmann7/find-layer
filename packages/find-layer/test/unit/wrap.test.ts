@@ -1250,6 +1250,48 @@ for (const [name, type] of engines) {
       ])
     })
 
+    await t.test("an edit keeps text a custom element writes", async () => {
+      await open(page)
+      const states = await page.evaluate(() => {
+        customElements.define(
+          "chat-message",
+          class extends HTMLElement {
+            connectedCallback() {
+              this.textContent = this.getAttribute("text")
+            }
+          },
+        )
+        const render = (text: string) =>
+          w.html(`<chat-message text="${text}"></chat-message>`)
+        const messages = (text: string) => [
+          render(text),
+          document.importNode(render(text), true).firstChild!,
+          w.html(`<p>says ${render(text).firstElementChild!.outerHTML}</p>`),
+        ]
+        const list = w.makeList(messages(""))
+        const { rows } = list.layer
+        return ["", "mango", "mango", "kiwi"].map((text) => {
+          list.rows.splice(0, 3, ...messages(text))
+          for (let i = 0; i < 3; i++) list.layer.update(i)
+          return Array.from(
+            list.layer.element.querySelectorAll(".fl-row"),
+            (row, i) => [
+              row.textContent,
+              rows.heldText(i) === rows.latestText(i),
+            ],
+          )
+        })
+      })
+      assert.deepEqual(
+        states,
+        ["", "mango", "mango", "kiwi"].map((text) => [
+          [text, true],
+          [text, true],
+          [`says ${text}`, true],
+        ]),
+      )
+    })
+
     await t.test("copy includes skipped rows in either direction", async () => {
       await open(page)
       const failures = await page.evaluate(async () => {

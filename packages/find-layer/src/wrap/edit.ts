@@ -106,7 +106,12 @@ export function editChildren(
     const now = i < end ? fresh[i] : undefined
     if (!was) after = parent.insertBefore(take(now!), after)
     else if (!now) parent.removeChild(was)
-    else if (was.nodeName !== now.nodeName) parent.replaceChild(take(now), was)
+    else if (
+      was.nodeName !== now.nodeName ||
+      // A custom element without children can write its text when it connects.
+      (now.nodeName.includes("-") && !now.firstChild)
+    )
+      parent.replaceChild(take(now), was)
     else if (was.nodeType === 3) editText(was as Text, (now as Text).data)
     else if (was.nodeType === 1) {
       editAttributes(was as Element, attributesOf(now as Element))
