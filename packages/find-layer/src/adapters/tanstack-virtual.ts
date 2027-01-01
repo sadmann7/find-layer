@@ -110,16 +110,25 @@ export function createTanstackTextLayer(
       virtualizer.shouldAdjustScrollPositionOnItemSizeChange
     // Another layer on the virtualizer can have left its hold here.
     const own = current && "own" in current ? current.own : current
-    const hold: Hold = (item, delta, instance) => {
-      if (isGliding()) return false
+    const release = () => {
       if (virtualizer.shouldAdjustScrollPositionOnItemSizeChange === hold)
         virtualizer.shouldAdjustScrollPositionOnItemSizeChange = own
+    }
+    const hold: Hold = (item, delta, instance) => {
+      if (isGliding()) return false
+      release()
       return own
         ? own(item, delta, instance)
         : item.start < virtualizer.scrollOffset!
     }
     hold.own = own
     virtualizer.shouldAdjustScrollPositionOnItemSizeChange = hold
+    const glideObserver = new MutationObserver(() => {
+      if (isGliding()) return
+      glideObserver.disconnect()
+      release()
+    })
+    glideObserver.observe(layer.element, { attributeFilter: ["style"] })
   }
 
   const layer = createTextLayer({
