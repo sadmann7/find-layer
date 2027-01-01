@@ -30,8 +30,6 @@ framework binding. The layer reads it once, when it’s created.
   measures where your text is. If your grid only draws the columns on screen, pass both,
   or Firefox can stop short of a match off to the side.
 - Leave out `ariaHidden` and the label CSS. Screen readers read your cells.
-- If your page centers its text, as Vite’s React starter does, add
-  `.fl-layer { text-align: start }`. Otherwise highlights sit beside the words.
 
 `appText()` takes over only the text that shows a row’s `getText` cells, including
 formatted or shortened values. Row buttons, badges, headings and empty states stay your

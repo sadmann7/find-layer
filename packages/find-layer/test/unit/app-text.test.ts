@@ -20,6 +20,7 @@ after(() => server.close())
 interface GridOptions {
   mode?: "bare" | "layer"
   rtl?: boolean
+  pageStyle?: string
   varying?: boolean
   isOff?: boolean
   isBeside?: boolean
@@ -64,6 +65,7 @@ async function open(page: Page, options: GridOptions = {}) {
     async ({
       mode = "layer",
       rtl,
+      pageStyle,
       varying,
       isOff,
       isBeside,
@@ -77,6 +79,11 @@ async function open(page: Page, options: GridOptions = {}) {
       const scroller = document.getElementById("scroller")!
       const track = document.getElementById("track")!
       if (rtl) scroller.dir = "rtl"
+      if (pageStyle) {
+        document.body.style.cssText = pageStyle
+        // A line wider than the list starts at its edge, however it's aligned.
+        track.style.width = "1400px"
+      }
       if (zoom) scroller.style.zoom = String(zoom)
       const makeRow = (i: number) => [
         isLoading ? "" : String(i * 7),
@@ -205,14 +212,15 @@ async function open(page: Page, options: GridOptions = {}) {
   )
 }
 
-// Bold text is wider than the layer's copy, so one of its sides lines up.
+// Bold text is wider than the layer's copy, so a side or the center lines up.
 async function assertAligned(page: Page, label: string) {
   for (let triesLeft = 8; ; triesLeft--) {
     const gaps = await page.evaluate(() => window.grid.gaps())
     assert.ok(gaps.length >= 24, `${label}: ${gaps.length} cells`)
     const off = gaps.filter(
       ({ left, right, middle }) =>
-        Math.min(Math.abs(left), Math.abs(right)) > 1 || Math.abs(middle) > 2,
+        Math.min(...[left, right, left + right].map(Math.abs)) > 1 ||
+        Math.abs(middle) > 2,
     )
     if (!off.length) return
     assert.ok(triesLeft, `${label}: ${JSON.stringify(off)}`)
@@ -402,6 +410,22 @@ for (const [name, type] of engines) {
       ["many heights", { varying: true }],
       ["right to left", { rtl: true }],
       ["at another zoom", { zoom: 1.25 }],
+      ["centered page", { pageStyle: "text-align: center" }],
+      [
+        "centered page, many heights",
+        { pageStyle: "text-align: center", varying: true },
+      ],
+      ["right-aligned page", { pageStyle: "text-align: right" }],
+      [
+        "centered page, right to left",
+        { pageStyle: "text-align: center", rtl: true },
+      ],
+      [
+        "left-aligned page, right to left",
+        { pageStyle: "text-align: left", rtl: true },
+      ],
+      ["centered last lines", { pageStyle: "text-align-last: center" }],
+      ["indented page", { pageStyle: "text-indent: 40px" }],
     ] as const)
       await t.test(`highlights sit on the text, ${label}`, async () => {
         await open(page, options)

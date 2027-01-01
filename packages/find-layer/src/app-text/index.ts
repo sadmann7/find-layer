@@ -77,7 +77,7 @@ const SELECTION_CSS =
 // it when it's inert, which also hides it from screen readers, so there an inert
 // element draws the text and the one around it has only its alternative text.
 export const appTextCss = `
-.fl-app{color:transparent;line-height:0;text-shadow:none;forced-color-adjust:none}
+.fl-app{color:transparent;text-align:start;text-align-last:auto;text-indent:0;line-height:0;text-shadow:none;forced-color-adjust:none}
 .fl-app ${SELECTION_CSS}
 .fl-app .fl-grid ::selection{background:none}
 fl-text::before{content:attr(${ATTRIBUTE})}
