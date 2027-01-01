@@ -56,6 +56,9 @@ Return one string per cell and pass the same `columns` as your grid. The cells c
 labels for screen readers, so [add this CSS](/docs/screen-readers#label-rows-and-cells)
 too.
 
+If you keep `index.css` from Vite’s React starter, add `.fl-layer { text-align: start }`.
+Otherwise it centers the text and the columns don’t line up.
+
 ```tsx
 import { useRef } from "react"
 import { useVirtualizer } from "@tanstack/react-virtual"
