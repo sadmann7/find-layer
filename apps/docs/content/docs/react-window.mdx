@@ -102,6 +102,10 @@ shows matches in the columns off to the side. If the rows change width later, ca
 There is no adapter for react-window 1. Connect it with `useTextLayer`: the list’s outer
 element scrolls, and its inner element holds the layer.
 
+```sh
+pnpm add find-layer react-window@1 @types/react-window@1
+```
+
 ```tsx
 import { forwardRef, useRef, type ComponentPropsWithoutRef } from "react"
 import { FixedSizeList, type ListChildComponentProps } from "react-window"

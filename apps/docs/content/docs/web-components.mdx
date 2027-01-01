@@ -17,7 +17,7 @@ class InvoiceList extends HTMLElement {
 
   connectedCallback() {
     this.viewport.style.cssText =
-      "position: relative; height: 320px; overflow: auto"
+      "position: relative; width: 320px; height: 320px; overflow: auto"
     this.root.append(this.viewport)
     this.layer = createTextLayer({
       container: this.viewport,
