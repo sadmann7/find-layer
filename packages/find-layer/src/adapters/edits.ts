@@ -12,6 +12,7 @@ const CHECK_REST_RATIO = 20
 const MAX_CHECK_REST_MS = 2000
 const CHECK_SLICE_MS = 4
 const CHECK_PAUSE_MS = 16
+const CHECK_SAMPLES = 500
 
 export interface RowFollower {
   changedSamples(count: number): number[]
@@ -35,7 +36,6 @@ export function followRows(
   let hasMoved = false
   let nextCheckAt = 0
   let cost = 0
-  let rest = 0
   let held: string[] = []
   let latest: string[] = []
   let canCheck = true
@@ -81,7 +81,6 @@ export function followRows(
       start < kept &&
       shiftRows(start, count - start, next - start)
     ) {
-      hasMoved = true
       if (!updateOne(next)) apply(next, false)
       return
     }
@@ -102,7 +101,6 @@ export function followRows(
     batch(() => {
       for (const [at, removed, added] of gaps) {
         const shared = Math.min(removed, added)
-        hasMoved ||= removed !== added
         for (let i = 0; i < shared; i++) update(at + i)
         remove(at + shared, removed - shared)
         insert(at + shared, added - shared)
@@ -222,7 +220,6 @@ export function followRows(
     const { length } = held
     let changed = 0
     for (let i = 0; i < length; i++) {
-      if (i % 1000 === 0) yield
       if (held[i] === latest[i]) continue
       const isMany = ++changed > MAX_CHECK_EDITS
       if (isMany && length - i <= MAX_DIFF) {
@@ -242,7 +239,6 @@ export function followRows(
       const [from, to] = shift > 0 ? [length - n, i] : [i, length - n]
       edits.push(() => {
         needsCheck = true
-        // The layer moved its rows since the check read them.
         if (hasMoved) return
         remove(first + from, n)
         insert(first + to, n)
@@ -267,26 +263,30 @@ export function followRows(
     }
     if (!held.length) return
     const first = at - held.length
+    const read = [...held]
     const edits = yield* planEdits(first)
     if (appCount() !== layer.count) return
     // A virtualizer's count can be behind, so this throws before rows move.
     rows.latestText(layer.count - 1)
-    const isStale =
-      layer.count < at ||
-      (first && !isSame(first - 1, first - 1)) ||
-      isSame(first, first)
+    const isStale = layer.count < at || (first && !isSame(first - 1, first - 1))
+    // Moving rows the layer has moved since would misplace them. Comparing
+    // every row again would take too long here.
+    hasMoved = read.some(
+      (text, i) =>
+        i % Math.ceil(read.length / CHECK_SAMPLES) === 0 &&
+        text !== rows.heldText(first + i),
+    )
     if (isStale) needsCheck = true
     else batch(() => edits.forEach((edit) => edit()))
     layer.measure()
     refresh?.()
-    rest = 0
+    cost = -Infinity
   }
 
   function runCheck() {
     if (!check) {
-      needsCheck = hasMoved = false
+      needsCheck = false
       cost = 0
-      rest = CHECK_REST_RATIO
       check = compareRows()
     }
     const start = performance.now()
@@ -306,7 +306,8 @@ export function followRows(
     held = latest = []
     check = checkTimer = undefined
     pause = CHECK_PAUSE_MS
-    nextCheckAt = performance.now() + Math.min(cost * rest, MAX_CHECK_REST_MS)
+    nextCheckAt =
+      performance.now() + Math.min(cost * CHECK_REST_RATIO, MAX_CHECK_REST_MS)
     if (needsCheck) queueCheck()
   }
 
@@ -349,12 +350,10 @@ export function followRows(
 
   layer.setCount = follow
   layer.insert = (index, n) => {
-    hasMoved = true
     insert(index, n)
     onEdit()
   }
   layer.remove = (index, n) => {
-    hasMoved = true
     remove(index, n)
     onEdit()
   }

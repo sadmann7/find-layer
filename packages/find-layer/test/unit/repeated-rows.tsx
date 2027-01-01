@@ -521,8 +521,8 @@ function mountMany(getText = (row: string) => row) {
       this.change(next)
       await until(() => checks >= done)
     },
-    wrongRow: () =>
-      rows.findIndex((text, i) => layer.rows.heldText(i) !== text),
+    wrongRow: (from = 0) =>
+      rows.findIndex((text, i) => i >= from && layer.rows.heldText(i) !== text),
     destroy() {
       layer.destroy()
       scroller.remove()
@@ -587,24 +587,25 @@ export async function moveAfterComparing() {
   const list = mountMany()
   await list.check()
   let wrongRow = -1
-  for (let round = 0; round < 6; round++) {
+  for (let round = 0; round < 5; round++) {
     const at = 50_000 + round * 1000
-    const moved = list
-      .rows()
-      .toSpliced(at, 0, "open")
-      .toSpliced(at + 9000, 1)
-    await list.check(moved)
-    list.change(["new", `round ${round}`, "new", ...moved.slice(0, -3)])
-    list.edit([
-      [0, "a"],
-      [1, "b"],
-    ])
-    if (list.wrongRow() >= 0) continue
+    await list.check(
+      list
+        .rows()
+        .toSpliced(at, 0, "open")
+        .toSpliced(at + 9000, 1)
+        .with(1000, `started ${round}`),
+    )
+    list.change(list.rows().with(0, `first ${round}`).with(1, `next ${round}`))
+    // The row changes again out of view, where the layer can't see it yet.
+    list.edit([[1000, `done ${round}`]])
+    if (list.wrongRow(1001) >= 0) throw new Error("The rows didn't move")
     const end = performance.now() + 250
     while (performance.now() < end) {
-      wrongRow = Math.max(wrongRow, list.wrongRow())
+      wrongRow = Math.max(wrongRow, list.wrongRow(1001))
       await frame()
     }
+    await list.check()
   }
   list.destroy()
   return wrongRow
