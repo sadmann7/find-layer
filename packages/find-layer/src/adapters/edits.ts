@@ -1,3 +1,4 @@
+import { isFindKey } from "../core/support"
 import type { TextLayer } from "../core/text-layer"
 
 const MAX_SHIFT = 1000
@@ -8,8 +9,10 @@ const MAX_CHECK_SHIFT = 100
 const MAX_CHECK_STEPS = 2_000_000
 const CHECK_DELAY_MS = 200
 const CHECK_REST_RATIO = 20
+const MAX_CHECK_REST_MS = 2000
 const CHECK_SLICE_MS = 4
 const CHECK_PAUSE_MS = 16
+const CHECK_SAMPLES = 500
 
 export interface RowFollower {
   changedSamples(count: number): number[]
@@ -23,9 +26,14 @@ export function followRows(
   refresh?: () => void,
 ): RowFollower {
   const { rows, setCount, update, insert, remove, reset, destroy } = layer
+  const { batch = (edit: () => void) => edit() } = rows
+  const doc = layer.element.ownerDocument
   let isTextStable = true
   let checkTimer: ReturnType<typeof setTimeout> | undefined
+  let check: Generator<void, void> | undefined
+  let pause = CHECK_PAUSE_MS
   let needsCheck = false
+  let hasMoved = false
   let nextCheckAt = 0
   let cost = 0
   let held: string[] = []
@@ -78,8 +86,10 @@ export function followRows(
     }
     let end = 0
     while (end < kept - start && isSame(count - 1 - end, next - 1 - end)) end++
-    const removed = count - start - end
-    const added = next - start - end
+    editRows(start, count - start - end, next - start - end)
+  }
+
+  function editRows(start: number, removed: number, added: number) {
     const gaps =
       !removed || !added
         ? [[start, removed, added]]
@@ -87,17 +97,15 @@ export function followRows(
           ? alignByText(start, removed, added)
           : editsByIndex(start, removed, added)
     const edits = gaps.reduce((sum, [, a, b]) => sum + Math.min(a, b), 0)
-    if (edits > MAX_EDITS) return reset(next)
-    const edit = () => {
+    if (edits > MAX_EDITS) return reset(layer.count + added - removed)
+    batch(() => {
       for (const [at, removed, added] of gaps) {
         const shared = Math.min(removed, added)
         for (let i = 0; i < shared; i++) update(at + i)
         remove(at + shared, removed - shared)
         insert(at + shared, added - shared)
       }
-    }
-    if (rows.batch) rows.batch(edit)
-    else edit()
+    })
   }
 
   function editsByIndex(start: number, removed: number, added: number) {
@@ -166,19 +174,20 @@ export function followRows(
     return false
   }
 
-  function findCheapestShift(start: number, mostCommonText: string) {
+  function* findCheapestShift(start: number, mostCommonText: string) {
     const { length } = held
     let shift = 0
     let best = Infinity
-    function costOf(from: string[], to: string[], n: number) {
+    function* costOf(from: string[], to: string[], n: number) {
       let cost = 0
       for (let i = start; i < length && cost < best; i++) {
         if (i < start + n && to[i] !== mostCommonText) cost++
         if (from[i] !== (i < length - n ? to[i + n] : mostCommonText)) cost++
+        if (i % 1000 === 0) yield
       }
       return cost
     }
-    best = costOf(held, latest, 0)
+    best = yield* costOf(held, latest, 0)
     const maxShift = Math.min(MAX_CHECK_SHIFT, MAX_CHECK_STEPS / length)
     for (let n = 1; n <= maxShift && start + n < length; n++)
       for (const [from, to, sign] of [
@@ -186,7 +195,7 @@ export function followRows(
         [latest, held, -1],
       ] as const) {
         if (from[start] !== to[start + n]) continue
-        const cost = costOf(from, to, n)
+        const cost = yield* costOf(from, to, n)
         if (cost >= best) continue
         best = cost
         shift = n * sign
@@ -194,88 +203,127 @@ export function followRows(
     return shift
   }
 
-  function fixRows(first: number) {
+  function* planEdits(first: number) {
+    const edits: (() => void)[] = []
     const counts = new Map<string, number>()
     let mostCommonText = latest[0]
-    for (const text of latest) {
-      counts.set(text, (counts.get(text) ?? 0) + 1)
-      if (counts.get(text)! > counts.get(mostCommonText)!) mostCommonText = text
+    for (const [i, text] of latest.entries()) {
+      const n = (counts.get(text) ?? 0) + 1
+      counts.set(text, n)
+      if (n > counts.get(mostCommonText)!) mostCommonText = text
+      if (i % 1000 === 0) yield
     }
     while (held.at(-1) === latest.at(-1)) {
       held.pop()
       latest.pop()
     }
     const { length } = held
-    let edits = 0
+    let changed = 0
     for (let i = 0; i < length; i++) {
       if (held[i] === latest[i]) continue
-      if (++edits > MAX_CHECK_EDITS) return apply(layer.count, false)
-      const shift = findCheapestShift(i, mostCommonText)
+      const isMany = ++changed > MAX_CHECK_EDITS
+      if (isMany && length - i <= MAX_DIFF) {
+        edits.push(() => editRows(first + i, length - i, length - i))
+        break
+      }
+      if (changed > MAX_CHECK_EDITS + MAX_EDITS) return [() => reset()]
+      const shift = isMany ? 0 : yield* findCheapestShift(i, mostCommonText)
       const n = Math.abs(shift)
       if (!n) {
-        update(first + i)
-        if (!isSame(first + i, first + i)) canCheck = false
+        edits.push(() => {
+          update(first + i)
+          if (!isSame(first + i, first + i)) canCheck = false
+        })
         continue
       }
       const [from, to] = shift > 0 ? [length - n, i] : [i, length - n]
-      remove(first + from, n)
-      insert(first + to, n)
+      edits.push(() => {
+        needsCheck = true
+        if (hasMoved) return
+        remove(first + from, n)
+        insert(first + to, n)
+      })
       held.splice(from, n)
       held.splice(to, 0, ...latest.slice(to, to + n))
     }
+    return edits
   }
 
-  function compareRowsFrom(at: number) {
-    if (!at) {
-      needsCheck = false
-      cost = 0
-    }
-    const start = performance.now()
-    let isPaused = false
-    let rest = CHECK_REST_RATIO
-    try {
-      while (at < layer.count && !isPaused) {
-        const texts = [rows.heldText(at), rows.latestText(at)]
-        if (held.length || texts[0] !== texts[1]) {
-          held.push(texts[0])
-          latest.push(texts[1])
-        }
-        at++
-        isPaused = performance.now() > start + CHECK_SLICE_MS
-      }
-      cost += performance.now() - start
-      if (at < layer.count) {
-        checkTimer = setTimeout(compareRowsFrom, CHECK_PAUSE_MS, at)
-        return
-      }
-      const first = at - held.length
-      if (held.length && appCount() === layer.count) {
-        // A virtualizer's count can be behind, so this throws before rows move.
-        rows.latestText(layer.count - 1)
-        const isStale =
-          (first && !isSame(first - 1, first - 1)) ||
-          held.some((text, i) => text !== rows.heldText(first + i))
-        if (isStale) needsCheck = true
-        else fixRows(first)
-        layer.measure()
-        refresh?.()
-        rest = 0
-      }
-    } catch {
-      // getText can fail until the new count, which brings another check.
-    }
+  function* compareRows() {
     held = []
     latest = []
-    checkTimer = undefined
-    nextCheckAt = performance.now() + cost * rest
+    let at = 0
+    while (at < layer.count) {
+      const texts = [rows.heldText(at), rows.latestText(at)]
+      if (held.length || texts[0] !== texts[1]) {
+        held.push(texts[0])
+        latest.push(texts[1])
+      }
+      if (++at % 8 === 0) yield
+    }
+    if (!held.length) return
+    const first = at - held.length
+    const read = [...held]
+    const edits = yield* planEdits(first)
+    if (appCount() !== layer.count) return
+    // A virtualizer's count can be behind, so this throws before rows move.
+    rows.latestText(layer.count - 1)
+    const isStale = layer.count < at || (first && !isSame(first - 1, first - 1))
+    // Moving rows the layer has moved since would misplace them. Comparing
+    // every row again would take too long here.
+    hasMoved = read.some(
+      (text, i) =>
+        i % Math.ceil(read.length / CHECK_SAMPLES) === 0 &&
+        text !== rows.heldText(first + i),
+    )
+    if (isStale) needsCheck = true
+    else batch(() => edits.forEach((edit) => edit()))
+    layer.measure()
+    refresh?.()
+    cost = -Infinity
+  }
+
+  function runCheck() {
+    if (!check) {
+      needsCheck = false
+      cost = 0
+      check = compareRows()
+    }
+    const start = performance.now()
+    let isDone: boolean | undefined
+    try {
+      do isDone = check.next().done
+      while (!isDone && performance.now() < start + CHECK_SLICE_MS)
+    } catch {
+      // getText can fail until the new count, which brings another check.
+      isDone = true
+    }
+    cost += performance.now() - start
+    if (!isDone) {
+      checkTimer = setTimeout(runCheck, pause)
+      return
+    }
+    held = latest = []
+    check = checkTimer = undefined
+    pause = CHECK_PAUSE_MS
+    nextCheckAt =
+      performance.now() + Math.min(cost * CHECK_REST_RATIO, MAX_CHECK_REST_MS)
     if (needsCheck) queueCheck()
+  }
+
+  function checkBeforeFind(event: KeyboardEvent) {
+    if (!checkTimer || !pause || !isFindKey(event)) return
+    clearTimeout(checkTimer)
+    check = undefined
+    pause = 0
+    runCheck()
   }
 
   function queueCheck() {
     needsCheck = true
     if (!isTextStable || !canCheck) return
     const delay = Math.max(CHECK_DELAY_MS, nextCheckAt - performance.now())
-    checkTimer ??= setTimeout(compareRowsFrom, delay, 0)
+    checkTimer ??= setTimeout(runCheck, delay)
   }
 
   function follow(next = layer.count) {
@@ -309,7 +357,9 @@ export function followRows(
     remove(index, n)
     onEdit()
   }
+  doc.addEventListener("keydown", checkBeforeFind, true)
   layer.destroy = () => {
+    doc.removeEventListener("keydown", checkBeforeFind, true)
     clearTimeout(checkTimer)
     destroy()
   }

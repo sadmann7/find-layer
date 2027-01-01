@@ -12,7 +12,7 @@ import { clearGhostSelection } from "./ghost-selection"
 import { codeAt, extendSelection, type TextPoint } from "./extend-selection"
 import { checkText, cleanCell } from "./row-options"
 import { partOf, replaceSeparators, textIn } from "./selected-text"
-import { isBlinkFind, supportsUntilFound } from "./support"
+import { isBlinkFind, isFindKey, supportsUntilFound } from "./support"
 import { touchSelection } from "./touch-selection"
 import { FIELDS } from "./user-select"
 import {
@@ -339,7 +339,8 @@ flgrid,flrows{display:contents}
 flfont>flfont{white-space:pre;text-indent:0;font-family:fl-step}flfont>flfont::before{content:"\\1f"}
 `
 
-const trimEmptyCells = (text: string) => text.replace(/\t+$/, "")
+const trimEmptyCells = (text: string) =>
+  text.endsWith("\t") ? text.replace(/\t+$/, "") : text
 
 const fitsGrid = (cell: string) =>
   cell?.length <= MAX_GRID_CELL_LENGTH && !NOT_PLAIN.test(cell)
@@ -1812,10 +1813,7 @@ export function createTextLayer(options: TextLayerOptions): TextLayer {
     // Chromium can deliver a key before the selectionchange that precedes it.
     onSelect()
     // Blink keeps its match private and skips beforematch for visible text.
-    if (
-      e.key === "F3" ||
-      ((e.ctrlKey || e.metaKey) && !e.altKey && /^[fg]$/i.test(e.key))
-    ) {
+    if (isFindKey(e)) {
       for (const g of shown) findGroups.add(g)
       layOutForFind(e)
     }

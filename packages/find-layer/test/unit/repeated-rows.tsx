@@ -465,3 +465,148 @@ export function sortRows() {
   layer.destroy()
   return { isCurrent, measures }
 }
+
+const MANY = 100_000
+const STATUSES = ["open", "open", "closed", "pending"]
+
+function mountMany(getText = (row: string) => row) {
+  const scroller = document.body.appendChild(document.createElement("div"))
+  scroller.style.cssText = "position: relative; height: 200px; overflow: auto"
+  const random = seededRandom(1)
+  let rows = Array.from({ length: MANY }, () => STATUSES[random(4)])
+  let isFollowing = false
+  let reads = 0
+  let checks = 0
+  const layer = createTextLayer({
+    container: scroller,
+    scrollElement: scroller,
+    count: MANY,
+    getText(i) {
+      if (isFollowing) return rows[i]
+      reads++
+      if (i === MANY - 1) checks++
+      return getText(rows[i])
+    },
+  })
+  const follower = followRows(
+    layer,
+    () => {},
+    () => MANY,
+  )
+  const until = async (isDone: () => boolean) => {
+    const start = performance.now()
+    while (!isDone() && performance.now() < start + 60_000) await frame()
+    return performance.now() - start
+  }
+  return {
+    layer,
+    until,
+    rows: () => rows,
+    reads: () => reads,
+    change(next: string[]) {
+      rows = next
+      isFollowing = true
+      follower.follow()
+      isFollowing = false
+    },
+    edit(edits: [row: number, text: string][]) {
+      const next = [...rows]
+      for (const [row, text] of edits) next[row] = text
+      this.change(next)
+      const [[row, text]] = edits
+      return () => until(() => layer.rows.heldText(row) === text)
+    },
+    async check(next = rows) {
+      const done = checks + 1
+      this.change(next)
+      await until(() => checks >= done)
+    },
+    wrongRow: (from = 0) =>
+      rows.findIndex((text, i) => i >= from && layer.rows.heldText(i) !== text),
+    destroy() {
+      layer.destroy()
+      scroller.remove()
+    },
+  }
+}
+
+function spin(times: number) {
+  let n = 0
+  for (let i = 0; i < times; i++) n += Math.sqrt(i)
+  return n
+}
+
+export async function editAfterCheck(hasFindKey: boolean) {
+  const start = performance.now()
+  spin(2e7)
+  const times = (2e7 * 0.004) / (performance.now() - start)
+  const list = mountMany((row) => (spin(times) < 0 ? "" : row))
+  await list.check()
+  const arrives = list.edit([[MANY / 2, "edited"]])
+  const reads = list.reads()
+  if (hasFindKey)
+    document.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "f", ctrlKey: true }),
+    )
+  const hasStarted = list.reads() > reads
+  const wait = await list.until(() => list.reads() > reads)
+  await arrives()
+  const wrongRow = list.wrongRow()
+  list.destroy()
+  return { wait, hasStarted, wrongRow }
+}
+
+export async function longestTask(edits: number) {
+  const list = mountMany()
+  await list.check()
+  const { setTimeout } = window
+  let longest = 0
+  window.setTimeout = ((run: (at: number) => void, ms: number, at: number) =>
+    setTimeout(() => {
+      const start = performance.now()
+      run(at)
+      longest = Math.max(longest, performance.now() - start)
+    }, ms)) as typeof window.setTimeout
+  const tasks = []
+  for (let round = 0; round < 5; round++) {
+    longest = 0
+    const changes = Array.from({ length: edits }, (_, k): [number, string] => [
+      100 + round + k * Math.floor((MANY - 200) / edits),
+      `edited ${round} ${k}`,
+    ])
+    await list.edit(changes)()
+    tasks.push(longest)
+  }
+  window.setTimeout = setTimeout
+  const wrongRow = list.wrongRow()
+  list.destroy()
+  return { task: tasks.toSorted((a, b) => a - b)[2], tasks, wrongRow }
+}
+
+export async function moveAfterComparing() {
+  const list = mountMany()
+  await list.check()
+  let wrongRow = -1
+  for (let round = 0; round < 5; round++) {
+    const at = 50_000 + round * 1000
+    await list.check(
+      list
+        .rows()
+        .toSpliced(at, 0, "open")
+        .toSpliced(at + 9000, 1)
+        .with(1000, `started ${round}`),
+    )
+    list.change(list.rows().with(0, `first ${round}`).with(1, `next ${round}`))
+    // The row changes again out of view, where the layer can't see it yet.
+    list.edit([[1000, `done ${round}`]])
+    if (list.wrongRow(1001) >= 0) throw new Error("The rows didn't move")
+    const end = performance.now() + 250
+    while (performance.now() < end) {
+      wrongRow = Math.max(wrongRow, list.wrongRow(1001))
+      await frame()
+    }
+    await list.check()
+  }
+  list.destroy()
+  return wrongRow
+}

@@ -229,6 +229,35 @@ for (const [name, engine] of engines)
       }, "/test/page/lib/repeated-rows.js")
       assert.deepEqual(result, { isCurrent: true, place: 8998 })
     })
+    for (const hasFindKey of [false, true])
+      await t.test(
+        `an edit right after a check of 100,000 rows (Find key=${hasFindKey})`,
+        async () => {
+          const result = await run(async (hasFindKey) => {
+            const url = "/test/page/lib/repeated-rows.js"
+            const { editAfterCheck }: Fixture = await import(url)
+            return editAfterCheck(hasFindKey)
+          }, hasFindKey)
+          assert.equal(result.wrongRow, -1)
+          assert.equal(result.hasStarted, hasFindKey)
+          assert.ok(result.wait < 4000, `waited ${result.wait} ms`)
+        },
+      )
+    await t.test("edits in 100,000 rows leave no long task", async () => {
+      const result = await run(async (url) => {
+        const { longestTask }: Fixture = await import(url)
+        return longestTask(40)
+      }, "/test/page/lib/repeated-rows.js")
+      assert.equal(result.wrongRow, -1)
+      assert.ok(result.task < 30, `${result.tasks} ms`)
+    })
+    await t.test("rows move after they are compared", async () => {
+      const wrongRow = await run(async (url) => {
+        const { moveAfterComparing }: Fixture = await import(url)
+        return moveAfterComparing()
+      }, "/test/page/lib/repeated-rows.js")
+      assert.equal(wrongRow, -1)
+    })
     await t.test("a sort measures the layer once, not per move", async () => {
       const result = await run(async (url) => {
         const { sortRows }: Fixture = await import(url)

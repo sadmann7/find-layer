@@ -1,12 +1,14 @@
-// oxlint-disable-next-line no-control-regex
-const SEPARATOR = /\n?[\n\x85]([\x80-\x9f])[\x93-\x9e]*\x1f/g
+// oxlint-disable no-control-regex
+const EMPTY = /\n?[\n\x85]\x9f[\x93-\x9e]*\x1f/g
+const TABS = /\n?[\n\x85][\x81-\x9e]+\x1f/g
+const LINES = /\n?[\n\x85]\x80[\x93-\x9e]*\x1f/g
+// oxlint-enable no-control-regex
 // oxlint-disable-next-line no-control-regex
 const UNFINISHED_SEPARATOR = /[\n\x85][\x80-\x9f]*$/
 
+// A tab's pattern can take the line break before it, so those come last.
 export const replaceSeparators = (text: string) =>
-  text.replace(SEPARATOR, (_, code) =>
-    code === "\x80" ? "\n" : code === "\x9f" ? "" : "\t",
-  )
+  text.replace(EMPTY, "").replace(TABS, "\t").replace(LINES, "\n")
 
 const plainStartOf = (text: string) =>
   replaceSeparators(text.replace(UNFINISHED_SEPARATOR, "")).slice(1)

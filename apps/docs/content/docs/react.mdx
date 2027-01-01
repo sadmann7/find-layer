@@ -69,9 +69,10 @@ or a chat loads older messages. A sort, a large filter or changes spread over a 
 can lose it.
 
 The hook compares the rows in view right away and the rest in the background. A change out
-of view, such as an edit, a sort or a new row among rows with the same text, can take
-several seconds to reach Find in a very long list that keeps changing. To update Find at
-once, call `layer?.update(i)` or `layer?.reset()` in an effect. The hook can’t see every
+of view, such as an edit, a sort or a new row among rows with the same text, can take a few
+seconds to reach Find in a very long list that keeps changing. Pressing Cmd+F or Ctrl+F
+starts that comparison early. If you know what changed, skip it: after an edit, call
+`layer?.update(i)` in an effect, or `layer?.reset()` after a sort. The hook can’t see every
 change:
 
 - **You edited a message Find can’t compare:** call `layer?.update(i)` in an effect if only

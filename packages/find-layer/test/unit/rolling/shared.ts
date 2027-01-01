@@ -37,7 +37,7 @@ export function layerOptions(mode: ListProps["mode"], lines: () => Line[]) {
   return {
     getText(i: number) {
       // The background check reads every row too, whenever its timer fires.
-      if (i === 42 && !new Error().stack?.includes("compareRowsFrom"))
+      if (i === 42 && !new Error().stack?.includes("compareRows"))
         window.textReads++
       return lines()[i].text
     },
