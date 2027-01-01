@@ -36,7 +36,7 @@ export function sourceOf(node: Node) {
   if (text.trim()) return text
   const inside = (node as Element).querySelectorAll?.("*") ?? []
   const bare = [node, ...inside].filter(isBare) as Element[]
-  return text + bare.flatMap((el) => Array.from(attributesOf(el)))
+  return text + bare.flatMap((el) => [el.nodeName, ...attributesOf(el)])
 }
 
 // Compares from the end, where a reply grows. A copy of a node could download its
@@ -127,14 +127,15 @@ export function editChildren(
     else if (!now) parent.removeChild(was)
     else if (
       was.nodeName !== now.nodeName ||
-      madeBare.has(was) ||
-      (isBare(now) && (was.firstChild || !(was as Element).shadowRoot))
+      ((madeBare.has(was) || isBare(now)) &&
+        !((was as Element).shadowRoot && isBare(was)))
     ) {
       const made = take(now)
       if (isBare(now)) madeBare.add(made)
       parent.replaceChild(made, was)
     } else if (was.nodeType === 3) editText(was as Text, (now as Text).data)
     else if (was.nodeType === 1) {
+      madeBare.delete(was)
       editAttributes(was as Element, attributesOf(now as Element))
       editChildren(was, now.childNodes, isInUse)
     }

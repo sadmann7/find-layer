@@ -1365,6 +1365,45 @@ for (const [name, type] of engines) {
       },
     )
 
+    await t.test("a shadow root stays while a reply grows", async () => {
+      await open(page)
+      const out = await page.evaluate(() => {
+        let made = 0
+        customElements.define(
+          "x-chart",
+          class extends HTMLElement {
+            connectedCallback() {
+              made++
+              this.attachShadow({ mode: "open" }).innerHTML = "<slot></slot>"
+              this.setAttribute("ready", "")
+            }
+          },
+        )
+        const list = w.makeList(["thinking"])
+        const { layer } = list
+        for (const end of ["a", "ab", "abc"]) {
+          list.rows[0] = w.html(`<x-chart>\n</x-chart><p>${end}</p>`)
+          layer.update(0)
+        }
+        const streamed = made
+        const texts = ["secret", ""].map((text) => {
+          list.rows[0] = w.html(`<x-chart ready>${text}</x-chart>`)
+          layer.update(0)
+          return layer.element.querySelector("x-chart")!.textContent
+        })
+        list.rows[0] = w.html("<x-typing></x-typing>")
+        layer.update(0)
+        list.rows[0] = w.html("<x-failed></x-failed>")
+        const isSwapSeen = layer.rows.heldText(0) !== layer.rows.latestText(0)
+        return { streamed, texts, isSwapSeen }
+      })
+      assert.deepEqual(out, {
+        streamed: 1,
+        texts: ["secret", ""],
+        isSwapSeen: true,
+      })
+    })
+
     await t.test(
       "an image that changes on each read isn't an edit",
       async () => {
