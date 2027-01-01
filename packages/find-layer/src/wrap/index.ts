@@ -16,7 +16,7 @@ import { hiddenCss, injectStyles, protectHidden } from "../core/styles"
 import { isBlinkFind, supportsUntilFound } from "../core/support"
 import type { TextLayer, TextLayerOptions } from "../core/text-layer"
 import { followDrag, selectionIn } from "./drag"
-import { editChildren, withLazyMedia } from "./edit"
+import { editChildren, sourceOf, withLazyMedia } from "./edit"
 
 declare const process: { env: { NODE_ENV?: string } }
 
@@ -79,12 +79,6 @@ try {
 
 function topOf(row: HTMLElement) {
   return parseFloat(row.parentElement!.style.top) + parseFloat(row.style.top)
-}
-
-// A custom element can write its text from its attributes.
-function sourceOf(node: Node) {
-  const text = node.textContent!
-  return text.trim() ? text : new XMLSerializer().serializeToString(node)
 }
 
 function isLoading(row: Element) {

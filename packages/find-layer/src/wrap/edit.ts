@@ -21,10 +21,22 @@ function attributesOf(el: Element) {
 // A custom element given no content can write its own once it's on the page.
 function isBare(node: Node) {
   return (
+    node.nodeType === 1 &&
     node.nodeName.includes("-") &&
     !(node as Element).firstElementChild &&
     !node.textContent!.trim()
   )
+}
+
+const madeBare = new WeakSet<Node>()
+
+// A custom element can write its text from its attributes.
+export function sourceOf(node: Node) {
+  const text = node.textContent!
+  if (text.trim()) return text
+  const inside = (node as Element).querySelectorAll?.("*") ?? []
+  const bare = [node, ...inside].filter(isBare) as Element[]
+  return text + bare.flatMap((el) => Array.from(attributesOf(el)))
 }
 
 // Compares from the end, where a reply grows. A copy of a node could download its
@@ -32,7 +44,7 @@ function isBare(node: Node) {
 function isSame(a: Node, b: Node): boolean {
   if (a.isEqualNode(b)) return true
   if (a.nodeType !== 1 || b.nodeType !== 1) return false
-  if (!isBare(b)) {
+  if (!madeBare.has(a) || !isBare(b)) {
     if (a.childNodes.length !== b.childNodes.length) return false
     let other = b.lastChild
     for (let node = a.lastChild; node; node = node.previousSibling) {
@@ -115,10 +127,13 @@ export function editChildren(
     else if (!now) parent.removeChild(was)
     else if (
       was.nodeName !== now.nodeName ||
-      (isBare(now) && !(was as Element).shadowRoot)
-    )
-      parent.replaceChild(take(now), was)
-    else if (was.nodeType === 3) editText(was as Text, (now as Text).data)
+      madeBare.has(was) ||
+      (isBare(now) && (was.firstChild || !(was as Element).shadowRoot))
+    ) {
+      const made = take(now)
+      if (isBare(now)) madeBare.add(made)
+      parent.replaceChild(made, was)
+    } else if (was.nodeType === 3) editText(was as Text, (now as Text).data)
     else if (was.nodeType === 1) {
       editAttributes(was as Element, attributesOf(now as Element))
       editChildren(was, now.childNodes, isInUse)

@@ -1319,6 +1319,68 @@ for (const [name, type] of engines) {
       ])
     })
 
+    await t.test(
+      "an edit removes text a custom element was given",
+      async () => {
+        await open(page)
+        const texts = await page.evaluate(() => {
+          customElements.define(
+            "slot-message",
+            class extends HTMLElement {
+              connectedCallback() {
+                this.attachShadow({ mode: "open" }).innerHTML = "<slot></slot>"
+                this.textContent = this.getAttribute("text")
+              }
+            },
+          )
+          const edits = [
+            [
+              "<x-card>secret</x-card>",
+              '<slot-message text="a"></slot-message>',
+            ],
+            ["<x-card></x-card>", '<slot-message text="b"></slot-message>'],
+            [
+              "<x-card>again</x-card>",
+              '<slot-message text="b">c</slot-message>',
+            ],
+            ["<x-card></x-card>", '<slot-message text="d"></slot-message>'],
+          ]
+          const list = w.makeList(edits[0].map(w.html))
+          const { element, update } = list.layer
+          return edits.map((next) => {
+            list.rows.splice(0, 2, ...next.map(w.html))
+            for (const i of [0, 1]) update(i)
+            return Array.from(
+              element.querySelectorAll(".fl-row"),
+              (row) => row.textContent,
+            )
+          })
+        })
+        assert.deepEqual(texts, [
+          ["secret", "a"],
+          ["", "b"],
+          ["again", "b"],
+          ["", "d"],
+        ])
+      },
+    )
+
+    await t.test(
+      "an image that changes on each read isn't an edit",
+      async () => {
+        await open(page)
+        const isLatest = await page.evaluate(() => {
+          let reads = 0
+          const list = w.makeList([""], {
+            getText: () => w.html(`<img alt="" id="image-${reads++}">`),
+          })
+          const { rows } = list.layer
+          return rows.heldText(0) === rows.latestText(0)
+        })
+        assert.equal(isLatest, true)
+      },
+    )
+
     await t.test("copy includes skipped rows in either direction", async () => {
       await open(page)
       const failures = await page.evaluate(async () => {
