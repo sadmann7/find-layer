@@ -14,3 +14,14 @@ export function isBlinkFind(win: Window & typeof globalThis): boolean {
     !!win.CSS?.supports?.("selector(::search-text)")
   )
 }
+
+export function isFindKey({
+  key,
+  ctrlKey,
+  metaKey,
+  altKey,
+}: KeyboardEvent): boolean {
+  return (
+    key === "F3" || ((ctrlKey || metaKey) && !altKey && /^[fg]$/i.test(key))
+  )
+}

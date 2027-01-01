@@ -13,7 +13,7 @@ import {
 } from "../core/scale"
 import { checkText } from "../core/row-options"
 import { hiddenCss, injectStyles, protectHidden } from "../core/styles"
-import { isBlinkFind, supportsUntilFound } from "../core/support"
+import { isBlinkFind, isFindKey, supportsUntilFound } from "../core/support"
 import type { TextLayer, TextLayerOptions } from "../core/text-layer"
 import { followDrag, selectionIn } from "./drag"
 import { editChildren, withLazyMedia } from "./edit"
@@ -1004,11 +1004,7 @@ export function wrapText(options: TextLayerOptions): TextLayer {
 
   // Chromium reveals nothing when the match is already visible.
   function onFindKey(event: KeyboardEvent) {
-    const { key, ctrlKey, metaKey, altKey } = event
-    if (
-      key === "F3" ||
-      ((ctrlKey || metaKey) && !altKey && /^[fg]$/i.test(key))
-    ) {
+    if (isFindKey(event)) {
       for (const block of shown) held.add(block)
       if (isBlink) warmUp()
     }

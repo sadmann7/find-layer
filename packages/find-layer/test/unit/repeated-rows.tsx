@@ -465,3 +465,120 @@ export function sortRows() {
   layer.destroy()
   return { isCurrent, measures }
 }
+
+const MANY = 100_000
+const STATUSES = ["open", "open", "closed", "pending"]
+
+function mountMany(getText = (row: string) => row) {
+  const scroller = document.body.appendChild(document.createElement("div"))
+  scroller.style.cssText = "position: relative; height: 200px; overflow: auto"
+  const random = seededRandom(1)
+  let rows = Array.from({ length: MANY }, () => STATUSES[random(4)])
+  let isFollowing = false
+  let reads = 0
+  let checks = 0
+  let checkStart = 0
+  let checkMs = 0
+  const layer = createTextLayer({
+    container: scroller,
+    scrollElement: scroller,
+    count: MANY,
+    getText(i) {
+      if (isFollowing) return rows[i]
+      reads++
+      if (i === 0) checkStart = performance.now()
+      if (i === MANY - 1) {
+        checks++
+        checkMs = performance.now() - checkStart
+      }
+      return getText(rows[i])
+    },
+  })
+  const follower = followRows(
+    layer,
+    () => {},
+    () => MANY,
+  )
+  const until = async (isDone: () => boolean) => {
+    const start = performance.now()
+    while (!isDone() && performance.now() < start + 60_000) await frame()
+    return performance.now() - start
+  }
+  return {
+    layer,
+    reads: () => reads,
+    follow(edits: [row: number, text: string][] = []) {
+      rows = [...rows]
+      for (const [row, text] of edits) rows[row] = text
+      isFollowing = true
+      follower.follow()
+      isFollowing = false
+      const [[row, text] = [0, rows[0]]] = edits
+      return () => until(() => layer.rows.heldText(row) === text)
+    },
+    async check() {
+      const done = checks + 1
+      this.follow()
+      await until(() => checks >= done)
+      return checkMs
+    },
+    wrongRow: () =>
+      rows.findIndex((text, i) => layer.rows.heldText(i) !== text),
+    destroy() {
+      layer.destroy()
+      scroller.remove()
+    },
+  }
+}
+
+function spin(times: number) {
+  let n = 0
+  for (let i = 0; i < times; i++) n += Math.sqrt(i)
+  return n
+}
+
+export async function editAfterCheck(hasFindKey: boolean) {
+  const start = performance.now()
+  spin(2e7)
+  const times = (2e7 * 0.004) / (performance.now() - start)
+  const list = mountMany((row) => (spin(times) < 0 ? "" : row))
+  const checkMs = await list.check()
+  const arrives = list.follow([[MANY / 2, "edited"]])
+  const reads = list.reads()
+  if (hasFindKey)
+    document.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "f", ctrlKey: true }),
+    )
+  const hasStarted = list.reads() > reads
+  const delay = await arrives()
+  const wrongRow = list.wrongRow()
+  list.destroy()
+  return { delay, checkMs, hasStarted, wrongRow }
+}
+
+export async function longestTask(edits: number) {
+  const list = mountMany()
+  await list.check()
+  const { setTimeout } = window
+  let longest = 0
+  window.setTimeout = ((run: (at: number) => void, ms: number, at: number) =>
+    setTimeout(() => {
+      const start = performance.now()
+      run(at)
+      longest = Math.max(longest, performance.now() - start)
+    }, ms)) as typeof window.setTimeout
+  const tasks = []
+  for (let round = 0; round < 5; round++) {
+    longest = 0
+    const changes = Array.from({ length: edits }, (_, k): [number, string] => [
+      100 + round + k * Math.floor((MANY - 200) / edits),
+      `edited ${round} ${k}`,
+    ])
+    await list.follow(changes)()
+    tasks.push(longest)
+  }
+  window.setTimeout = setTimeout
+  const wrongRow = list.wrongRow()
+  list.destroy()
+  return { task: tasks.toSorted((a, b) => a - b)[2], tasks, wrongRow }
+}
