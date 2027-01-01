@@ -40,6 +40,7 @@ async function openPhone(t: TestContext, browser: Browser) {
     Object.defineProperty(navigator, "vendor", {
       value: "Apple Computer, Inc.",
     })
+    Object.defineProperty(navigator, "maxTouchPoints", { value: 5 })
     Object.assign(window, { GestureEvent: Event })
   })
   return phone
@@ -55,18 +56,20 @@ for (const [name, browserType] of engines) {
         await t.test(`a row in view grows once it is ${end}`, async (t) => {
           const phone = await openPhone(t, browser)
           await open(phone)
-          const top = await phone.evaluate(async (end) => {
+          const out = await phone.evaluate(async (end) => {
             const { find, destroy, scroller, virtualizer } = window.glide
             await find(3050, () => false)
+            const isHeld =
+              !!virtualizer.shouldAdjustScrollPositionOnItemSizeChange
             if (end === "destroyed") destroy()
             else scroller.dispatchEvent(new Event("pointerdown"))
             scroller.scrollTop = 15
             await new Promise((done) => setTimeout(done, 300))
             virtualizer.resizeItem(0, 80)
             await new Promise((done) => setTimeout(done, 300))
-            return scroller.scrollTop
+            return { isHeld, top: scroller.scrollTop }
           }, end)
-          assert.equal(top, 15)
+          assert.deepEqual(out, { isHeld: true, top: 15 })
         })
 
       await t.test("the app's own comes back", async (t) => {
