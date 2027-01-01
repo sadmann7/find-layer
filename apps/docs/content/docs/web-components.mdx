@@ -70,7 +70,7 @@ class OrderList extends LitElement {
 
   render() {
     return html`
-      <div style="max-width: 320px; height: 320px; overflow: auto">
+      <div style="width: 320px; height: 320px; overflow: auto">
         <div style="position: relative; height: ${this.rows.length * 32}px">
           <lit-virtualizer
             .layout=${this.layout}
