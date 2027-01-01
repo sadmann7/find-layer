@@ -13,6 +13,9 @@ pnpm add find-layer @tanstack/vue-virtual
 pnpm add find-layer virtua
 ```
 
+The example CSS from `create-vue` shrinks the page to fit its content, so an empty list has
+no width. If you keep its `main.css`, add `#app { width: 100% }`.
+
 ## TanStack Virtual
 
 Pass the ref from `useVirtualizer`. The layer draws the text, so the track stays empty.
