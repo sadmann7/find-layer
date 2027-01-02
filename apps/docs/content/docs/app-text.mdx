@@ -576,10 +576,7 @@ export function Orders({ rows }: { rows: Order[] }) {
   })
 
   return (
-    <div
-      ref={hostRef}
-      style={{ letterSpacing: "normal", textAlign: "start" }}
-    >
+    <div ref={hostRef} style={{ letterSpacing: "normal", textAlign: "start" }}>
       <DataEditor
         columns={columns}
         rows={rows.length}
