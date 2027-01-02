@@ -82,7 +82,8 @@ track as wide as all the columns.
   padding.
 - **Pinned columns:** the default layer can’t follow them.
   [Keep your cells’ text](/docs/app-text#pin-columns) instead.
-- **A canvas:** put the track over it. Set `pointer-events: none` on the track so clicks
+- **A canvas:** put the track over it. Set `color: transparent` and the canvas’s font on the
+  track, so only Find’s highlights show. Set `pointer-events: none` on the track so clicks
   reach the canvas, and `pointer-events: auto` on any editors inside it.
   [Glide Data Grid](/docs/app-text#add-it-to-glide-data-grid) has a full example.
   The [star map](https://find-layer.vercel.app/sky) is a canvas you can try: Find moves the view to each star.
