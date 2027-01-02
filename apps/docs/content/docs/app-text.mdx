@@ -516,7 +516,7 @@ from right to left. Not tested: Safari.
 ## Add it to Glide Data Grid
 
 Glide draws its cells on a canvas, so leave out `appText()` and make the layer’s own text
-transparent.
+transparent. Glide Data Grid 6.0 needs React 18, and npm won’t install it next to React 19.
 
 ```tsx
 import { useRef } from "react"
@@ -576,7 +576,10 @@ export function Orders({ rows }: { rows: Order[] }) {
   })
 
   return (
-    <div ref={hostRef}>
+    <div
+      ref={hostRef}
+      style={{ letterSpacing: "normal", textAlign: "start" }}
+    >
       <DataEditor
         columns={columns}
         rows={rows.length}
@@ -603,12 +606,13 @@ export function Orders({ rows }: { rows: Order[] }) {
 }
 ```
 
-- **React:** Glide Data Grid 6.0 needs React 18.
 - **Track:** Glide adds its scroller after it mounts and hides what’s inside.
   `visibility: visible` lets Find see the track.
 - **`smoothScrollX` and `smoothScrollY`:** without them, Glide snaps to whole rows and
   columns, and highlights land beside the text.
 - **Sizes:** `columns`, `cellPadding` and the font match what Glide draws.
+- **Page styles:** `letterSpacing` and `textAlign` undo what the page sets, as Vite’s React
+  starter does. Without them, highlights land beside the text.
 - **Firefox:** Glide keeps a hidden table of the rows on screen for screen readers. Firefox
   counts a match there too, so the total can be one too high, and Find can stop on it.
 
